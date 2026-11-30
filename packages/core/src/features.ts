@@ -138,4 +138,13 @@ export const FEATURES = defineFeatures([
 		reason: `Needed before Helm opens beyond the invite list (${ADR}).`,
 		routes: {},
 	},
+	{
+		id: "mcp-server",
+		kind: "product",
+		status: "exclusive",
+		platforms: ["web"],
+		reason:
+			"The MCP endpoint for agents and its OAuth discovery are served by the web Worker; agents, not people, call them.",
+		routes: { web: ["mcp", "[.]well-known/$"] },
+	},
 ]);

@@ -76,6 +76,36 @@ const en = {
 		signInRequired: "Sign in to continue.",
 		notAllowed: "This account does not have access to Helm.",
 		profileMissing: "Your profile is not set up yet. Reload the page.",
+		connectedAppNoAccess: "This connected app has no access to Helm.",
+		connectedAppReadOnly: "This connected app has read-only access to Helm.",
+		connectedAppRefused: "Connected apps cannot do this. Use the Helm app.",
+		notFound: "Not found. It may have been removed, or it is not yours.",
+		invalidInput: "Some of the input is not valid.",
+		dedupeKeyConflict:
+			"An item with this dedupeKey already exists with other content. Use update_item, or a new key.",
+		itemClosed: "This item is no longer open.",
+		itemNotAnswered: "This item has no answer to undo.",
+		invalidOption: "That option is not one of this item's options.",
+		headMoved:
+			"The pull request changed after this question. Merging stays off until the agent asks again.",
+		openInHelm: "Answer this one in the Helm app.",
+		recentSignInRequired:
+			"Confirm it's you first: merging and releasing need a sign-in in the last 5 minutes.",
+		deviceSignatureInvalid: "Face ID could not confirm this answer. Try again.",
+		deviceUnknown: "This device is not registered. Sign in again on it.",
+		callbackInvalid:
+			"The callback needs an https URL or one of your callback connections.",
+		connectionInUse:
+			"A route still uses this connection. Change the route first.",
+		actionUnavailable:
+			"Helm cannot deliver this action yet. Only callbacks work for now.",
+		nameTaken: "You already have one with this name.",
+		answerNotDone:
+			"Only an answer that is not acknowledged yet can be acknowledged.",
+		encryptionUnavailable:
+			"Helm cannot store secrets right now. Try again later.",
+		itemChanged:
+			"This item changed while you were looking at it. Check it again and answer.",
 	},
 };
 
@@ -154,6 +184,38 @@ const nl = {
 		notAllowed: "Dit account heeft geen toegang tot Helm.",
 		profileMissing:
 			"Je profiel is nog niet aangemaakt. Laad de pagina opnieuw.",
+		connectedAppNoAccess: "Deze gekoppelde app heeft geen toegang tot Helm.",
+		connectedAppReadOnly: "Deze gekoppelde app mag Helm alleen lezen.",
+		connectedAppRefused:
+			"Gekoppelde apps kunnen dit niet. Gebruik de Helm-app.",
+		notFound: "Niet gevonden. Het is misschien weg, of het is niet van jou.",
+		invalidInput: "Een deel van de invoer klopt niet.",
+		dedupeKeyConflict:
+			"Er bestaat al een item met deze dedupeKey en andere inhoud. Gebruik update_item, of een nieuwe sleutel.",
+		itemClosed: "Dit item staat niet meer open.",
+		itemNotAnswered: "Dit item heeft geen antwoord om terug te draaien.",
+		invalidOption: "Die optie hoort niet bij dit item.",
+		headMoved:
+			"De PR is veranderd na deze vraag. Mergen staat uit tot de agent opnieuw vraagt.",
+		openInHelm: "Beantwoord dit in de Helm-app.",
+		recentSignInRequired:
+			"Bevestig eerst dat jij het bent: voor mergen en uitrollen moet je de laatste 5 minuten zijn ingelogd.",
+		deviceSignatureInvalid:
+			"Face ID kon dit antwoord niet bevestigen. Probeer het opnieuw.",
+		deviceUnknown: "Dit toestel is niet geregistreerd. Log er opnieuw op in.",
+		callbackInvalid:
+			"De callback heeft een https-URL of een van je callbackverbindingen nodig.",
+		connectionInUse:
+			"Een route gebruikt deze verbinding nog. Pas eerst de route aan.",
+		actionUnavailable:
+			"Helm kan deze actie nog niet afleveren. Voorlopig werken alleen callbacks.",
+		nameTaken: "Je hebt er al een met deze naam.",
+		answerNotDone:
+			"Alleen een antwoord dat nog niet is afgehandeld kan worden afgehandeld.",
+		encryptionUnavailable:
+			"Helm kan nu geen geheimen bewaren. Probeer het later opnieuw.",
+		itemChanged:
+			"Dit item is veranderd terwijl je keek. Bekijk het opnieuw en antwoord dan.",
 	},
 } satisfies Messages;
 

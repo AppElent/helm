@@ -1,0 +1,268 @@
+/**
+ * Helm's domain model, shared by Convex, the MCP server, web and iOS.
+ *
+ * The approved data model is "Helm: generic model and data model (proposal
+ * v2)" on APP-1045, with v2.1 (generic providers, two languages), v2.2 (MCP
+ * views) and v2.3 (the MCP surface). Convex validators in
+ * `convex/lib/validators.ts` are built from these lists, so a value added here
+ * is accepted everywhere at once.
+ */
+
+/** The fixed sections, in the order the design groups them. */
+export const SECTIONS = [
+	"design",
+	"merge",
+	"release",
+	"choice",
+	"feedback",
+	"test",
+	"hands",
+	"new",
+	"triaged",
+] as const;
+export type Section = (typeof SECTIONS)[number];
+
+/** Beslissen · Doen · Bekijken (design decision 5). */
+export const SECTION_GROUPS = {
+	decide: ["design", "merge", "release", "choice", "feedback"],
+	do: ["test", "hands"],
+	review: ["new", "triaged"],
+} as const satisfies Record<string, readonly Section[]>;
+
+/**
+ * What an item is. The kind decides how it may be answered; the section only
+ * decides where it is shown. Design & datamodel holds two kinds.
+ */
+export const ITEM_KINDS = [
+	"design",
+	"datamodel",
+	"merge",
+	"release",
+	"choice",
+	"feedback",
+	"test",
+	"hands",
+	"triage",
+] as const;
+export type ItemKind = (typeof ITEM_KINDS)[number];
+
+/** Where an item of each kind lands when the poster names no section. */
+export const DEFAULT_SECTION: Record<ItemKind, Section> = {
+	design: "design",
+	datamodel: "design",
+	merge: "merge",
+	release: "release",
+	choice: "choice",
+	feedback: "feedback",
+	test: "test",
+	hands: "hands",
+	triage: "triaged",
+};
+
+/**
+ * Kinds that need the full Helm app to answer (v2.2): a merge or release
+ * needs a recent sign-in or Face ID, and a design needs the full screen. MCP
+ * views show "Open in Helm" for them and connected apps cannot answer them.
+ */
+export const APP_ONLY_KINDS = [
+	"merge",
+	"release",
+	"design",
+	"datamodel",
+] as const satisfies readonly ItemKind[];
+
+export function isAppOnlyKind(kind: ItemKind): boolean {
+	return (APP_ONLY_KINDS as readonly ItemKind[]).includes(kind);
+}
+
+/** Kinds whose answer needs a sign-in in the last five minutes. */
+export const RECENT_SIGN_IN_KINDS = [
+	"merge",
+	"release",
+] as const satisfies readonly ItemKind[];
+
+export function needsRecentSignIn(kind: ItemKind): boolean {
+	return (RECENT_SIGN_IN_KINDS as readonly ItemKind[]).includes(kind);
+}
+
+/** How long a sign-in counts as recent for a merge or release answer. */
+export const RECENT_SIGN_IN_MS = 5 * 60 * 1000;
+
+export const ITEM_STATUSES = [
+	"open",
+	"answered",
+	"resolved",
+	"withdrawn",
+] as const;
+export type ItemStatus = (typeof ITEM_STATUSES)[number];
+
+/** Why an item was closed without an answer in Helm (`resolve_item`). */
+export const RESOLVE_OUTCOMES = [
+	"answeredElsewhere",
+	"obsolete",
+	"withdrawn",
+] as const;
+export type ResolveOutcome = (typeof RESOLVE_OUTCOMES)[number];
+
+export const TIERS = ["low", "med", "high"] as const;
+export type Tier = (typeof TIERS)[number];
+
+/** What an item links to, by kind, never by brand (v2.1). */
+export const REF_KINDS = ["issue", "pr", "thread", "design", "error"] as const;
+export type RefKind = (typeof REF_KINDS)[number];
+
+export type ItemRef = {
+	kind: RefKind;
+	/** `linear`, `github`, `t3`, `sentry`, `claude`… free text, lower case. */
+	provider: string;
+	/** The id people say out loud: `APP-123`, `AppElent/helm#4`, a thread id. */
+	externalId: string;
+	url?: string;
+	/** Only on a `pr` ref: the commit the question is about. */
+	headSha?: string;
+};
+
+export type ItemOption = {
+	label: string;
+	/** What happens when the user picks it, in one line. */
+	consequence?: string;
+};
+
+export type ItemLink = { label: string; url: string };
+
+/** How a delivery of one answer went, per route action or callback. */
+export const DELIVERY_STATES = ["pending", "done", "failed"] as const;
+export type DeliveryState = (typeof DELIVERY_STATES)[number];
+
+/** What a list row in Beantwoord shows: Verwerkt · Bezig · Niet aangekomen. */
+export type AnswerState = "done" | "pending" | "failed";
+
+/** How an agent reports back on an answer it acted on (`ack_answer`). */
+export const ACK_OUTCOMES = ["done", "failed"] as const;
+export type AckOutcome = (typeof ACK_OUTCOMES)[number];
+
+/** Connections are typed by what they are; the provider is a choice (v2.1). */
+export const CONNECTION_KINDS = [
+	"issues",
+	"code",
+	"errors",
+	"callback",
+] as const;
+export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
+
+export const CONNECTION_PROVIDERS = {
+	issues: ["linear", "github"],
+	code: ["github"],
+	errors: ["sentry"],
+	callback: ["webhook"],
+} as const satisfies Record<ConnectionKind, readonly string[]>;
+export type ConnectionProvider =
+	(typeof CONNECTION_PROVIDERS)[ConnectionKind][number];
+
+export const CONNECTION_AUTHS = ["oauth", "apiKey", "signingSecret"] as const;
+export type ConnectionAuth = (typeof CONNECTION_AUTHS)[number];
+
+export const CONNECTION_STATUSES = ["active", "error", "revoked"] as const;
+export type ConnectionStatus = (typeof CONNECTION_STATUSES)[number];
+
+export const SOURCE_KINDS = ["issueQuery", "errorFeedback"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+/** Generic route actions, each bound to a connection of the matching kind. */
+export const ROUTE_ACTION_TYPES = [
+	"issue.comment",
+	"issue.label",
+	"issue.state",
+	"error.status",
+	"callback.notify",
+] as const;
+export type RouteActionType = (typeof ROUTE_ACTION_TYPES)[number];
+
+export const ROUTE_ACTION_CONNECTION_KIND: Record<
+	RouteActionType,
+	ConnectionKind
+> = {
+	"issue.comment": "issues",
+	"issue.label": "issues",
+	"issue.state": "issues",
+	"error.status": "errors",
+	"callback.notify": "callback",
+};
+
+/**
+ * Route actions Helm can deliver in this version. The issue and error
+ * adapters arrive with APP-1051; until then a route cannot hold them, so no
+ * answer waits on a delivery that cannot happen.
+ */
+export const DELIVERABLE_ROUTE_ACTIONS = [
+	"callback.notify",
+] as const satisfies readonly RouteActionType[];
+
+export function isDeliverableAction(type: RouteActionType): boolean {
+	return (DELIVERABLE_ROUTE_ACTIONS as readonly RouteActionType[]).includes(
+		type,
+	);
+}
+
+/** Who did something to an item (`audit.actor`). */
+export type AuditAction =
+	| "posted"
+	| "updated"
+	| "answered"
+	| "reopened"
+	| "resolved"
+	| "delivered"
+	| "deliveryFailed"
+	| "acknowledged";
+
+/** Limits every writer shares; Convex enforces them. */
+export const LIMITS = {
+	title: 200,
+	question: 1000,
+	why: 1000,
+	summary: 4000,
+	details: 20000,
+	uncertainty: 1000,
+	app: 60,
+	agent: 120,
+	dedupeKey: 200,
+	options: 6,
+	optionLabel: 60,
+	optionConsequence: 300,
+	refs: 12,
+	links: 12,
+	refExternalId: 200,
+	refProvider: 40,
+	url: 2048,
+	comment: 4000,
+	result: 2000,
+	name: 120,
+	estimateMinutes: 24 * 60,
+	listPage: 100,
+} as const;
+
+/** Wait buckets in Nu: over a week, 2 to 7 days, the last 48 hours. */
+export type WaitGroup = "overWeek" | "thisWeek" | "last48h";
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+export function waitGroup(createdAt: number, now: number): WaitGroup {
+	const age = now - createdAt;
+	if (age > 7 * DAY) return "overWeek";
+	if (age > 2 * DAY) return "thisWeek";
+	return "last48h";
+}
+
+/** `26u` / `26h` under 48 hours, otherwise `10d`, in both languages. */
+export function waitLabel(
+	createdAt: number,
+	now: number,
+	locale: "nl" | "en",
+): string {
+	const age = Math.max(0, now - createdAt);
+	if (age < 2 * DAY) {
+		return `${Math.floor(age / HOUR)}${locale === "nl" ? "u" : "h"}`;
+	}
+	return `${Math.floor(age / DAY)}d`;
+}

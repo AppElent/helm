@@ -1,0 +1,323 @@
+import {
+	ACK_OUTCOMES,
+	ITEM_KINDS,
+	LIMITS,
+	REF_KINDS,
+	RESOLVE_OUTCOMES,
+	SECTIONS,
+	TIERS,
+} from "@helm/core/model";
+import { z } from "zod";
+import { api } from "../../../../convex/_generated/api";
+import type { Id } from "../../../../convex/_generated/dataModel";
+import { canWrite, defineTool } from "./define";
+
+/** Times leave as ISO 8601: every `at`, `…At` and `waitingSince` number. */
+export function agentShape(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(agentShape);
+	if (!value || typeof value !== "object") return value;
+	const out: Record<string, unknown> = {};
+	for (const [key, field] of Object.entries(value)) {
+		out[key] =
+			typeof field === "number" &&
+			(/^at$|At$/.test(key) || key === "waitingSince")
+				? new Date(field).toISOString()
+				: agentShape(field);
+	}
+	return out;
+}
+
+const itemId = z
+	.string()
+	.min(1)
+	.describe("An item id from post_item, list_open_items or list_answers.");
+
+const option = z.object({
+	label: z.string().min(1).max(LIMITS.optionLabel),
+	consequence: z
+		.string()
+		.max(LIMITS.optionConsequence)
+		.optional()
+		.describe("What happens when the user picks this, in one line."),
+});
+
+const ref = z.object({
+	kind: z.enum(REF_KINDS),
+	provider: z
+		.string()
+		.min(1)
+		.max(LIMITS.refProvider)
+		.describe("github, linear, sentry, t3, figma…"),
+	externalId: z
+		.string()
+		.min(1)
+		.max(LIMITS.refExternalId)
+		.describe("Such as AppElent/helm#12 or APP-1048."),
+	url: z.string().url().optional(),
+	headSha: z
+		.string()
+		.max(64)
+		.optional()
+		.describe(
+			"For a pr ref: the commit the question is about. A merge answer is refused when it moved.",
+		),
+});
+
+const link = z.object({
+	label: z.string().min(1).max(LIMITS.optionLabel),
+	url: z.string().url(),
+});
+
+/** What post_item and update_item both write. */
+const content = {
+	app: z
+		.string()
+		.max(LIMITS.app)
+		.optional()
+		.describe("The app this is about, such as Helm or Gather."),
+	why: z
+		.string()
+		.max(LIMITS.why)
+		.optional()
+		.describe("Why the user, not the agent, has to decide this."),
+	summary: z.string().max(LIMITS.summary).optional(),
+	details: z
+		.string()
+		.max(LIMITS.details)
+		.optional()
+		.describe("Markdown with the evidence: what changed, proof, risks."),
+	question: z.string().max(LIMITS.question).optional(),
+	options: z
+		.array(option)
+		.max(LIMITS.options)
+		.optional()
+		.describe(
+			"The answers the user can tap, most likely first. Without options the item is informational.",
+		),
+	recommended: z
+		.number()
+		.int()
+		.min(0)
+		.optional()
+		.describe("Index into options of the answer the agent recommends."),
+	uncertainty: z
+		.string()
+		.max(LIMITS.uncertainty)
+		.optional()
+		.describe("What the agent is unsure about, if anything."),
+	links: z.array(link).max(LIMITS.links).optional(),
+	refs: z
+		.array(ref)
+		.max(LIMITS.refs)
+		.optional()
+		.describe("The issue, PR, thread, design or error this is about."),
+	tier: z.enum(TIERS).optional().describe("The change's risk tier."),
+	blocksWork: z
+		.boolean()
+		.optional()
+		.describe("True when the agent cannot go on until the user answers."),
+	estimateMinutes: z
+		.number()
+		.int()
+		.min(1)
+		.max(LIMITS.estimateMinutes)
+		.optional()
+		.describe("How long answering takes the user, in minutes."),
+};
+
+const limit = z.number().int().min(1).max(LIMITS.listPage).optional();
+
+export const itemTools = [
+	defineTool({
+		name: "list_open_items",
+		title: "List open items",
+		description:
+			"List the user's open items in Helm, oldest wait first: the decisions and hand-offs still waiting for them. Filter by section or app.",
+		access: "read",
+		input: {
+			section: z.enum(SECTIONS).optional(),
+			app: z.string().max(LIMITS.app).optional(),
+			limit,
+		},
+		async run(args, { backend }) {
+			const items = await backend.query(api.items.listOpen, args);
+			return { items: agentShape(items) };
+		},
+	}),
+	defineTool({
+		name: "get_item",
+		title: "Get item",
+		description:
+			"Read one item with its current answer, if any, and how the answer's callbacks went.",
+		access: "read",
+		input: { itemId },
+		async run({ itemId }, { backend }) {
+			return agentShape(
+				await backend.query(api.items.get, { itemId: itemId as Id<"items"> }),
+			) as Record<string, unknown>;
+		},
+	}),
+	defineTool({
+		name: "post_item",
+		title: "Post item",
+		description:
+			"Put a decision or hand-off in the user's Helm inbox. Idempotent on dedupeKey: posting the same key with the same content returns the first item (created: false); the same key with other content is refused, so use update_item to change it. Merge, release, design and datamodel items are answered only in the Helm app. Load the post-a-decision skill first.",
+		access: "write",
+		annotations: { idempotentHint: true },
+		input: {
+			dedupeKey: z
+				.string()
+				.min(1)
+				.max(200)
+				.describe(
+					"Your stable key for this question, such as merge:AppElent/helm#12.",
+				),
+			kind: z.enum(ITEM_KINDS),
+			section: z
+				.enum(SECTIONS)
+				.optional()
+				.describe("Leave out to use the kind's default section."),
+			title: z.string().min(1).max(LIMITS.title),
+			...content,
+			agent: z
+				.string()
+				.max(80)
+				.optional()
+				.describe("Your name as the user knows it, such as OpenBot."),
+			callback: z
+				.object({
+					url: z
+						.string()
+						.url()
+						.optional()
+						.describe(
+							"An https URL Helm POSTs {type, itemId, answerId} to once answered.",
+						),
+					connectionId: z
+						.string()
+						.optional()
+						.describe(
+							"One of the user's callback connections, instead of url.",
+						),
+				})
+				.optional()
+				.describe(
+					"Wake you when the user answers. The body never carries the answer: read it with get_item.",
+				),
+		},
+		async run(args, { backend }) {
+			const { callback, ...rest } = args;
+			const result = await backend.action(api.items.post, {
+				...rest,
+				callback: callback && {
+					url: callback.url,
+					connectionId: callback.connectionId as Id<"connections"> | undefined,
+				},
+			});
+			return agentShape(result) as Record<string, unknown>;
+		},
+	}),
+	defineTool({
+		name: "update_item",
+		title: "Update item",
+		description:
+			"Change an open item: only the fields you pass change, and options replaces the whole list. After a push, pass the pr ref with its new headSha so a merge answer is about the right commit.",
+		access: "write",
+		annotations: { idempotentHint: true },
+		input: {
+			itemId,
+			title: z.string().min(1).max(LIMITS.title).optional(),
+			section: z.enum(SECTIONS).optional(),
+			...content,
+		},
+		async run({ itemId, ...patch }, { backend }) {
+			return {
+				item: agentShape(
+					await backend.mutation(api.items.update, {
+						itemId: itemId as Id<"items">,
+						patch,
+					}),
+				),
+			};
+		},
+	}),
+	defineTool({
+		name: "resolve_item",
+		title: "Resolve item",
+		description:
+			"Close an open item without an answer in Helm: answeredElsewhere (the user answered you directly), obsolete, or withdrawn.",
+		access: "write",
+		annotations: { idempotentHint: true },
+		input: {
+			itemId,
+			outcome: z.enum(RESOLVE_OUTCOMES),
+			note: z.string().max(LIMITS.comment).optional(),
+		},
+		async run({ itemId, ...rest }, { backend }) {
+			return {
+				item: agentShape(
+					await backend.mutation(api.items.resolve, {
+						itemId: itemId as Id<"items">,
+						...rest,
+					}),
+				),
+			};
+		},
+	}),
+	defineTool({
+		name: "list_answers",
+		title: "List answers",
+		description:
+			"List the user's answers, oldest first, each with its item. By default only answers no agent has acknowledged yet; mine: true keeps answers to items you posted. Act on each, then call ack_answer. Load the process-answers skill first.",
+		access: "read",
+		input: {
+			state: z.enum(["unacknowledged", "all"]).optional(),
+			since: z
+				.string()
+				.datetime({ offset: true })
+				.optional()
+				.describe("Only answers at or after this ISO 8601 time."),
+			mine: z.boolean().optional(),
+			limit,
+		},
+		async run({ since, ...rest }, { backend, access }) {
+			const rows = await backend.query(api.answers.list, {
+				...rest,
+				since: since ? Date.parse(since) : undefined,
+			});
+			// "Opgehaald via MCP": noted with a write grant; a read-only token
+			// cannot write, and reading must not fail for that.
+			if (canWrite(access) && rows.length > 0)
+				await backend
+					.mutation(api.answers.markFetched, {
+						answerIds: rows.map((row) => row.answer.id),
+					})
+					.catch((error: unknown) =>
+						console.error("markFetched failed", error),
+					);
+			return { answers: agentShape(rows) };
+		},
+	}),
+	defineTool({
+		name: "ack_answer",
+		title: "Acknowledge answer",
+		description:
+			"Report what you did with an answer: done with a short result (such as 'Merged as abc123'), or failed with why. Once per answer; the user sees it in Helm.",
+		access: "write",
+		input: {
+			answerId: z.string().min(1).describe("An answer id from list_answers."),
+			outcome: z.enum(ACK_OUTCOMES),
+			result: z.string().max(LIMITS.result).optional(),
+		},
+		async run({ answerId, ...rest }, { backend }) {
+			return {
+				answer: agentShape(
+					await backend.mutation(api.answers.ack, {
+						answerId: answerId as Id<"answers">,
+						...rest,
+					}),
+				),
+			};
+		},
+	}),
+];

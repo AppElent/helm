@@ -1,0 +1,667 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	ANNA,
+	agent,
+	clearEnv,
+	decision,
+	ERIC,
+	postAs,
+	recentEric,
+	STRANGER,
+	setup,
+	setupEnv,
+} from "../test/helm";
+import { api } from "./_generated/api";
+
+const WRITE = agent("helm:read helm:write");
+const READ = agent("helm:read");
+
+beforeEach(setupEnv);
+afterEach(() => {
+	clearEnv();
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+describe("items.post", () => {
+	it("refuses a signed-out caller, a stranger, and agents without write", async () => {
+		const t = setup();
+		await expect(t.action(api.items.post, decision())).rejects.toMatchObject({
+			data: { code: "signInRequired" },
+		});
+		await expect(postAs(t, STRANGER)).rejects.toMatchObject({
+			data: { code: "notAllowed" },
+		});
+		await expect(postAs(t, READ)).rejects.toMatchObject({
+			data: { code: "connectedAppReadOnly" },
+		});
+		await expect(postAs(t, agent("openid email"))).rejects.toMatchObject({
+			data: { code: "connectedAppNoAccess" },
+		});
+		expect(await t.run((ctx) => ctx.db.query("items").collect())).toEqual([]);
+	});
+
+	it("puts an agent's item in its user's inbox, named after the agent", async () => {
+		const t = setup();
+		const { item, created } = await postAs(t, WRITE, {
+			agent: "T3 · APP-1048",
+		});
+		expect(created).toBe(true);
+		expect(item).toMatchObject({
+			kind: "choice",
+			section: "choice",
+			status: "open",
+			blocksWork: false,
+			origin: { type: "mcp", clientId: "client_t3", agent: "T3 · APP-1048" },
+		});
+		const open = await t.withIdentity(ERIC).query(api.items.listOpen, {});
+		expect(open.map((i) => i.id)).toEqual([item.id]);
+		expect(await t.withIdentity(ANNA).query(api.items.listOpen, {})).toEqual(
+			[],
+		);
+	});
+
+	it("is idempotent on dedupeKey and refuses the same key with other input", async () => {
+		const t = setup();
+		const first = await postAs(t, WRITE);
+		const again = await postAs(t, WRITE);
+		expect(again).toEqual({ item: first.item, created: false });
+		await expect(
+			postAs(t, WRITE, { title: "Another title" }),
+		).rejects.toMatchObject({ data: { code: "dedupeKeyConflict" } });
+		// The key is per owner: Anna's agent may use it too.
+		const anna = await postAs(t, agent("helm:write", "user_anna"));
+		expect(anna.created).toBe(true);
+	});
+
+	it("puts a kind in its default section and refuses bad input", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE, {
+			dedupeKey: "dm",
+			kind: "datamodel",
+		});
+		expect(item.section).toBe("design");
+		await expect(
+			postAs(t, WRITE, { dedupeKey: "bad-rec", recommended: 5 }),
+		).rejects.toMatchObject({ data: { code: "invalidInput" } });
+		await expect(
+			postAs(t, WRITE, { dedupeKey: "bad-title", title: "   " }),
+		).rejects.toMatchObject({ data: { code: "invalidInput" } });
+		await expect(
+			postAs(t, WRITE, {
+				dedupeKey: "bad-link",
+				links: [{ label: "x", url: "javascript:alert(1)" }],
+			}),
+		).rejects.toMatchObject({ data: { code: "invalidInput" } });
+	});
+
+	it("stores a callback URL encrypted and shows only its host", async () => {
+		const t = setup();
+		const url = "https://hooks.example.com/t3/abc?token=s3cret";
+		const { item } = await postAs(t, WRITE, { callback: { url } });
+		expect(item.callback).toEqual({ host: "hooks.example.com" });
+		const [row] = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(row?.callback?.urlCipher).toMatch(/^v1:/);
+		expect(JSON.stringify(row)).not.toContain("s3cret");
+	});
+
+	it("refuses callbacks that are not public https, or another user's connection", async () => {
+		const t = setup();
+		for (const url of [
+			"http://hooks.example.com/x",
+			"https://localhost/x",
+			"https://10.0.0.2/x",
+			"https://user:pw@hooks.example.com/x",
+		]) {
+			await expect(
+				postAs(t, WRITE, { dedupeKey: url, callback: { url } }),
+			).rejects.toMatchObject({ data: { code: "callbackInvalid" } });
+		}
+		const annaConnection = await t.run((ctx) =>
+			ctx.db.insert("connections", {
+				owner: "user_anna",
+				kind: "callback",
+				provider: "webhook",
+				auth: "signingSecret",
+				name: "Anna's",
+				status: "active",
+				createdAt: 0,
+				updatedAt: 0,
+			}),
+		);
+		await expect(
+			postAs(t, WRITE, {
+				dedupeKey: "foreign",
+				callback: { connectionId: annaConnection },
+			}),
+		).rejects.toMatchObject({ data: { code: "callbackInvalid" } });
+	});
+});
+
+describe("items.get, update and resolve", () => {
+	it("reads the same for a missing item and another user's", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		await expect(
+			t.query(api.items.get, { itemId: item.id }),
+		).rejects.toMatchObject({ data: { code: "signInRequired" } });
+		await expect(
+			t.withIdentity(ANNA).query(api.items.get, { itemId: item.id }),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		const read = await t.withIdentity(READ).query(api.items.get, {
+			itemId: item.id,
+		});
+		expect(read).toMatchObject({ item: { id: item.id }, answer: null });
+	});
+
+	it("updates only the fields passed, and only on an open item", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE, {
+			kind: "merge",
+			refs: [
+				{
+					kind: "pr",
+					provider: "github",
+					externalId: "AppElent/helm#2",
+					headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				},
+			],
+		});
+		const updated = await t.withIdentity(WRITE).mutation(api.items.update, {
+			itemId: item.id,
+			patch: {
+				refs: [
+					{
+						kind: "pr",
+						provider: "GitHub",
+						externalId: "AppElent/helm#2",
+						headSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+					},
+				],
+			},
+		});
+		expect(updated.refs[0]).toMatchObject({
+			provider: "github",
+			headSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		});
+		expect(updated.title).toBe(item.title);
+		await expect(
+			t.withIdentity(READ).mutation(api.items.update, {
+				itemId: item.id,
+				patch: { title: "x" },
+			}),
+		).rejects.toMatchObject({ data: { code: "connectedAppReadOnly" } });
+		await t.withIdentity(WRITE).mutation(api.items.resolve, {
+			itemId: item.id,
+			outcome: "answeredElsewhere",
+			note: "Merged in T3",
+		});
+		await expect(
+			t.withIdentity(WRITE).mutation(api.items.update, {
+				itemId: item.id,
+				patch: { title: "x" },
+			}),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
+		const closed = await t.withIdentity(ERIC).query(api.items.get, {
+			itemId: item.id,
+		});
+		expect(closed.item).toMatchObject({
+			status: "resolved",
+			outcome: { type: "answeredElsewhere", note: "Merged in T3" },
+		});
+		expect(await t.withIdentity(ERIC).query(api.items.listOpen, {})).toEqual(
+			[],
+		);
+	});
+
+	it("refuses another user's item for every write", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const anna = t.withIdentity(ANNA);
+		await expect(
+			anna.mutation(api.items.resolve, {
+				itemId: item.id,
+				outcome: "obsolete",
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		await expect(
+			anna.mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		await expect(
+			anna.mutation(api.items.update, { itemId: item.id, patch: {} }),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+	});
+});
+
+describe("items.answer", () => {
+	it("refuses a signed-out caller and a stranger", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		await expect(
+			t.mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "signInRequired" } });
+		await expect(
+			t.withIdentity(STRANGER).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+	});
+
+	it("stores the chosen option once", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const eric = t.withIdentity(ERIC);
+		await expect(
+			eric.mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 2,
+			}),
+		).rejects.toMatchObject({ data: { code: "invalidOption" } });
+		const answer = await eric.mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 1,
+			comment: " please ",
+		});
+		expect(answer).toMatchObject({
+			choice: "Rudder",
+			choiceIndex: 1,
+			comment: "please",
+			via: "app",
+			superseded: false,
+		});
+		await expect(
+			eric.mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
+		const [listed] = await eric.query(api.items.listAnswered, {});
+		expect(listed).toMatchObject({
+			state: "done",
+			answer: { choice: "Rudder" },
+		});
+	});
+
+	it("lets a view answer a choice, but never merge, release or design kinds", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const viaView = await t.withIdentity(WRITE).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
+		expect(viaView.via).toBe("view");
+		for (const kind of ["merge", "release", "design", "datamodel"]) {
+			const { item: other } = await postAs(t, WRITE, {
+				dedupeKey: kind,
+				kind,
+			});
+			await expect(
+				t.withIdentity({ ...WRITE, fva: [0, -1] }).mutation(api.items.answer, {
+					itemId: other.id,
+					itemVersion: other.updatedAt,
+					choiceIndex: 0,
+				}),
+			).rejects.toMatchObject({ data: { code: "openInHelm" } });
+		}
+	});
+
+	it("needs a recent sign-in for merge and release, and the head the user saw", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE, {
+			kind: "merge",
+			options: [{ label: "Mergen" }, { label: "Niet nu" }],
+			refs: [
+				{
+					kind: "pr",
+					provider: "github",
+					externalId: "AppElent/helm#2",
+					headSha: "cccccccccccccccccccccccccccccccccccccccc",
+				},
+			],
+		});
+		await expect(
+			t.withIdentity(ERIC).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				headSha: "cccccccccccccccccccccccccccccccccccccccc",
+			}),
+		).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
+		await expect(
+			t.withIdentity(recentEric(9)).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				headSha: "cccccccccccccccccccccccccccccccccccccccc",
+			}),
+		).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
+		await expect(
+			t.withIdentity(recentEric()).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				headSha: "0000000000000000000000000000000000000000",
+			}),
+		).rejects.toMatchObject({ data: { code: "headMoved" } });
+		const answer = await t
+			.withIdentity(recentEric(4))
+			.mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				headSha: "cccccccccccccccccccccccccccccccccccccccc",
+			});
+		expect(answer).toMatchObject({
+			choice: "Mergen",
+			headSha: "cccccccccccccccccccccccccccccccccccccccc",
+		});
+	});
+
+	it("accepts a Face ID signature from a registered iPhone instead", async () => {
+		const t = setup();
+		const keys = await crypto.subtle.generateKey(
+			{ name: "ECDSA", namedCurve: "P-256" },
+			true,
+			["sign", "verify"],
+		);
+		const spki = new Uint8Array(
+			await crypto.subtle.exportKey("spki", keys.publicKey),
+		);
+		const publicKey = btoa(String.fromCharCode(...spki));
+		await t.withIdentity(ERIC).mutation(api.devices.register, {
+			installationId: "iphone-1",
+			name: "iPhone",
+		});
+		await expect(
+			t.withIdentity(recentEric(30)).mutation(api.devices.setDeviceKey, {
+				installationId: "iphone-1",
+				publicKey,
+			}),
+		).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
+		await t.withIdentity(recentEric()).mutation(api.devices.setDeviceKey, {
+			installationId: "iphone-1",
+			publicKey,
+		});
+		const { item } = await postAs(t, WRITE, {
+			kind: "release",
+			options: [{ label: "Uitrollen" }, { label: "Later" }],
+		});
+		const signedAt = Date.now();
+		const sign = async (message: string) =>
+			btoa(
+				String.fromCharCode(
+					...new Uint8Array(
+						await crypto.subtle.sign(
+							{ name: "ECDSA", hash: "SHA-256" },
+							keys.privateKey,
+							new TextEncoder().encode(message),
+						),
+					),
+				),
+			);
+		// A signature over another choice does not count.
+		await expect(
+			t.withIdentity(ERIC).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				device: {
+					installationId: "iphone-1",
+					signedAt,
+					signature: await sign(
+						`helm-answer:v2:${item.id}:1::${item.updatedAt}:${signedAt}`,
+					),
+				},
+			}),
+		).rejects.toMatchObject({ data: { code: "deviceSignatureInvalid" } });
+		await expect(
+			t.withIdentity(ERIC).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				device: {
+					installationId: "iphone-2",
+					signedAt,
+					signature: await sign(
+						`helm-answer:v2:${item.id}:0::${item.updatedAt}:${signedAt}`,
+					),
+				},
+			}),
+		).rejects.toMatchObject({ data: { code: "deviceUnknown" } });
+		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+			device: {
+				installationId: "iphone-1",
+				signedAt,
+				signature: await sign(
+					`helm-answer:v2:${item.id}:0::${item.updatedAt}:${signedAt}`,
+				),
+			},
+		});
+		expect(answer.via).toBe("device");
+	});
+});
+
+describe("items.reopen", () => {
+	it("returns an answered item to the inbox; the old answer stops counting", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const eric = t.withIdentity(ERIC);
+		await expect(
+			eric.mutation(api.items.reopen, { itemId: item.id }),
+		).rejects.toMatchObject({ data: { code: "itemNotAnswered" } });
+		await eric.mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
+		await expect(
+			t.withIdentity(WRITE).mutation(api.items.reopen, { itemId: item.id }),
+		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
+		const reopened = await eric.mutation(api.items.reopen, { itemId: item.id });
+		expect(reopened.status).toBe("open");
+		expect(await eric.query(api.items.get, { itemId: item.id })).toMatchObject({
+			answer: null,
+		});
+		expect(await t.withIdentity(WRITE).query(api.answers.list, {})).toEqual([]);
+	});
+});
+
+describe("items.counts", () => {
+	it("counts open items per section and the blocking ones", async () => {
+		const t = setup();
+		await expect(t.query(api.items.counts, {})).rejects.toMatchObject({
+			data: { code: "signInRequired" },
+		});
+		await postAs(t, WRITE, { dedupeKey: "a", blocksWork: true });
+		await postAs(t, WRITE, {
+			dedupeKey: "b",
+			kind: "hands",
+			estimateMinutes: 25,
+		});
+		const counts = await t.withIdentity(ERIC).query(api.items.counts, {});
+		expect(counts).toMatchObject({ open: 2, blocking: 1 });
+		expect(counts.perSection).toEqual(
+			expect.arrayContaining([
+				{ section: "choice", open: 1 },
+				{ section: "hands", open: 1 },
+			]),
+		);
+	});
+});
+
+describe("review fixes", () => {
+	const OTHER = agent("helm:read helm:write", "user_eric", "client_openbot");
+
+	it("refuses an answer to an item that changed since the user saw it", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const changed = await t.withIdentity(WRITE).mutation(api.items.update, {
+			itemId: item.id,
+			patch: { options: [{ label: "Rudder" }, { label: "Helm" }] },
+		});
+		expect(changed.updatedAt).toBeGreaterThan(item.updatedAt);
+		await expect(
+			t.withIdentity(ERIC).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "itemChanged" } });
+		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: changed.updatedAt,
+			choiceIndex: 0,
+		});
+		expect(answer.choice).toBe("Rudder");
+	});
+
+	it("lets a connected app change, close or acknowledge only its own items", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const other = t.withIdentity(OTHER);
+		await expect(
+			other.mutation(api.items.update, {
+				itemId: item.id,
+				patch: { title: "Hijacked" },
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		await expect(
+			other.mutation(api.items.resolve, {
+				itemId: item.id,
+				outcome: "obsolete",
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
+		await expect(
+			other.mutation(api.answers.ack, { answerId: answer.id, outcome: "done" }),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		// The app itself, and the posting agent, may.
+		await t
+			.withIdentity(WRITE)
+			.mutation(api.answers.ack, { answerId: answer.id, outcome: "done" });
+	});
+
+	it("refuses a merge answer when the item pins no head", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE, {
+			kind: "merge",
+			options: [{ label: "Mergen" }, { label: "Niet nu" }],
+		});
+		await expect(
+			t.withIdentity(recentEric()).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "headMoved" } });
+	});
+
+	it("lists only the current answer after a reopen", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const eric = t.withIdentity(ERIC);
+		await eric.mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
+		const reopened = await eric.mutation(api.items.reopen, { itemId: item.id });
+		await eric.mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: reopened.updatedAt,
+			choiceIndex: 1,
+		});
+		const listed = await t.withIdentity(WRITE).query(api.answers.list, {});
+		expect(listed.map((row) => row.answer.choice)).toEqual(["Rudder"]);
+	});
+});
+
+describe("pinned heads and ownership", () => {
+	it("refuses a branch name as a pr head", async () => {
+		const t = setup();
+		await expect(
+			postAs(t, WRITE, {
+				kind: "merge",
+				refs: [
+					{
+						kind: "pr",
+						provider: "github",
+						externalId: "x#1",
+						headSha: "main",
+					},
+				],
+			}),
+		).rejects.toMatchObject({ data: { code: "invalidInput" } });
+	});
+
+	it("keeps a connected app off items made in Helm", async () => {
+		const t = setup();
+		const { item } = await postAs(t, ERIC);
+		await expect(
+			t.withIdentity(WRITE).mutation(api.items.resolve, {
+				itemId: item.id,
+				outcome: "obsolete",
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+	});
+});
+
+describe("items.listOpen app filter", () => {
+	it("finds an app's items behind a backlog of other apps", async () => {
+		const t = setup();
+		const { item: other } = await postAs(t, WRITE, {
+			app: "Gather",
+			dedupeKey: "other",
+		});
+		await t.run(async (ctx) => {
+			const doc = await ctx.db.get(other.id);
+			if (!doc) throw new Error("missing");
+			const { _id, _creationTime, ...row } = doc;
+			for (let i = 0; i < 500; i++)
+				await ctx.db.insert("items", { ...row, dedupeKey: `other-${i}` });
+		});
+		const { item } = await postAs(t, WRITE, {
+			app: " Helm ",
+			dedupeKey: "mine",
+		});
+		const helm = await t
+			.withIdentity(ERIC)
+			.query(api.items.listOpen, { app: "helm" });
+		expect(helm.map((i) => i.id)).toEqual([item.id]);
+		await t.withIdentity(WRITE).mutation(api.items.update, {
+			itemId: item.id,
+			patch: { app: "Foundry" },
+		});
+		expect(
+			await t.withIdentity(ERIC).query(api.items.listOpen, { app: "helm" }),
+		).toEqual([]);
+		expect(
+			(
+				await t
+					.withIdentity(ERIC)
+					.query(api.items.listOpen, { app: "FOUNDRY", section: "choice" })
+			).map((i) => i.id),
+		).toEqual([item.id]);
+	});
+});
