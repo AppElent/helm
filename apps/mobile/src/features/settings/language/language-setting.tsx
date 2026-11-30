@@ -3,7 +3,7 @@ import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 import { StyleSheet } from "react-native";
 import { useHelmActions } from "../../../data/helm-data";
-import { useI18n } from "../../../i18n";
+import { deviceLocale, useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
@@ -55,6 +55,8 @@ export function LanguageSetting() {
 				onPress={() => {
 					setFailed(false);
 					followSystem();
+					// Agents write in the profile's language: save the one the phone now shows.
+					actions.saveLocale(deviceLocale()).catch(() => setFailed(true));
 				}}
 				chevron={false}
 			/>

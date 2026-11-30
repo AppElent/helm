@@ -2,7 +2,7 @@ import { fmt, type Locale } from "./i18n.ts";
 import { isInNow, waitLabel } from "./inbox.ts";
 import type { Item } from "./items.ts";
 import { MESSAGES } from "./messages.ts";
-import { SECTION_KEYS, SECTION_SYMBOLS } from "./sections.ts";
+import { SECTION_KEYS, SECTION_SYMBOLS, type SectionKey } from "./sections.ts";
 
 /**
  * The Live Activity contract (designs/helm_final.md, "Live Activity"). The
@@ -45,10 +45,12 @@ export function liveActivityProps(
 	items: Item[],
 	now: number,
 	locale: Locale,
+	/** Sections the user hid from Nu; the Live Activity leaves them out too. */
+	hiddenSections: readonly SectionKey[] = [],
 ): LiveActivityProps | null {
 	const t = MESSAGES[locale];
 	const open = items
-		.filter(isInNow)
+		.filter((item) => isInNow(item) && !hiddenSections.includes(item.section))
 		.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 	const [oldest, next] = open;
 	if (!oldest) return null;

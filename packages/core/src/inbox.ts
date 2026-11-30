@@ -61,7 +61,7 @@ export function askedHeadSha(item: Item): string | undefined {
 /** Whether an option can be chosen now (merge is off while the head moved). */
 export function optionEnabled(item: Item, index: number): boolean {
 	if (item.section !== "merge" || !headMoved(item)) return true;
-	return index !== item.recommended;
+	return !item.options[index]?.merges;
 }
 
 const SHORT_SECONDARY = 10;

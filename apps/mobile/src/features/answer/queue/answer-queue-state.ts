@@ -1,3 +1,4 @@
+import { CONFIRMATION_MAX_SKEW_MS } from "@helm/core/devices";
 import { askedHeadSha } from "@helm/core/inbox";
 import type { AnswerInput, Item } from "@helm/core/items";
 
@@ -71,4 +72,13 @@ export function resume(
 	leftMs: number,
 ): QueuedAnswer {
 	return { ...entry, paused: false, deadline: now + Math.max(leftMs, 2_000) };
+}
+
+/**
+ * Whether the entry's Face ID signature is too old for the server to accept
+ * (it waited offline, or failed and waited for a retry): sign again first.
+ */
+export function confirmationStale(entry: QueuedAnswer, now: number): boolean {
+	const signedAt = entry.input.confirmation?.signedAt;
+	return signedAt !== undefined && now - signedAt > CONFIRMATION_MAX_SKEW_MS;
 }

@@ -93,7 +93,10 @@ function ItemDetail({ item }: { item: Item }) {
 
 	const answer = async (index: number) => {
 		const started = await queue.submit(item, index, note);
-		if (started) router.back();
+		if (!started) return;
+		// Opened cold from the Live Activity or a notification, there is nothing to go back to.
+		if (router.canGoBack()) router.back();
+		else router.replace("/");
 	};
 
 	const copy = async (value: string) => {
@@ -149,6 +152,7 @@ function ItemDetail({ item }: { item: Item }) {
 		<ScrollView
 			contentInsetAdjustmentBehavior="automatic"
 			keyboardDismissMode="interactive"
+			keyboardShouldPersistTaps="handled"
 			style={{ backgroundColor: colors.bg }}
 			contentContainerStyle={styles.content}
 		>

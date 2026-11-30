@@ -24,6 +24,8 @@ export type ItemStatus = "open" | "answered" | "resolved" | "withdrawn";
 export type ItemOption = {
 	label: string;
 	consequence?: string;
+	/** On a merge item: the option that merges the PR. It is off while the head moved (G2). */
+	merges?: boolean;
 };
 
 export type RefKind = "issue" | "pr" | "thread" | "design" | "error";

@@ -21,6 +21,9 @@ function DeviceEffects() {
 	return null;
 }
 
+/** A cold start into `item/[id]` (Live Activity, notification) keeps the tabs underneath. */
+export const unstable_settings = { initialRouteName: "(tabs)" };
+
 export default function AppLayout() {
 	const colors = useColors();
 	return (

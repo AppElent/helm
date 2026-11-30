@@ -221,6 +221,8 @@ describe("rowAction", () => {
 		expect(rowAction(item({ recommended: 5 }))).toEqual({ type: "open" });
 		const moved = item({
 			section: "merge",
+			options: [{ label: "Niet nu" }, { label: "Mergen", merges: true }],
+			recommended: 0,
 			refs: [
 				{
 					kind: "pr",
@@ -234,8 +236,8 @@ describe("rowAction", () => {
 		});
 		expect(headMoved(moved)).toBe(true);
 		expect(rowAction(moved)).toEqual({ type: "open" });
-		expect(optionEnabled(moved, 0)).toBe(false);
-		expect(optionEnabled(moved, 1)).toBe(true);
+		expect(optionEnabled(moved, 0)).toBe(true);
+		expect(optionEnabled(moved, 1)).toBe(false);
 	});
 });
 

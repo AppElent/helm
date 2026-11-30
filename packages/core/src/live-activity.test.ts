@@ -72,6 +72,18 @@ describe("liveActivityProps", () => {
 		]);
 	});
 
+	it("leaves out sections hidden from Nu", () => {
+		const items = [
+			item("a", { section: "test", createdAt: NOW - 2 * HOUR }),
+			item("b", { createdAt: NOW - HOUR }),
+		];
+		const props = liveActivityProps(items, NOW, "nl", ["test"]);
+		expect(props?.url).toBe("helm://item/b");
+		expect(
+			liveActivityProps(items, NOW, "nl", ["test", "decisions"]),
+		).toBeNull();
+	});
+
 	it("speaks English", () => {
 		const props = liveActivityProps(
 			[item("a", { createdAt: NOW - 3 * 24 * HOUR })],

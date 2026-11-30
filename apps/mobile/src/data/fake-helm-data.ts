@@ -110,7 +110,9 @@ export function createFakeHelmData(
 			const answer = state.answers.find(
 				(candidate) => candidate.id === answerId,
 			);
-			if (!answer) return;
+			if (!answer) throw new Error(`No answer ${answerId}.`);
+			if (!state.items.some((item) => item.id === answer.itemId))
+				throw new Error(`No item ${answer.itemId}.`);
 			updateItem(answer.itemId, (item) => ({
 				...item,
 				status: "open",

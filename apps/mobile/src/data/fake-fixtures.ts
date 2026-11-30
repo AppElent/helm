@@ -64,6 +64,7 @@ function items(now: number): Item[] {
 			options: [
 				{
 					label: "Mergen",
+					merges: true,
 					consequence: "De agent merget 9f3c2a1 en rolt uit naar staging.",
 				},
 				{
@@ -92,7 +93,11 @@ function items(now: number): Item[] {
 			why: "Nieuwe afhankelijkheid voor het uitlezen van receptsites (middel risico).",
 			summary: "Review groen, CI groen. Getest met tien receptsites.",
 			options: [
-				{ label: "Mergen", consequence: "De agent merget 4d81be0." },
+				{
+					label: "Mergen",
+					merges: true,
+					consequence: "De agent merget 4d81be0.",
+				},
 				{ label: "Niet nu", consequence: "De PR blijft open." },
 			],
 			recommended: 0,
@@ -116,7 +121,11 @@ function items(now: number): Item[] {
 			why: "Raakt de native camera; kan de geïnstalleerde app breken.",
 			summary: "Review groen. Na de vraag is er nog een commit gepusht.",
 			options: [
-				{ label: "Mergen", consequence: "De agent merget a1b2c3d." },
+				{
+					label: "Mergen",
+					merges: true,
+					consequence: "De agent merget a1b2c3d.",
+				},
 				{ label: "Niet nu", consequence: "De PR blijft open." },
 			],
 			recommended: 0,
@@ -631,10 +640,33 @@ function routes(): Route[] {
 
 export type FakeScenario = "default" | "empty" | "providerDown";
 
+/** The answered item behind each sample answer, so "Item heropenen" has one to reopen. */
+function answeredItem(answer: Answer): Item {
+	const { section } = answer.item;
+	return {
+		id: answer.itemId,
+		displayId: answer.item.displayId,
+		section,
+		kind:
+			section === "design" || section === "merge" || section === "test"
+				? section
+				: "choice",
+		title: answer.item.title,
+		app: answer.item.app,
+		options: [{ label: answer.choice }],
+		refs: [],
+		blocksWork: false,
+		status: "answered",
+		createdAt: answer.at - DAY,
+		origin: { type: "mcp", client: "OpenBot" },
+	};
+}
+
 export function fakeState(now: number, scenario: FakeScenario): FakeState {
+	const sampleAnswers = answers(now);
 	const base: FakeState = {
-		items: items(now),
-		answers: answers(now),
+		items: [...items(now), ...sampleAnswers.map(answeredItem)],
+		answers: sampleAnswers,
 		settings: DEFAULT_NOTIFICATION_SETTINGS,
 		devices: [
 			{

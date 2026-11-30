@@ -47,7 +47,7 @@ export function NowInboxScreen() {
 	const later = useLater();
 	const provider = useUnreachableProvider();
 	const network = useNetworkState();
-	const [filter, setFilter] = useState<NowFilter>({ type: "all" });
+	const [chosen, setFilter] = useState<NowFilter>({ type: "all" });
 	const [, setDismissTick] = useState(0);
 
 	const open = useMemo(
@@ -56,6 +56,12 @@ export function NowInboxScreen() {
 	);
 	const header = nowHeader(open);
 	const chips = filterChips(open);
+	// Answering the last item of the chosen chip removes the chip: fall back to Alles.
+	const filter = chips.some(
+		(chip) => JSON.stringify(chip.filter) === JSON.stringify(chosen),
+	)
+		? chosen
+		: ({ type: "all" } as const);
 	const groups = buildNow(applyFilter(open, filter), now);
 	const failed = answers ? failedDeliveryBanner(answers, dismissed) : null;
 	const firstRun =

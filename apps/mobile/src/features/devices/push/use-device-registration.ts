@@ -9,6 +9,7 @@ import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 import { addPushToStartTokenListener } from "expo-widgets";
 import { useEffect, useState } from "react";
+import { AppState } from "react-native";
 import { useHelmActions, useSettings } from "../../../data/helm-data";
 import {
 	getDevicePublicKey,
@@ -53,6 +54,22 @@ export function useDeviceRegistration() {
 		return () => subscription.remove();
 	}, []);
 
+	// Register again on return to the app (alerts allowed in iOS Settings since)
+	// and when APNs hands out a new token.
+	const [refresh, setRefresh] = useState(0);
+	useEffect(() => {
+		const bump = () => setRefresh((n) => n + 1);
+		const state = AppState.addEventListener("change", (next) => {
+			if (next === "active") bump();
+		});
+		const token = Notifications.addPushTokenListener(bump);
+		return () => {
+			state.remove();
+			token.remove();
+		};
+	}, []);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` only re-runs the registration.
 	useEffect(() => {
 		let cancelled = false;
 		void (async () => {
@@ -82,7 +99,7 @@ export function useDeviceRegistration() {
 		return () => {
 			cancelled = true;
 		};
-	}, [actions, wantsPush, startToken]);
+	}, [actions, wantsPush, startToken, refresh]);
 
 	const response = Notifications.useLastNotificationResponse();
 	useEffect(() => {

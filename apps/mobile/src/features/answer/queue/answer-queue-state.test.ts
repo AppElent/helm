@@ -1,6 +1,7 @@
 import type { Item } from "@helm/core/items";
 import { describe, expect, it } from "vitest";
 import {
+	confirmationStale,
 	isDue,
 	queueAnswer,
 	resume,
@@ -39,6 +40,19 @@ const item: Item = {
 };
 
 describe("answer queue", () => {
+	it("needs a new signature once the old one is past the server's skew", () => {
+		const signed = queueAnswer(item, 0, undefined, 0, "k", {
+			installationId: "i",
+			signedAt: 0,
+			signature: "s",
+		});
+		expect(confirmationStale(signed, 2 * 60_000)).toBe(false);
+		expect(confirmationStale(signed, 2 * 60_000 + 1)).toBe(true);
+		expect(
+			confirmationStale(queueAnswer(item, 1, undefined, 0, "k"), 10 * 60_000),
+		).toBe(false);
+	});
+
 	it("pins the head SHA the user saw and trims the note", () => {
 		const entry = queueAnswer(item, 0, "  ok  ", 1_000, "k");
 		expect(entry.input).toEqual({

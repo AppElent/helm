@@ -18,6 +18,7 @@ import { useHelmActions } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
 import { confirmAnswer } from "../../devices/identity/device-identity";
 import {
+	confirmationStale,
 	isDue,
 	type QueuedAnswer,
 	queueAnswer,
@@ -75,13 +76,42 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		[],
 	);
 
+	/** Face ID for merge and release. Null when cancelled or unavailable. */
+	const sign = useCallback(
+		async (
+			input: { itemId: string; choice: string; headSha?: string },
+			displayId: string,
+		) => {
+			const result = await confirmAnswer(
+				input,
+				fmt(t.answer.confirmReason, { option: input.choice, id: displayId }),
+			).catch(() => ({ type: "unavailable" as const }));
+			if (result.type === "cancelled") return null;
+			if (result.type === "unavailable") {
+				Alert.alert(t.answer.confirmUnavailable);
+				return null;
+			}
+			return result.confirmation;
+		},
+		[t],
+	);
+
 	const send = useCallback(
 		async (entry: QueuedAnswer) => {
+			// A signature that waited too long would be refused: let Opnieuw sign again.
+			if (confirmationStale(entry, Date.now())) {
+				update(entry.key, (current) => ({ ...current, phase: "failed" }));
+				return;
+			}
 			update(entry.key, (current) => ({ ...current, phase: "sending" }));
 			try {
 				await actions.answer(entry.input);
 				update(entry.key, () => null);
 				setDrafts(({ [entry.input.itemId]: _, ...rest }) => rest);
+				// The server recorded this confirmation; only now does it cover the next one.
+				if (entry.input.confirmation) {
+					lastConfirmedAt.current = entry.input.confirmation.signedAt;
+				}
 				void Haptics.notificationAsync(
 					Haptics.NotificationFeedbackType.Success,
 				);
@@ -111,68 +141,85 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		return () => clearInterval(timer);
 	}, [online, send]);
 
+	const busy = useRef(new Set<string>());
+
 	const submit = useCallback(
 		async (item: Item, optionIndex: number, note?: string) => {
 			const option = item.options[optionIndex];
 			if (!option) return false;
-			let confirmation: QueuedAnswer["input"]["confirmation"];
-			const now = Date.now();
-			if (needsConfirmation(item.section, lastConfirmedAt.current, now)) {
-				const result = await confirmAnswer(
-					{
-						itemId: item.id,
-						choice: option.label,
-						headSha: askedHeadSha(item),
-					},
-					fmt(t.answer.confirmReason, {
-						option: option.label,
-						id: item.displayId,
-					}),
-				).catch(() => ({ type: "unavailable" as const }));
-				if (result.type === "cancelled") return false;
-				if (result.type === "unavailable") {
-					Alert.alert(t.answer.confirmUnavailable);
-					return false;
-				}
-				confirmation = result.confirmation;
-				lastConfirmedAt.current = Date.now();
-			}
-			sequence += 1;
-			const entry = queueAnswer(
-				item,
-				optionIndex,
-				note,
-				Date.now(),
-				`q${sequence}`,
-				confirmation,
+			// One answer per item: a swipe or second tap while one is queued or signing does nothing.
+			const queued = queueRef.current.some(
+				(entry) => entry.input.itemId === item.id && entry.phase !== "failed",
 			);
-			// Only the newest toast shows: an earlier answer in its window commits now.
-			setQueue((current) => [
-				...current
-					.filter((queued) => queued.input.itemId !== item.id)
-					.map((queued) =>
-						queued.phase === "undo"
-							? { ...queued, deadline: 0, paused: false }
-							: queued,
-					),
-				entry,
-			]);
-			void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-			return true;
+			if (queued || busy.current.has(item.id)) return false;
+			busy.current.add(item.id);
+			try {
+				let confirmation: QueuedAnswer["input"]["confirmation"];
+				if (
+					needsConfirmation(item.section, lastConfirmedAt.current, Date.now())
+				) {
+					const signed = await sign(
+						{
+							itemId: item.id,
+							choice: option.label,
+							headSha: askedHeadSha(item),
+						},
+						item.displayId,
+					);
+					if (!signed) return false;
+					confirmation = signed;
+				}
+				sequence += 1;
+				const entry = queueAnswer(
+					item,
+					optionIndex,
+					note,
+					Date.now(),
+					`q${sequence}`,
+					confirmation,
+				);
+				// Only the newest toast shows: an earlier answer in its window commits now.
+				setQueue((current) => [
+					...current
+						.filter((queued) => queued.input.itemId !== item.id)
+						.map((queued) =>
+							queued.phase === "undo"
+								? { ...queued, deadline: 0, paused: false }
+								: queued,
+						),
+					entry,
+				]);
+				void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+				return true;
+			} finally {
+				busy.current.delete(item.id);
+			}
 		},
-		[t],
+		[sign],
 	);
 
 	const current = queue.at(-1);
 
 	const undo = useCallback(() => {
-		if (current?.phase === "undo" || current?.phase === "failed")
-			update(current.key, () => null);
+		if (current?.phase !== "undo" && current?.phase !== "failed") return;
+		update(current.key, () => null);
+		// A note typed in the undo window comes back when the item is opened again.
+		const note = current.input.note;
+		if (note)
+			setDrafts((drafts) => ({ ...drafts, [current.input.itemId]: note }));
 	}, [current, update]);
 
-	const retry = useCallback(() => {
-		if (current?.phase === "failed") void send(current);
-	}, [current, send]);
+	const retry = useCallback(async () => {
+		if (current?.phase !== "failed") return;
+		let entry = current;
+		if (confirmationStale(entry, Date.now())) {
+			const signed = await sign(entry.input, entry.displayId);
+			if (!signed) return;
+			entry = { ...entry, input: { ...entry.input, confirmation: signed } };
+			update(entry.key, () => entry);
+		}
+		void send(entry);
+	}, [current, send, sign, update]);
 
 	const editNote = useCallback(() => {
 		if (current?.phase !== "undo") return;
@@ -220,7 +267,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				<AnswerToast
 					entry={current}
 					onUndo={undo}
-					onRetry={retry}
+					onRetry={() => void retry()}
 					onNote={editNote}
 				/>
 			) : null}

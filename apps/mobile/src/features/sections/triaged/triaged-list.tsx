@@ -98,7 +98,7 @@ function TriagedRow({
 				),
 			);
 	const answer = (index: number, note?: string) =>
-		void queue.submit(item, Math.max(index, 0), note);
+		void queue.submit(item, index, note);
 
 	const primary = !item.app ? (
 		<SmallButton
@@ -113,21 +113,21 @@ function TriagedRow({
 				])
 			}
 		/>
-	) : item.uncertainty || goAhead < 0 ? (
+	) : (item.uncertainty || goAhead < 0) && looksRight >= 0 ? (
 		<SmallButton
 			filled
 			label={t.triaged.looksRight}
 			disabled={Boolean(pending)}
 			onPress={() => answer(looksRight)}
 		/>
-	) : (
+	) : goAhead >= 0 ? (
 		<SmallButton
 			filled
 			label={t.triaged.goAhead}
 			disabled={Boolean(pending)}
 			onPress={() => answer(goAhead)}
 		/>
-	);
+	) : null; // No option with that text (another language): the row opens the item.
 
 	return (
 		<View style={[styles.row, { backgroundColor: colors.surface }]}>

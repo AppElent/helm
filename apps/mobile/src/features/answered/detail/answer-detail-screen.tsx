@@ -2,7 +2,7 @@ import { fmt } from "@helm/core/i18n";
 import { answerState } from "@helm/core/inbox";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import { useAnswer, useHelmActions } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
@@ -45,11 +45,14 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 			await (kind === "reopen"
 				? actions.reopen(answer.id)
 				: actions.resend(answer.id));
+			// Push, not replace: `item/[id]` sits next to the tabs, so replace would drop them.
 			if (kind === "reopen")
-				router.replace({
+				router.push({
 					pathname: "/item/[id]",
 					params: { id: answer.itemId },
 				});
+		} catch {
+			Alert.alert(t.common.error);
 		} finally {
 			setBusy(null);
 		}

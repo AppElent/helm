@@ -12,7 +12,7 @@
 			"bundleIdentifier": "com.appelent.helm",
 			"infoPlist": {
 				"ITSAppUsesNonExemptEncryption": false,
-				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges, releases and data changes."
+				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases."
 			}
 		},
 		"plugins": [
@@ -39,11 +39,11 @@
 		"locales": {
 			"nl": {
 				"CFBundleDisplayName": "Helm",
-				"NSFaceIDUsageDescription": "Helm gebruikt Face ID om merges, releases en datawijzigingen te bevestigen."
+				"NSFaceIDUsageDescription": "Helm gebruikt Face ID om merges en releases te bevestigen."
 			},
 			"en": {
 				"CFBundleDisplayName": "Helm",
-				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges, releases and data changes."
+				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases."
 			}
 		},
 		"experiments": {
