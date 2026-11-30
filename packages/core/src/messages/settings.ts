@@ -1,0 +1,371 @@
+import type { ConnectionKind } from "../view.ts";
+
+/**
+ * Instellingen (Meldingen, Verbindingen, Routes, Secties, Account) and
+ * onboarding (designs/helm_final.md "Instellingen", "Onboarding").
+ */
+const en = {
+	tabs: {
+		notifications: "Notifications",
+		connections: "Connections",
+		routes: "Routes",
+		sections: "Sections",
+		account: "Account",
+	},
+	subtitle: "For your account; applies to all your devices.",
+	notifications: {
+		perSection: "Notifications per section",
+		offByDefault: "Off by default",
+		onSince: "on since {date}",
+		newRow: "New (triage fallout)",
+		unsureRow: "Unsure in Triaged",
+		liveActivity: "Live Activity (iPhone)",
+		liveActivityRow: "On the lock screen and Dynamic Island",
+		liveActivityHint:
+			"How many are waiting, the oldest item and how long it waits. Silent.",
+		quietHours: "Quiet hours",
+		quietRow: "No notifications",
+		quietHint: "The Live Activity keeps counting quietly.",
+		from: "From",
+		to: "to",
+		devices: "Devices",
+		lastSeen: "last seen {time}",
+		remove: "Remove",
+		noDevices: "No iPhone yet. Sign in to the Helm app to add one.",
+		saveFailed: "Could not save that. Try again.",
+	},
+	connections: {
+		add: "+ Connection",
+		kinds: {
+			issues: "Issues",
+			code: "Code",
+			errors: "Errors",
+			callback: "Callbacks",
+		} satisfies Record<ConnectionKind, string>,
+		kindHints: {
+			issues: "where your work lives",
+			code: "PR status on a merge question",
+			errors: "user feedback",
+			callback: "wake the asker directly",
+		} satisfies Record<ConnectionKind, string>,
+		status: {
+			active: "Connected",
+			error: "Error",
+			revoked: "Error",
+			callback: "Active",
+		},
+		updated: "updated {time}",
+		viaGrant: "via your GitHub connection",
+		scopeCount: { one: "{count} repo", other: "{count} repos" },
+		noSource: "no source yet",
+		fetches: "Fetches → {section}: {filter}",
+		addSource: "+ source",
+		codeLine: 'CI, mergeable and "head moved" on every item with a PR',
+		revokedOn: "access revoked on {date}",
+		syncFailed: "last sync failed",
+		reconnect: "Reconnect",
+		manage: "Manage",
+		signedSecret: "signed, secret ends in {last4}",
+		lastDelivery: "last delivery {time}",
+		perItemTitle: "Per item, from the agent",
+		perItem: {
+			one: "{count} open item has its own callback (for example a T3 thread)",
+			other:
+				"{count} open items have their own callback (for example a T3 thread)",
+		},
+		agents: "Agents via MCP",
+		agentsHint: "post with your permission",
+		agentLine: {
+			one: "{count} item · last {time}",
+			other: "{count} items · last {time}",
+		},
+		revoke: "Revoke",
+		revokeTitle: "Revoke {client}?",
+		revokeBody:
+			"{client} can no longer post items or read your answers until you connect it again.",
+		connectAgent: "Connect an agent",
+		mcpUrlLabel: "MCP address",
+		empty: "Nothing connected yet.",
+		reconnected: "{provider} is connected again.",
+		connected: "{provider} is connected.",
+		chooser: {
+			title: "What do you want to connect?",
+			body: "Choose the kind. You pick the service next; more services will follow.",
+			purposes: {
+				issues: "New and Triaged, and comments or labels as answers",
+				code: "CI and merge status on merge questions",
+				errors: "User feedback in Feedback",
+				callback: "A signed webhook to your agent",
+			} satisfies Record<ConnectionKind, string>,
+			later: "Jira and GitLab: later.",
+			providerTitle: "Which service?",
+			back: "Back",
+			close: "Close",
+			oauthNote: "You sign in with {provider} and come back here.",
+			webhookName: "Name of the receiver",
+			webhookUrl: "Webhook address",
+			create: "Add",
+		},
+		webhook: {
+			title: "Webhook added",
+			body: "Save this secret now; you only see it once. Helm signs every answer with it, so the receiver can check it comes from you.",
+			label: "Signing secret",
+			lost: "Lost it? Make a new secret later.",
+			saved: "I saved it",
+		},
+	},
+	routes: {
+		title: "Where does your answer go?",
+		alwaysMcp: "Always also: fetch via MCP",
+		fixedNewTriaged: "Fields directly in the issue (Linear or GitHub)",
+		fixed: "fixed",
+		newAndTriaged: "New and Triaged",
+		footer:
+			"A section without a route works too: the agent that posted the item fetches your answer via MCP.",
+		addAction: "+ Action",
+		test: "Try with the last answer",
+		testSent: "Test sent to {count} action(s); receivers see it as a test.",
+		testNothing: "No answer in this section yet to try with.",
+		last7: "Last 7 days: {delivered} delivered, {failed} failed",
+		edit: "Edit",
+		save: "Save",
+		cancel: "Cancel",
+		templateNl: "Dutch",
+		templateEn: "English",
+		callbackNote:
+			'"item X has an answer" · signed; the agent reads the answer via MCP',
+		noActions: "No actions yet.",
+		chooseAction: "Choose an action",
+		remove: "Remove",
+		toggle: "Show the route for {section}",
+	},
+	sections: {
+		title: "Show sections",
+		hint: "A hidden section leaves Now and the navigation; its items still exist and still reach agents.",
+	},
+	account: {
+		name: "Name",
+		email: "Account",
+	},
+	language: {
+		title: "Language",
+		system: "System",
+		saveFailed: "Your language could not be saved. Please try again.",
+		hint: "Helm and your agents use this language. New items arrive in this language; existing items stay as they are. Route texts (like a comment on an issue) have one version per language.",
+	},
+	onboarding: {
+		title: "Welcome to Helm",
+		intro:
+			"Only what needs your decision or your hands lands here. Your agents put it here; you answer, and Helm takes the answer back.",
+		step1Title: "Connect your issues",
+		step1Body: "Linear or GitHub Issues. New and Triaged read along here.",
+		step1Done:
+			"{provider} ({account}) connected. New and Triaged read along here.",
+		step2Title: "Let your agents post here",
+		step2Body:
+			"Add Helm as an MCP server in Claude, OpenBot or T3. The agent asks you to sign in once.",
+		step3Title: "Choose where your answers go",
+		step3Body:
+			"For example a comment on an issue or a callback to your own agent. Without a route the agent fetches the answer itself.",
+		connect: "Connect",
+		done: "Done",
+		how: "How?",
+		later: "Later",
+		footer:
+			"You see this until the first item arrives. Sentry works too, under Settings › Connections.",
+		howTitle: "Add Helm to your agent",
+		howBody:
+			"In Claude, OpenBot or T3 Code, add an MCP server with the address below. The first time, the agent opens a sign-in with your AppElent account; after that it posts items with the skill post-a-decision.",
+		gotIt: "Got it",
+	},
+	copy: {
+		copy: "Copy",
+		copied: "Copied",
+	},
+};
+
+export type SettingsMessages = typeof en;
+
+const nl = {
+	tabs: {
+		notifications: "Meldingen",
+		connections: "Verbindingen",
+		routes: "Routes",
+		sections: "Secties",
+		account: "Account",
+	},
+	subtitle: "Van jouw account; geldt voor al je toestellen.",
+	notifications: {
+		perSection: "Meldingen per sectie",
+		offByDefault: "Standaard uit",
+		onSince: "aan sinds {date}",
+		newRow: "Nieuw (uitval van de triage)",
+		unsureRow: "Twijfel in Triaged",
+		liveActivity: "Live Activity (iPhone)",
+		liveActivityRow: "Op vergrendelscherm en Dynamic Island",
+		liveActivityHint:
+			"Aantal dat wacht, het oudste item en hoe lang het wacht. Zonder geluid.",
+		quietHours: "Stille uren",
+		quietRow: "Geen meldingen",
+		quietHint: "De Live Activity telt stil door.",
+		from: "Van",
+		to: "tot",
+		devices: "Toestellen",
+		lastSeen: "laatst gezien {time}",
+		remove: "Verwijder",
+		noDevices:
+			"Nog geen iPhone. Log in in de Helm-app om er een toe te voegen.",
+		saveFailed: "Opslaan lukte niet. Probeer het opnieuw.",
+	},
+	connections: {
+		add: "+ Verbinding",
+		kinds: {
+			issues: "Issues",
+			code: "Code",
+			errors: "Fouten",
+			callback: "Callbacks",
+		},
+		kindHints: {
+			issues: "waar je werk staat",
+			code: "PR-status bij een merge-vraag",
+			errors: "gebruikersfeedback",
+			callback: "wekken de vraagsteller direct",
+		},
+		status: {
+			active: "Verbonden",
+			error: "Fout",
+			revoked: "Fout",
+			callback: "Actief",
+		},
+		updated: "bijgewerkt {time}",
+		viaGrant: "via je GitHub-koppeling",
+		scopeCount: { one: "{count} repo", other: "{count} repo's" },
+		noSource: "nog geen bron",
+		fetches: "Haalt op → {section}: {filter}",
+		addSource: "+ bron",
+		codeLine: 'CI, mergebaar en "head verschoven" bij elk item met een PR',
+		revokedOn: "toegang ingetrokken op {date}",
+		syncFailed: "laatste ophaalpoging mislukt",
+		reconnect: "Opnieuw verbinden",
+		manage: "Beheer",
+		signedSecret: "ondertekend, geheim eindigt op {last4}",
+		lastDelivery: "laatste levering {time}",
+		perItemTitle: "Per item, van de agent",
+		perItem: {
+			one: "{count} open item heeft een eigen callback (bijvoorbeeld een T3-thread)",
+			other:
+				"{count} open items hebben een eigen callback (bijvoorbeeld een T3-thread)",
+		},
+		agents: "Agents via MCP",
+		agentsHint: "posten met jouw toestemming",
+		agentLine: {
+			one: "{count} item · laatst {time}",
+			other: "{count} items · laatst {time}",
+		},
+		revoke: "Intrekken",
+		revokeTitle: "{client} intrekken?",
+		revokeBody:
+			"{client} kan geen items meer posten of je antwoorden lezen tot je hem opnieuw koppelt.",
+		connectAgent: "Agent koppelen",
+		mcpUrlLabel: "MCP-adres",
+		empty: "Nog niets verbonden.",
+		reconnected: "{provider} is weer verbonden.",
+		connected: "{provider} is verbonden.",
+		chooser: {
+			title: "Wat wil je koppelen?",
+			body: "Kies de soort. De dienst kies je daarna; meer diensten volgen.",
+			purposes: {
+				issues: "Nieuw en Triaged, en opmerkingen of labels als antwoord",
+				code: "CI en mergestatus bij merge-vragen",
+				errors: "Gebruikersfeedback in Feedback",
+				callback: "Een ondertekende webhook naar je agent",
+			},
+			later: "Jira en GitLab: later.",
+			providerTitle: "Welke dienst?",
+			back: "Terug",
+			close: "Sluiten",
+			oauthNote: "Je logt in bij {provider} en komt hier terug.",
+			webhookName: "Naam van de ontvanger",
+			webhookUrl: "Webhook-adres",
+			create: "Toevoegen",
+		},
+		webhook: {
+			title: "Webhook toegevoegd",
+			body: "Bewaar dit geheim nu; je ziet het maar één keer. Helm ondertekent elk antwoord ermee, zodat de ontvanger kan nagaan dat het van jou komt.",
+			label: "Ondertekeningsgeheim",
+			lost: "Kwijt? Maak later een nieuw geheim.",
+			saved: "Ik heb het bewaard",
+		},
+	},
+	routes: {
+		title: "Waar gaat je antwoord heen?",
+		alwaysMcp: "Altijd ook: ophalen via MCP",
+		fixedNewTriaged: "Velden direct in het issue (Linear of GitHub)",
+		fixed: "vast",
+		newAndTriaged: "Nieuw en Triaged",
+		footer:
+			"Een sectie zonder route werkt ook: de agent die het item postte haalt je antwoord op via MCP.",
+		addAction: "+ Actie",
+		test: "Probeer met laatste antwoord",
+		testSent:
+			"Test verstuurd naar {count} actie(s); ontvangers zien dat het een test is.",
+		testNothing: "Nog geen antwoord in deze sectie om mee te proberen.",
+		last7: "Laatste 7 dagen: {delivered} geleverd, {failed} mislukt",
+		edit: "Wijzig",
+		save: "Bewaar",
+		cancel: "Annuleer",
+		templateNl: "Nederlands",
+		templateEn: "Engels",
+		callbackNote:
+			'"item X heeft een antwoord" · ondertekend; de agent leest het antwoord via MCP',
+		noActions: "Nog geen acties.",
+		chooseAction: "Kies een actie",
+		remove: "Verwijder",
+		toggle: "Toon de route voor {section}",
+	},
+	sections: {
+		title: "Secties tonen",
+		hint: "Een verborgen sectie verdwijnt uit Nu en de navigatie; de items bestaan nog en bereiken agents nog steeds.",
+	},
+	account: {
+		name: "Naam",
+		email: "Account",
+	},
+	language: {
+		title: "Taal · Language",
+		system: "Systeem",
+		saveFailed: "Je taal kon niet worden opgeslagen. Probeer het opnieuw.",
+		hint: "Helm en je agents gebruiken deze taal. Nieuwe items komen in deze taal binnen; bestaande items blijven zoals ze zijn. Route-teksten (zoals een opmerking op een issue) hebben een versie per taal.",
+	},
+	onboarding: {
+		title: "Welkom bij Helm",
+		intro:
+			"Hier komt alleen wat jouw beslissing of jouw handen nodig heeft. Je agents zetten het hier neer; jij antwoordt, en Helm brengt het antwoord terug.",
+		step1Title: "Verbind je issues",
+		step1Body: "Linear of GitHub Issues. Nieuw en Triaged lezen hier mee.",
+		step1Done:
+			"{provider} ({account}) verbonden. Nieuw en Triaged lezen hier mee.",
+		step2Title: "Laat je agents hier posten",
+		step2Body:
+			"Voeg Helm toe als MCP-server in Claude, OpenBot of T3. De agent vraagt één keer om in te loggen.",
+		step3Title: "Kies waar je antwoorden heen gaan",
+		step3Body:
+			"Bijvoorbeeld een opmerking op een issue of een callback naar je eigen agent. Zonder route haalt de agent het antwoord zelf op.",
+		connect: "Verbind",
+		done: "Klaar",
+		how: "Hoe?",
+		later: "Later",
+		footer:
+			"Je ziet dit tot het eerste item binnenkomt. Sentry kan ook, onder Instellingen › Verbindingen.",
+		howTitle: "Helm toevoegen aan je agent",
+		howBody:
+			"Voeg in Claude, OpenBot of T3 Code een MCP-server toe met het adres hieronder. De eerste keer opent de agent een inlog met je AppElent-account; daarna post hij items met de skill post-a-decision.",
+		gotIt: "Begrepen",
+	},
+	copy: {
+		copy: "Kopieer",
+		copied: "Gekopieerd",
+	},
+} satisfies SettingsMessages;
+
+export const settings = { en, nl };

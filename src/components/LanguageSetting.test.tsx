@@ -15,7 +15,10 @@ function renderIn(locale: Locale, ui: React.ReactNode) {
 describe("LanguageSetting", () => {
 	it("labels both languages and marks the current one", () => {
 		renderIn("nl", <LanguageSetting value="nl" onChange={() => {}} />);
-		expect(screen.getByRole("group", { name: "Taal" })).toBeInTheDocument();
+		expect(
+			screen.getByRole("group", { name: "Taal · Language" }),
+		).toBeInTheDocument();
+		expect(screen.getByRole("radio", { name: "Systeem" })).not.toBeChecked();
 		expect(screen.getByRole("radio", { name: "Nederlands" })).toBeChecked();
 		expect(screen.getByRole("radio", { name: "English" })).not.toBeChecked();
 	});
@@ -35,6 +38,14 @@ describe("LanguageSetting", () => {
 		expect(screen.getByRole("alert")).toHaveTextContent(
 			"Je taal kon niet worden opgeslagen",
 		);
+	});
+
+	it("offers following the system language", () => {
+		const onChange = vi.fn();
+		renderIn("nl", <LanguageSetting value="system" onChange={onChange} />);
+		expect(screen.getByRole("radio", { name: "Systeem" })).toBeChecked();
+		fireEvent.click(screen.getByRole("radio", { name: "Nederlands" }));
+		expect(onChange).toHaveBeenCalledWith("nl");
 	});
 
 	it("reads in English for an English reader", () => {

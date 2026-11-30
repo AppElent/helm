@@ -3,6 +3,7 @@ import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { StatusScreen } from "../components/StatusScreen";
 import { AuthProviders } from "../integrations/providers";
+import { isE2E } from "../lib/env";
 import {
 	i18nConfig,
 	type Locale,
@@ -74,7 +75,7 @@ function Html({ children }: { children: ReactNode }) {
 				<HeadContent />
 			</head>
 			<body className="font-sans antialiased">
-				<AuthProviders>{children}</AuthProviders>
+				{isE2E ? children : <AuthProviders>{children}</AuthProviders>}
 				<Scripts />
 			</body>
 		</html>

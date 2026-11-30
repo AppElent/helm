@@ -1,4 +1,7 @@
 import type { Locale } from "./i18n.ts";
+import { inbox } from "./messages/inbox.ts";
+import { item } from "./messages/item.ts";
+import { settings as prefs } from "./messages/settings.ts";
 
 /**
  * Every piece of UI text in Helm, web and mobile alike, in one catalog.
@@ -19,7 +22,10 @@ const en = {
 	nav: {
 		now: "Now",
 		settings: "Settings",
+		answered: "Answered",
 		primary: "Main navigation",
+		menu: "Menu",
+		closeMenu: "Close menu",
 	},
 	auth: {
 		title: "Sign in to Helm",
@@ -109,7 +115,10 @@ const en = {
 	},
 };
 
-export type Messages = typeof en;
+export type Messages = typeof en & HelmAreas;
+
+/** Areas of the signed-in app, composed from `messages/` (one file per area). */
+type HelmAreas = typeof inbox.en & typeof item.en & { prefs: typeof prefs.en };
 
 const nl = {
 	app: {
@@ -125,7 +134,10 @@ const nl = {
 	nav: {
 		now: "Nu",
 		settings: "Instellingen",
+		answered: "Beantwoord",
 		primary: "Hoofdnavigatie",
+		menu: "Menu",
+		closeMenu: "Menu sluiten",
 	},
 	auth: {
 		title: "Inloggen bij Helm",
@@ -217,6 +229,9 @@ const nl = {
 		itemChanged:
 			"Dit item is veranderd terwijl je keek. Bekijk het opnieuw en antwoord dan.",
 	},
-} satisfies Messages;
+} satisfies typeof en;
 
-export const MESSAGES: Record<Locale, Messages> = { en, nl };
+export const MESSAGES: Record<Locale, Messages> = {
+	en: { ...en, ...inbox.en, ...item.en, prefs: prefs.en },
+	nl: { ...nl, ...inbox.nl, ...item.nl, prefs: prefs.nl },
+};

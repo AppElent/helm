@@ -61,3 +61,17 @@ export function savedLocaleToApply<L extends string>(
 ): L | undefined {
 	return saved !== undefined && saved !== lastSeen ? saved : undefined;
 }
+
+/** A count form: `one` for exactly one, `other` for the rest (nl and en). */
+export type PluralForms = { one: string; other: string };
+
+/** Pick the count form for `count` and fill `{count}` and any other placeholders. */
+export function plural(
+	locale: string,
+	count: number,
+	forms: PluralForms,
+	params: Record<string, string | number> = {},
+): string {
+	const rule = new Intl.PluralRules(locale).select(count);
+	return fmt(rule === "one" ? forms.one : forms.other, { ...params, count });
+}

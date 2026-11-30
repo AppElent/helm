@@ -3,14 +3,32 @@ import { accessState, CONNECT_TIMEOUT_MS } from "@helm/core/access";
 import { type Locale, savedLocaleToApply } from "@helm/core/i18n";
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
-import { AppShell } from "../components/AppShell";
 import { PrimaryButton, StatusScreen } from "../components/StatusScreen";
+import { HelmApp } from "../features/shell/HelmApp";
+import { ClerkSession } from "../integrations/clerk-session";
+import { isE2E } from "../lib/env";
 import { browserLocale, useI18n } from "../lib/i18n";
+import { followsSystemLocale } from "../lib/i18n/system";
+import { SessionProvider, stubSession } from "../lib/session";
 import { useTimedOut } from "../lib/useTimedOut";
 
-export const Route = createFileRoute("/_app")({ component: AppGate });
+export const Route = createFileRoute("/_app")({
+	component: isE2E ? E2EGate : AppGate,
+});
+
+/** The Playwright build: a stub session over the demo data, no Clerk or Convex. */
+function E2EGate() {
+	const [session] = useState(() => stubSession());
+	return (
+		<SessionProvider value={session}>
+			<HelmApp>
+				<Outlet />
+			</HelmApp>
+		</SessionProvider>
+	);
+}
 
 /**
  * Everything signed in sits behind this gate. Navigation follows Clerk;
@@ -57,9 +75,11 @@ function AppGate() {
 			}
 			hasProfile={viewer?.status === "allowed" && viewer.profile !== null}
 		>
-			<AppShell>
-				<Outlet />
-			</AppShell>
+			<ClerkSession>
+				<HelmApp>
+					<Outlet />
+				</HelmApp>
+			</ClerkSession>
 		</ProfileSync>
 	);
 }
@@ -101,7 +121,8 @@ function ProfileSync({
 	useEffect(() => {
 		const next = savedLocaleToApply(lastSaved.current, profileLocale);
 		lastSaved.current = profileLocale ?? lastSaved.current;
-		if (next) setLocale(next);
+		// "Systeem" on this device: the browser decides, not the profile.
+		if (next && !followsSystemLocale()) setLocale(next);
 	}, [profileLocale, setLocale]);
 
 	return children;

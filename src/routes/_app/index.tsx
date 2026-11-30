@@ -1,16 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { NowEmpty } from "../../components/NowEmpty";
-import { useMessages } from "../../lib/i18n";
+import { InboxList, isNewAccount } from "../../features/inbox/InboxList";
+import { Onboarding } from "../../features/onboarding/Onboarding";
+import { ListDetail } from "../../features/shell/ListDetail";
+import { useHelm } from "../../lib/helm";
 
 export const Route = createFileRoute("/_app/")({ component: NowPage });
 
-/** Nu: every open item for the signed-in user. Items arrive with APP-1048/1049. */
+/** Nu: everything waiting on the signed-in user, oldest first; onboarding until the first item. */
 function NowPage() {
-	const { now } = useMessages();
-	return (
-		<>
-			<h1 className="m-0 mb-6 text-[22px] font-semibold">{now.title}</h1>
-			<NowEmpty />
-		</>
-	);
+	const snapshot = useHelm();
+	if (snapshot && isNewAccount(snapshot)) return <Onboarding />;
+	return <ListDetail focus="list" list={<InboxList source="now" />} />;
 }
