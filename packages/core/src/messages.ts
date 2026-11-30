@@ -104,6 +104,8 @@ const en = {
 			"Only an answer that is not acknowledged yet can be acknowledged.",
 		encryptionUnavailable:
 			"Helm cannot store secrets right now. Try again later.",
+		itemChanged:
+			"This item changed while you were looking at it. Check it again and answer.",
 	},
 };
 
@@ -212,6 +214,8 @@ const nl = {
 			"Alleen een antwoord dat nog niet is afgehandeld kan worden afgehandeld.",
 		encryptionUnavailable:
 			"Helm kan nu geen geheimen bewaren. Probeer het later opnieuw.",
+		itemChanged:
+			"Dit item is veranderd terwijl je keek. Bekijk het opnieuw en antwoord dan.",
 	},
 } satisfies Messages;
 

@@ -145,7 +145,14 @@ export async function verifyState(value: string): Promise<State | null> {
 	}
 }
 
-export type Grant = { accessToken: string; scopes: string[]; account?: string };
+export type Grant = {
+	accessToken: string;
+	/** Linear's tokens expire; the refresh token renews them (APP-1051). */
+	refreshToken?: string;
+	expiresAt?: number;
+	scopes: string[];
+	account?: string;
+};
 
 /** Exchanges the code for a token and reads which account it reaches. */
 export async function exchangeCode(
@@ -170,6 +177,8 @@ export async function exchangeCode(
 	});
 	const body = (await response.json().catch(() => ({}))) as {
 		access_token?: string;
+		refresh_token?: string;
+		expires_in?: number;
 		scope?: string;
 	};
 	if (!response.ok || typeof body.access_token !== "string")
@@ -177,6 +186,12 @@ export async function exchangeCode(
 	const scopes = (body.scope ?? "").split(/[\s,]+/).filter(Boolean);
 	return {
 		accessToken: body.access_token,
+		refreshToken:
+			typeof body.refresh_token === "string" ? body.refresh_token : undefined,
+		expiresAt:
+			typeof body.expires_in === "number"
+				? Date.now() + body.expires_in * 1000
+				: undefined,
 		scopes,
 		account: await accountName(provider, body.access_token),
 	};

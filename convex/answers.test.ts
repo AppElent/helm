@@ -40,10 +40,12 @@ describe("answers.list", () => {
 		const eric = t.withIdentity(ERIC);
 		await eric.mutation(api.items.answer, {
 			itemId: mine.item.id,
+			itemVersion: mine.item.updatedAt,
 			choiceIndex: 0,
 		});
 		await eric.mutation(api.items.answer, {
 			itemId: theirs.item.id,
+			itemVersion: theirs.item.updatedAt,
 			choiceIndex: 1,
 		});
 
@@ -61,9 +63,11 @@ describe("answers.ack and markFetched", () => {
 	it("acknowledges an answer once, and a read-only agent cannot", async () => {
 		const t = setup();
 		const { item } = await postAs(t, WRITE);
-		const answer = await t
-			.withIdentity(ERIC)
-			.mutation(api.items.answer, { itemId: item.id, choiceIndex: 0 });
+		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
 		await expect(
 			t.mutation(api.answers.ack, { answerId: answer.id, outcome: "done" }),
 		).rejects.toMatchObject({ data: { code: "signInRequired" } });
@@ -109,9 +113,11 @@ describe("answers.ack and markFetched", () => {
 	it("marks answers fetched only for the owner, once", async () => {
 		const t = setup();
 		const { item } = await postAs(t, WRITE);
-		const answer = await t
-			.withIdentity(ERIC)
-			.mutation(api.items.answer, { itemId: item.id, choiceIndex: 0 });
+		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
 		await expect(
 			t.mutation(api.answers.markFetched, { answerIds: [answer.id] }),
 		).rejects.toMatchObject({ data: { code: "signInRequired" } });

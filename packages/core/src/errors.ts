@@ -28,6 +28,7 @@ const CODE_LIST = {
 	nameTaken: true,
 	answerNotDone: true,
 	encryptionUnavailable: true,
+	itemChanged: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));

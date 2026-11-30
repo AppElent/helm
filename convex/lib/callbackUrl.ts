@@ -1,9 +1,15 @@
 import { LIMITS } from "@helm/core/model";
 import { appError } from "./errors";
 
-/** Hosts Helm never calls: loopback, private ranges, link-local, IP literals in brackets. */
+/**
+ * Hosts Helm never calls: loopback, private, link-local, carrier-grade NAT
+ * and benchmark ranges, IP literals in brackets, and the wildcard DNS
+ * services that map a name onto any address. The URL parser has already
+ * turned decimal and hex IPv4 forms into dotted ones. A name that resolves
+ * to a private address is not caught here; Convex's egress is public.
+ */
 const BLOCKED_HOSTS =
-	/^(localhost|.*\.localhost|.*\.local|.*\.internal|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[)/i;
+	/^(localhost|.*\.localhost|.*\.local|.*\.internal|.*\.home\.arpa|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|198\.1[89]\.|0\.|\[)|(^|\.)(nip\.io|sslip\.io|xip\.io|localtest\.me|lvh\.me)$/i;
 
 /**
  * A callback URL Helm will call: https, a public host, no credentials in

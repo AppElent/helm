@@ -4,7 +4,6 @@ import { internal } from "./_generated/api";
 import {
 	internalAction,
 	internalMutation,
-	internalQuery,
 	mutation,
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
@@ -16,12 +15,26 @@ import { audit, publicDelivery, publicDeliveryValidator } from "./lib/items";
 /** How long one callback may take before it counts as failed. */
 const TIMEOUT_MS = 10_000;
 
-/** Everything one delivery attempt needs, read in one transaction. */
-export const load = internalQuery({
-	args: { deliveryId: v.id("deliveries") },
-	handler: async (ctx, { deliveryId }) => {
+/** How long a claimed attempt is reserved for its run: over the timeout. */
+const CLAIM_MS = 60_000;
+
+/**
+ * Claims one attempt for one run and returns what it needs. Only the run
+ * scheduled for this attempt number gets it, and only while no other run
+ * holds it, so a late run and the sweep's run never both send.
+ */
+export const claim = internalMutation({
+	args: { deliveryId: v.id("deliveries"), attempt: v.number() },
+	handler: async (ctx, { deliveryId, attempt }) => {
 		const delivery = await ctx.db.get(deliveryId);
-		if (delivery?.state !== "pending") return null;
+		const now = Date.now();
+		if (
+			delivery?.state !== "pending" ||
+			delivery.attempts !== attempt ||
+			(delivery.claimedUntil ?? 0) > now
+		)
+			return null;
+		await ctx.db.patch(delivery._id, { claimedUntil: now + CLAIM_MS });
 		const answer = await ctx.db.get(delivery.answerId);
 		const item = await ctx.db.get(delivery.itemId);
 		if (!answer || !item || answer.supersededAt !== undefined) return null;
@@ -49,6 +62,8 @@ export const load = internalQuery({
 export const record = internalMutation({
 	args: {
 		deliveryId: v.id("deliveries"),
+		/** The attempt this run claimed; a result for another one is dropped. */
+		attempt: v.number(),
 		ok: v.boolean(),
 		result: v.optional(v.string()),
 		error: v.optional(v.string()),
@@ -58,7 +73,8 @@ export const record = internalMutation({
 	returns: v.null(),
 	handler: async (ctx, args) => {
 		const delivery = await ctx.db.get(args.deliveryId);
-		if (delivery?.state !== "pending") return null;
+		if (delivery?.state !== "pending" || delivery.attempts !== args.attempt)
+			return null;
 		const now = Date.now();
 		const attempts = delivery.attempts + 1;
 		if (args.ok) {
@@ -68,10 +84,15 @@ export const record = internalMutation({
 				result: args.result?.slice(0, LIMITS.result),
 				lastError: undefined,
 				nextAttemptAt: undefined,
+				claimedUntil: undefined,
 				updatedAt: now,
 			});
-			if (delivery.connectionId)
-				await ctx.db.patch(delivery.connectionId, {
+			// The connection may have been removed while the request was out.
+			const connection = delivery.connectionId
+				? await ctx.db.get(delivery.connectionId)
+				: null;
+			if (connection)
+				await ctx.db.patch(connection._id, {
 					lastUsedAt: now,
 					lastError: undefined,
 				});
@@ -92,6 +113,7 @@ export const record = internalMutation({
 				attempts,
 				lastError: error,
 				nextAttemptAt: undefined,
+				claimedUntil: undefined,
 				updatedAt: now,
 			});
 			await audit(ctx, {
@@ -107,10 +129,12 @@ export const record = internalMutation({
 			attempts,
 			lastError: error,
 			nextAttemptAt: now + delay,
+			claimedUntil: undefined,
 			updatedAt: now,
 		});
 		await ctx.scheduler.runAfter(delay, internal.deliveries.run, {
 			deliveryId: delivery._id,
+			attempt: attempts,
 		});
 		return null;
 	},
@@ -123,17 +147,19 @@ export const record = internalMutation({
  * connection (which has a secret); a one-off item URL carries its own token.
  */
 export const run = internalAction({
-	args: { deliveryId: v.id("deliveries") },
+	args: { deliveryId: v.id("deliveries"), attempt: v.number() },
 	returns: v.null(),
-	handler: async (ctx, { deliveryId }) => {
-		const loaded = await ctx.runQuery(internal.deliveries.load, {
+	handler: async (ctx, { deliveryId, attempt }) => {
+		const loaded = await ctx.runMutation(internal.deliveries.claim, {
 			deliveryId,
+			attempt,
 		});
 		if (!loaded) return null;
 		const { delivery, connection, item, answer } = loaded;
 		const fail = (error: string, final = false) =>
 			ctx.runMutation(internal.deliveries.record, {
 				deliveryId,
+				attempt,
 				ok: false,
 				error,
 				final,
@@ -191,36 +217,41 @@ export const run = internalAction({
 					body,
 				}),
 			);
+		let response: Response;
 		try {
-			const response = await fetch(url, {
+			response = await fetch(url, {
 				method: "POST",
 				headers,
 				body,
 				redirect: "manual",
 				signal: AbortSignal.timeout(TIMEOUT_MS),
 			});
-			if (response.ok) {
-				await ctx.runMutation(internal.deliveries.record, {
-					deliveryId,
-					ok: true,
-					result: `HTTP ${response.status}`,
-				});
-			} else {
-				// 4xx other than 408/429 will not get better by retrying.
-				const final =
-					response.status >= 400 &&
-					response.status < 500 &&
-					response.status !== 408 &&
-					response.status !== 429;
-				await fail(`The callback answered HTTP ${response.status}.`, final);
-			}
 		} catch (error) {
 			await fail(
 				error instanceof Error && error.name === "TimeoutError"
 					? "The callback did not answer within 10 seconds."
 					: "The callback could not be reached.",
 			);
+			return null;
 		}
+		// Recorded outside the fetch's try: a failure to store a success must
+		// not be mistaken for an unreachable callback.
+		if (response.ok) {
+			await ctx.runMutation(internal.deliveries.record, {
+				deliveryId,
+				attempt,
+				ok: true,
+				result: `HTTP ${response.status}`,
+			});
+			return null;
+		}
+		// 4xx other than 408/429 will not get better by retrying.
+		const final =
+			response.status >= 400 &&
+			response.status < 500 &&
+			response.status !== 408 &&
+			response.status !== 429;
+		await fail(`The callback answered HTTP ${response.status}.`, final);
 		return null;
 	},
 });
@@ -243,9 +274,13 @@ export const retry = mutation({
 			attempts: 0,
 			nextAttemptAt: now,
 			lastError: undefined,
+			claimedUntil: undefined,
 			updatedAt: now,
 		});
-		await ctx.scheduler.runAfter(0, internal.deliveries.run, { deliveryId });
+		await ctx.scheduler.runAfter(0, internal.deliveries.run, {
+			deliveryId,
+			attempt: 0,
+		});
 		const updated = await ctx.db.get(delivery._id);
 		if (!updated) throw appError("notFound");
 		return publicDelivery(updated);
@@ -266,15 +301,20 @@ export const sweep = internalMutation({
 				q.eq("state", "pending").lt("nextAttemptAt", Date.now() - 60 * 60_000),
 			)
 			.take(100);
+		let scheduled = 0;
 		for (const delivery of late) {
+			// A run holding the attempt is not lost, only slow.
+			if ((delivery.claimedUntil ?? 0) > Date.now()) continue;
+			scheduled++;
 			await ctx.db.patch(delivery._id, {
 				nextAttemptAt: Date.now(),
 				updatedAt: Date.now(),
 			});
 			await ctx.scheduler.runAfter(0, internal.deliveries.run, {
 				deliveryId: delivery._id,
+				attempt: delivery.attempts,
 			});
 		}
-		return late.length;
+		return scheduled;
 	},
 });

@@ -337,6 +337,9 @@ export const oauthComplete = action({
 			args.redirectUri,
 		);
 		const secretCipher = await encryptSecret(grant.accessToken);
+		const refreshCipher = grant.refreshToken
+			? await encryptSecret(grant.refreshToken)
+			: undefined;
 		const kinds: ConnectionKind[] =
 			args.provider === "github" ? ["issues", "code"] : ["issues"];
 		return await ctx.runMutation(internal.connections.upsertOAuth, {
@@ -346,6 +349,8 @@ export const oauthComplete = action({
 			account: grant.account,
 			scopes: grant.scopes,
 			secretCipher,
+			refreshCipher,
+			tokenExpiresAt: grant.expiresAt,
 		});
 	},
 });
@@ -358,6 +363,8 @@ export const upsertOAuth = internalMutation({
 		account: v.optional(v.string()),
 		scopes: v.array(v.string()),
 		secretCipher: v.string(),
+		refreshCipher: v.optional(v.string()),
+		tokenExpiresAt: v.optional(v.number()),
 	},
 	returns: v.array(publicConnectionValidator),
 	handler: async (ctx, args) => {
@@ -375,6 +382,8 @@ export const upsertOAuth = internalMutation({
 			);
 			const fields = {
 				secretCipher: args.secretCipher,
+				refreshCipher: args.refreshCipher,
+				tokenExpiresAt: args.tokenExpiresAt,
 				keyVersion: KEY_VERSION,
 				scopes: args.scopes,
 				status: "active" as const,

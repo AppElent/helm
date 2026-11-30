@@ -110,7 +110,12 @@ export async function requireAppCaller(ctx: Ctx): Promise<Caller> {
 /**
  * Whether the caller's session verified a factor in the last five minutes.
  * Clerk puts the factor ages in minutes in `fva` ([first, second], -1 for
- * never); the `convex` JWT template must pass it through.
+ * never).
+ *
+ * Convex drops `fva` from the identity (it changes every minute and would
+ * bust the query cache), so on a real deployment this is always false: it
+ * fails closed. Until a Clerk reverification step lands, merge and release
+ * answers need a Face ID device signature. See the PR's open points.
  */
 export function signedInRecently(caller: Caller): boolean {
 	const fva = caller.identity.fva;

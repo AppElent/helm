@@ -26,7 +26,8 @@ metadata:
      `recommended`.
    - `why`: one line on why this needs the user and not you.
    - `details`: Markdown with the evidence (what changed, proof, risks).
-   - `refs`: the issue, PR (with its `headSha` for a merge), thread or design.
+   - `refs`: the issue, PR, thread or design. A `merge` item needs a `pr` ref
+     with its `headSha`; without it, the user cannot approve it.
    - `tier`, `blocksWork`, `estimateMinutes` where you know them.
    - `callback.url`: an https URL that wakes you, when you have one.
 4. Stop and wait. Do not ask the same question in chat too.
@@ -36,6 +37,8 @@ metadata:
 - One decision per item. Two questions are two items.
 - Never invent ids; use the ones Helm returns.
 - After a push, `update_item` with the new `headSha`; a merge answer for an
-  old head is refused.
+  old head is refused. Any update makes an answer the user is about to give
+  fail, so they look again: change an item only when it matters.
+- You can change, close or acknowledge only the items you posted.
 - When the user answered you directly instead, call `resolve_item` with
   `answeredElsewhere`, so the item leaves their inbox.

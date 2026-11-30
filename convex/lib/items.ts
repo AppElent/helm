@@ -30,6 +30,20 @@ export async function ownItem(
 	return item;
 }
 
+/**
+ * A connected app may change only the items it posted itself (or items it
+ * did not post through MCP at all, such as pulled ones), so one agent cannot
+ * rewrite or close another agent's question. The app itself may change any.
+ */
+export function requirePostedByCaller(caller: Caller, item: Doc<"items">) {
+	if (
+		caller.clientId &&
+		item.origin.type === "mcp" &&
+		item.origin.clientId !== caller.clientId
+	)
+		throw appError("notFound");
+}
+
 /** The current (not superseded) answer of an item, if any. */
 export async function currentAnswer(
 	ctx: QueryCtx | MutationCtx,

@@ -81,6 +81,7 @@ export async function scheduleDeliveries(
 			updatedAt: now,
 		});
 		await ctx.scheduler.runAfter(0, internal.deliveries.run, {
+			attempt: 0,
 			deliveryId: id,
 		});
 	}

@@ -57,6 +57,10 @@ export default defineSchema({
 		/** The token, key or signing secret, encrypted (AES-GCM). */
 		secretCipher: v.optional(v.string()),
 		keyVersion: v.optional(v.number()),
+		/** An OAuth refresh token, encrypted (Linear's access tokens expire). */
+		refreshCipher: v.optional(v.string()),
+		/** When the OAuth access token expires, if it does. */
+		tokenExpiresAt: v.optional(v.number()),
 		/** The last four characters of the secret: all the UI ever shows. */
 		secretHint: v.optional(v.string()),
 		status: connectionStatusValidator,
@@ -167,6 +171,8 @@ export default defineSchema({
 		at: v.number(),
 		/** Set when the item is reopened: this answer no longer counts. */
 		supersededAt: v.optional(v.number()),
+		/** Not acknowledged and not superseded: what an agent still has to act on. */
+		waiting: v.boolean(),
 		/** An agent read it through MCP ("Opgehaald via MCP"). */
 		fetchedAt: v.optional(v.number()),
 		/** The agent's report after acting on it (`ack_answer`). */
@@ -180,7 +186,8 @@ export default defineSchema({
 		),
 	})
 		.index("by_item", ["itemId"])
-		.index("by_owner_at", ["owner", "at"]),
+		.index("by_owner_at", ["owner", "at"])
+		.index("by_owner_waiting_at", ["owner", "waiting", "at"]),
 
 	/** One route action or callback for one answer. */
 	deliveries: defineTable({
@@ -195,6 +202,8 @@ export default defineSchema({
 		state: deliveryStateValidator,
 		attempts: v.number(),
 		nextAttemptAt: v.optional(v.number()),
+		/** A run is sending this attempt until then; no other run may. */
+		claimedUntil: v.optional(v.number()),
 		lastError: v.optional(v.string()),
 		result: v.optional(v.string()),
 		createdAt: v.number(),

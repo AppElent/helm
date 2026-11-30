@@ -10,6 +10,7 @@ import {
 	publicAnswerValidator,
 	publicItem,
 	publicItemValidator,
+	requirePostedByCaller,
 	text,
 } from "./lib/items";
 import { ackOutcomeValidator } from "./lib/validators";
@@ -20,6 +21,9 @@ import { ackOutcomeValidator } from "./lib/validators";
  * agent can pull what it still has to act on. `mine` keeps the answers to
  * items this connected app posted itself.
  */
+/** At most this many answers are read per call; filters work within it. */
+const MAX_SCAN = 500;
+
 export const list = query({
 	args: {
 		state: v.optional(v.union(v.literal("unacknowledged"), v.literal("all"))),
@@ -37,17 +41,26 @@ export const list = query({
 			Math.max(1, Math.floor(args.limit ?? 50)),
 			LIMITS.listPage,
 		);
-		const rows = await ctx.db
-			.query("answers")
-			.withIndex("by_owner_at", (q) =>
-				q.eq("owner", caller.userId).gte("at", args.since ?? 0),
-			)
-			.collect();
+		const since = args.since ?? 0;
+		// Streamed, so only what the page needs is read: the waiting index
+		// skips every acknowledged answer, however long the history.
+		const rows =
+			(args.state ?? "unacknowledged") === "unacknowledged"
+				? ctx.db
+						.query("answers")
+						.withIndex("by_owner_waiting_at", (q) =>
+							q.eq("owner", caller.userId).eq("waiting", true).gte("at", since),
+						)
+				: ctx.db
+						.query("answers")
+						.withIndex("by_owner_at", (q) =>
+							q.eq("owner", caller.userId).gte("at", since),
+						);
 		const out = [];
-		for (const answer of rows) {
+		let scanned = 0;
+		for await (const answer of rows) {
+			if (++scanned > MAX_SCAN) break;
 			if (answer.supersededAt !== undefined) continue;
-			if ((args.state ?? "unacknowledged") === "unacknowledged" && answer.ack)
-				continue;
 			const item = await ctx.db.get(answer.itemId);
 			if (!item) continue;
 			if (
@@ -100,11 +113,15 @@ export const ack = mutation({
 		const caller = await requireCaller(ctx);
 		const answer = await ctx.db.get(args.answerId);
 		if (!answer || answer.owner !== caller.userId) throw appError("notFound");
+		const item = await ctx.db.get(answer.itemId);
+		if (!item) throw appError("notFound");
+		requirePostedByCaller(caller, item);
 		if (answer.ack || answer.supersededAt !== undefined)
 			throw appError("answerNotDone");
 		const now = Date.now();
 		await ctx.db.patch(answer._id, {
 			fetchedAt: answer.fetchedAt ?? now,
+			waiting: false,
 			ack: {
 				outcome: args.outcome,
 				result: text(args.result, LIMITS.result),

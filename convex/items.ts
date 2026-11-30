@@ -41,6 +41,7 @@ import {
 	publicItem,
 	publicItemValidator,
 	requiredText,
+	requirePostedByCaller,
 	text,
 } from "./lib/items";
 import {
@@ -143,6 +144,20 @@ function cleanContent(input: Content) {
 		blocksWork: input.blocksWork ?? false,
 		estimateMinutes: input.estimateMinutes,
 	};
+}
+
+/**
+ * At most this many open items are read per list or count. Far beyond a
+ * working inbox; it keeps one call inside Convex's read budget.
+ */
+const MAX_OPEN_SCAN = 500;
+
+/**
+ * An item's next `updatedAt`, strictly later than the last one even within
+ * one millisecond: it is the version an answer is bound to (`itemVersion`).
+ */
+function nextVersion(item: Doc<"items">): number {
+	return Math.max(Date.now(), item.updatedAt + 1);
 }
 
 function appErrorInvalid() {
@@ -295,6 +310,7 @@ export const update = mutation({
 	handler: async (ctx, { itemId, patch }) => {
 		const caller = await requireCaller(ctx);
 		const item = await ownItem(ctx, caller.userId, itemId);
+		requirePostedByCaller(caller, item);
 		if (item.status !== "open") throw appError("itemClosed");
 		const merged = cleanContent({
 			title: patch.title ?? item.title,
@@ -324,7 +340,7 @@ export const update = mutation({
 		await ctx.db.patch(item._id, {
 			...merged,
 			section: patch.section ?? item.section,
-			updatedAt: Date.now(),
+			updatedAt: nextVersion(item),
 		});
 		await audit(ctx, {
 			owner: caller.userId,
@@ -353,13 +369,14 @@ export const resolve = mutation({
 	handler: async (ctx, { itemId, outcome, note }) => {
 		const caller = await requireCaller(ctx);
 		const item = await ownItem(ctx, caller.userId, itemId);
+		requirePostedByCaller(caller, item);
 		if (item.status !== "open") throw appError("itemClosed");
 		const now = Date.now();
 		await ctx.db.patch(item._id, {
 			status: outcome === "withdrawn" ? "withdrawn" : "resolved",
 			outcome: { type: outcome, note: text(note, LIMITS.comment) },
 			closedAt: now,
-			updatedAt: now,
+			updatedAt: nextVersion(item),
 		});
 		await audit(ctx, {
 			owner: caller.userId,
@@ -395,6 +412,12 @@ export const answer = mutation({
 	args: {
 		itemId: v.id("items"),
 		choiceIndex: v.number(),
+		/**
+		 * The item's `updatedAt` as the user saw it. An item changed since
+		 * (options reordered, ref rewritten, reopened) fails with `itemChanged`,
+		 * so an answer always means the option the user tapped.
+		 */
+		itemVersion: v.number(),
 		comment: v.optional(v.string()),
 		headSha: v.optional(v.string()),
 		/** Where a connected app asked: an MCP view or elicitation. */
@@ -415,11 +438,13 @@ export const answer = mutation({
 		if (item.status !== "open") throw appError("itemClosed");
 		if (caller.clientId && isAppOnlyKind(item.kind))
 			throw appError("openInHelm");
+		if (args.itemVersion !== item.updatedAt) throw appError("itemChanged");
 		const option = item.options[args.choiceIndex];
 		if (!Number.isInteger(args.choiceIndex) || !option)
 			throw appError("invalidOption");
 		const head = itemHeadSha(item);
-		if (item.kind === "merge" && head && args.headSha !== head)
+		// A merge answer is always about one commit: no pinned head, no merge.
+		if (item.kind === "merge" && (!head || args.headSha !== head))
 			throw appError("headMoved");
 		let via: Doc<"answers">["via"] = caller.clientId
 			? (args.via ?? "view")
@@ -430,6 +455,7 @@ export const answer = mutation({
 					...args.device,
 					choiceIndex: args.choiceIndex,
 					headSha: args.headSha,
+					itemVersion: args.itemVersion,
 				});
 				via = "device";
 			} else if (!signedInRecently(caller)) {
@@ -446,11 +472,12 @@ export const answer = mutation({
 			headSha: item.kind === "merge" ? (args.headSha ?? head) : args.headSha,
 			via,
 			at: now,
+			waiting: true,
 		});
 		await ctx.db.patch(item._id, {
 			status: "answered",
 			answeredAt: now,
-			updatedAt: now,
+			updatedAt: nextVersion(item),
 		});
 		await audit(ctx, {
 			owner: caller.userId,
@@ -476,6 +503,7 @@ async function requireDeviceSignature(
 		signedAt: number;
 		choiceIndex: number;
 		headSha?: string;
+		itemVersion: number;
 	},
 ) {
 	const device = await ctx.db
@@ -494,6 +522,7 @@ async function requireDeviceSignature(
 			itemId: item._id,
 			choiceIndex: input.choiceIndex,
 			headSha: input.headSha,
+			itemVersion: input.itemVersion,
 			signedAt: input.signedAt,
 		}),
 	});
@@ -515,7 +544,7 @@ export const reopen = mutation({
 		const now = Date.now();
 		const previous = await currentAnswer(ctx, item._id);
 		if (previous) {
-			await ctx.db.patch(previous._id, { supersededAt: now });
+			await ctx.db.patch(previous._id, { supersededAt: now, waiting: false });
 			const deliveries = await ctx.db
 				.query("deliveries")
 				.withIndex("by_answer", (q) => q.eq("answerId", previous._id))
@@ -532,7 +561,7 @@ export const reopen = mutation({
 		await ctx.db.patch(item._id, {
 			status: "open",
 			answeredAt: undefined,
-			updatedAt: now,
+			updatedAt: nextVersion(item),
 		});
 		await audit(ctx, {
 			owner: caller.userId,
@@ -568,13 +597,13 @@ export const listOpen = query({
 							.eq("section", args.section as Section)
 							.eq("status", "open"),
 					)
-					.collect()
+					.take(MAX_OPEN_SCAN)
 			: await ctx.db
 					.query("items")
 					.withIndex("by_owner_status_created", (q) =>
 						q.eq("owner", caller.userId).eq("status", "open"),
 					)
-					.collect();
+					.take(MAX_OPEN_SCAN);
 		const app = args.app?.trim().toLowerCase();
 		const limit = Math.min(
 			Math.max(1, Math.floor(args.limit ?? LIMITS.listPage)),
@@ -697,7 +726,7 @@ export const counts = query({
 			.withIndex("by_owner_status_created", (q) =>
 				q.eq("owner", caller.userId).eq("status", "open"),
 			)
-			.collect();
+			.take(MAX_OPEN_SCAN);
 		const perSection = new Map<Section, number>();
 		let oldest: number | null = null;
 		for (const item of rows) {

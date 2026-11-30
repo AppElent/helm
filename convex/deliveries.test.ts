@@ -52,6 +52,7 @@ describe("deliveries", () => {
 		const { item } = await postAs(t, WRITE, { callback: { url } });
 		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
 			itemId: item.id,
+			itemVersion: item.updatedAt,
 			choiceIndex: 1,
 			comment: "secret note",
 		});
@@ -103,9 +104,11 @@ describe("deliveries", () => {
 		const { item } = await postAs(t, WRITE, {
 			callback: { connectionId: connection.id },
 		});
-		await t
-			.withIdentity(ERIC)
-			.mutation(api.items.answer, { itemId: item.id, choiceIndex: 0 });
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
 		await settle(t);
 		expect(calls).toHaveLength(1);
 		const headers = calls[0]?.init.headers as Record<string, string>;
@@ -146,9 +149,11 @@ describe("deliveries", () => {
 			actions: [{ type: "callback.notify", connectionId: connection.id }],
 		});
 		const { item } = await postAs(t, WRITE);
-		await t
-			.withIdentity(ERIC)
-			.mutation(api.items.answer, { itemId: item.id, choiceIndex: 0 });
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
 		await settle(t);
 		expect(calls).toHaveLength(3);
 		const [delivery] = await deliveries(t);
@@ -167,9 +172,11 @@ describe("deliveries", () => {
 		const { item } = await postAs(t, WRITE, {
 			callback: { url: "https://hooks.example.com/gone" },
 		});
-		await t
-			.withIdentity(ERIC)
-			.mutation(api.items.answer, { itemId: item.id, choiceIndex: 0 });
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
 		await settle(t);
 		const [failed] = await deliveries(t);
 		expect(failed).toMatchObject({
@@ -201,9 +208,11 @@ describe("deliveries", () => {
 		const { item } = await postAs(t, WRITE, {
 			callback: { url: "https://hooks.example.com/down" },
 		});
-		await t
-			.withIdentity(ERIC)
-			.mutation(api.items.answer, { itemId: item.id, choiceIndex: 0 });
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
 		await settle(t);
 		expect(calls).toHaveLength(6);
 		const [delivery] = await deliveries(t);
@@ -214,9 +223,11 @@ describe("deliveries", () => {
 		const calls = stubFetch();
 		const t = setup();
 		const { item } = await postAs(t, WRITE);
-		await t
-			.withIdentity(ERIC)
-			.mutation(api.items.answer, { itemId: item.id, choiceIndex: 0 });
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
 		await settle(t);
 		expect(calls).toEqual([]);
 		expect(await deliveries(t)).toEqual([]);
@@ -230,9 +241,11 @@ describe("deliveries.sweep", () => {
 		const { item } = await postAs(t, WRITE, {
 			callback: { url: "https://hooks.example.com/late" },
 		});
-		const answer = await t
-			.withIdentity(ERIC)
-			.mutation(api.items.answer, { itemId: item.id, choiceIndex: 0 });
+		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
 		// Simulate a lost run: the delivery is pending and two hours late.
 		await t.run(async (ctx) => {
 			const [delivery] = await ctx.db.query("deliveries").collect();
@@ -253,5 +266,80 @@ describe("deliveries.sweep", () => {
 		await settle(t);
 		expect(calls).toHaveLength(2);
 		expect(answer.id).toBeTruthy();
+	});
+});
+
+describe("delivery claims", () => {
+	it("sends one attempt once, however many runs it gets", async () => {
+		const calls = stubFetch(200, 200);
+		const t = setup();
+		const { item } = await postAs(t, WRITE, {
+			callback: { url: "https://hooks.example.com/once" },
+		});
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
+		const [delivery] = await deliveries(t);
+		// A late original run and the sweep's run of the same attempt.
+		await Promise.all([
+			t.action(internal.deliveries.run, {
+				deliveryId: delivery!._id,
+				attempt: 0,
+			}),
+			t.action(internal.deliveries.run, {
+				deliveryId: delivery!._id,
+				attempt: 0,
+			}),
+		]);
+		await settle(t);
+		expect(calls).toHaveLength(1);
+		expect((await deliveries(t))[0]).toMatchObject({
+			state: "done",
+			attempts: 1,
+		});
+	});
+
+	it("records a success even when the connection went while it was out", async () => {
+		const t = setup();
+		const { connection } = await t
+			.withIdentity(ERIC)
+			.action(api.connections.createCallback, {
+				name: "Gone",
+				url: "https://gone.example.com/hook",
+			});
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				await t.run((ctx) => ctx.db.delete(connection.id));
+				return new Response("ok", { status: 200 });
+			}),
+		);
+		const { item } = await postAs(t, WRITE, {
+			callback: { connectionId: connection.id },
+		});
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
+		await settle(t);
+		expect((await deliveries(t))[0]).toMatchObject({ state: "done" });
+	});
+
+	it("refuses callback hosts that map to private addresses", async () => {
+		const t = setup();
+		for (const url of [
+			"https://127.0.0.1.nip.io/hook",
+			"https://100.64.0.1/hook",
+			"https://printer.home.arpa/hook",
+			"https://2130706433/hook",
+		])
+			await expect(
+				postAs(t, WRITE, { dedupeKey: url, callback: { url } }),
+			).rejects.toMatchObject({
+				data: { code: "callbackInvalid" },
+			});
 	});
 });
