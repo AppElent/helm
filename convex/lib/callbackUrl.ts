@@ -27,7 +27,8 @@ export function callbackUrlOf(value: string): URL {
 		value.length > LIMITS.url ||
 		url.username ||
 		url.password ||
-		BLOCKED_HOSTS.test(url.hostname)
+		// "nip.io." is "nip.io": the DNS root dot must not slip past.
+		BLOCKED_HOSTS.test(url.hostname.replace(/\.+$/, ""))
 	)
 		throw appError("callbackInvalid");
 	return url;

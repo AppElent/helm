@@ -31,18 +31,20 @@ export async function ownItem(
 }
 
 /**
- * A connected app may change only the items it posted itself (or items it
- * did not post through MCP at all, such as pulled ones), so one agent cannot
- * rewrite or close another agent's question. The app itself may change any.
+ * A connected app may change, close or acknowledge only the items it posted
+ * itself through MCP, so one agent cannot rewrite or close another agent's
+ * question, nor one made in Helm or pulled in. The app itself may change any.
  */
 export function requirePostedByCaller(caller: Caller, item: Doc<"items">) {
 	if (
 		caller.clientId &&
-		item.origin.type === "mcp" &&
-		item.origin.clientId !== caller.clientId
+		!(item.origin.type === "mcp" && item.origin.clientId === caller.clientId)
 	)
 		throw appError("notFound");
 }
+
+/** A full git commit id (SHA-1 or SHA-256), never a branch name. */
+export const COMMIT_SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
 /** The current (not superseded) answer of an item, if any. */
 export async function currentAnswer(

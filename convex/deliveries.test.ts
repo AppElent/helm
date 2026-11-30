@@ -335,6 +335,7 @@ describe("delivery claims", () => {
 			"https://100.64.0.1/hook",
 			"https://printer.home.arpa/hook",
 			"https://2130706433/hook",
+			"https://127.0.0.1.nip.io./hook",
 		])
 			await expect(
 				postAs(t, WRITE, { dedupeKey: url, callback: { url } }),

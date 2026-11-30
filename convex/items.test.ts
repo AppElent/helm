@@ -163,7 +163,7 @@ describe("items.get, update and resolve", () => {
 					kind: "pr",
 					provider: "github",
 					externalId: "AppElent/helm#2",
-					headSha: "aaa",
+					headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 				},
 			],
 		});
@@ -175,14 +175,14 @@ describe("items.get, update and resolve", () => {
 						kind: "pr",
 						provider: "GitHub",
 						externalId: "AppElent/helm#2",
-						headSha: "bbb",
+						headSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 					},
 				],
 			},
 		});
 		expect(updated.refs[0]).toMatchObject({
 			provider: "github",
-			headSha: "bbb",
+			headSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		});
 		expect(updated.title).toBe(item.title);
 		await expect(
@@ -329,7 +329,7 @@ describe("items.answer", () => {
 					kind: "pr",
 					provider: "github",
 					externalId: "AppElent/helm#2",
-					headSha: "abc123",
+					headSha: "cccccccccccccccccccccccccccccccccccccccc",
 				},
 			],
 		});
@@ -338,7 +338,7 @@ describe("items.answer", () => {
 				itemId: item.id,
 				itemVersion: item.updatedAt,
 				choiceIndex: 0,
-				headSha: "abc123",
+				headSha: "cccccccccccccccccccccccccccccccccccccccc",
 			}),
 		).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
 		await expect(
@@ -346,7 +346,7 @@ describe("items.answer", () => {
 				itemId: item.id,
 				itemVersion: item.updatedAt,
 				choiceIndex: 0,
-				headSha: "abc123",
+				headSha: "cccccccccccccccccccccccccccccccccccccccc",
 			}),
 		).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
 		await expect(
@@ -354,7 +354,7 @@ describe("items.answer", () => {
 				itemId: item.id,
 				itemVersion: item.updatedAt,
 				choiceIndex: 0,
-				headSha: "old",
+				headSha: "0000000000000000000000000000000000000000",
 			}),
 		).rejects.toMatchObject({ data: { code: "headMoved" } });
 		const answer = await t
@@ -363,9 +363,12 @@ describe("items.answer", () => {
 				itemId: item.id,
 				itemVersion: item.updatedAt,
 				choiceIndex: 0,
-				headSha: "abc123",
+				headSha: "cccccccccccccccccccccccccccccccccccccccc",
 			});
-		expect(answer).toMatchObject({ choice: "Mergen", headSha: "abc123" });
+		expect(answer).toMatchObject({
+			choice: "Mergen",
+			headSha: "cccccccccccccccccccccccccccccccccccccccc",
+		});
 	});
 
 	it("accepts a Face ID signature from a registered iPhone instead", async () => {
@@ -591,5 +594,35 @@ describe("review fixes", () => {
 		});
 		const listed = await t.withIdentity(WRITE).query(api.answers.list, {});
 		expect(listed.map((row) => row.answer.choice)).toEqual(["Rudder"]);
+	});
+});
+
+describe("pinned heads and ownership", () => {
+	it("refuses a branch name as a pr head", async () => {
+		const t = setup();
+		await expect(
+			postAs(t, WRITE, {
+				kind: "merge",
+				refs: [
+					{
+						kind: "pr",
+						provider: "github",
+						externalId: "x#1",
+						headSha: "main",
+					},
+				],
+			}),
+		).rejects.toMatchObject({ data: { code: "invalidInput" } });
+	});
+
+	it("keeps a connected app off items made in Helm", async () => {
+		const t = setup();
+		const { item } = await postAs(t, ERIC);
+		await expect(
+			t.withIdentity(WRITE).mutation(api.items.resolve, {
+				itemId: item.id,
+				outcome: "obsolete",
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
 	});
 });

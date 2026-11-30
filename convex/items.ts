@@ -31,6 +31,7 @@ import { appError } from "./lib/errors";
 import {
 	actorOf,
 	audit,
+	COMMIT_SHA,
 	currentAnswer,
 	httpUrl,
 	ownItem,
@@ -113,7 +114,7 @@ function cleanContent(input: Content) {
 		provider: requiredText(ref.provider, LIMITS.refProvider).toLowerCase(),
 		externalId: requiredText(ref.externalId, LIMITS.refExternalId),
 		url: ref.url === undefined ? undefined : httpUrl(ref.url),
-		headSha: ref.kind === "pr" ? text(ref.headSha, 64) : undefined,
+		headSha: ref.kind === "pr" ? commitSha(ref.headSha) : undefined,
 	}));
 	const links = (input.links ?? []).map((link) => ({
 		label: requiredText(link.label, LIMITS.optionLabel),
@@ -158,6 +159,13 @@ const MAX_OPEN_SCAN = 500;
  */
 function nextVersion(item: Doc<"items">): number {
 	return Math.max(Date.now(), item.updatedAt + 1);
+}
+
+/** A pr ref's head: a full commit id, lowercased, or nothing. */
+function commitSha(value: string | undefined): string | undefined {
+	const sha = text(value, 64)?.toLowerCase();
+	if (sha !== undefined && !COMMIT_SHA.test(sha)) throw appErrorInvalid();
+	return sha;
 }
 
 function appErrorInvalid() {
@@ -473,6 +481,7 @@ export const answer = mutation({
 			via,
 			at: now,
 			waiting: true,
+			clientId: item.origin.type === "mcp" ? item.origin.clientId : undefined,
 		});
 		await ctx.db.patch(item._id, {
 			status: "answered",

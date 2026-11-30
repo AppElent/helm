@@ -339,7 +339,7 @@ describe("Helm MCP endpoint", () => {
 					kind: "pr",
 					provider: "github",
 					externalId: "AppElent/helm#2",
-					headSha: "abc",
+					headSha: "cccccccccccccccccccccccccccccccccccccccc",
 				},
 			],
 		});
@@ -363,7 +363,7 @@ describe("Helm MCP endpoint", () => {
 								kind: "pr",
 								provider: "github",
 								externalId: "AppElent/helm#2",
-								headSha: "abc",
+								headSha: "cccccccccccccccccccccccccccccccccccccccc",
 							},
 						],
 					},

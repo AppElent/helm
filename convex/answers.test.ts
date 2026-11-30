@@ -150,3 +150,30 @@ describe("audit.forItem", () => {
 		).rejects.toMatchObject({ data: { code: "notFound" } });
 	});
 });
+
+describe("answers.list mine", () => {
+	it("finds the agent's own waiting answer past many of another agent's", async () => {
+		const t = setup();
+		const eric = t.withIdentity(ERIC);
+		for (let n = 0; n < 3; n++) {
+			const { item } = await postAs(t, OTHER_AGENT, {
+				dedupeKey: `other-${n}`,
+			});
+			await eric.mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+			});
+		}
+		const { item } = await postAs(t, WRITE, { dedupeKey: "mine" });
+		await eric.mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 1,
+		});
+		const own = await t
+			.withIdentity(WRITE)
+			.query(api.answers.list, { mine: true, limit: 1 });
+		expect(own.map((row) => row.item.dedupeKey)).toEqual(["mine"]);
+	});
+});

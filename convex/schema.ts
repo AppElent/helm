@@ -173,6 +173,8 @@ export default defineSchema({
 		supersededAt: v.optional(v.number()),
 		/** Not acknowledged and not superseded: what an agent still has to act on. */
 		waiting: v.boolean(),
+		/** The connected app that posted the item, for `list_answers` `mine`. */
+		clientId: v.optional(v.string()),
 		/** An agent read it through MCP ("Opgehaald via MCP"). */
 		fetchedAt: v.optional(v.number()),
 		/** The agent's report after acting on it (`ack_answer`). */
@@ -187,7 +189,9 @@ export default defineSchema({
 	})
 		.index("by_item", ["itemId"])
 		.index("by_owner_at", ["owner", "at"])
-		.index("by_owner_waiting_at", ["owner", "waiting", "at"]),
+		.index("by_owner_waiting_at", ["owner", "waiting", "at"])
+		.index("by_owner_client_waiting_at", ["owner", "clientId", "waiting", "at"])
+		.index("by_owner_client_at", ["owner", "clientId", "at"]),
 
 	/** One route action or callback for one answer. */
 	deliveries: defineTable({
@@ -204,6 +208,8 @@ export default defineSchema({
 		nextAttemptAt: v.optional(v.number()),
 		/** A run is sending this attempt until then; no other run may. */
 		claimedUntil: v.optional(v.number()),
+		/** Which run holds the claim; only its result is recorded. */
+		claimId: v.optional(v.string()),
 		lastError: v.optional(v.string()),
 		result: v.optional(v.string()),
 		createdAt: v.number(),

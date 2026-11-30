@@ -44,18 +44,34 @@ export const list = query({
 		const since = args.since ?? 0;
 		// Streamed, so only what the page needs is read: the waiting index
 		// skips every acknowledged answer, however long the history.
-		const rows =
-			(args.state ?? "unacknowledged") === "unacknowledged"
-				? ctx.db
-						.query("answers")
-						.withIndex("by_owner_waiting_at", (q) =>
-							q.eq("owner", caller.userId).eq("waiting", true).gte("at", since),
-						)
-				: ctx.db
-						.query("answers")
-						.withIndex("by_owner_at", (q) =>
-							q.eq("owner", caller.userId).gte("at", since),
-						);
+		// `mine` reads its own index too, so other apps' answers never fill the
+		// scan. From the app (no clientId) `mine` means nothing and is ignored.
+		const unacknowledged =
+			(args.state ?? "unacknowledged") === "unacknowledged";
+		const clientId = args.mine ? caller.clientId : undefined;
+		const answers = ctx.db.query("answers");
+		const rows = clientId
+			? unacknowledged
+				? answers.withIndex("by_owner_client_waiting_at", (q) =>
+						q
+							.eq("owner", caller.userId)
+							.eq("clientId", clientId)
+							.eq("waiting", true)
+							.gte("at", since),
+					)
+				: answers.withIndex("by_owner_client_at", (q) =>
+						q
+							.eq("owner", caller.userId)
+							.eq("clientId", clientId)
+							.gte("at", since),
+					)
+			: unacknowledged
+				? answers.withIndex("by_owner_waiting_at", (q) =>
+						q.eq("owner", caller.userId).eq("waiting", true).gte("at", since),
+					)
+				: answers.withIndex("by_owner_at", (q) =>
+						q.eq("owner", caller.userId).gte("at", since),
+					);
 		const out = [];
 		let scanned = 0;
 		for await (const answer of rows) {
@@ -63,13 +79,6 @@ export const list = query({
 			if (answer.supersededAt !== undefined) continue;
 			const item = await ctx.db.get(answer.itemId);
 			if (!item) continue;
-			if (
-				args.mine &&
-				!(
-					item.origin.type === "mcp" && item.origin.clientId === caller.clientId
-				)
-			)
-				continue;
 			out.push({ answer: publicAnswer(answer), item: publicItem(item) });
 			if (out.length >= limit) break;
 		}

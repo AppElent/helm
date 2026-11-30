@@ -16,7 +16,7 @@ import { audit, publicDelivery, publicDeliveryValidator } from "./lib/items";
 const TIMEOUT_MS = 10_000;
 
 /** How long a claimed attempt is reserved for its run: over the timeout. */
-const CLAIM_MS = 60_000;
+const CLAIM_MS = 11 * 60_000; // Past Convex's 10-minute action limit.
 
 /**
  * Claims one attempt for one run and returns what it needs. Only the run
@@ -34,7 +34,8 @@ export const claim = internalMutation({
 			(delivery.claimedUntil ?? 0) > now
 		)
 			return null;
-		await ctx.db.patch(delivery._id, { claimedUntil: now + CLAIM_MS });
+		const claimId = `${now}-${Math.random().toString(36).slice(2)}`;
+		await ctx.db.patch(delivery._id, { claimedUntil: now + CLAIM_MS, claimId });
 		const answer = await ctx.db.get(delivery.answerId);
 		const item = await ctx.db.get(delivery.itemId);
 		if (!answer || !item || answer.supersededAt !== undefined) return null;
@@ -42,6 +43,7 @@ export const claim = internalMutation({
 			? await ctx.db.get(delivery.connectionId)
 			: null;
 		return {
+			claimId,
 			delivery,
 			answer: { id: answer._id, at: answer.at },
 			item: { id: item._id, callback: item.callback },
@@ -62,8 +64,9 @@ export const claim = internalMutation({
 export const record = internalMutation({
 	args: {
 		deliveryId: v.id("deliveries"),
-		/** The attempt this run claimed; a result for another one is dropped. */
+		/** The attempt and claim this run holds; any other result is dropped. */
 		attempt: v.number(),
+		claimId: v.string(),
 		ok: v.boolean(),
 		result: v.optional(v.string()),
 		error: v.optional(v.string()),
@@ -73,7 +76,11 @@ export const record = internalMutation({
 	returns: v.null(),
 	handler: async (ctx, args) => {
 		const delivery = await ctx.db.get(args.deliveryId);
-		if (delivery?.state !== "pending" || delivery.attempts !== args.attempt)
+		if (
+			delivery?.state !== "pending" ||
+			delivery.attempts !== args.attempt ||
+			delivery.claimId !== args.claimId
+		)
 			return null;
 		const now = Date.now();
 		const attempts = delivery.attempts + 1;
@@ -85,6 +92,7 @@ export const record = internalMutation({
 				lastError: undefined,
 				nextAttemptAt: undefined,
 				claimedUntil: undefined,
+				claimId: undefined,
 				updatedAt: now,
 			});
 			// The connection may have been removed while the request was out.
@@ -114,6 +122,7 @@ export const record = internalMutation({
 				lastError: error,
 				nextAttemptAt: undefined,
 				claimedUntil: undefined,
+				claimId: undefined,
 				updatedAt: now,
 			});
 			await audit(ctx, {
@@ -130,6 +139,7 @@ export const record = internalMutation({
 			lastError: error,
 			nextAttemptAt: now + delay,
 			claimedUntil: undefined,
+			claimId: undefined,
 			updatedAt: now,
 		});
 		await ctx.scheduler.runAfter(delay, internal.deliveries.run, {
@@ -155,11 +165,12 @@ export const run = internalAction({
 			attempt,
 		});
 		if (!loaded) return null;
-		const { delivery, connection, item, answer } = loaded;
+		const { claimId, delivery, connection, item, answer } = loaded;
 		const fail = (error: string, final = false) =>
 			ctx.runMutation(internal.deliveries.record, {
 				deliveryId,
 				attempt,
+				claimId,
 				ok: false,
 				error,
 				final,
@@ -240,6 +251,7 @@ export const run = internalAction({
 			await ctx.runMutation(internal.deliveries.record, {
 				deliveryId,
 				attempt,
+				claimId,
 				ok: true,
 				result: `HTTP ${response.status}`,
 			});
@@ -275,6 +287,7 @@ export const retry = mutation({
 			nextAttemptAt: now,
 			lastError: undefined,
 			claimedUntil: undefined,
+			claimId: undefined,
 			updatedAt: now,
 		});
 		await ctx.scheduler.runAfter(0, internal.deliveries.run, {
