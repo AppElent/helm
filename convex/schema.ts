@@ -114,6 +114,8 @@ export default defineSchema({
 		title: v.string(),
 		/** App or project tag ("Gather"), shown with its dot. */
 		app: v.optional(v.string()),
+		/** `app` trimmed and lowercased, for the app filter's index. */
+		appKey: v.optional(v.string()),
 		/** "Waarom jij": required from agents, shown as missing otherwise. */
 		why: v.optional(v.string()),
 		summary: v.optional(v.string()),
@@ -155,6 +157,7 @@ export default defineSchema({
 		.index("by_owner_dedupeKey", ["owner", "dedupeKey"])
 		.index("by_owner_status_created", ["owner", "status", "createdAt"])
 		.index("by_owner_section_status", ["owner", "section", "status"])
+		.index("by_owner_appKey_status", ["owner", "appKey", "status"])
 		.index("by_owner_updated", ["owner", "updatedAt"]),
 
 	/** The user's answer to an item. An item has at most one current answer. */

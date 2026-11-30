@@ -96,6 +96,11 @@ const postArgs = {
 type Content = Infer<ReturnType<typeof v.object<typeof contentFields>>>;
 
 /** Trims and bounds every field; refuses what does not fit. */
+/** The app filter's key: case and outer spaces do not count. */
+function appKeyOf(app: string | undefined): string | undefined {
+	return app?.trim().toLowerCase() || undefined;
+}
+
 function cleanContent(input: Content) {
 	const options = (input.options ?? []).map((option) => ({
 		label: requiredText(option.label, LIMITS.optionLabel),
@@ -280,6 +285,7 @@ export const insertPosted = internalMutation({
 			kind: args.kind,
 			section: args.section,
 			...args.content,
+			appKey: appKeyOf(args.content.app),
 			callback: args.callback,
 			dedupeKey: args.dedupeKey,
 			postHash: args.postHash,
@@ -347,6 +353,7 @@ export const update = mutation({
 		});
 		await ctx.db.patch(item._id, {
 			...merged,
+			appKey: appKeyOf(merged.app),
 			section: patch.section ?? item.section,
 			updatedAt: nextVersion(item),
 		});
@@ -597,29 +604,42 @@ export const listOpen = query({
 	returns: v.array(publicItemValidator),
 	handler: async (ctx, args) => {
 		const caller = await requireCaller(ctx);
-		const rows = args.section
-			? await ctx.db
-					.query("items")
-					.withIndex("by_owner_section_status", (q) =>
-						q
-							.eq("owner", caller.userId)
-							.eq("section", args.section as Section)
-							.eq("status", "open"),
-					)
-					.take(MAX_OPEN_SCAN)
-			: await ctx.db
-					.query("items")
-					.withIndex("by_owner_status_created", (q) =>
-						q.eq("owner", caller.userId).eq("status", "open"),
-					)
-					.take(MAX_OPEN_SCAN);
-		const app = args.app?.trim().toLowerCase();
+		const app = appKeyOf(args.app);
+		// The app filter reads its own index, so other apps' backlog never
+		// fills the scan; the section filter then works within that app.
+		const rows = app
+			? (
+					await ctx.db
+						.query("items")
+						.withIndex("by_owner_appKey_status", (q) =>
+							q
+								.eq("owner", caller.userId)
+								.eq("appKey", app)
+								.eq("status", "open"),
+						)
+						.take(MAX_OPEN_SCAN)
+				).filter((item) => !args.section || item.section === args.section)
+			: args.section
+				? await ctx.db
+						.query("items")
+						.withIndex("by_owner_section_status", (q) =>
+							q
+								.eq("owner", caller.userId)
+								.eq("section", args.section as Section)
+								.eq("status", "open"),
+						)
+						.take(MAX_OPEN_SCAN)
+				: await ctx.db
+						.query("items")
+						.withIndex("by_owner_status_created", (q) =>
+							q.eq("owner", caller.userId).eq("status", "open"),
+						)
+						.take(MAX_OPEN_SCAN);
 		const limit = Math.min(
 			Math.max(1, Math.floor(args.limit ?? LIMITS.listPage)),
 			LIMITS.listPage * 5,
 		);
 		return rows
-			.filter((item) => !app || item.app?.toLowerCase() === app)
 			.map(publicItem)
 			.sort((a, b) => a.waitingSince - b.waitingSince)
 			.slice(0, limit);

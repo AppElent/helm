@@ -626,3 +626,42 @@ describe("pinned heads and ownership", () => {
 		).rejects.toMatchObject({ data: { code: "notFound" } });
 	});
 });
+
+describe("items.listOpen app filter", () => {
+	it("finds an app's items behind a backlog of other apps", async () => {
+		const t = setup();
+		const { item: other } = await postAs(t, WRITE, {
+			app: "Gather",
+			dedupeKey: "other",
+		});
+		await t.run(async (ctx) => {
+			const doc = await ctx.db.get(other.id);
+			if (!doc) throw new Error("missing");
+			const { _id, _creationTime, ...row } = doc;
+			for (let i = 0; i < 500; i++)
+				await ctx.db.insert("items", { ...row, dedupeKey: `other-${i}` });
+		});
+		const { item } = await postAs(t, WRITE, {
+			app: " Helm ",
+			dedupeKey: "mine",
+		});
+		const helm = await t
+			.withIdentity(ERIC)
+			.query(api.items.listOpen, { app: "helm" });
+		expect(helm.map((i) => i.id)).toEqual([item.id]);
+		await t.withIdentity(WRITE).mutation(api.items.update, {
+			itemId: item.id,
+			patch: { app: "Foundry" },
+		});
+		expect(
+			await t.withIdentity(ERIC).query(api.items.listOpen, { app: "helm" }),
+		).toEqual([]);
+		expect(
+			(
+				await t
+					.withIdentity(ERIC)
+					.query(api.items.listOpen, { app: "FOUNDRY", section: "choice" })
+			).map((i) => i.id),
+		).toEqual([item.id]);
+	});
+});
