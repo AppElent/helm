@@ -112,6 +112,70 @@ export const ENTRIES = [
 		},
 	},
 	{
+		key: "mcpResourceUrls",
+		infisicalKey: "mcp-resource-urls",
+		description:
+			"Comma-separated MCP endpoint URLs (<origin>/mcp) whose Clerk OAuth tokens Convex accepts; `none` where no MCP endpoint is served",
+		secret: false,
+		lands: {
+			"convex-functions": { name: "MCP_RESOURCE_URLS", environments: WEB },
+		},
+	},
+	{
+		key: "linearOauthClientId",
+		infisicalKey: "LINEAR_OAUTH_CLIENT_ID",
+		description:
+			"Helm's Linear OAuth app: client id, for the issues connection flow (/connections/linear/callback)",
+		secret: false,
+		lands: {
+			"convex-functions": { name: "LINEAR_OAUTH_CLIENT_ID", environments: WEB },
+		},
+	},
+	{
+		key: "linearOauthClientSecret",
+		infisicalKey: "LINEAR_OAUTH_CLIENT_SECRET",
+		description: "Helm's Linear OAuth app: client secret",
+		secret: true,
+		lands: {
+			"convex-functions": {
+				name: "LINEAR_OAUTH_CLIENT_SECRET",
+				environments: WEB,
+			},
+		},
+	},
+	{
+		key: "githubOauthClientId",
+		infisicalKey: "GITHUB_OAUTH_CLIENT_ID",
+		description:
+			"Helm's GitHub OAuth app: client id, for the issues and code connections (/connections/github/callback)",
+		secret: false,
+		lands: {
+			"convex-functions": { name: "GITHUB_OAUTH_CLIENT_ID", environments: WEB },
+		},
+	},
+	{
+		key: "githubOauthClientSecret",
+		infisicalKey: "GITHUB_OAUTH_CLIENT_SECRET",
+		description: "Helm's GitHub OAuth app: client secret",
+		secret: true,
+		lands: {
+			"convex-functions": {
+				name: "GITHUB_OAUTH_CLIENT_SECRET",
+				environments: WEB,
+			},
+		},
+	},
+	{
+		key: "helmEncryptionKey",
+		infisicalKey: "HELM_ENCRYPTION_KEY",
+		description:
+			"32 random bytes, base64: encrypts connection secrets and callback URLs at rest (AES-GCM, key version 1)",
+		secret: true,
+		lands: {
+			"convex-functions": { name: "HELM_ENCRYPTION_KEY", environments: WEB },
+		},
+	},
+	{
 		key: "testUserEmail",
 		infisicalKey: "test-user-email",
 		description: "+clerk_test address on the development instance",

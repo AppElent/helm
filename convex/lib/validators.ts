@@ -1,0 +1,119 @@
+import {
+	ACK_OUTCOMES,
+	CONNECTION_AUTHS,
+	CONNECTION_KINDS,
+	CONNECTION_STATUSES,
+	DELIVERY_STATES,
+	ITEM_KINDS,
+	ITEM_STATUSES,
+	REF_KINDS,
+	RESOLVE_OUTCOMES,
+	ROUTE_ACTION_TYPES,
+	SECTIONS,
+	SOURCE_KINDS,
+	TIERS,
+} from "@helm/core/model";
+import { type Validator, v } from "convex/values";
+
+/** A union of string literals, from one of the shared lists in `@helm/core/model`. */
+function literals<const T extends readonly [string, string, ...string[]]>(
+	values: T,
+) {
+	const [first, second, ...rest] = values;
+	return v.union(
+		v.literal(first),
+		v.literal(second),
+		...rest.map((value) => v.literal(value)),
+	) as unknown as Validator<T[number]>;
+}
+
+export const localeValidator = v.union(v.literal("nl"), v.literal("en"));
+export const sectionValidator = literals(SECTIONS);
+export const itemKindValidator = literals(ITEM_KINDS);
+export const itemStatusValidator = literals(ITEM_STATUSES);
+export const resolveOutcomeValidator = literals(RESOLVE_OUTCOMES);
+export const tierValidator = literals(TIERS);
+export const refKindValidator = literals(REF_KINDS);
+export const deliveryStateValidator = literals(DELIVERY_STATES);
+export const ackOutcomeValidator = literals(ACK_OUTCOMES);
+export const connectionKindValidator = literals(CONNECTION_KINDS);
+export const connectionAuthValidator = literals(CONNECTION_AUTHS);
+export const connectionStatusValidator = literals(CONNECTION_STATUSES);
+export const sourceKindValidator = literals(SOURCE_KINDS);
+export const routeActionTypeValidator = literals(ROUTE_ACTION_TYPES);
+
+export const refValidator = v.object({
+	kind: refKindValidator,
+	provider: v.string(),
+	externalId: v.string(),
+	url: v.optional(v.string()),
+	headSha: v.optional(v.string()),
+});
+
+export const optionValidator = v.object({
+	label: v.string(),
+	consequence: v.optional(v.string()),
+});
+
+export const linkValidator = v.object({ label: v.string(), url: v.string() });
+
+/** Who put an item in: an agent through MCP, or a source Helm pulls from. */
+export const originValidator = v.union(
+	v.object({
+		type: v.literal("mcp"),
+		/** The OAuth client id of the agent's connection. */
+		clientId: v.string(),
+		/** The name the agent gave itself, shown as "Gepost door {agent}". */
+		agent: v.optional(v.string()),
+	}),
+	v.object({
+		type: v.literal("app"),
+	}),
+	v.object({
+		type: v.literal("pull"),
+		sourceId: v.id("sources"),
+		externalId: v.string(),
+	}),
+);
+
+/**
+ * Where to wake the asker when the user answers ("Direct answers"). Either a
+ * saved callback connection (signed with its secret) or a one-off URL, such
+ * as a T3 webhook task, stored encrypted. The webhook only says that the
+ * item has an answer; the asker reads it through MCP.
+ */
+export const storedCallbackValidator = v.object({
+	connectionId: v.optional(v.id("connections")),
+	urlCipher: v.optional(v.string()),
+	keyVersion: v.optional(v.number()),
+	/** The URL's host, for display; the rest stays encrypted. */
+	host: v.optional(v.string()),
+});
+
+export const routeMatchValidator = v.object({
+	section: v.optional(sectionValidator),
+	kind: v.optional(itemKindValidator),
+	/** `mcp`, `pull` or `app`. */
+	origin: v.optional(
+		v.union(v.literal("mcp"), v.literal("pull"), v.literal("app")),
+	),
+	app: v.optional(v.string()),
+});
+
+export const routeActionValidator = v.object({
+	type: routeActionTypeValidator,
+	connectionId: v.id("connections"),
+	/** Per language, for actions that write text (an issue comment). */
+	template: v.optional(
+		v.object({ nl: v.optional(v.string()), en: v.optional(v.string()) }),
+	),
+	/** A label, state or status name, for the actions that set one. */
+	value: v.optional(v.string()),
+});
+
+export const answerViaValidator = v.union(
+	v.literal("app"),
+	v.literal("device"),
+	v.literal("view"),
+	v.literal("elicitation"),
+);

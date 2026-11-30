@@ -1,0 +1,437 @@
+import {
+	CONNECTION_PROVIDERS,
+	type ConnectionKind,
+	LIMITS,
+} from "@helm/core/model";
+import { type Infer, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { action, internalMutation, mutation, query } from "./_generated/server";
+import { requireAppCaller } from "./lib/auth";
+import { callbackUrlOf } from "./lib/callbackUrl";
+import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
+import { appError } from "./lib/errors";
+import { text } from "./lib/items";
+import {
+	authorizeUrl,
+	exchangeCode,
+	OAUTH_PROVIDERS,
+	type OAuthProvider,
+	redirectUriAllowed,
+	signState,
+	verifyState,
+} from "./lib/oauth";
+import {
+	connectionAuthValidator,
+	connectionKindValidator,
+	connectionStatusValidator,
+} from "./lib/validators";
+
+const publicConnectionValidator = v.object({
+	id: v.id("connections"),
+	kind: connectionKindValidator,
+	provider: v.string(),
+	auth: connectionAuthValidator,
+	name: v.string(),
+	account: v.optional(v.string()),
+	status: connectionStatusValidator,
+	lastError: v.optional(v.string()),
+	/** The last four characters of the secret; the secret itself never leaves. */
+	secretHint: v.optional(v.string()),
+	lastUsedAt: v.optional(v.number()),
+	createdAt: v.number(),
+	updatedAt: v.number(),
+});
+
+function publicConnection(row: Doc<"connections">) {
+	return {
+		id: row._id,
+		kind: row.kind,
+		provider: row.provider,
+		auth: row.auth,
+		name: row.name,
+		account: row.account,
+		status: row.status,
+		lastError: row.lastError,
+		secretHint: row.secretHint,
+		lastUsedAt: row.lastUsedAt,
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt,
+	};
+}
+
+/** The caller's connections, grouped by the client per kind (Verbindingen). */
+export const list = query({
+	args: {},
+	returns: v.object({
+		connections: v.array(publicConnectionValidator),
+		/** Open items with their own callback ("{n} open items hebben een eigen callback"). */
+		openItemCallbacks: v.number(),
+	}),
+	handler: async (ctx) => {
+		const caller = await requireAppCaller(ctx);
+		const rows = await ctx.db
+			.query("connections")
+			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
+			.collect();
+		const open = await ctx.db
+			.query("items")
+			.withIndex("by_owner_status_created", (q) =>
+				q.eq("owner", caller.userId).eq("status", "open"),
+			)
+			.collect();
+		return {
+			connections: rows.map(publicConnection),
+			openItemCallbacks: open.filter((item) => item.callback?.urlCipher).length,
+		};
+	},
+});
+
+const createdCallbackValidator = v.object({
+	connection: publicConnectionValidator,
+	/** Shown once ("Bewaar dit geheim nu"); Helm keeps only the cipher. */
+	secret: v.string(),
+});
+
+/**
+ * Adds a callback connection: an https webhook of an agent (an OpenBot
+ * routine, any Standard Webhooks receiver). Helm generates the signing
+ * secret and returns it this once.
+ */
+export const createCallback = action({
+	args: { name: v.string(), url: v.string() },
+	returns: createdCallbackValidator,
+	handler: async (
+		ctx,
+		args,
+	): Promise<Infer<typeof createdCallbackValidator>> => {
+		const caller = await requireAppCaller(ctx);
+		const name = text(args.name, LIMITS.name);
+		if (!name) throw appError("invalidInput");
+		const url = callbackUrlOf(args.url);
+		const secret = newSigningSecret();
+		const connection: Infer<typeof publicConnectionValidator> =
+			await ctx.runMutation(internal.connections.insert, {
+				owner: caller.userId,
+				kind: "callback",
+				provider: "webhook",
+				auth: "signingSecret",
+				name,
+				account: url.host,
+				urlCipher: await encryptSecret(url.href),
+				secretCipher: await encryptSecret(secret),
+				secretHint: secret.slice(-4),
+			});
+		return { connection, secret };
+	},
+});
+
+/** "Maak een nieuw geheim": replaces a callback's signing secret, shown once. */
+export const rotateSecret = action({
+	args: { connectionId: v.id("connections") },
+	returns: createdCallbackValidator,
+	handler: async (
+		ctx,
+		{ connectionId },
+	): Promise<Infer<typeof createdCallbackValidator>> => {
+		const caller = await requireAppCaller(ctx);
+		const secret = newSigningSecret();
+		const connection: Infer<typeof publicConnectionValidator> =
+			await ctx.runMutation(internal.connections.replaceSecret, {
+				owner: caller.userId,
+				connectionId,
+				kind: "callback",
+				secretCipher: await encryptSecret(secret),
+				secretHint: secret.slice(-4),
+			});
+		return { connection, secret };
+	},
+});
+
+export const insert = internalMutation({
+	args: {
+		owner: v.string(),
+		kind: connectionKindValidator,
+		provider: v.string(),
+		auth: connectionAuthValidator,
+		name: v.string(),
+		account: v.optional(v.string()),
+		scopes: v.optional(v.array(v.string())),
+		urlCipher: v.optional(v.string()),
+		secretCipher: v.optional(v.string()),
+		secretHint: v.optional(v.string()),
+	},
+	returns: publicConnectionValidator,
+	handler: async (ctx, args) => {
+		const sameKind = await ctx.db
+			.query("connections")
+			.withIndex("by_owner_kind", (q) =>
+				q.eq("owner", args.owner).eq("kind", args.kind),
+			)
+			.collect();
+		if (
+			sameKind.some((row) => row.name.toLowerCase() === args.name.toLowerCase())
+		)
+			throw appError("nameTaken");
+		const now = Date.now();
+		const id = await ctx.db.insert("connections", {
+			...args,
+			keyVersion: KEY_VERSION,
+			status: "active",
+			createdAt: now,
+			updatedAt: now,
+		});
+		const row = await ctx.db.get(id);
+		if (!row) throw appError("notFound");
+		return publicConnection(row);
+	},
+});
+
+export const replaceSecret = internalMutation({
+	args: {
+		owner: v.string(),
+		connectionId: v.id("connections"),
+		kind: connectionKindValidator,
+		secretCipher: v.string(),
+		secretHint: v.optional(v.string()),
+		account: v.optional(v.string()),
+		scopes: v.optional(v.array(v.string())),
+	},
+	returns: publicConnectionValidator,
+	handler: async (ctx, args) => {
+		const row = await ctx.db.get(args.connectionId);
+		if (!row || row.owner !== args.owner || row.kind !== args.kind)
+			throw appError("notFound");
+		await ctx.db.patch(row._id, {
+			secretCipher: args.secretCipher,
+			secretHint: args.secretHint,
+			keyVersion: KEY_VERSION,
+			account: args.account ?? row.account,
+			scopes: args.scopes ?? row.scopes,
+			status: "active",
+			lastError: undefined,
+			updatedAt: Date.now(),
+		});
+		const updated = await ctx.db.get(row._id);
+		if (!updated) throw appError("notFound");
+		return publicConnection(updated);
+	},
+});
+
+/** Renames a connection. */
+export const rename = mutation({
+	args: { connectionId: v.id("connections"), name: v.string() },
+	returns: publicConnectionValidator,
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		const row = await ctx.db.get(args.connectionId);
+		if (!row || row.owner !== caller.userId) throw appError("notFound");
+		const name = text(args.name, LIMITS.name);
+		if (!name) throw appError("invalidInput");
+		const sameKind = await ctx.db
+			.query("connections")
+			.withIndex("by_owner_kind", (q) =>
+				q.eq("owner", caller.userId).eq("kind", row.kind),
+			)
+			.collect();
+		if (
+			sameKind.some(
+				(other) =>
+					other._id !== row._id &&
+					other.name.toLowerCase() === name.toLowerCase(),
+			)
+		)
+			throw appError("nameTaken");
+		await ctx.db.patch(row._id, { name, updatedAt: Date.now() });
+		const updated = await ctx.db.get(row._id);
+		if (!updated) throw appError("notFound");
+		return publicConnection(updated);
+	},
+});
+
+/**
+ * Removes a connection and its secret. Refused while a route still uses it
+ * (`connectionInUse`); its sources go with it.
+ */
+export const remove = mutation({
+	args: { connectionId: v.id("connections") },
+	returns: v.null(),
+	handler: async (ctx, { connectionId }) => {
+		const caller = await requireAppCaller(ctx);
+		const row = await ctx.db.get(connectionId);
+		if (!row || row.owner !== caller.userId) throw appError("notFound");
+		const routes = await ctx.db
+			.query("routes")
+			.withIndex("by_owner_order", (q) => q.eq("owner", caller.userId))
+			.collect();
+		if (
+			routes.some((route) =>
+				route.actions.some((a) => a.connectionId === connectionId),
+			)
+		)
+			throw appError("connectionInUse");
+		const sources = await ctx.db
+			.query("sources")
+			.withIndex("by_connection", (q) => q.eq("connectionId", connectionId))
+			.collect();
+		for (const source of sources) await ctx.db.delete(source._id);
+		await ctx.db.delete(connectionId);
+		return null;
+	},
+});
+
+const providerValidator = v.union(v.literal("linear"), v.literal("github"));
+
+/**
+ * Starts connecting Linear or GitHub: the authorize URL to open (a redirect
+ * on web, a system sheet on iOS). `redirectUri` is the web origin plus
+ * `/connections/{provider}/callback`; the state binds the flow to the caller
+ * and expires after ten minutes.
+ */
+export const oauthStart = action({
+	args: { provider: providerValidator, redirectUri: v.string() },
+	returns: v.object({ url: v.string() }),
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		if (!redirectUriAllowed(args.provider, args.redirectUri))
+			throw appError("invalidInput");
+		const state = await signState({
+			owner: caller.userId,
+			provider: args.provider,
+			expiresAt: Date.now() + 10 * 60_000,
+		});
+		return { url: authorizeUrl(args.provider, args.redirectUri, state) };
+	},
+});
+
+/**
+ * Finishes the flow on the callback page: exchanges the code, stores the
+ * token encrypted, and creates the connection. One GitHub grant serves both
+ * Issues and Code, so it creates both. Connecting again refreshes the token.
+ */
+export const oauthComplete = action({
+	args: {
+		provider: providerValidator,
+		code: v.string(),
+		state: v.string(),
+		redirectUri: v.string(),
+	},
+	returns: v.array(publicConnectionValidator),
+	handler: async (
+		ctx,
+		args,
+	): Promise<Infer<typeof publicConnectionValidator>[]> => {
+		const caller = await requireAppCaller(ctx);
+		if (!redirectUriAllowed(args.provider, args.redirectUri))
+			throw appError("invalidInput");
+		const state = await verifyState(args.state);
+		if (
+			!state ||
+			state.owner !== caller.userId ||
+			state.provider !== args.provider
+		)
+			throw appError("invalidInput");
+		const grant = await exchangeCode(
+			args.provider,
+			args.code.slice(0, 500),
+			args.redirectUri,
+		);
+		const secretCipher = await encryptSecret(grant.accessToken);
+		const kinds: ConnectionKind[] =
+			args.provider === "github" ? ["issues", "code"] : ["issues"];
+		return await ctx.runMutation(internal.connections.upsertOAuth, {
+			owner: caller.userId,
+			provider: args.provider,
+			kinds,
+			account: grant.account,
+			scopes: grant.scopes,
+			secretCipher,
+		});
+	},
+});
+
+export const upsertOAuth = internalMutation({
+	args: {
+		owner: v.string(),
+		provider: v.string(),
+		kinds: v.array(connectionKindValidator),
+		account: v.optional(v.string()),
+		scopes: v.array(v.string()),
+		secretCipher: v.string(),
+	},
+	returns: v.array(publicConnectionValidator),
+	handler: async (ctx, args) => {
+		const now = Date.now();
+		const ids: Id<"connections">[] = [];
+		for (const kind of args.kinds) {
+			const rows = await ctx.db
+				.query("connections")
+				.withIndex("by_owner_kind", (q) =>
+					q.eq("owner", args.owner).eq("kind", kind),
+				)
+				.collect();
+			const existing = rows.find(
+				(row) => row.provider === args.provider && row.account === args.account,
+			);
+			const fields = {
+				secretCipher: args.secretCipher,
+				keyVersion: KEY_VERSION,
+				scopes: args.scopes,
+				status: "active" as const,
+				lastError: undefined,
+				updatedAt: now,
+			};
+			if (existing) {
+				await ctx.db.patch(existing._id, fields);
+				ids.push(existing._id);
+				continue;
+			}
+			const base = `${args.provider === "github" ? "GitHub" : "Linear"}${args.account ? ` · ${args.account}` : ""}`;
+			let name = base;
+			for (let n = 2; rows.some((row) => row.name === name); n++)
+				name = `${base} (${n})`;
+			ids.push(
+				await ctx.db.insert("connections", {
+					owner: args.owner,
+					kind,
+					provider: args.provider,
+					auth: "oauth",
+					name,
+					account: args.account,
+					createdAt: now,
+					...fields,
+				}),
+			);
+		}
+		const out = [];
+		for (const id of ids) {
+			const row = await ctx.db.get(id);
+			if (row) out.push(publicConnection(row));
+		}
+		return out;
+	},
+});
+
+/** Which providers each kind offers in this version (for "+ Verbinding"). */
+export const providers = query({
+	args: {},
+	returns: v.array(
+		v.object({
+			kind: connectionKindValidator,
+			providers: v.array(v.string()),
+			oauth: v.array(v.string()),
+		}),
+	),
+	handler: async (ctx) => {
+		await requireAppCaller(ctx);
+		return (Object.keys(CONNECTION_PROVIDERS) as ConnectionKind[]).map(
+			(kind) => ({
+				kind,
+				providers: [...CONNECTION_PROVIDERS[kind]],
+				oauth: [...CONNECTION_PROVIDERS[kind]].filter((p) =>
+					(OAUTH_PROVIDERS as readonly string[]).includes(p),
+				) as OAuthProvider[],
+			}),
+		);
+	},
+});

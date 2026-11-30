@@ -3,11 +3,34 @@ import type { Messages } from "./messages.ts";
 /** A failure the user should see: the key of its text in the catalog. */
 export type ServerErrorCode = keyof Messages["serverErrors"];
 
-const CODES = new Set<string>([
-	"signInRequired",
-	"notAllowed",
-	"profileMissing",
-] satisfies ServerErrorCode[]);
+/** Every code, so a missing one fails typecheck (`satisfies` both ways). */
+const CODE_LIST = {
+	signInRequired: true,
+	notAllowed: true,
+	profileMissing: true,
+	connectedAppNoAccess: true,
+	connectedAppReadOnly: true,
+	connectedAppRefused: true,
+	notFound: true,
+	invalidInput: true,
+	dedupeKeyConflict: true,
+	itemClosed: true,
+	itemNotAnswered: true,
+	invalidOption: true,
+	headMoved: true,
+	openInHelm: true,
+	recentSignInRequired: true,
+	deviceSignatureInvalid: true,
+	deviceUnknown: true,
+	callbackInvalid: true,
+	connectionInUse: true,
+	actionUnavailable: true,
+	nameTaken: true,
+	answerNotDone: true,
+	encryptionUnavailable: true,
+} satisfies Record<ServerErrorCode, true>;
+
+const CODES = new Set<string>(Object.keys(CODE_LIST));
 
 export function isServerErrorCode(value: unknown): value is ServerErrorCode {
 	return typeof value === "string" && CODES.has(value);

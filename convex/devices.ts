@@ -1,0 +1,150 @@
+import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
+import { mutation, type QueryCtx, query } from "./_generated/server";
+import { requireAppCaller, signedInRecently } from "./lib/auth";
+import { fromBase64 } from "./lib/crypto";
+import { appError } from "./lib/errors";
+import { text } from "./lib/items";
+
+const deviceValidator = v.object({
+	id: v.id("devices"),
+	installationId: v.string(),
+	name: v.optional(v.string()),
+	hasPush: v.boolean(),
+	hasLiveActivity: v.boolean(),
+	/** Face ID can sign merge and release answers on this device. */
+	hasDeviceKey: v.boolean(),
+	registeredAt: v.number(),
+	lastSeenAt: v.number(),
+});
+
+function publicDevice(device: Doc<"devices">) {
+	return {
+		id: device._id,
+		installationId: device.installationId,
+		name: device.name,
+		hasPush: device.pushToken !== undefined,
+		hasLiveActivity: device.liveActivityToken !== undefined,
+		hasDeviceKey: device.publicKey !== undefined,
+		registeredAt: device.registeredAt,
+		lastSeenAt: device.lastSeenAt,
+	};
+}
+
+function ownDevice(ctx: QueryCtx, owner: string, installationId: string) {
+	return ctx.db
+		.query("devices")
+		.withIndex("by_owner_installation", (q) =>
+			q.eq("owner", owner).eq("installationId", installationId),
+		)
+		.unique();
+}
+
+function installation(value: string) {
+	const id = text(value, 100);
+	if (!id) throw appError("invalidInput");
+	return id;
+}
+
+function token(value: string | undefined) {
+	return text(value, 400);
+}
+
+/** The caller's iPhones (Instellingen › Meldingen › Toestellen). */
+export const list = query({
+	args: {},
+	returns: v.array(deviceValidator),
+	handler: async (ctx) => {
+		const caller = await requireAppCaller(ctx);
+		const rows = await ctx.db
+			.query("devices")
+			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
+			.collect();
+		return rows.map(publicDevice);
+	},
+});
+
+/**
+ * Registers this iPhone, or refreshes its push and Live Activity tokens.
+ * Call on every launch; it also marks the device as seen.
+ */
+export const register = mutation({
+	args: {
+		installationId: v.string(),
+		name: v.optional(v.string()),
+		pushToken: v.optional(v.string()),
+		liveActivityToken: v.optional(v.string()),
+	},
+	returns: deviceValidator,
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		const installationId = installation(args.installationId);
+		const existing = await ownDevice(ctx, caller.userId, installationId);
+		const now = Date.now();
+		const fields = {
+			name: text(args.name, 120) ?? existing?.name,
+			pushToken: token(args.pushToken) ?? existing?.pushToken,
+			liveActivityToken:
+				token(args.liveActivityToken) ?? existing?.liveActivityToken,
+			updatedAt: now,
+			lastSeenAt: now,
+		};
+		if (existing) await ctx.db.patch(existing._id, fields);
+		else
+			await ctx.db.insert("devices", {
+				owner: caller.userId,
+				installationId,
+				registeredAt: now,
+				...fields,
+			});
+		const device = await ownDevice(ctx, caller.userId, installationId);
+		if (!device) throw appError("notFound");
+		return publicDevice(device);
+	},
+});
+
+/**
+ * Stores the device's Secure Enclave public key (P-256, SPKI, base64) that
+ * signs merge and release answers behind Face ID. Only after a full sign-in
+ * in the last five minutes, so a stolen session cannot plant its own key.
+ */
+export const setDeviceKey = mutation({
+	args: { installationId: v.string(), publicKey: v.string() },
+	returns: deviceValidator,
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		if (!signedInRecently(caller)) throw appError("recentSignInRequired");
+		const device = await ownDevice(
+			ctx,
+			caller.userId,
+			installation(args.installationId),
+		);
+		if (!device) throw appError("deviceUnknown");
+		const publicKey = args.publicKey.trim();
+		let bytes: Uint8Array;
+		try {
+			bytes = fromBase64(publicKey);
+		} catch {
+			throw appError("invalidInput");
+		}
+		// An uncompressed P-256 SPKI is 91 bytes.
+		if (bytes.length !== 91) throw appError("invalidInput");
+		await ctx.db.patch(device._id, { publicKey, updatedAt: Date.now() });
+		const updated = await ctx.db.get(device._id);
+		if (!updated) throw appError("notFound");
+		return publicDevice(updated);
+	},
+});
+
+/** "Verwijder": forgets a device and its tokens and key. */
+export const remove = mutation({
+	args: { deviceId: v.id("devices") },
+	returns: v.null(),
+	handler: async (ctx, { deviceId }) => {
+		const caller = await requireAppCaller(ctx);
+		const device = await ctx.db.get(deviceId);
+		if (!device || device.owner !== caller.userId) throw appError("notFound");
+		await ctx.db.delete(deviceId);
+		return null;
+	},
+});
