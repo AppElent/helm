@@ -21,7 +21,7 @@ export const load = internalQuery({
 	args: { deliveryId: v.id("deliveries") },
 	handler: async (ctx, { deliveryId }) => {
 		const delivery = await ctx.db.get(deliveryId);
-		if (!delivery || delivery.state !== "pending") return null;
+		if (delivery?.state !== "pending") return null;
 		const answer = await ctx.db.get(delivery.answerId);
 		const item = await ctx.db.get(delivery.itemId);
 		if (!answer || !item || answer.supersededAt !== undefined) return null;
@@ -58,7 +58,7 @@ export const record = internalMutation({
 	returns: v.null(),
 	handler: async (ctx, args) => {
 		const delivery = await ctx.db.get(args.deliveryId);
-		if (!delivery || delivery.state !== "pending") return null;
+		if (delivery?.state !== "pending") return null;
 		const now = Date.now();
 		const attempts = delivery.attempts + 1;
 		if (args.ok) {
@@ -146,7 +146,7 @@ export const run = internalAction({
 		let secret: string | undefined;
 		try {
 			if (delivery.connectionId) {
-				if (!connection || connection.kind !== "callback") {
+				if (connection?.kind !== "callback") {
 					await fail("The callback connection is gone.", true);
 					return null;
 				}
@@ -249,5 +249,32 @@ export const retry = mutation({
 		const updated = await ctx.db.get(delivery._id);
 		if (!updated) throw appError("notFound");
 		return publicDelivery(updated);
+	},
+});
+
+/**
+ * The hourly safety net: a pending delivery whose attempt is over an hour
+ * late (its scheduled run was lost) is scheduled again. Bounded per run.
+ */
+export const sweep = internalMutation({
+	args: {},
+	returns: v.number(),
+	handler: async (ctx) => {
+		const late = await ctx.db
+			.query("deliveries")
+			.withIndex("by_state_next", (q) =>
+				q.eq("state", "pending").lt("nextAttemptAt", Date.now() - 60 * 60_000),
+			)
+			.take(100);
+		for (const delivery of late) {
+			await ctx.db.patch(delivery._id, {
+				nextAttemptAt: Date.now(),
+				updatedAt: Date.now(),
+			});
+			await ctx.scheduler.runAfter(0, internal.deliveries.run, {
+				deliveryId: delivery._id,
+			});
+		}
+		return late.length;
 	},
 });

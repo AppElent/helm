@@ -11,6 +11,7 @@
 import type * as answers from "../answers.js";
 import type * as audit from "../audit.js";
 import type * as connections from "../connections.js";
+import type * as crons from "../crons.js";
 import type * as deliveries from "../deliveries.js";
 import type * as devices from "../devices.js";
 import type * as items from "../items.js";
@@ -36,6 +37,7 @@ declare const fullApi: ApiFromModules<{
   answers: typeof answers;
   audit: typeof audit;
   connections: typeof connections;
+  crons: typeof crons;
   deliveries: typeof deliveries;
   devices: typeof devices;
   items: typeof items;

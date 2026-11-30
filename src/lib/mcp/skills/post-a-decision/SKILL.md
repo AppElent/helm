@@ -1,0 +1,41 @@
+---
+name: post-a-decision
+description: Use when you need the user to decide, approve, test or hand something back, and they are not answering you in chat. Covers writing a good Helm item and posting it with post_item.
+metadata:
+  version: "1"
+  access: write
+---
+
+# Post a decision
+
+1. Call `get_current_user` once. Write the item in its `locale` (`nl` or `en`).
+2. Pick the `kind`:
+   - `choice`: pick one of a few options.
+   - `merge` or `release`: approve shipping. Answered only in the Helm app,
+     after the user confirmed it is them.
+   - `design` or `datamodel`: approve a design or data model. App only.
+   - `feedback`, `test`, `hands` (the user has to do something by hand),
+     `triage`.
+3. Call `post_item` with:
+   - `dedupeKey`: stable for this question, such as `merge:AppElent/helm#12`.
+     Retrying with the same key and content is safe; to change the item, call
+     `update_item`.
+   - `title`: the decision in a few words, without the app name.
+   - `question` and `options`: each option a short label and, in
+     `consequence`, what happens when chosen. Put your recommendation in
+     `recommended`.
+   - `why`: one line on why this needs the user and not you.
+   - `details`: Markdown with the evidence (what changed, proof, risks).
+   - `refs`: the issue, PR (with its `headSha` for a merge), thread or design.
+   - `tier`, `blocksWork`, `estimateMinutes` where you know them.
+   - `callback.url`: an https URL that wakes you, when you have one.
+4. Stop and wait. Do not ask the same question in chat too.
+
+## Rules
+
+- One decision per item. Two questions are two items.
+- Never invent ids; use the ones Helm returns.
+- After a push, `update_item` with the new `headSha`; a merge answer for an
+  old head is refused.
+- When the user answered you directly instead, call `resolve_item` with
+  `answeredElsewhere`, so the item leaves their inbox.

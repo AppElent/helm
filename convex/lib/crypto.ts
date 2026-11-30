@@ -34,7 +34,7 @@ async function encryptionKey(): Promise<CryptoKey> {
 	} catch {
 		bytes = undefined;
 	}
-	if (!bytes || bytes.length !== 32) throw appError("encryptionUnavailable");
+	if (bytes?.length !== 32) throw appError("encryptionUnavailable");
 	return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, [
 		"encrypt",
 		"decrypt",
