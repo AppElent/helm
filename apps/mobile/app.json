@@ -1,0 +1,41 @@
+{
+	"expo": {
+		"name": "Helm",
+		"slug": "helm",
+		"platforms": ["ios"],
+		"version": "0.1.0",
+		"orientation": "portrait",
+		"scheme": "helm",
+		"userInterfaceStyle": "automatic",
+		"ios": {
+			"supportsTablet": false,
+			"bundleIdentifier": "com.appelent.helm",
+			"infoPlist": {
+				"ITSAppUsesNonExemptEncryption": false
+			}
+		},
+		"plugins": [
+			"expo-router",
+			"@clerk/expo",
+			[
+				"expo-secure-store",
+				{
+					"faceIDPermission": false
+				}
+			],
+			"expo-localization",
+			"expo-web-browser"
+		],
+		"locales": {
+			"nl": {
+				"CFBundleDisplayName": "Helm"
+			},
+			"en": {
+				"CFBundleDisplayName": "Helm"
+			}
+		},
+		"experiments": {
+			"typedRoutes": true
+		}
+	}
+}

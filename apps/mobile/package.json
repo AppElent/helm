@@ -1,0 +1,43 @@
+{
+	"name": "@helm/mobile",
+	"main": "expo-router/entry",
+	"version": "0.1.0",
+	"private": true,
+	"scripts": {
+		"start": "expo start --dev-client",
+		"ios": "expo run:ios",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@clerk/expo": "^4.16.1",
+		"@expo/metro-runtime": "58.0.17",
+		"@helm/core": "workspace:*",
+		"convex": "^1.51.0",
+		"expo": "~58.1.0",
+		"expo-auth-session": "~58.0.18",
+		"expo-constants": "~58.0.14",
+		"expo-crypto": "~58.0.8",
+		"expo-dev-client": "~58.0.17",
+		"expo-linking": "~58.0.15",
+		"expo-localization": "~58.0.5",
+		"expo-router": "~58.0.28",
+		"expo-secure-store": "~58.0.2",
+		"expo-status-bar": "~58.0.4",
+		"expo-symbols": "~58.0.4",
+		"expo-web-browser": "~58.1.0",
+		"react": "19.3.0",
+		"react-dom": "19.3.0",
+		"react-native": "0.88.1",
+		"react-native-safe-area-context": "~5.11.1",
+		"react-native-screens": "~4.30.1"
+	},
+	"devDependencies": {
+		"@types/react": "~19.3.0",
+		"expo-device-hub": "^0.19.0",
+		"typescript": "~6.0.3"
+	},
+	"runMobile": {
+		"bundleId": "com.appelent.helm",
+		"port": 8147
+	}
+}

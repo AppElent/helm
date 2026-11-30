@@ -1,0 +1,138 @@
+/**
+ * Every environment variable Helm reads, and who reads it. Values live in
+ * Infisical (`/` shared, `/helm` overrides); routing is the shared model in
+ * docs/standards/environments.md.
+ *
+ * The production Convex deployment, Worker route and Infisical `/helm` folder
+ * do not exist yet (APP-1047 Restpunten); until then only `local` resolves.
+ */
+import type { EnvironmentEntry } from "./scripts/lib/env/types.ts";
+
+export const ENV_CONFIG = {
+	appName: "helm",
+	source: { paths: ["/", "/helm"] },
+	convex: {
+		project: "eric-jansen:helm",
+		deployments: {},
+	},
+	worker: { name: "helm" },
+	mobile: { path: "apps/mobile" },
+	github: { repository: "AppElent/helm" },
+} as const;
+
+export const ENVIRONMENTS = [
+	"local",
+	"preview",
+	"staging",
+	"production",
+] as const;
+
+const WEB = ["local", "preview", "production"];
+const WEB_DEPLOYED = ["preview", "production"];
+const APP = ["staging", "production"];
+
+export const ENTRIES = [
+	{
+		key: "convexUrl",
+		infisicalKey: "convex-url",
+		description: "Convex client URL",
+		secret: false,
+		lands: {
+			"vite-build": {
+				name: "VITE_CONVEX_URL",
+				environments: WEB,
+				suppliedIn: { preview: "convex deploy", production: "convex deploy" },
+			},
+			"expo-build": { name: "EXPO_PUBLIC_CONVEX_URL", environments: APP },
+			"expo-local": { name: "EXPO_PUBLIC_CONVEX_URL", environments: ["local"] },
+		},
+	},
+	{
+		key: "convexDeployment",
+		infisicalKey: "convex-deployment",
+		description:
+			"Which Convex deployment the local CLI talks to. Written by `convex dev`.",
+		secret: false,
+		lands: {
+			"local-tooling": { name: "CONVEX_DEPLOYMENT", environments: ["local"] },
+		},
+	},
+	{
+		key: "convexDeployKey",
+		infisicalKey: "convex-deploy-key",
+		description:
+			"Deploy key: preview kind in Infisical staging, production kind in prod",
+		secret: true,
+		lands: {
+			workflow: { name: "CONVEX_DEPLOY_KEY", environments: WEB_DEPLOYED },
+		},
+	},
+	{
+		key: "clerkPublishableKey",
+		infisicalKey: "clerk-publishable-key",
+		description:
+			"Shared AppElent Clerk: pk_test_ in Infisical dev and staging, pk_live_ in prod",
+		secret: false,
+		lands: {
+			"vite-build": { name: "VITE_CLERK_PUBLISHABLE_KEY", environments: WEB },
+			"expo-build": {
+				name: "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY",
+				environments: APP,
+			},
+			"expo-local": {
+				name: "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY",
+				environments: ["local"],
+			},
+		},
+	},
+	{
+		key: "clerkJwtIssuerDomain",
+		infisicalKey: "clerk-jwt-issuer-domain",
+		description: "Issuer Convex trusts",
+		secret: false,
+		lands: {
+			"convex-functions": {
+				name: "CLERK_JWT_ISSUER_DOMAIN",
+				environments: WEB,
+			},
+		},
+	},
+	{
+		key: "helmAllowedUserIds",
+		infisicalKey: "helm-allowed-user-ids",
+		description:
+			"Invite list: comma-separated Clerk user ids that may use Helm. Everyone else gets notAllowed.",
+		secret: false,
+		lands: {
+			"convex-functions": { name: "HELM_ALLOWED_USER_IDS", environments: WEB },
+		},
+	},
+	{
+		key: "testUserEmail",
+		infisicalKey: "test-user-email",
+		description: "+clerk_test address on the development instance",
+		optional: true,
+		secret: false,
+		lands: {
+			"vite-build": { name: "VITE_TEST_USER_EMAIL", environments: ["local"] },
+		},
+	},
+	{
+		key: "cloudflareApiToken",
+		infisicalKey: "cloudflare-api-token",
+		description: "Worker deploy token",
+		secret: true,
+		lands: {
+			workflow: { name: "CLOUDFLARE_API_TOKEN", environments: WEB_DEPLOYED },
+		},
+	},
+	{
+		key: "cloudflareAccountId",
+		infisicalKey: "cloudflare-account-id",
+		description: "Cloudflare account for Worker deploys",
+		secret: false,
+		lands: {
+			workflow: { name: "CLOUDFLARE_ACCOUNT_ID", environments: WEB_DEPLOYED },
+		},
+	},
+] satisfies EnvironmentEntry[];

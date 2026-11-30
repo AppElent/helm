@@ -1,0 +1,144 @@
+import type { Locale } from "./i18n.ts";
+
+/**
+ * Every piece of UI text in Helm, web and mobile alike, in one catalog.
+ * Dutch is the product language; English is a full translation. `nl`
+ * satisfies the English shape, so a missing key fails typecheck.
+ */
+const en = {
+	app: {
+		name: "Helm",
+		tagline: "Decisions that are waiting for you",
+	},
+	common: {
+		loading: "Loading…",
+		retry: "Try again",
+		reload: "Reload",
+		error: "Something went wrong. Please try again.",
+	},
+	nav: {
+		now: "Now",
+		settings: "Settings",
+		primary: "Main navigation",
+	},
+	auth: {
+		title: "Sign in to Helm",
+		subtitle: "Use your AppElent account.",
+		email: "Email address",
+		sendCode: "Email me a code",
+		codeSent: "We sent a code to {email}.",
+		code: "Code",
+		verify: "Sign in",
+		otherEmail: "Use another email address",
+		stalledTitle: "Still connecting",
+		stalledBody:
+			"Your session is taking longer than usual to reach the server. Reload to try again.",
+		notAllowedTitle: "No access yet",
+		notAllowedBody:
+			"Helm is invite-only for now, and this account is not on the list. Ask Eric for an invite.",
+		signedInAs: "Signed in as {email}",
+		signOut: "Sign out",
+		errors: {
+			invalidEmail: "Enter a valid email address.",
+			invalidCode: "That code is not right. Check it and try again.",
+			failed: "Signing in did not work. Please try again.",
+		},
+	},
+	now: {
+		title: "Now",
+		emptyTitle: "Nothing is waiting for you",
+		emptyBody:
+			"When an agent needs a decision or a hand from you, it shows up here.",
+	},
+	settings: {
+		title: "Settings",
+		language: {
+			title: "Language",
+			hint: "Helm uses this language on all your devices.",
+		},
+		account: {
+			title: "Account",
+		},
+	},
+	languages: {
+		nl: "Nederlands",
+		en: "English",
+	} satisfies Record<Locale, string>,
+	serverErrors: {
+		signInRequired: "Sign in to continue.",
+		notAllowed: "This account does not have access to Helm.",
+		profileMissing: "Your profile is not set up yet. Reload the page.",
+	},
+};
+
+export type Messages = typeof en;
+
+const nl = {
+	app: {
+		name: "Helm",
+		tagline: "Beslissingen die op jou wachten",
+	},
+	common: {
+		loading: "Laden…",
+		retry: "Opnieuw proberen",
+		reload: "Opnieuw laden",
+		error: "Er ging iets mis. Probeer het opnieuw.",
+	},
+	nav: {
+		now: "Nu",
+		settings: "Instellingen",
+		primary: "Hoofdnavigatie",
+	},
+	auth: {
+		title: "Inloggen bij Helm",
+		subtitle: "Gebruik je AppElent-account.",
+		email: "E-mailadres",
+		sendCode: "Mail me een code",
+		codeSent: "We hebben een code gestuurd naar {email}.",
+		code: "Code",
+		verify: "Inloggen",
+		otherEmail: "Ander e-mailadres gebruiken",
+		stalledTitle: "Nog aan het verbinden",
+		stalledBody:
+			"Je sessie doet er langer dan normaal over om de server te bereiken. Laad opnieuw om het nog eens te proberen.",
+		notAllowedTitle: "Nog geen toegang",
+		notAllowedBody:
+			"Helm werkt voorlopig alleen op uitnodiging, en dit account staat niet op de lijst. Vraag Eric om een uitnodiging.",
+		signedInAs: "Ingelogd als {email}",
+		signOut: "Uitloggen",
+		errors: {
+			invalidEmail: "Vul een geldig e-mailadres in.",
+			invalidCode:
+				"Die code klopt niet. Controleer hem en probeer het opnieuw.",
+			failed: "Inloggen lukte niet. Probeer het opnieuw.",
+		},
+	},
+	now: {
+		title: "Nu",
+		emptyTitle: "Niets wacht op jou",
+		emptyBody:
+			"Als een agent een beslissing of hulp van je nodig heeft, zie je dat hier.",
+	},
+	settings: {
+		title: "Instellingen",
+		language: {
+			title: "Taal",
+			hint: "Helm gebruikt deze taal op al je apparaten.",
+		},
+		account: {
+			title: "Account",
+		},
+	},
+	languages: {
+		nl: "Nederlands",
+		en: "English",
+	},
+	serverErrors: {
+		signInRequired: "Log in om verder te gaan.",
+		notAllowed: "Dit account heeft geen toegang tot Helm.",
+		profileMissing:
+			"Je profiel is nog niet aangemaakt. Laad de pagina opnieuw.",
+	},
+} satisfies Messages;
+
+export const MESSAGES: Record<Locale, Messages> = { en, nl };

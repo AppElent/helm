@@ -1,0 +1,238 @@
+# Adapt APP_NAME, provider references, and the seed function before use.
+# wrangler.jsonc needs a route-free env for previews:
+#   "env": { "pr": { "name": "APP_NAME-pr", "workers_dev": true, "routes": [] } }
+# Opt-in: deploys only while the PR carries the `preview:web` label; pushes
+# redeploy, removing the label or closing the PR deletes the Convex preview and
+# the Worker. Close always cleans up, so previews deployed before the label gate
+# are not left behind.
+# Each run creates an isolated Convex preview backend from a preview-kind
+# deploy key, runs the seed function there, builds the web app against its
+# URL, and deploys a per-PR Worker. Values come from repository scope as
+# PREVIEW_<name>, written by `env:apply preview` (environments.md).
+name: PR Preview
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+jobs:
+  deploy:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'preview:web') &&
+      github.event.action != 'closed' && github.event.action != 'unlabeled' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'preview:web')
+    # Job-level so a fully skipped run (unrelated label) cannot cancel a deploy.
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      WORKER_NAME: APP_NAME-pr-${{ github.event.pull_request.number }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
+      CONVEX_DEPLOY_KEY: ${{ secrets.PREVIEW_CONVEX_DEPLOY_KEY }}
+      VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.PREVIEW_VITE_CLERK_PUBLISHABLE_KEY }}
+      # The Cloudflare Vite plugin picks the wrangler env at build time. `pr`
+      # clears the production routes, so a preview never claims the domain.
+      CLOUDFLARE_ENV: pr
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Deploy isolated backend and build against its URL
+        run: >-
+          pnpm exec convex deploy
+          --preview-create pr-${{ github.event.pull_request.number }}
+          --preview-run seed:seedPreview
+          --cmd-url-env-var-name CONVEX_URL
+          --cmd 'VITE_CONVEX_URL=$CONVEX_URL pnpm build'
+      - name: Deploy isolated Worker
+        run: |
+          set -o pipefail
+          pnpm exec wrangler deploy --name "$WORKER_NAME" 2>&1 | tee "$RUNNER_TEMP/wrangler-deploy.log"
+      # Only when the manifest routes worker-runtime values to preview. Land each
+      # of those entries on `workflow` for preview too, and map PREVIEW_<name>
+      # onto <name> in this step's env.
+      - name: Apply Worker runtime values
+        run: node scripts/env.mjs apply preview --ci --only worker --pr ${{ github.event.pull_request.number }}
+      # A preview that inherits production routes takes over the production domain.
+      - name: Guard against custom domains
+        run: |
+          if grep -qi 'custom domain' "$RUNNER_TEMP/wrangler-deploy.log"; then
+            echo "::error::The preview Worker claimed a custom domain. Redeploy production, then fix the wrangler pr env."
+            exit 1
+          fi
+  cleanup:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action == 'closed' ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'preview:web'))
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Lists open PRs so previews of already closed PRs are swept too.
+      pull-requests: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.PREVIEW_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.PREVIEW_CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      # Convex previews count against the team's deployment quota until they
+      # are deleted, and every app on the team shares it: leftovers fail every
+      # new preview deploy. The preview deploy key
+      # (`preview:<team>:<project>|<token>`) may list and delete its own
+      # project's previews through the management API. Only deployments of
+      # type `preview` are ever deleted: this PR's pr-<N>, plus any pr-<M>
+      # whose PR is no longer open (a preview an earlier cleanup missed), so
+      # every close sweeps leftovers. Previews with other identifiers are left
+      # alone. None is a no-op. Runs first and needs only curl, jq and gh, so a
+      # failed install cannot skip it.
+      - name: Delete Convex preview
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.PREVIEW_CONVEX_DEPLOY_KEY }}
+          PREVIEW: pr-${{ github.event.pull_request.number }}
+          ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$CONVEX_DEPLOY_KEY" in
+            # Runs started by Dependabot get no repository secrets; anyone else
+            # without the key has a misconfigured repository.
+            "")
+              level=warning; [ "$ACTOR" = "dependabot[bot]" ] && level=notice
+              echo "::$level::No preview deploy key in this run; Convex preview $PREVIEW not checked."
+              exit 0 ;;
+            preview:*) ;;
+            *) echo "::error::PREVIEW_CONVEX_DEPLOY_KEY is not a preview deploy key"; exit 1 ;;
+          esac
+          IFS=: read -r _ TEAM PROJECT <<< "${CONVEX_DEPLOY_KEY%%|*}"
+          API=https://api.convex.dev/v1
+          AUTH="Authorization: Bearer $CONVEX_DEPLOY_KEY"
+          CURL=(curl -sS --connect-timeout 10 --max-time 60 --retry 3 -H "$AUTH")
+          api() { "${CURL[@]}" -f --retry-all-errors "$@"; }
+          PROJECT_ID=$(api "$API/teams/$TEAM/projects/$PROJECT" | jq -er .id)
+          # Deployment names (generated slugs) of this project's previews for
+          # pr-<N> and for every other pr-<M> whose PR is not open.
+          matches() {
+            local list open
+            # jq reads the response from a file: shell capture would silently
+            # drop bytes (such as NUL) that make the JSON invalid.
+            list=$(mktemp)
+            api "$API/projects/$PROJECT_ID/list_deployments" -o "$list" || return 1
+            # An empty body, or anything but exactly one array, must not read as
+            # "no match".
+            if ! jq -se 'length == 1 and (.[0] | type == "array")' "$list" > /dev/null 2>&1; then
+              echo "::error::Convex list_deployments did not return one JSON array." >&2
+              return 1
+            fi
+            # Rows without a string deploymentType, or previews without a string
+            # previewIdentifier, mean the API changed: matching would silently
+            # find nothing and leak previews again.
+            if ! jq -e 'all(.[]; type == "object" and (.deploymentType | type) == "string"
+                  and (.deploymentType != "preview" or (.previewIdentifier | type) == "string"))' "$list" > /dev/null 2>&1; then
+              echo "::error::Convex list_deployments rows changed shape; update this step." >&2
+              return 1
+            fi
+            # Open PRs are read after the deployments, so a preview in the list
+            # always belongs to a PR opened before this read and is never
+            # mistaken for a closed one.
+            open=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --paginate --jq '[.[].number]' | jq -s 'add // []') || return 1
+            # Prints "<name> <previewIdentifier>" per match. Each matched name
+            # must be a plain slug string before it is printed, so a null, empty
+            # or multi-line name can never reach the delete URL. A Convex naming
+            # change fails the step on purpose.
+            jq -r --arg p "$PREVIEW" --argjson open "$open" '
+              def closed_pr: [.previewIdentifier | capture("\\Apr-(?<n>[0-9]+)\\z") | .n | tonumber]
+                | length == 1 and (.[0] as $n | any($open[]; . == $n) | not);
+              [.[] | select(.deploymentType == "preview" and (.previewIdentifier == $p or closed_pr))
+                | {name, id: .previewIdentifier}]
+              | if all(.name | type == "string" and test("\\A[a-z0-9]+(-[a-z0-9]+)*\\z")) then .[] | "\(.name) \(.id)"
+                else error("unexpected Convex deployment name in \(.)") end' "$list"
+          }
+          # Names of this project's deployments that are still listed among $@.
+          still_listed() {
+            local list
+            list=$(mktemp)
+            api "$API/projects/$PROJECT_ID/list_deployments" -o "$list" || return 1
+            jq -r '[.[] | .name | select(. as $n | any($ARGS.positional[]; . == $n))] | .[]' "$list" --args "$@"
+          }
+          OUT=$(matches)
+          if [ -z "$OUT" ]; then
+            # Other open PRs' previews are listed too, so no match while
+            # previews exist is normal: it does not mean the API's fields changed.
+            echo "No Convex preview to delete for $PREVIEW or closed PRs."
+            exit 0
+          fi
+          PAIRS=(); while IFS= read -r PAIR; do PAIRS+=("$PAIR"); done <<< "$OUT"
+          DELETED=()
+          for PAIR in "${PAIRS[@]}"; do
+            read -r NAME ID <<< "$PAIR"
+            # Another PR's preview: ask again right before deleting, so a PR
+            # reopened since the list keeps its preview. A failed read fails
+            # the step and deletes nothing more.
+            if [ "$ID" != "$PREVIEW" ]; then
+              STATE=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${ID#pr-}" --jq .state)
+              if [ "$STATE" != "closed" ]; then
+                echo "Keeping Convex preview $NAME: PR ${ID#pr-} is $STATE."
+                continue
+              fi
+            fi
+            # Retries cover 5xx and timeouts; a 404 means it is already gone.
+            CODE=$("${CURL[@]}" -o /dev/null -w '%{http_code}' -X POST "$API/deployments/$NAME/delete") || CODE=000
+            case "$CODE" in
+              2??) echo "Deleted Convex preview $NAME ($ID)."; DELETED+=("$NAME") ;;
+              404) echo "Convex preview $NAME ($ID) was already gone." ;;
+              *) echo "::error::Deleting Convex preview $NAME returned HTTP $CODE"; exit 1 ;;
+            esac
+          done
+          [ "${#DELETED[@]}" -eq 0 ] && exit 0
+          # A delete that answered 2xx but left the preview behind still fills
+          # the quota; list again and fail if one this run deleted remains.
+          # Only this run's names count, so another PR closing meanwhile
+          # cannot turn this step red.
+          for attempt in 1 2 3 4 5 6; do
+            LEFT=$(still_listed "${DELETED[@]}")
+            [ -z "$LEFT" ] && exit 0
+            if [ "$attempt" -lt 6 ]; then sleep 10; fi
+          done
+          echo "::error::Convex previews still listed after delete: $LEFT"
+          exit 1
+      # The Worker is deleted even when the Convex step failed.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: ${{ !cancelled() }}
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: ${{ !cancelled() }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        if: ${{ !cancelled() }}
+      # Close always runs cleanup, so a PR that never deployed has no Worker.
+      # Tolerate only that; any other failure must stay visible.
+      - name: Delete Worker
+        if: ${{ !cancelled() }}
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          # Runs started by Dependabot (closing a superseded PR) get no secrets.
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            level=warning; [ "$ACTOR" = "dependabot[bot]" ] && level=notice
+            echo "::$level::No Cloudflare token in this run; Worker not deleted."
+            exit 0
+          fi
+          status=0; out=$(pnpm exec wrangler delete --force --name "APP_NAME-pr-${{ github.event.pull_request.number }}" 2>&1) || status=$?
+          echo "$out"
+          # Wrangler reports a missing Worker as Cloudflare error 10007 or, from
+          # its services lookup, 10090 (its own isWorkerNotFoundError accepts
+          # both). Match the code, not the message wording.
+          [ "$status" -eq 0 ] || grep -qE '\[code: (10007|10090)\]' <<< "$out" || exit "$status"
