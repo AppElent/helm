@@ -46,11 +46,22 @@ describe("answer queue", () => {
 			signedAt: 0,
 			signature: "s",
 		});
-		expect(confirmationStale(signed, 2 * 60_000)).toBe(false);
-		expect(confirmationStale(signed, 2 * 60_000 + 1)).toBe(true);
-		expect(
-			confirmationStale(queueAnswer(item, 1, undefined, 0, "k"), 10 * 60_000),
-		).toBe(false);
+		expect(confirmationStale(signed, 2 * 60_000, null)).toBe(false);
+		expect(confirmationStale(signed, 2 * 60_000 + 1, null)).toBe(true);
+	});
+
+	it("signs an unsigned merge once the confirmation it relied on ran out", () => {
+		const unsigned = queueAnswer(item, 0, undefined, 0, "k");
+		expect(confirmationStale(unsigned, 4 * 60_000, 0)).toBe(false);
+		expect(confirmationStale(unsigned, 5 * 60_000, 0)).toBe(true);
+		const choice = queueAnswer(
+			{ ...item, section: "decisions" },
+			0,
+			undefined,
+			0,
+			"k",
+		);
+		expect(confirmationStale(choice, 60 * 60_000, null)).toBe(false);
 	});
 
 	it("pins the head SHA the user saw and trims the note", () => {
@@ -62,6 +73,7 @@ describe("answer queue", () => {
 			headSha: "abc1234",
 			confirmation: undefined,
 		});
+		expect(entry.confirms).toBe(true);
 		expect(entry.deadline).toBe(1_000 + UNDO_MS);
 	});
 

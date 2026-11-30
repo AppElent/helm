@@ -54,19 +54,15 @@ export function useDeviceRegistration() {
 		return () => subscription.remove();
 	}, []);
 
-	// Register again on return to the app (alerts allowed in iOS Settings since)
-	// and when APNs hands out a new token.
+	// Register again on return to the app: alerts may have been allowed in iOS
+	// Settings, or APNs may have a new token. (No push-token listener: fetching
+	// the token fires it, which would loop.)
 	const [refresh, setRefresh] = useState(0);
 	useEffect(() => {
-		const bump = () => setRefresh((n) => n + 1);
 		const state = AppState.addEventListener("change", (next) => {
-			if (next === "active") bump();
+			if (next === "active") setRefresh((n) => n + 1);
 		});
-		const token = Notifications.addPushTokenListener(bump);
-		return () => {
-			state.remove();
-			token.remove();
-		};
+		return () => state.remove();
 	}, []);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` only re-runs the registration.

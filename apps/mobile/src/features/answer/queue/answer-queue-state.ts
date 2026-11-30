@@ -1,6 +1,10 @@
-import { CONFIRMATION_MAX_SKEW_MS } from "@helm/core/devices";
+import {
+	CONFIRMATION_MAX_SKEW_MS,
+	isConfirmationRecent,
+} from "@helm/core/devices";
 import { askedHeadSha } from "@helm/core/inbox";
 import type { AnswerInput, Item } from "@helm/core/items";
+import { needsConfirmationSection } from "@helm/core/sections";
 
 /** The undo window of the answering flow (helm_final.md, step 4). */
 export const UNDO_MS = 5_000;
@@ -11,6 +15,8 @@ export type QueuedAnswer = {
 	/** The option label, for the toast and the item's dimmed row. */
 	choice: string;
 	displayId: string;
+	/** Merge and release: the server needs a recent Face ID confirmation. */
+	confirms: boolean;
 	/** Commits when this passes, and the phone is online. */
 	deadline: number;
 	/** Paused while the note prompt is open. */
@@ -39,6 +45,7 @@ export function queueAnswer(
 		},
 		choice: option.label,
 		displayId: item.displayId,
+		confirms: needsConfirmationSection(item.section),
 		deadline: now + UNDO_MS,
 		paused: false,
 		phase: "undo",
@@ -75,10 +82,18 @@ export function resume(
 }
 
 /**
- * Whether the entry's Face ID signature is too old for the server to accept
- * (it waited offline, or failed and waited for a retry): sign again first.
+ * Whether a merge or release answer must be signed again before it goes out:
+ * its signature is older than the server's skew, or it went unsigned under a
+ * confirmation that has since run out (it waited in undo, offline or failed).
  */
-export function confirmationStale(entry: QueuedAnswer, now: number): boolean {
+export function confirmationStale(
+	entry: QueuedAnswer,
+	now: number,
+	lastConfirmedAt: number | null,
+): boolean {
+	if (!entry.confirms) return false;
 	const signedAt = entry.input.confirmation?.signedAt;
-	return signedAt !== undefined && now - signedAt > CONFIRMATION_MAX_SKEW_MS;
+	if (signedAt === undefined)
+		return !isConfirmationRecent(lastConfirmedAt, now);
+	return now - signedAt > CONFIRMATION_MAX_SKEW_MS;
 }

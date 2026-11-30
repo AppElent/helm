@@ -23,25 +23,39 @@ type Tracked = {
 function watch(tracked: Tracked, activity: LiveActivity<Props>) {
 	tracked.activity = activity;
 	tracked.tokens?.remove();
-	tracked.tokens = activity.addPushTokenListener(
-		(event) =>
-			void tracked.send(activity, event.pushToken).catch(() => undefined),
+	// A token that arrives after `end` must not undo its null.
+	const publish = (token: string | null) => {
+		if (tracked.activity === activity && token)
+			void tracked.send(activity, token).catch(() => undefined);
+	};
+	tracked.tokens = activity.addPushTokenListener((event) =>
+		publish(event.pushToken),
 	);
 	void activity
 		.getPushToken()
-		.then((token) => (token ? tracked.send(activity, token) : undefined))
+		.then(publish)
 		.catch(() => undefined);
 }
 
-/** Ends the activity and withdraws its update token. */
+/**
+ * Ends Helm's activities and withdraws their update tokens, including one a
+ * push replaced while the app was suspended.
+ */
 function end(tracked: Tracked) {
-	const { activity } = tracked;
 	tracked.tokens?.remove();
 	tracked.tokens = null;
+	const all = new Set<LiveActivity<Props>>();
+	if (tracked.activity) all.add(tracked.activity);
+	try {
+		for (const activity of helmInboxActivity.getInstances()) all.add(activity);
+	} catch {
+		// No ActivityKit: only the tracked one, if any.
+	}
 	tracked.activity = null;
-	if (!activity) return;
-	void activity.end("immediate").catch(() => undefined);
-	void tracked.send(activity, null).catch(() => undefined);
+	for (const activity of all) {
+		void activity.end("immediate").catch(() => undefined);
+		void tracked.send(activity, null).catch(() => undefined);
+	}
 }
 
 /**
@@ -82,19 +96,24 @@ export function useLiveActivity() {
 		last.current = serialized;
 		const state = tracked.current;
 
-		if (!state.activity) {
-			try {
-				const found = helmInboxActivity.getInstances()[0];
-				if (found) watch(state, found);
-			} catch (error) {
-				// No ActivityKit (an old dev client): nothing to show.
-				if (__DEV__) console.warn("Live Activity unavailable", error);
-				return;
-			}
+		let running: LiveActivity<Props>[];
+		try {
+			running = helmInboxActivity.getInstances();
+		} catch (error) {
+			// No ActivityKit (an old dev client): nothing to show.
+			if (__DEV__) console.warn("Live Activity unavailable", error);
+			return;
 		}
 		if (!props) {
 			end(state);
 			return;
+		}
+		// Adopt a leftover activity, or the one a push started while the app was suspended.
+		const tracking = state.activity?.getId();
+		if (!running.some((activity) => activity.getId() === tracking)) {
+			state.activity = null;
+			const found = running[0];
+			if (found) watch(state, found);
 		}
 		if (state.activity) {
 			void state.activity.update(props).catch(() => undefined);

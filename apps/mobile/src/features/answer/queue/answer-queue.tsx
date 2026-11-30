@@ -98,9 +98,18 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 
 	const send = useCallback(
 		async (entry: QueuedAnswer) => {
-			// A signature that waited too long would be refused: let Opnieuw sign again.
-			if (confirmationStale(entry, Date.now())) {
+			const fail = () => {
 				update(entry.key, (current) => ({ ...current, phase: "failed" }));
+				if (entry.input.note) {
+					setDrafts((current) => ({
+						...current,
+						[entry.input.itemId]: entry.input.note ?? "",
+					}));
+				}
+			};
+			// The server would refuse it without a fresh Face ID: let Opnieuw sign again.
+			if (confirmationStale(entry, Date.now(), lastConfirmedAt.current)) {
+				fail();
 				return;
 			}
 			update(entry.key, (current) => ({ ...current, phase: "sending" }));
@@ -116,13 +125,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					Haptics.NotificationFeedbackType.Success,
 				);
 			} catch {
-				update(entry.key, (current) => ({ ...current, phase: "failed" }));
-				if (entry.input.note) {
-					setDrafts((current) => ({
-						...current,
-						[entry.input.itemId]: entry.input.note ?? "",
-					}));
-				}
+				fail();
 			}
 		},
 		[actions, update],
@@ -203,22 +206,32 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const undo = useCallback(() => {
 		if (current?.phase !== "undo" && current?.phase !== "failed") return;
 		update(current.key, () => null);
-		// A note typed in the undo window comes back when the item is opened again.
-		const note = current.input.note;
-		if (note)
-			setDrafts((drafts) => ({ ...drafts, [current.input.itemId]: note }));
+		// The note as queued comes back when the item is opened again (empty clears it).
+		const { itemId, note } = current.input;
+		setDrafts(({ [itemId]: _, ...rest }) =>
+			note ? { ...rest, [itemId]: note } : rest,
+		);
 	}, [current, update]);
 
 	const retry = useCallback(async () => {
 		if (current?.phase !== "failed") return;
-		let entry = current;
-		if (confirmationStale(entry, Date.now())) {
-			const signed = await sign(entry.input, entry.displayId);
-			if (!signed) return;
-			entry = { ...entry, input: { ...entry.input, confirmation: signed } };
-			update(entry.key, () => entry);
+		const itemId = current.input.itemId;
+		// Same per-item lock as submit, held through Face ID.
+		if (busy.current.has(itemId)) return;
+		busy.current.add(itemId);
+		try {
+			let entry = current;
+			if (confirmationStale(entry, Date.now(), lastConfirmedAt.current)) {
+				const signed = await sign(entry.input, entry.displayId);
+				if (!signed) return;
+				entry = { ...entry, input: { ...entry.input, confirmation: signed } };
+				const next = entry;
+				update(next.key, () => next);
+			}
+			await send(entry);
+		} finally {
+			busy.current.delete(itemId);
 		}
-		void send(entry);
 	}, [current, send, sign, update]);
 
 	const editNote = useCallback(() => {

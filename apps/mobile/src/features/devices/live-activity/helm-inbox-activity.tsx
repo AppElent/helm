@@ -110,6 +110,7 @@ const HelmInboxActivity = (
 				</HStack>
 			</VStack>
 		),
+		// One widgetURL per presentation: leading carries the compact one.
 		compactLeading: (
 			<HStack spacing={4} modifiers={[widgetURL(props.url)]}>
 				<Image systemName={mark} color={accent} size={14} />
@@ -123,7 +124,6 @@ const HelmInboxActivity = (
 				modifiers={[
 					font({ weight: "semibold", size: 14 }),
 					foregroundStyle(accent),
-					widgetURL(props.url),
 				]}
 			>
 				{props.oldestAge}

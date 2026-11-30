@@ -653,7 +653,10 @@ function answeredItem(answer: Answer): Item {
 				: "choice",
 		title: answer.item.title,
 		app: answer.item.app,
-		options: [{ label: answer.choice }],
+		// Room to reconsider after "Item heropenen".
+		options: [answer.choice, "Niet nu"]
+			.filter((label, index, all) => all.indexOf(label) === index)
+			.map((label) => ({ label })),
 		refs: [],
 		blocksWork: false,
 		status: "answered",
