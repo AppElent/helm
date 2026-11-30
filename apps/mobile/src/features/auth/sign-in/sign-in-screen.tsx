@@ -13,6 +13,7 @@ import { AppText } from "../../../ui/app-text";
 import { PrimaryButton } from "../../../ui/primary-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { CODE_LENGTH, isPlausibleEmail, normalizeCode } from "./sign-in-input";
+import { useAutoFillField } from "./use-autofill-field";
 import { useEmailCodeSignIn } from "./use-email-code-sign-in";
 
 /**
@@ -37,13 +38,30 @@ export function SignInScreen() {
 		},
 	];
 
-	async function onSend() {
-		if (!isPlausibleEmail(email)) {
+	function submitEmail(value: string) {
+		if (busy) return;
+		if (!isPlausibleEmail(value)) {
 			setError("invalidEmail");
 			return;
 		}
-		await send(email);
+		void send(value);
 	}
+
+	function submitCode(value: string) {
+		const normalized = normalizeCode(value);
+		if (busy) return;
+		if (normalized.length !== CODE_LENGTH) {
+			setError("invalidCode");
+			return;
+		}
+		void verify(normalized);
+	}
+
+	const emailField = useAutoFillField(setEmail, submitEmail);
+	const codeField = useAutoFillField(
+		(value) => setCode(normalizeCode(value)),
+		submitCode,
+	);
 
 	// A new step asks for a new code; a wrong code stays to be corrected.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: clears on each new step.
@@ -76,17 +94,17 @@ export function SignInScreen() {
 					<TextInput
 						accessibilityLabel={t.auth.email}
 						autoCapitalize="none"
-						autoComplete="email"
+						autoComplete="username"
 						autoCorrect={false}
 						autoFocus
 						inputMode="email"
 						onChangeText={setEmail}
-						onSubmitEditing={onSend}
+						{...emailField.inputProps}
 						placeholder={t.auth.email}
 						placeholderTextColor={colors.text3}
 						returnKeyType="send"
 						style={field}
-						textContentType="emailAddress"
+						textContentType="username"
 						value={email}
 					/>
 				) : (
@@ -98,6 +116,7 @@ export function SignInScreen() {
 						inputMode="numeric"
 						maxLength={CODE_LENGTH}
 						onChangeText={(value) => setCode(normalizeCode(value))}
+						{...codeField.inputProps}
 						placeholder={t.auth.code}
 						placeholderTextColor={colors.text3}
 						style={field}
@@ -113,14 +132,19 @@ export function SignInScreen() {
 				) : null}
 
 				{step.kind === "email" ? (
-					<PrimaryButton label={t.auth.sendCode} busy={busy} onPress={onSend} />
+					<PrimaryButton
+						label={t.auth.sendCode}
+						busy={busy}
+						onPress={() => emailField.press(email)}
+					/>
 				) : (
 					<>
 						<PrimaryButton
 							label={t.auth.verify}
 							busy={busy}
-							disabled={code.length !== CODE_LENGTH}
-							onPress={() => verify(code)}
+							// AutoFill may hold a code React has not seen yet.
+							disabled={code.length !== CODE_LENGTH && !codeField.focused}
+							onPress={() => codeField.press(code)}
 						/>
 						<Pressable
 							accessibilityRole="button"
