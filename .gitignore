@@ -28,3 +28,4 @@ apps/mobile/expo-env.d.ts
 /.appelent/env-state.json
 /.appelent/env.lock/
 /.appelent/devtools.lock
+*.tsbuildinfo
