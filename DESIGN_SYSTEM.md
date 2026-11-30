@@ -1,0 +1,53 @@
+---
+version: 2.3.0
+description: Design rules selected by platform and interaction.
+---
+
+# Design system
+
+<!-- appelent-standards:start -->
+## Shared guidance
+
+For UI work, read [general design](docs/standards/general-design.md) and the affected platform:
+
+| Platform | Read |
+| --- | --- |
+| Browser | [Web design](docs/standards/web-design.md) |
+| Native | [Mobile design](docs/standards/mobile-design.md), plus [iOS](docs/standards/ios-design.md) or [Android](docs/standards/android-design.md) |
+
+When the task matches a row, also read:
+
+| Task | Read |
+| --- | --- |
+| Entering or adjusting a numeric value | [Number fields](docs/standards/number-fields.md) |
+| Fullscreen, sheet, or keyboard-anchored editing, or drafts | [Editors](docs/standards/editors.md) |
+| Quick creation in a composer pinned to the keyboard | [Keyboard composer](docs/standards/keyboard-composer.md) |
+| Row actions, selection, or section menus in a list | [Actionable lists](docs/standards/lists.md) |
+| Creating, reviewing, or building from a design study | [Design studies](docs/standards/design-studies.md) |
+
+Project decisions below bind these standards to product components, identity, and justified exceptions.
+Conform, improve, or differ as described in [working with standards](CODING_STANDARDS.md#working-with-standards).
+<!-- appelent-standards:end -->
+
+## Helm
+
+The approved design (APP-1046, Eric, 30 Nov 2026) is the source for every Helm screen. Build from the companion; use the canvases as the visual reference.
+
+| What | Where |
+| --- | --- |
+| Final design companion (build from this) | [designs/helm_final.md](designs/helm_final.md) |
+| Final canvas | [designs/helm_final.html](designs/helm_final.html) · [claude.ai](https://claude.ai/artifact/YJjECvo1ShXGwY42AshXu3) |
+| Helm Design System (tokens, type, icons) | [designs/helm_design_system.html](designs/helm_design_system.html) · [claude.ai](https://claude.ai/artifact/26YqpNWevEZ7gc28joQrxY) |
+| Earlier rounds | [designs/helm_round1.html](designs/helm_round1.html), [designs/helm_round2.html](designs/helm_round2.html) |
+
+- **Tokens:** the colour tokens in the companion's "Tokens" section, light and dark, following the system theme. Web: CSS variables in [src/styles.css](src/styles.css). iOS: [apps/mobile/src/ui/theme.ts](apps/mobile/src/ui/theme.ts). Change a token in both places.
+- **Type:** the system font (SF Pro on Apple, Inter elsewhere); iOS uses the system text styles with Dynamic Type.
+- **Icons:** Lucide on web, SF Symbols on iOS, stroke 1.75.
+- **Language:** Dutch and English (Eric, 30 Nov 2026), every string in [packages/core/src/messages.ts](packages/core/src/messages.ts).
+
+### Decided runtime questions
+
+The companion's "Open runtime questions" section lists two questions. The files in `designs/` stay copies of the designer's originals, so the decisions live here. Both were decided on 30 Nov 2026 (APP-1047 brief):
+
+- **Test deliveries:** "Probeer met laatste antwoord" sends a delivery with `test: true` in the payload. A test delivery never writes to an issue tracker and never merges.
+- **Stack threshold:** stacking starts at two or more items per section, app and wait group.

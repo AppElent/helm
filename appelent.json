@@ -1,0 +1,21 @@
+{
+	"schemaVersion": 1,
+	"envManifest": "env.manifest.ts",
+	"workspace": {
+		"backend": {
+			"mode": "none",
+			"project": "eric-jansen:helm"
+		},
+		"install": true,
+		"buildScripts": [],
+		"outputs": {
+			"rootEnv": ".env.local",
+			"mobileEnv": "apps/mobile/.env.local",
+			"mobileUrlName": "EXPO_PUBLIC_CONVEX_URL"
+		},
+		"ports": {
+			"web": 3047,
+			"mobile": 8147
+		}
+	}
+}

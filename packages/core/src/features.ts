@@ -1,0 +1,141 @@
+// Every Helm feature and the platforms it ships on (docs/standards/platform-parity.md).
+// Types copied from the standard's features.ts. Pure data: no imports.
+// scripts/feature-manifest.test.ts checks every route against this list.
+// Platform goals: docs/adr/0001-platform-parity.md.
+
+export type Platform = "web" | "mobile";
+
+/**
+ * parity: on both platforms. exclusive: on one platform by design.
+ * pending-port: meant for both platforms (or for targetPlatforms), not on all
+ * of them yet.
+ */
+export type FeatureStatus = "parity" | "exclusive" | "pending-port";
+
+/**
+ * floor: required on both platforms (sign-in, account, export, deletion, ...).
+ * share-target: someone without the app may open it from a link.
+ * product: everything else.
+ */
+export type FeatureKind = "floor" | "share-target" | "product";
+
+export interface Feature {
+	/** Stable kebab-case id. */
+	readonly id: string;
+	readonly kind: FeatureKind;
+	readonly status: FeatureStatus;
+	/** Platforms that ship the feature today. Empty only for a pending-port feature that exists nowhere yet. */
+	readonly platforms: readonly Platform[];
+	/**
+	 * pending-port only: the platforms the feature is meant for, when not both
+	 * (a reduced floor in the parity ADR). Defaults to both.
+	 */
+	readonly targetPlatforms?: readonly Platform[];
+	/** Why the feature is not on both platforms. Required unless status is "parity". */
+	readonly reason?: string;
+	/** Web layout. Defaults to "responsive"; "large-screen" needs layoutReason. */
+	readonly layout?: "responsive" | "large-screen";
+	readonly layoutReason?: string;
+	/**
+	 * Route files owned by the feature, relative to each platform's route root
+	 * and without extension. `*` matches within one path segment, `**` across
+	 * segments: "recipes/**", "(app)/(tabs)/settings/*".
+	 */
+	readonly routes: {
+		readonly web?: readonly string[];
+		readonly mobile?: readonly string[];
+	};
+}
+
+export const defineFeatures = <const T extends readonly Feature[]>(
+	features: T,
+): T => features;
+
+const ADR = "docs/adr/0001-platform-parity.md";
+
+export const FEATURES = defineFeatures([
+	{
+		id: "sign-in",
+		kind: "floor",
+		status: "parity",
+		platforms: ["web", "mobile"],
+		routes: { web: ["sign-in"], mobile: ["sign-in"] },
+	},
+	{
+		id: "sign-up",
+		kind: "floor",
+		status: "pending-port",
+		platforms: [],
+		reason: `Helm is invite-only: people use an existing AppElent account, and the allowlist admits them (${ADR}).`,
+		routes: {},
+	},
+	{
+		id: "password-reset",
+		kind: "floor",
+		status: "pending-port",
+		platforms: [],
+		reason: `Sign-in is by email code, so there is no Helm password to reset yet (${ADR}).`,
+		routes: {},
+	},
+	{
+		id: "now",
+		kind: "product",
+		status: "parity",
+		platforms: ["web", "mobile"],
+		routes: { web: ["_app/index"], mobile: ["(app)/index"] },
+	},
+	{
+		id: "settings",
+		kind: "product",
+		status: "parity",
+		platforms: ["web", "mobile"],
+		routes: { web: ["_app/instellingen"], mobile: ["(app)/instellingen"] },
+	},
+	{
+		id: "language",
+		kind: "floor",
+		status: "parity",
+		platforms: ["web", "mobile"],
+		routes: {},
+	},
+	{
+		id: "account-profile",
+		kind: "floor",
+		status: "pending-port",
+		platforms: [],
+		reason: `The scaffold shows the signed-in account only; editing comes with the Instellingen work (APP-1049, ${ADR}).`,
+		routes: {},
+	},
+	{
+		id: "account-deletion",
+		kind: "floor",
+		status: "pending-port",
+		platforms: [],
+		reason: `Comes with the first user data beyond the profile (${ADR}).`,
+		routes: {},
+	},
+	{
+		id: "data-export",
+		kind: "floor",
+		status: "pending-port",
+		platforms: [],
+		reason: `Comes with the first user data beyond the profile (${ADR}).`,
+		routes: {},
+	},
+	{
+		id: "theme",
+		kind: "floor",
+		status: "pending-port",
+		platforms: [],
+		reason: `Both apps follow the system light or dark setting; a manual choice comes later (${ADR}).`,
+		routes: {},
+	},
+	{
+		id: "privacy",
+		kind: "floor",
+		status: "pending-port",
+		platforms: [],
+		reason: `Needed before Helm opens beyond the invite list (${ADR}).`,
+		routes: {},
+	},
+]);

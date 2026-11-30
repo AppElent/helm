@@ -1,0 +1,1035 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helm — ontwerp ronde 1 (APP-1046)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",sans-serif;--mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace}
+body{font-family:var(--sans);background:#E7E9ED;color:#15181D;-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* ---------- canvas chrome ---------- */
+.cv{padding:48px 56px 120px;min-width:1400px}
+.cv-head{display:flex;align-items:flex-end;justify-content:space-between;gap:40px;margin-bottom:36px}
+.cv-head h1{font-size:34px;letter-spacing:-.02em;display:flex;align-items:center;gap:12px}
+.cv-head h1 .logo{width:40px;height:40px;border-radius:11px;background:#15181D;color:#F2A93B;display:grid;place-items:center}
+.cv-head h1 .logo svg{width:24px;height:24px}
+.cv-head p{color:#58616D;max-width:760px;margin-top:6px}
+.cv-meta{font-size:12.5px;color:#58616D;text-align:right;line-height:1.7}
+.sec{margin-top:64px}
+.sec>h2{font-size:22px;letter-spacing:-.01em;margin-bottom:4px}
+.sec>.lede{color:#58616D;max-width:860px;margin-bottom:22px}
+.board-row{display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap}
+.board{display:flex;flex-direction:column;gap:10px}
+.board>.lbl{font-size:12.5px;color:#58616D;display:flex;gap:10px;align-items:baseline}
+.board>.lbl b{color:#15181D;font-weight:650}
+.note-card{background:#fff;border:1px solid #D9DDE3;border-radius:14px;padding:20px 22px}
+.note-card h3{font-size:15px;margin-bottom:8px}
+.note-card ul{padding-left:18px;color:#3A414B}
+.note-card li{margin:4px 0}
+/* choices */
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:1300px}
+.ch{background:#fff;border:1px solid #D9DDE3;border-radius:14px;padding:18px 20px}
+.ch .k{font-size:11.5px;font-weight:700;color:#A55F00;letter-spacing:.04em;text-transform:uppercase}
+.ch h3{font-size:16px;margin:4px 0 10px}
+.ch .op{display:grid;grid-template-columns:22px 1fr;gap:4px 8px;font-size:13.5px;color:#3A414B;margin:6px 0}
+.ch .op .b{width:20px;height:20px;border-radius:6px;background:#F1F3F6;font-size:11.5px;font-weight:700;display:grid;place-items:center;color:#58616D}
+.ch .op.rec .b{background:#F2A93B;color:#1C1406}
+.ch .op.rec strong::after{content:"aanbevolen";margin-left:8px;font-size:11px;font-weight:700;color:#A55F00;background:rgba(242,169,59,.16);padding:1px 6px;border-radius:5px}
+.ch .why{font-size:13px;color:#58616D;margin-top:10px;border-top:1px solid #EEF0F3;padding-top:10px}
+/* before/after */
+.ba{display:grid;grid-template-columns:200px 1fr 1fr;max-width:1300px;background:#fff;border:1px solid #D9DDE3;border-radius:14px;overflow:hidden}
+.ba>div{padding:12px 16px;border-top:1px solid #EEF0F3;font-size:13.5px;color:#3A414B}
+.ba>.h{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;font-weight:700;color:#8A929D;border-top:0;background:#F7F8FA}
+.ba>.t{font-weight:650;color:#15181D}
+/* table of sections */
+.st{width:100%;max-width:1300px;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid #D9DDE3;border-radius:14px;overflow:hidden;font-size:13.5px}
+.st th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:#8A929D;background:#F7F8FA;padding:10px 14px;font-weight:700}
+.st td{padding:11px 14px;border-top:1px solid #EEF0F3;vertical-align:top;color:#3A414B}
+.st td:first-child{white-space:nowrap;font-weight:650;color:#15181D}
+.st td:first-child span{display:inline-flex;align-items:center;gap:8px}
+.yes{color:#1E9A5C;font-weight:650}.no{color:#8A929D}
+/* ---------- themes ---------- */
+.dark{--bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#262B33;--line:#232830;--line2:#30363F;--tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc:#F2A93B;--acc-tx:#F5B851;--acc-ink:#1C1406;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);--ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--sel:#1C2027;--shadow:0 10px 30px rgba(0,0,0,.45)}
+.light{--bg:#F5F6F8;--bg2:#FFFFFF;--surf:#FFFFFF;--surf2:#F1F3F6;--surf3:#E8EBEF;--line:#E6E9ED;--line2:#D6DBE1;--tx:#14171C;--tx2:#57606C;--tx3:#8A929D;--acc:#F2A93B;--acc-tx:#9A5800;--acc-ink:#1C1406;--acc-soft:rgba(242,169,59,.14);--acc-line:rgba(214,140,30,.6);--ok:#1E9A5C;--ok-soft:rgba(30,154,92,.1);--bad:#CF4336;--bad-soft:rgba(207,67,54,.09);--sel:#FFF5E6;--shadow:0 10px 30px rgba(20,23,28,.12)}
+.dark,.light{background:var(--bg);color:var(--tx)}
+/* shared atoms */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--surf2);color:var(--tx);font:600 13px/1 var(--sans);white-space:nowrap}
+.btn.pri{background:var(--acc);color:var(--acc-ink);border-color:transparent}
+.btn.ghost{background:transparent}
+.btn.sm{height:26px;padding:0 9px;font-size:12.5px;border-radius:7px}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1;padding:4px 7px;border-radius:6px;background:var(--surf2);color:var(--tx2);white-space:nowrap}
+.chip.warn{background:var(--acc-soft);color:var(--acc-tx)}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.g{background:#3FB97A}.f{background:#E9743A}.a{background:#9B87F5}.fw{background:#3FA9D6}.dh{background:#8A94A3}
+.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em}
+.tile{width:28px;height:28px;border-radius:8px;background:var(--surf2);color:var(--tx2);display:grid;place-items:center;flex:none}
+.tile.hot{background:var(--acc-soft);color:var(--acc-tx)}
+.kbd{font:600 10.5px/1 var(--mono);color:var(--tx3);border:1px solid var(--line2);border-radius:4px;padding:2px 4px}
+.old{color:var(--bad)}
+/* ---------- web app ---------- */
+.web{width:1280px;height:900px;display:grid;grid-template-columns:228px 492px 1fr;border-radius:14px;overflow:hidden;box-shadow:0 1px 0 rgba(0,0,0,.04),0 18px 50px rgba(20,23,28,.18);font-size:14px}
+.web.wide2{grid-template-columns:228px 1fr}
+.side{background:var(--bg2);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;align-items:center;gap:9px;padding:4px 8px 14px;font-weight:700;font-size:15.5px;letter-spacing:-.01em}
+.brand .lg{width:26px;height:26px;border-radius:8px;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center}
+.brand .lg svg{width:17px;height:17px;stroke-width:2}
+.nav{display:flex;align-items:center;gap:10px;padding:6px 9px;border-radius:8px;color:var(--tx2);font-size:13.5px}
+.nav .n{margin-left:auto;font-size:12px;color:var(--tx3);font-variant-numeric:tabular-nums}
+.nav .n.hot{color:var(--acc-tx);font-weight:650}
+.nav.on{background:var(--surf2);color:var(--tx)}
+.nav.big{font-weight:650;color:var(--tx);font-size:14px}
+.nav-h{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;padding:16px 9px 6px}
+.side .sp{flex:1}
+.list{border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+.lh{padding:20px 20px 12px}
+.lh h1{font-size:22px;letter-spacing:-.02em;line-height:1.2}
+.lh .sub{color:var(--tx2);font-size:13px;margin-top:3px}
+.lh .sub b{color:var(--tx);font-weight:650}
+.tools{display:flex;gap:8px;padding:0 20px 12px;align-items:center}
+.search{flex:1;height:30px;border-radius:8px;border:1px solid var(--line2);background:var(--surf);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--tx3);font-size:13px}
+.grp{display:flex;justify-content:space-between;align-items:center;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;padding:14px 20px 6px}
+.row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--line)}
+.row.sel{background:var(--sel)}
+.row .t{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .q{color:var(--tx2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.row .m{display:flex;gap:8px;align-items:center;color:var(--tx3);font-size:11.5px;margin-top:4px}
+.row .m .sepd{width:3px;height:3px;border-radius:50%;background:var(--tx3)}
+.row .r{display:flex;gap:6px;align-items:center}
+.stack{margin:6px 12px;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:var(--surf)}
+.stack .sh{display:flex;align-items:center;gap:12px;padding:10px 12px}
+.stack .sh .t{font-weight:600;font-size:13.5px}
+.stack .sh .q{color:var(--tx2);font-size:12.5px}
+.stack .row{padding:9px 12px 9px 52px;grid-template-columns:minmax(0,1fr) auto}
+.stack .more{padding:8px 12px 10px 52px;font-size:12.5px;color:var(--tx2);border-top:1px solid var(--line)}
+.fade{position:relative}
+.fade::after{content:"";position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,var(--bg))}
+/* detail */
+.det{background:var(--bg2);padding:22px 32px;overflow:hidden;display:flex;flex-direction:column;gap:18px}
+.crumbs{display:flex;align-items:center;gap:8px;color:var(--tx3);font-size:12.5px}
+.crumbs .sp{flex:1}
+.det h2{font-size:21px;letter-spacing:-.015em;line-height:1.25}
+.det .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ask{font-size:17px;font-weight:650;line-height:1.35;letter-spacing:-.01em}
+.lab{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;margin-bottom:5px}
+.why{background:var(--surf2);border-radius:12px;padding:12px 14px}
+.why p{font-size:13.5px}
+.body{font-size:13.5px;color:var(--tx2);line-height:1.55}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;border:1px solid var(--line2);border-radius:12px;padding:11px 14px;background:var(--surf)}
+.opt .ol{font-weight:650;font-size:14.5px;display:flex;gap:8px;align-items:center}
+.opt .oc{grid-column:1;color:var(--tx2);font-size:12.5px;line-height:1.45}
+.opt .os{grid-row:1/span 2;grid-column:2;display:flex;gap:8px;align-items:center}
+.opt.rec{border-color:var(--acc-line);background:var(--acc-soft)}
+.opt.rec .go{background:var(--acc);color:var(--acc-ink);border-color:transparent}
+.ta{border:1px solid var(--line2);border-radius:10px;background:var(--surf);color:var(--tx3);font-size:13px;padding:9px 12px;height:58px}
+.links{display:flex;gap:8px;flex-wrap:wrap}
+.lnk{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border-radius:8px;border:1px solid var(--line);color:var(--tx2);font-size:12.5px;background:var(--surf)}
+.lnk svg{width:14px;height:14px}
+.foot{margin-top:auto;color:var(--tx3);font-size:12px;display:flex;gap:10px;align-items:center}
+.disc{display:flex;align-items:center;gap:8px;color:var(--tx2);font-size:13px;border-top:1px solid var(--line);padding-top:12px}
+.callout{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:auto 1fr;gap:10px;font-size:13px;color:var(--tx2)}
+.callout b{color:var(--tx)}
+/* triaged table */
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tbl td{padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl td.ti{font-weight:600;max-width:330px}
+.tbl td.ti div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbl td.ti small{display:block;font-weight:400;color:var(--tx3);font-size:12px;margin-top:2px}
+.pick{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:6px;border:1px solid var(--line);font-size:12px;color:var(--tx2);position:relative}
+.seg{display:inline-flex;background:var(--surf2);border-radius:9px;padding:3px}
+.seg span{padding:5px 12px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--tx2)}
+.seg span.on{background:var(--surf);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.menu{position:absolute;top:28px;left:0;z-index:3;width:150px;background:var(--surf);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);padding:5px}
+.menu div{padding:6px 8px;border-radius:6px;font-size:12.5px;color:var(--tx);display:flex;justify-content:space-between}
+.menu div.on{background:var(--surf2)}
+/* small state panels */
+.panel{width:400px;border-radius:14px;overflow:hidden;box-shadow:0 12px 34px rgba(20,23,28,.16)}
+.panel .ph{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:650;display:flex;justify-content:space-between;align-items:center}
+.panel .pb{padding:18px}
+.empty{text-align:center;padding:38px 18px}
+.empty .big{width:52px;height:52px;border-radius:15px;background:var(--surf2);color:var(--acc-tx);display:grid;place-items:center;margin:0 auto 14px}
+.empty .big svg{width:28px;height:28px}
+.empty h4{font-size:16px}
+.empty p{color:var(--tx2);font-size:13px;margin:4px 0 16px}
+.sk{height:10px;border-radius:5px;background:var(--surf3)}
+.banner{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:12px 14px;border-radius:12px;font-size:13px}
+.banner.bad{background:var(--bad-soft);color:var(--tx)}
+.banner.bad svg{color:var(--bad)}
+.banner .acts{grid-column:2;display:flex;gap:8px;margin-top:8px}
+.toast{display:flex;align-items:center;gap:12px;background:#15181D;color:#ECEEF1;border-radius:12px;padding:10px 12px 10px 14px;font-size:13px;box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.light .toast{background:#15181D}
+.toast .u{margin-left:auto;color:#F5B851;font-weight:650}
+.toast .ring{width:18px;height:18px;border-radius:50%;border:2px solid #3A3F47;border-top-color:#F5B851}
+.spin{width:13px;height:13px;border-radius:50%;border:2px solid rgba(28,20,6,.25);border-top-color:#1C1406}
+/* settings */
+.set{padding:28px 40px;overflow:hidden;background:var(--bg2)}
+.set h1{font-size:22px;letter-spacing:-.02em}
+.set .sub{color:var(--tx2);font-size:13px;margin:4px 0 22px}
+.sg{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:22px;max-width:720px;background:var(--surf)}
+.sg .sgh{padding:12px 16px;font-weight:650;font-size:13.5px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.sg .sgh small{font-weight:400;color:var(--tx3);font-size:12.5px}
+.sr{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.sg .sgh+.sr{border-top:0}
+.sr .d{color:var(--tx3);font-size:12.5px}
+.sr .rt{margin-left:auto;display:flex;gap:8px;align-items:center}
+.tg{width:36px;height:22px;border-radius:11px;background:var(--surf3);position:relative;flex:none}
+.tg::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:2px;left:2px;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.tg.on{background:var(--ok)}
+.tg.on::after{left:16px}
+.time{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line2);border-radius:7px;padding:4px 8px;color:var(--tx)}
+/* ---------- iPhone ---------- */
+.board>.phone{margin:12px 12px 0}
+.phone{width:390px;height:844px;border-radius:54px;position:relative;overflow:hidden;box-shadow:0 0 0 11px #0A0B0D,0 0 0 12px #2A2D33,0 24px 60px rgba(20,23,28,.3);font-size:17px;flex:none}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:20px;background:#000;z-index:5}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 40px;font-size:16px;font-weight:650}
+.sb .bat{display:flex;gap:6px;align-items:center}
+.sb .bat i{width:25px;height:12px;border-radius:4px;border:1.5px solid currentColor;opacity:.9;position:relative}
+.sb .bat i::after{content:"";position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1.5px}
+.nb{display:flex;justify-content:space-between;align-items:center;padding:4px 16px;height:44px;color:var(--acc-tx);font-size:17px}
+.nb .r{display:flex;gap:10px}
+.cb{width:36px;height:36px;border-radius:50%;background:var(--surf2);display:grid;place-items:center;color:var(--tx)}
+.cb svg{width:18px;height:18px}
+.lt{font-size:34px;font-weight:700;letter-spacing:-.02em;padding:0 16px;line-height:1.15}
+.lsub{padding:2px 16px 12px;color:var(--tx2);font-size:15px}
+.lsub b{color:var(--tx);font-weight:600}
+.chips{display:flex;gap:8px;padding:0 16px 10px;overflow:hidden}
+.pc{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:16px;background:var(--surf2);font-size:14px;font-weight:600;color:var(--tx2);white-space:nowrap}
+.pc b{color:var(--tx3);font-weight:600}
+.pc.on{background:var(--tx);color:var(--bg)}
+.pc.on b{color:var(--bg);opacity:.7}
+.ih{font-size:13px;color:var(--tx3);text-transform:uppercase;letter-spacing:.03em;padding:14px 20px 6px}
+.ir{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;padding:11px 16px 11px 16px;align-items:center;position:relative;background:var(--bg)}
+.ir+.ir::before{content:"";position:absolute;left:58px;right:0;top:0;height:1px;background:var(--line)}
+.ir .tile{width:30px;height:30px}
+.ir .t{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
+.ir .q{font-size:14px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ir .m{display:flex;gap:7px;align-items:center;font-size:12.5px;color:var(--tx3);margin-top:3px}
+.ir .r{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.pill{height:30px;padding:0 13px;border-radius:15px;background:var(--surf2);color:var(--tx);font-size:14px;font-weight:650;display:inline-flex;align-items:center;gap:5px}
+.pill.pri{background:var(--acc);color:var(--acc-ink)}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:84px;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding-top:8px;background:var(--bg2)}
+.tabbar div{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:600;color:var(--tx3);position:relative;width:80px}
+.tabbar div svg{width:25px;height:25px;stroke-width:1.6}
+.tabbar div.on{color:var(--acc-tx)}
+.tabbar .bd{position:absolute;top:-3px;left:46px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;border-radius:9px;padding:1px 6px}
+.home{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:var(--tx);opacity:.9;z-index:6}
+.pd{padding:0 18px;display:flex;flex-direction:column;gap:16px}
+.pd h2{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.pd .ask{font-size:19px}
+.pd .why p,.pd .body{font-size:15px}
+.popt{border:1px solid var(--line2);border-radius:14px;padding:12px 14px;background:var(--surf)}
+.popt .ol{font-size:17px;font-weight:650;display:flex;justify-content:space-between;align-items:center}
+.popt .oc{font-size:13.5px;color:var(--tx2);margin-top:3px;line-height:1.4}
+.popt.rec{border-color:var(--acc-line);background:var(--acc-soft)}
+.popt.rec .ol .chip{background:var(--acc);color:var(--acc-ink);font-weight:700}
+.step{display:grid;grid-template-columns:24px 1fr;gap:10px;font-size:15px}
+.step .no{width:22px;height:22px;border-radius:50%;background:var(--surf2);color:var(--tx2);font-size:12px;font-weight:700;display:grid;place-items:center}
+.code{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;background:var(--surf2);border-radius:9px;padding:7px 8px 7px 10px;font-family:var(--mono);font-size:13px;color:var(--tx)}
+.code svg{color:var(--tx2)}
+.grpd{margin:0 16px;border-radius:12px;background:var(--surf);overflow:hidden}
+.gr{display:flex;align-items:center;gap:12px;padding:11px 14px;font-size:16px;position:relative}
+.gr+.gr::before{content:"";position:absolute;left:56px;right:0;top:0;height:1px;background:var(--line)}
+.gr .rt{margin-left:auto;display:flex;gap:8px;align-items:center;color:var(--tx3);font-size:15px}
+.gh{font-size:13px;color:var(--tx3);text-transform:uppercase;letter-spacing:.03em;padding:18px 32px 7px}
+.gf{font-size:13px;color:var(--tx3);padding:7px 32px 0;line-height:1.4}
+.swipe{display:grid;grid-template-columns:96px 1fr;background:var(--acc)}
+.swipe .sa{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--acc-ink);font-size:13px;font-weight:700}
+.swipe .ir{transform:translateX(0);border-radius:0}
+/* lock screen + island */
+.lock{background:#1D2633;color:#fff}
+.lock .date{text-align:center;font-size:20px;font-weight:600;margin-top:42px;opacity:.85}
+.lock .clock{text-align:center;font-size:92px;font-weight:700;letter-spacing:-.02em;line-height:1;margin-top:2px;opacity:.92}
+.la{position:absolute;left:14px;right:14px;bottom:170px;border-radius:24px;background:rgba(18,19,22,.78);padding:14px 16px 15px;backdrop-filter:blur(20px)}
+.la .top{display:flex;align-items:center;gap:8px;font-size:13.5px;color:#A3ACB8}
+.la .top .lg{width:22px;height:22px;border-radius:7px;background:#F2A93B;color:#1C1406;display:grid;place-items:center}
+.la .top .lg svg{width:15px;height:15px;stroke-width:2.1}
+.la .top b{margin-left:auto;color:#fff;font-size:15px}
+.la .hl{font-size:18px;font-weight:650;margin-top:10px;letter-spacing:-.01em}
+.la .sl{font-size:14px;color:#A3ACB8;margin-top:1px}
+.la .sl em{font-style:normal;color:#F5B851;font-weight:600}
+.la .cnt{display:flex;gap:14px;margin-top:12px;font-size:13.5px;color:#D7DBE0}
+.la .cnt span{display:inline-flex;align-items:center;gap:5px}
+.la .cnt svg{width:14px;height:14px;color:#A3ACB8}
+.lockbtns{position:absolute;bottom:52px;left:46px;right:46px;display:flex;justify-content:space-between}
+.lockbtns div{width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.14)}
+.isl-wrap{background:#fff;border:1px solid #D9DDE3;margin-top:12px;border-radius:20px;padding:26px 20px;display:flex;flex-direction:column;gap:22px;width:430px}
+.isl-wrap .cap{font-size:12.5px;color:#58616D;margin-bottom:6px}
+.di{background:#000;color:#fff;border-radius:22px;height:37px;display:flex;align-items:center;justify-content:space-between;padding:0 14px 0 10px;width:252px;margin:0 auto;font-size:15px;font-weight:650}
+.di .l{display:flex;align-items:center;gap:7px}
+.di .lg{width:22px;height:22px;border-radius:7px;background:#F2A93B;color:#1C1406;display:grid;place-items:center}
+.di .lg svg{width:14px;height:14px;stroke-width:2.2}
+.di .rt{color:#F5B851}
+.dimin{display:flex;gap:10px;justify-content:center;align-items:center}
+.dimin .pillx{background:#000;border-radius:22px;height:37px;width:126px}
+.dimin .m{background:#000;border-radius:50%;width:37px;height:37px;display:grid;place-items:center;position:relative}
+.dimin .m .lg{width:22px;height:22px;border-radius:7px;background:#F2A93B;color:#1C1406;display:grid;place-items:center}
+.dimin .m .lg svg{width:14px;height:14px;stroke-width:2.2}
+.dimin .m sup{position:absolute;top:-3px;right:-5px;background:#F2A93B;color:#1C1406;font-size:10px;font-weight:800;border-radius:8px;padding:1px 4px}
+.dix{background:#000;color:#fff;border-radius:44px;padding:16px 20px 18px;width:372px;margin:0 auto}
+.dix .top{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#A3ACB8}
+.dix .top .l{display:flex;gap:8px;align-items:center;color:#fff;font-weight:650;font-size:15px}
+.dix .top .lg{width:24px;height:24px;border-radius:7px;background:#F2A93B;color:#1C1406;display:grid;place-items:center}
+.dix .top .lg svg{width:15px;height:15px;stroke-width:2.2}
+.dix .hl{font-size:17px;font-weight:650;margin-top:10px}
+.dix .sl{font-size:13.5px;color:#A3ACB8}
+.dix .bt{margin-top:12px;height:40px;border-radius:20px;background:#2A2D33;color:#fff;font-weight:650;font-size:15px;display:grid;place-items:center}
+.insp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:1300px}
+.insp a{display:block;background:#fff;border:1px solid #D9DDE3;border-radius:12px;padding:14px 16px;color:#15181D;text-decoration:none}
+.insp a b{display:block;font-size:14px}
+.insp a span{font-size:13px;color:#58616D}
+.insp a i{font-style:normal;font-size:12px;color:#A55F00}
+.tok{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:1300px}
+.sw{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sw div{width:92px;font-size:11px;color:#58616D}
+.sw div i{display:block;height:44px;border-radius:9px;border:1px solid rgba(0,0,0,.08);margin-bottom:5px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 22px;max-width:720px}
+.tabs span{padding:8px 12px;font-size:13.5px;font-weight:600;color:var(--tx2);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span.on{color:var(--tx);border-color:var(--acc)}
+.conn{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 16px;border-top:1px solid var(--line)}
+.sg .sgh+.conn{border-top:0}
+.conn .lgo{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:14px;color:#fff}
+.conn .nm{font-weight:650;font-size:14px;display:flex;gap:8px;align-items:center}
+.conn .ds{color:var(--tx3);font-size:12.5px;margin-top:2px}
+.conn .src{grid-column:2/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:-4px}
+.modal-bg{position:absolute;inset:0;background:rgba(5,6,8,.55);display:grid;place-items:center;z-index:9}
+.modal{width:460px;background:var(--surf);border:1px solid var(--line2);border-radius:16px;box-shadow:var(--shadow);padding:22px}
+.modal h3{font-size:17px}
+.modal p{color:var(--tx2);font-size:13.5px;margin:6px 0 14px}
+.secret{font-family:var(--mono);font-size:13px;background:var(--surf2);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;word-break:break-all}
+.rt-row{display:grid;grid-template-columns:200px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.sg .sgh+.rt-row{border-top:0}
+.rt-row .sn{display:flex;gap:9px;align-items:center;font-weight:600}
+.rt-row .ac{display:flex;gap:6px;flex-wrap:wrap}
+.act{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 8px;border-radius:7px;border:1px solid var(--line2);color:var(--tx);background:var(--surf)}
+.act i{width:14px;height:14px;border-radius:4px;display:grid;place-items:center;font-style:normal;font-size:9px;font-weight:800;color:#fff}
+.rt-edit{padding:14px 16px 16px 16px;border-top:1px solid var(--line);background:var(--surf2)}
+.rt-edit .ln{display:grid;grid-template-columns:22px 170px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--surf);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:8px;font-size:13px}
+.tpl{font-family:var(--mono);font-size:12px;color:var(--tx2);background:var(--surf2);border-radius:6px;padding:5px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.onb{max-width:640px;margin:56px auto 0;text-align:left}
+.onb h1{font-size:28px;letter-spacing:-.02em}
+.onb>p{color:var(--tx2);margin:6px 0 26px;font-size:15px}
+.ostep{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:14px;align-items:start;padding:16px 18px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px;background:var(--surf)}
+.ostep .no{width:30px;height:30px;border-radius:50%;background:var(--surf2);display:grid;place-items:center;font-weight:700;font-size:13px;color:var(--tx2)}
+.ostep.done .no{background:var(--ok-soft);color:var(--ok)}
+.ostep.cur{border-color:var(--acc-line)}
+.ostep.cur .no{background:var(--acc);color:var(--acc-ink)}
+.ostep h4{font-size:15px}
+.ostep p{color:var(--tx2);font-size:13.5px;margin-top:2px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="i-helm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="1.8"/><path d="M12 2.2v4M12 17.8v4M2.2 12h4M17.8 12h4M5.1 5.1l2.8 2.8M16.1 16.1l2.8 2.8M5.1 18.9l2.8-2.8M16.1 7.9l2.8-2.8"/></symbol>
+  <symbol id="i-nieuw" viewBox="0 0 24 24"><path d="M3 13.5 5.6 5.8A1.2 1.2 0 0 1 6.7 5h10.6a1.2 1.2 0 0 1 1.1.8L21 13.5V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/></symbol>
+  <symbol id="i-triaged" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.3 1.3L7.3 4.8M3.5 12l1.3 1.3 2.5-2.5"/><circle cx="5.3" cy="18" r="1"/></symbol>
+  <symbol id="i-twijfel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></symbol>
+  <symbol id="i-design" viewBox="0 0 24 24"><path d="M12 19.5 19.5 12l2 2L14 21.5z"/><path d="m18 13-1.4-7L3 2.5 6.5 16l7 1.4z"/><path d="m3 2.5 7.1 7.1"/><circle cx="11.2" cy="11.2" r="1.8"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="2.6"/><circle cx="6" cy="6" r="2.6"/><path d="M6 21V8.6a9 9 0 0 0 9.4 9.4"/></symbol>
+  <symbol id="i-test" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6.2L4.8 18.4A1.8 1.8 0 0 0 6.4 21h11.2a1.8 1.8 0 0 0 1.6-2.6L14 9.2V3"/><path d="M7.3 15h9.4"/></symbol>
+  <symbol id="i-release" viewBox="0 0 24 24"><path d="M12 16V4M6.5 9.5 12 4l5.5 5.5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></symbol>
+  <symbol id="i-choice" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M5 5.5h11l3 3-3 3H5z"/></symbol>
+  <symbol id="i-feedback" viewBox="0 0 24 24"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 3.5 10.5 6 13 8.5"/></symbol>
+  <symbol id="i-issue" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3M12.5 15h4.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13.5 5.6 5.8A1.2 1.2 0 0 1 6.7 5h10.6a1.2 1.2 0 0 1 1.1.8L21 13.5V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+  <symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 10"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M9 9.5V20"/></symbol>
+ </defs>
+</svg>
+
+<div class="cv">
+
+<div class="cv-head">
+ <div>
+  <h1><span class="logo"><svg class="i"><use href="#i-helm"/></svg></span>Helm — ontwerp ronde 1</h1>
+  <p>De opvolger van Regie: één plek die alleen laat zien wat op jou wacht. Web en iPhone, licht en donker, Nederlands. Iedereen logt in met het gedeelde AppElent-account en koppelt zelf Linear, Sentry en webhooks. De voorbeelddata komt uit de huidige Regie (30 nov).</p>
+ </div>
+ <div class="cv-meta">APP-1046 · deel van APP-1045<br>Ronde 1 · 30 nov 2026 · Designer<br>Datamodel: "Helm: generic model and data model (proposal v2)" op APP-1045 (niet hier)</div>
+</div>
+
+<!-- ================= KEUZES ================= -->
+<section class="sec" style="margin-top:8px">
+ <h2>Keuzes voor jou</h2>
+ <p class="lede">Acht echte keuzes. De rest volgt de standaarden of Regie. Een antwoord als "1A 2A 3A…" is genoeg.</p>
+ <div class="choices">
+  <div class="ch"><div class="k">Keuze 1 · Thema</div><h3>Licht en donker, of alleen donker zoals Regie?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Volgt het systeem (licht + donker)</strong><br>iOS en de Live Activity schakelen toch mee; de PR-regels vragen beide.</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Alleen donker</strong><br>Vertrouwd, maar overdag op de iPhone valt Helm uit de toon.</div></div>
+  </div>
+  <div class="ch"><div class="k">Keuze 2 · Antwoorden vanuit de lijst</div><h3>Waar kun je met één tik antwoorden?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>In de lijst als er een advies is, behalve bij Design &amp; datamodel en Uitrollen</strong><br>Mergen, Testen, Keuzes, Feedback en Twijfel gaan snel; voor ontwerp en release open je eerst het item. Bij Mergen vraagt Helm Face ID of opnieuw inloggen als je login ouder is dan 5 minuten (beveiliging uit het model).</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Overal in de lijst</strong> (zoals Regie)</div></div>
+   <div class="op"><span class="b">C</span><div><strong>Alleen in het item zelf</strong>: veiliger, maar trager.</div></div>
+  </div>
+  <div class="ch"><div class="k">Keuze 3 · Vergissing herstellen</div><h3>Direct versturen, of 5 tellen "Ongedaan maken"?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>5 seconden ongedaan maken</strong>, daarna pas naar Linear en T3<br>In die tijd kun je ook een notitie toevoegen.</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Direct versturen</strong>: herstellen kan dan alleen met een nieuwe opmerking.</div></div>
+  </div>
+  <div class="ch"><div class="k">Keuze 4 · Live Activity</div><h3>Alleen kijken, of ook antwoorden vanaf het vergrendelscherm?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Alleen kijken en openen</strong>: aantal, het oudste item en hoe lang het wacht. Tik opent Helm.</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Knop "Volg advies" op het oudste item</strong>: sneller, maar een merge of release zonder het item te zien.</div></div>
+  </div>
+  <div class="ch"><div class="k">Keuze 5 · Volgorde secties</div><h3>Secties ordenen naar wat je doet, of de pijplijn 1–6 van Regie?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Beslissen · Doen · Bekijken</strong><br>Beslissen: Design &amp; datamodel, Mergen, Uitrollen, Keuzes, Feedback. Doen: Testen, Met de hand. Bekijken: Nieuw, Triaged.</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Pijplijn zoals Regie</strong>: Nieuw, Triaged, Design, Mergen, Testen, Uitrollen, dan de rest.</div></div>
+  </div>
+  <div class="ch"><div class="k">Keuze 6 · Filters</div><h3>Regie had 7 filters op elke tab. Mogen die weg buiten Triaged?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Ja: zoeken en App in de beslis-secties</strong>, de volledige set (prio, risico, soort, twijfel, groeperen) alleen in Triaged.</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Overal alle filters houden</strong>, zoals Regie.</div></div>
+  </div>
+  <div class="ch" style="grid-column:1/-1"><div class="k">Keuze 7 · Veel gelijke items</div><h3>Tien merges in Gather: stapelen, en mag je ze in één keer goedkeuren?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Stapelen in Nu, maar elk apart beantwoorden</strong>: één regel "10 merges in Gather" die openklapt. Elke merge blijft vastgepind op de commit die je ziet.</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Stapelen, plus "Alles volgens advies" met selectie</strong> en een bevestiging die het aantal noemt.</div></div>
+   <div class="op"><span class="b">C</span><div><strong>Niet stapelen</strong>: elke merge als losse regel, zoals Regie.</div></div>
+   <div class="why">Wat ik aanneem zonder te vragen: het aantal "wacht op jou" telt alleen items met een vraag aan jou (inclusief Twijfel en uitval uit Nieuw, zonder de rest van Triaged). Nu sorteert van oud naar nieuw. Amber blijft de accentkleur, zoals in Regie. Een nieuwe gebruiker begint met de onboarding in drie stappen (O1), en elke stap kan worden overgeslagen.</div>
+  <div class="ch" style="grid-column:1/-1"><div class="k">Keuze 8 · Routes</div><h3>Waar een antwoord heen gaat: alleen per sectie, of ook uitzonderingen per app?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Per sectie in v1</strong>: één route per sectie, met een paar acties (Linear-opmerking, label of status, webhook, Sentry-status). Je agent kan antwoorden altijd zelf ophalen via MCP.</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Per sectie plus uitzonderingen</strong> per app of soort (bijvoorbeeld Mergen in Fairway naar een andere webhook). Krachtiger, maar een lastiger scherm.</div></div>
+  </div>
+ </div>
+ </div>
+</section>
+
+<!-- ================= VOOR / NA ================= -->
+<section class="sec">
+ <h2>Wat zwak was in Regie, en wat Helm anders doet</h2>
+ <p class="lede">Regie werkt, maar je ziet de fabriek in plaats van je eigen werk.</p>
+ <div class="ba">
+  <div class="h">Punt</div><div class="h">Regie (voor)</div><div class="h">Helm (na)</div>
+  <div class="t">Startpunt</div><div>Je begint in tab 1 "Nieuw", die meestal leeg is; wat wacht staat verspreid over 9 tabs.</div><div>Je begint in <b>Nu</b>: alles wat op je wacht in één lijst, de oudste bovenaan, in groepen naar wachttijd.</div>
+  <div class="t">Ruis</div><div>Uitlegblok over de autopilot, 7 filters en "Groepeer App" op elke tab.</div><div>Geen uitlegblok. Zoeken en App; de volledige filters alleen in Triaged.</div>
+  <div class="t">Gelijke regels</div><div>Tien bijna gelijke merge-regels met dezelfde knoppen.</div><div>Eén stapel "10 merges in Gather", die openklapt.</div>
+  <div class="t">Advies</div><div>Staat er twee keer: als chip "advies: Mergen" en als ★ op de knop.</div><div>Eén keer: het advies is de gevulde knop; in het item staat "Advies" bij de optie.</div>
+  <div class="t">Urgentie</div><div>"wacht 10d" is een grijze chip, net zo stil als "wacht 2u".</div><div>Na een week kleurt de wachttijd rood; de groepskop zegt "Langer dan een week".</div>
+  <div class="t">Item lezen</div><div>Klapt open binnen de lijst; de lijst springt.</div><div>Web: lijst links, item rechts. iPhone: het item opent als eigen scherm.</div>
+ </div>
+</section>
+
+<!-- ================= WEB: NU (DARK) ================= -->
+<section class="sec">
+ <h2>Web · Nu, met een merge open</h2>
+ <p class="lede">1280 breed, donker. Toetsen: <span class="mono">J/K</span> om te bewegen, <span class="mono">1–4</span> om een optie te kiezen, <span class="mono">N</span> voor een notitie.</p>
+ <div class="board">
+  <div class="lbl"><b>W1</b> Nu · donker · gestapelde merges opengeklapt · APP-333 geselecteerd</div>
+  <div class="web dark" style="height:1190px">
+   <aside class="side">
+    <div class="brand"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm</div>
+    <div class="nav on big"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="n hot">24</span></div>
+    <div class="nav-h">Beslissen</div>
+    <div class="nav"><svg class="i"><use href="#i-design"/></svg>Design &amp; datamodel<span class="n">1</span></div>
+    <div class="nav"><svg class="i"><use href="#i-merge"/></svg>Mergen<span class="n">10</span></div>
+    <div class="nav"><svg class="i"><use href="#i-release"/></svg>Uitrollen<span class="n hot">3</span></div>
+    <div class="nav"><svg class="i"><use href="#i-choice"/></svg>Keuzes<span class="n">2</span></div>
+    <div class="nav"><svg class="i"><use href="#i-feedback"/></svg>Feedback<span class="n">1</span></div>
+    <div class="nav-h">Doen</div>
+    <div class="nav"><svg class="i"><use href="#i-test"/></svg>Testen<span class="n hot">1</span></div>
+    <div class="nav"><svg class="i"><use href="#i-hand"/></svg>Met de hand<span class="n hot">2</span></div>
+    <div class="nav-h">Bekijken</div>
+    <div class="nav"><svg class="i"><use href="#i-nieuw"/></svg>Nieuw<span class="n">0</span></div>
+    <div class="nav"><svg class="i"><use href="#i-triaged"/></svg>Triaged<span class="n">4 twijfel</span></div>
+    <div class="sp"></div>
+    <div class="nav"><svg class="i"><use href="#i-done"/></svg>Beantwoord</div>
+    <div class="nav"><svg class="i"><use href="#i-gear"/></svg>Instellingen</div>
+   </aside>
+   <section class="list">
+    <div class="lh"><h1>Nu</h1><div class="sub"><b>24 wachten op jou</b> · oudste 10 dagen</div></div>
+    <div class="tools"><div class="search"><svg class="i"><use href="#i-search"/></svg>Zoek op ID of titel<span style="margin-left:auto" class="kbd">/</span></div><span class="btn sm">App<svg class="i" style="width:13px"><use href="#i-down"/></svg></span></div>
+    <div class="fade" style="flex:1;overflow:hidden">
+     <div class="grp">Langer dan een week<span>5</span></div>
+     <div class="row"><span class="tile hot"><svg class="i"><use href="#i-release"/></svg></span><div><div class="t">Gather naar de App Store</div><div class="q">Mag Gather nu naar productie en de App Store?</div><div class="m"><span class="dot g"></span>Gather<span class="sepd"></span><span class="mono">APP-10</span><span class="sepd"></span><span class="old">10d</span></div></div><div class="r"><span class="btn sm">Bekijk</span></div></div>
+     <div class="row"><span class="tile hot"><svg class="i"><use href="#i-hand"/></svg></span><div><div class="t">App Store Connect en Apple-sleutels klaarzetten</div><div class="q">Kan nu al, zonder dat Gather naar de store gaat · ~25 min</div><div class="m"><span class="dot g"></span>Gather<span class="sepd"></span><span class="mono">APP-10</span><span class="sepd"></span><span class="old">10d</span></div></div><div class="r"><span class="btn sm">Bekijk</span></div></div>
+     <div class="row"><span class="tile hot"><svg class="i"><use href="#i-release"/></svg></span><div><div class="t">Fairway naar de App Store</div><div class="q">Mag Fairway nu naar de App Store?</div><div class="m"><span class="dot fw"></span>Fairway<span class="sepd"></span><span class="mono">APP-14</span><span class="sepd"></span><span class="old">9d</span></div></div><div class="r"><span class="btn sm">Bekijk</span></div></div>
+     <div class="row"><span class="tile hot"><svg class="i"><use href="#i-test"/></svg></span><div><div class="t">Fairway web: inloggen met testaccount</div><div class="q">Gebouwd en klaar om op je toestel te testen</div><div class="m"><span class="dot fw"></span>Fairway<span class="sepd"></span><span class="mono">APP-505</span><span class="sepd"></span><span class="old">9d</span></div></div><div class="r"><span class="btn sm">Probleem</span><span class="btn sm pri">Werkt</span></div></div>
+     <div class="row"><span class="tile hot"><svg class="i"><use href="#i-release"/></svg></span><div><div class="t">Foundry 1.0 naar de App Store</div><div class="q">Mag Foundry 1.0 nu naar de App Store?</div><div class="m"><span class="dot f"></span>Foundry<span class="sepd"></span><span class="mono">APP-54</span><span class="sepd"></span><span class="old">9d</span></div></div><div class="r"><span class="btn sm">Bekijk</span></div></div>
+     <div class="grp">Deze week<span>4</span></div>
+     <div class="row"><span class="tile"><svg class="i"><use href="#i-choice"/></svg></span><div><div class="t">Foundry web: toestemming bij aanmelden</div><div class="q">Nu toestemming vragen voor voorwaarden en privacy, of later?</div><div class="m"><span class="dot f"></span>Foundry<span class="sepd"></span><span class="mono">APP-736</span><span class="sepd"></span>6d</div></div><div class="r"><span class="btn sm">Bekijk</span></div></div>
+     <div class="row"><span class="tile"><svg class="i"><use href="#i-twijfel"/></svg></span><div><div class="t">Arcade 2FA: live check met een echte gebruiker</div><div class="q">Twijfel: risico high, maar prio laag. Klopt dat?</div><div class="m"><span class="dot a"></span>Arcade Club<span class="sepd"></span><span class="mono">APP-832</span><span class="sepd"></span>6d</div></div><div class="r"><span class="btn sm">Pas aan</span><span class="btn sm pri">Klopt</span></div></div>
+     <div class="row"><span class="tile"><svg class="i"><use href="#i-hand"/></svg></span><div><div class="t">Client secret van Gather TV dev opnieuw maken</div><div class="q">De oude waarde staat in een sessielog · ~2 min</div><div class="m"><span class="dot g"></span>Gather<span class="sepd"></span><span class="mono">APP-642</span><span class="sepd"></span>6d</div></div><div class="r"><span class="btn sm">Bekijk</span></div></div>
+     <div class="row"><span class="tile"><svg class="i"><use href="#i-choice"/></svg></span><div><div class="t">Foundry: waar komt RPE bij een set?</div><div class="q">Nu achter "Meer". Advies: vaste kolom naast reps</div><div class="m"><span class="dot f"></span>Foundry<span class="sepd"></span><span class="mono">APP-219</span><span class="sepd"></span>3d</div></div><div class="r"><span class="btn sm pri">Vaste kolom</span></div></div>
+     <div class="grp">Laatste 48 uur<span>15</span></div>
+     <div class="stack">
+      <div class="sh"><span class="tile"><svg class="i"><use href="#i-merge"/></svg></span><div style="flex:1"><div class="t">10 merges in Gather</div><div class="q">Alle 10 groen, advies: Mergen · 25–26u</div></div><svg class="i" style="color:var(--tx3)"><use href="#i-down"/></svg></div>
+      <div class="row sel" style="border-top:1px solid var(--line)"><div><div class="t">Herinneringen bij afspraken</div><div class="m"><span class="mono">APP-333</span><span class="sepd"></span>PR #711<span class="sepd"></span>26u</div></div><div class="r"><span class="btn sm">Niet nu</span><span class="btn sm pri">Mergen</span></div></div>
+      <div class="row"><div><div class="t">Agenda toont maaltijden en taken</div><div class="m"><span class="mono">APP-343</span><span class="sepd"></span>PR #707<span class="sepd"></span>26u</div></div><div class="r"><span class="btn sm">Niet nu</span><span class="btn sm pri">Mergen</span></div></div>
+      <div class="more">+ 8 merges · HomeWizard, Watch, Energie, Groep verlaten, Gedeelde kosten (3), Notities</div>
+     </div>
+     <div class="row"><span class="tile"><svg class="i"><use href="#i-table"/></svg></span><div><div class="t">Notities: index op vastgezette notities</div><div class="q">Mag de nieuwe index op notes gebouwd worden?</div><div class="m"><span class="dot g"></span>Gather<span class="sepd"></span><span class="mono">APP-761</span><span class="sepd"></span>25u</div></div><div class="r"><span class="btn sm">Bekijk</span></div></div>
+    </div>
+   </section>
+   <section class="det">
+    <div class="crumbs">Mergen<svg class="i" style="width:13px"><use href="#i-chev"/></svg><span class="mono">APP-333</span><span class="sp"></span><span class="kbd">K</span><span class="kbd">J</span></div>
+    <div>
+     <h2>Herinneringen bij afspraken</h2>
+     <div class="chips"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip">PR #711</span><span class="chip">checks groen</span><span class="chip warn"><svg class="i" style="width:12px;height:12px"><use href="#i-clock"/></svg>wacht 26u</span></div>
+    </div>
+    <div class="ask">PR #711 opnieuw mergen op <span class="mono" style="font-size:15px">eba57b54</span>?</div>
+    <div class="why"><div class="lab">Waarom jij</div><p>Na een merge gaat dit door tot productie. Dat doet de fabriek alleen na jouw ja.</p></div>
+    <div class="body">Afspraken krijgen een herinnering 15 minuten en 1 uur van tevoren. Na de rebase op main zijn alle checks weer groen. De herinneringen voor bestaande afspraken worden na de productie-deploy aangemaakt.</div>
+    <div>
+     <div class="lab">Antwoord</div>
+     <div class="ta" style="margin-bottom:8px">Notitie voor de agent (mag leeg)</div>
+     <div class="opts">
+      <div class="opt rec"><div class="ol">Mergen <span class="chip warn">Advies</span></div><div class="oc">Squash-merge #711 op eba57b54, door tot productie; de herinneringen voor bestaande afspraken volgen na de deploy.</div><div class="os"><span class="kbd">1</span><span class="btn go pri">Mergen</span></div></div>
+      <div class="opt"><div class="ol">Niet nu</div><div class="oc">De PR blijft open. Zet in je notitie wat eerst moet.</div><div class="os"><span class="kbd">2</span><span class="btn">Niet nu</span></div></div>
+     </div>
+    </div>
+    <div class="links"><span class="lnk"><svg class="i"><use href="#i-pr"/></svg>Pull request #711</span><span class="lnk"><svg class="i"><use href="#i-issue"/></svg>APP-333 in Linear</span><span class="lnk"><svg class="i"><use href="#i-term"/></svg>T3-thread</span><span class="lnk"><svg class="i"><use href="#i-eye"/></svg>Preview</span></div>
+    <div class="disc"><svg class="i"><use href="#i-chev"/></svg>Details · 14 checks, 6 bestanden, geen migratie</div>
+    <div class="foot">Gepost door T3 Code via MCP · 29 nov 12:41 · route Mergen: Linear-opmerking + webhook OpenBot</div>
+   </section>
+  </div>
+ </div>
+</section>
+
+<!-- ================= WEB: DESIGN & DATAMODEL (LIGHT) ================= -->
+<section class="sec">
+ <h2>Web · Een sectie, licht: Design &amp; datamodel</h2>
+ <p class="lede">Zelfde opbouw. Hier staat de knop alleen in het item (keuze 2A). Een datamodel-item zegt altijd wat er met bestaande data gebeurt.</p>
+ <div class="board">
+  <div class="lbl"><b>W2</b> Sectie Design &amp; datamodel · licht · APP-761 open</div>
+  <div class="web light">
+   <aside class="side">
+    <div class="brand"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm</div>
+    <div class="nav big"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="n hot">24</span></div>
+    <div class="nav-h">Beslissen</div>
+    <div class="nav on"><svg class="i"><use href="#i-design"/></svg>Design &amp; datamodel<span class="n">1</span></div>
+    <div class="nav"><svg class="i"><use href="#i-merge"/></svg>Mergen<span class="n">10</span></div>
+    <div class="nav"><svg class="i"><use href="#i-release"/></svg>Uitrollen<span class="n hot">3</span></div>
+    <div class="nav"><svg class="i"><use href="#i-choice"/></svg>Keuzes<span class="n">2</span></div>
+    <div class="nav"><svg class="i"><use href="#i-feedback"/></svg>Feedback<span class="n">1</span></div>
+    <div class="nav-h">Doen</div>
+    <div class="nav"><svg class="i"><use href="#i-test"/></svg>Testen<span class="n hot">1</span></div>
+    <div class="nav"><svg class="i"><use href="#i-hand"/></svg>Met de hand<span class="n hot">2</span></div>
+    <div class="nav-h">Bekijken</div>
+    <div class="nav"><svg class="i"><use href="#i-nieuw"/></svg>Nieuw<span class="n">0</span></div>
+    <div class="nav"><svg class="i"><use href="#i-triaged"/></svg>Triaged<span class="n">4 twijfel</span></div>
+    <div class="sp"></div>
+    <div class="nav"><svg class="i"><use href="#i-done"/></svg>Beantwoord</div>
+    <div class="nav"><svg class="i"><use href="#i-gear"/></svg>Instellingen</div>
+   </aside>
+   <section class="list">
+    <div class="lh"><h1>Design &amp; datamodel</h1><div class="sub">Ontwerpen en schemawijzigingen die jouw akkoord nodig hebben.</div></div>
+    <div class="tools"><div class="search"><svg class="i"><use href="#i-search"/></svg>Zoek op ID of titel</div><span class="btn sm">App<svg class="i" style="width:13px"><use href="#i-down"/></svg></span></div>
+    <div class="grp">Wacht op jou<span>1</span></div>
+    <div class="row sel"><span class="tile"><svg class="i"><use href="#i-table"/></svg></span><div><div class="t">Notities: index op vastgezette notities</div><div class="q">Mag de nieuwe index op notes gebouwd worden?</div><div class="m"><span class="dot g"></span>Gather<span class="sepd"></span><span class="mono">APP-761</span><span class="sepd"></span>25u</div></div><div class="r"><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div></div>
+    <div class="grp">Ook in Linear, nog zonder vraag<span>1</span></div>
+    <div class="row"><span class="tile"><svg class="i"><use href="#i-design"/></svg></span><div><div class="t">Helm design: inbox, 9 secties, item, instellingen</div><div class="q">needs-design · Designer werkt eraan</div><div class="m"><span class="dot dh"></span>Developer Home<span class="sepd"></span><span class="mono">APP-1046</span><span class="sepd"></span>2u</div></div><div class="r"><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div></div>
+    <div class="grp" style="margin-top:auto">&nbsp;</div>
+    <div style="padding:14px 20px;border-top:1px solid var(--line);font-size:12.5px;color:var(--tx2);display:flex;gap:8px;align-items:center"><svg class="i"><use href="#i-done"/></svg>14 eerder beantwoord in deze sectie<svg class="i" style="margin-left:auto;width:13px"><use href="#i-chev"/></svg></div>
+   </section>
+   <section class="det">
+    <div class="crumbs">Design &amp; datamodel<svg class="i" style="width:13px"><use href="#i-chev"/></svg><span class="mono">APP-761</span></div>
+    <div>
+     <h2>Notities: index op vastgezette notities</h2>
+     <div class="chips"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip">datamodel</span><span class="chip">risico laag</span><span class="chip warn"><svg class="i" style="width:12px;height:12px"><use href="#i-clock"/></svg>wacht 25u</span></div>
+    </div>
+    <div class="ask">Mag de nieuwe index <span class="mono" style="font-size:13.5px">by_group_and_pinned_and_deletedAt_and_updatedAt</span> op <span class="mono" style="font-size:13.5px">notes</span> gebouwd worden?</div>
+    <div class="why"><div class="lab">Waarom jij</div><p>Een wijziging in het schema van productie vraagt jouw akkoord.</p></div>
+    <div class="callout"><svg class="i" style="color:var(--ok)"><use href="#i-check"/></svg><div><b>Bestaande data:</b> verandert niet. Convex bouwt de index bij de volgende deploy; er is geen migratie.</div></div>
+    <div class="body">Vastgezette notities worden nu per groep met een filter opgezocht. Met de index laadt de lijst direct, ook bij honderden notities.</div>
+    <div>
+     <div class="lab">Antwoord</div>
+     <div class="ta" style="margin-bottom:8px">Notitie voor de agent (mag leeg)</div>
+     <div class="opts">
+      <div class="opt rec"><div class="ol">Bouwen <span class="chip warn">Advies</span></div><div class="oc">De index komt in het schema en gaat mee met de volgende deploy.</div><div class="os"><span class="kbd">1</span><span class="btn go pri">Bouwen</span></div></div>
+      <div class="opt"><div class="ol">Niet nu</div><div class="oc">De lijst blijft werken zoals nu, trager bij veel notities.</div><div class="os"><span class="kbd">2</span><span class="btn">Niet nu</span></div></div>
+     </div>
+    </div>
+    <div class="links"><span class="lnk"><svg class="i"><use href="#i-table"/></svg>Datamodel</span><span class="lnk"><svg class="i"><use href="#i-pr"/></svg>Pull request</span><span class="lnk"><svg class="i"><use href="#i-issue"/></svg>APP-761 in Linear</span><span class="lnk"><svg class="i"><use href="#i-term"/></svg>T3-thread</span></div>
+    <div class="foot">Gepost door T3 Code via MCP · 29 nov 13:20 · route Design &amp; datamodel: Linear-opmerking + label</div>
+   </section>
+  </div>
+ </div>
+</section>
+
+<!-- ================= WEB: TRIAGED ================= -->
+<section class="sec">
+ <h2>Web · Triaged, met Twijfel</h2>
+ <p class="lede">Leest Linear live. Standaard zie je alleen waar de agent twijfelt; "Alles" toont de afgelopen drie weken. Regie's acties blijven: een waarde aanklikken past hem meteen aan in Linear, "Klopt" bevestigt de triage.</p>
+ <div class="board">
+  <div class="lbl"><b>W3</b> Triaged · donker · menu Prio open</div>
+  <div class="web dark wide2" style="height:640px">
+   <aside class="side">
+    <div class="brand"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm</div>
+    <div class="nav big"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="n hot">24</span></div>
+    <div class="nav-h">Beslissen</div>
+    <div class="nav"><svg class="i"><use href="#i-design"/></svg>Design &amp; datamodel<span class="n">1</span></div>
+    <div class="nav"><svg class="i"><use href="#i-merge"/></svg>Mergen<span class="n">10</span></div>
+    <div class="nav"><svg class="i"><use href="#i-release"/></svg>Uitrollen<span class="n hot">3</span></div>
+    <div class="nav"><svg class="i"><use href="#i-choice"/></svg>Keuzes<span class="n">2</span></div>
+    <div class="nav"><svg class="i"><use href="#i-feedback"/></svg>Feedback<span class="n">1</span></div>
+    <div class="nav-h">Doen</div>
+    <div class="nav"><svg class="i"><use href="#i-test"/></svg>Testen<span class="n hot">1</span></div>
+    <div class="nav"><svg class="i"><use href="#i-hand"/></svg>Met de hand<span class="n hot">2</span></div>
+    <div class="nav-h">Bekijken</div>
+    <div class="nav"><svg class="i"><use href="#i-nieuw"/></svg>Nieuw<span class="n">0</span></div>
+    <div class="nav on"><svg class="i"><use href="#i-triaged"/></svg>Triaged<span class="n">4 twijfel</span></div>
+   </aside>
+   <section style="padding:20px 24px;overflow:hidden;background:var(--bg)">
+    <div style="display:flex;align-items:center;gap:14px"><div><h1 style="font-size:22px;letter-spacing:-.02em">Triaged</h1><div style="color:var(--tx2);font-size:13px">De triage deed dit zelf. Kijk alleen waar de agent twijfelt.</div></div><span style="flex:1"></span><span class="seg"><span class="on">Twijfel 4</span><span>Alles 27</span></span></div>
+    <div style="display:flex;gap:8px;margin:16px 0 8px"><div class="search" style="max-width:300px"><svg class="i"><use href="#i-search"/></svg>Zoek op ID of titel</div><span class="btn sm">App</span><span class="btn sm">Prio</span><span class="btn sm">Risico</span><span class="btn sm">Soort</span><span class="btn sm">Groepeer: geen</span></div>
+    <table class="tbl">
+     <tr><th>Issue</th><th>Twijfel</th><th>App</th><th>Prio</th><th>Risico</th><th>Soort</th><th></th></tr>
+     <tr><td class="ti"><div><span class="mono" style="color:var(--tx3);margin-right:8px">APP-832</span>Arcade 2FA sign-in: live check met een echte gebruiker</div><small>Gaat pas door na jouw ja op de PR</small></td><td><span class="chip warn">risico ≠ prio</span></td><td><span class="chip"><span class="dot a"></span>Arcade Club</span></td><td><span class="pick">Laag<svg class="i" style="width:12px"><use href="#i-down"/></svg><div class="menu"><div>Urgent</div><div>Hoog</div><div class="on">Middel</div><div>Laag<svg class="i" style="width:13px"><use href="#i-check"/></svg></div></div></span></td><td><span class="pick">High</span></td><td><span class="pick">Improvement</span></td><td><span class="btn sm pri">Klopt</span></td></tr>
+     <tr><td class="ti"><div><span class="mono" style="color:var(--tx3);margin-right:8px">APP-1044</span>Convex-fouten in de client komen niet in Sentry</div><small>Triage is niet compleet</small></td><td><span class="chip warn">geen app</span></td><td><span class="pick" style="color:var(--acc-tx);border-color:var(--acc-line)">Kies app</span></td><td><span class="pick">Middel</span></td><td><span class="pick">Med</span></td><td><span class="pick">Improvement</span></td><td><span class="btn sm">Klopt</span></td></tr>
+     <tr><td class="ti"><div><span class="mono" style="color:var(--tx3);margin-right:8px">APP-1014</span>Clerk: betaalde functies uitzetten in dev en productie</div><small>Een agent stopte hier en wacht op jouw besluit</small></td><td><span class="chip warn">wacht op jou</span></td><td><span class="chip"><span class="dot dh"></span>Developer Home</span></td><td><span class="pick">Laag</span></td><td><span class="pick">High</span></td><td><span class="pick" style="color:var(--acc-tx);border-color:var(--acc-line)">Kies soort</span></td><td><span class="btn sm">Ga door</span></td></tr>
+     <tr><td class="ti"><div><span class="mono" style="color:var(--tx3);margin-right:8px">APP-1047</span>Helm 0: scaffold AppElent/helm</div><small>Wacht op jouw besluit; app ontbreekt</small></td><td><span class="chip warn">geen app</span></td><td><span class="pick" style="color:var(--acc-tx);border-color:var(--acc-line)">Kies app</span></td><td><span class="pick">Urgent</span></td><td><span class="pick">Med</span></td><td><span class="pick">Feature</span></td><td><span class="btn sm">Ga door</span></td></tr>
+    </table>
+   </section>
+  </div>
+ </div>
+</section>
+
+<!-- ================= WEB: STATES ================= -->
+<section class="sec">
+ <h2>Web · Toestanden</h2>
+ <p class="lede">Leeg, laden, Linear onbereikbaar, versturen, ongedaan maken en een antwoord dat niet aankwam.</p>
+ <div class="board-row">
+  <div class="board"><div class="lbl"><b>S1</b> Leeg</div>
+   <div class="panel dark"><div class="ph">Nu</div><div class="empty"><div class="big"><svg class="i"><use href="#i-helm"/></svg></div><h4>Niets wacht op jou</h4><p>De fabriek draait door. Bijgewerkt om 14:52.</p><span class="btn">Bekijk Triaged</span></div></div></div>
+  <div class="board"><div class="lbl"><b>S2</b> Laden (skelet in de vorm van de lijst)</div>
+   <div class="panel light"><div class="ph">Nu<span class="sk" style="width:70px"></span></div><div class="pb" style="display:flex;flex-direction:column;gap:18px">
+    <div style="display:flex;gap:12px"><span class="tile" style="background:var(--surf3)"></span><div style="flex:1;display:flex;flex-direction:column;gap:7px"><span class="sk" style="width:70%"></span><span class="sk" style="width:90%;height:8px"></span><span class="sk" style="width:40%;height:8px"></span></div></div>
+    <div style="display:flex;gap:12px"><span class="tile" style="background:var(--surf3)"></span><div style="flex:1;display:flex;flex-direction:column;gap:7px"><span class="sk" style="width:55%"></span><span class="sk" style="width:80%;height:8px"></span><span class="sk" style="width:35%;height:8px"></span></div></div>
+    <div style="display:flex;gap:12px"><span class="tile" style="background:var(--surf3)"></span><div style="flex:1;display:flex;flex-direction:column;gap:7px"><span class="sk" style="width:62%"></span><span class="sk" style="width:85%;height:8px"></span><span class="sk" style="width:30%;height:8px"></span></div></div>
+   </div></div></div>
+  <div class="board"><div class="lbl"><b>S3</b> Linear antwoordt niet</div>
+   <div class="panel dark"><div class="ph">Triaged</div><div class="pb"><div class="banner bad"><svg class="i"><use href="#i-alert"/></svg><div><b>Linear antwoordt niet.</b> Nieuw en Triaged kunnen even niet laden. Je items in Nu staan er wel.</div><div class="acts"><span class="btn sm"><svg class="i" style="width:13px"><use href="#i-refresh"/></svg>Opnieuw</span></div></div></div></div></div>
+  <div class="board"><div class="lbl"><b>S4</b> Versturen, dan 5 s ongedaan maken (keuze 3A)</div>
+   <div class="panel light"><div class="ph">APP-333</div><div class="pb" style="display:flex;flex-direction:column;gap:14px">
+    <div class="opt rec"><div class="ol">Mergen</div><div class="oc">Squash-merge #711 op eba57b54</div><div class="os"><span class="btn pri" style="opacity:.85"><span class="spin"></span>Versturen…</span></div></div>
+    <div class="toast"><span class="ring"></span>Mergen · APP-333<span style="color:#A3ACB8">+ notitie</span><span class="u">Ongedaan maken</span></div>
+   </div></div></div>
+  <div class="board"><div class="lbl"><b>S5</b> Antwoord kwam niet aan (na 3 pogingen)</div>
+   <div class="panel dark"><div class="ph">Nu</div><div class="pb"><div class="banner bad"><svg class="i"><use href="#i-alert"/></svg><div><b>Je antwoord op APP-343 kwam niet aan.</b> GitHub weigerde de merge: de PR veranderde na je ja (nu 9c1e0a2). Het item staat weer open.</div><div class="acts"><span class="btn sm">Bekijk item</span><span class="btn sm ghost">Verberg</span></div></div></div></div></div>
+  <div class="board"><div class="lbl"><b>S6</b> Beantwoord: wat de fabriek ermee deed</div>
+   <div class="panel light"><div class="ph">Beantwoord<span class="chip">vandaag</span></div>
+    <div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="t">Notities: regels naar boodschappen</div><div class="m"><span class="mono">APP-350</span><span class="sepd"></span>Mergen · 14:02</div></div><span class="chip ok"><svg class="i" style="width:12px;height:12px"><use href="#i-check"/></svg>Verwerkt</span></div>
+    <div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="t">Add household chores module</div><div class="m"><span class="mono">GATHER-8</span><span class="sepd"></span>Later · 13:40</div></div><span class="chip warn">Bezig</span></div>
+    <div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="t">Agenda toont maaltijden en taken</div><div class="m"><span class="mono">APP-343</span><span class="sepd"></span>Mergen · 13:12</div></div><span class="chip bad">Niet aangekomen</span></div>
+   </div></div>
+  <div class="board"><div class="lbl"><b>S7</b> Mergen na meer dan 5 min: eerst bevestigen</div>
+   <div class="panel dark"><div class="ph">APP-498</div><div class="pb"><div class="callout" style="grid-template-columns:auto 1fr"><svg class="i" style="color:var(--acc-tx)"><use href="#i-alert"/></svg><div><b>Bevestig dat jij het bent.</b> Voor mergen en uitrollen moet je de laatste 5 minuten zijn ingelogd. Daarna gaat je antwoord meteen door.<div style="display:flex;gap:8px;margin-top:10px"><span class="btn sm pri">Doorgaan</span><span class="btn sm ghost">Annuleer</span></div></div></div><div style="font-size:12px;color:var(--tx3);margin-top:10px">Op de iPhone: Face ID.</div></div></div></div>
+ </div>
+</section>
+
+<!-- ================= WEB: SETTINGS ================= -->
+<section class="sec">
+ <h2>Instellingen</h2>
+ <p class="lede">Gewone meldingen staan standaard uit. Je zet ze per sectie aan. De Live Activity staat los daarvan.</p>
+ <div class="board">
+  <div class="lbl"><b>W4</b> Instellingen · licht · web (op de iPhone dezelfde groepen, zie P6)</div>
+  <div class="web light wide2" style="height:1000px">
+   <aside class="side">
+    <div class="brand"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm</div>
+    <div class="nav big"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="n hot">24</span></div>
+    <div class="sp"></div>
+    <div class="nav"><svg class="i"><use href="#i-done"/></svg>Beantwoord</div>
+    <div class="nav on"><svg class="i"><use href="#i-gear"/></svg>Instellingen</div>
+   </aside>
+   <section class="set">
+    <h1>Instellingen</h1><div class="sub">Van jouw account; geldt voor al je toestellen.</div><div class="tabs"><span class="on">Meldingen</span><span>Verbindingen</span><span>Routes</span><span>Secties</span><span>Account</span></div>
+    <div class="sg"><div class="sgh">Meldingen per sectie<small>Standaard uit</small></div>
+     <div class="sr"><svg class="i"><use href="#i-design"/></svg>Design &amp; datamodel<span class="rt"><span class="tg"></span></span></div>
+     <div class="sr"><svg class="i"><use href="#i-merge"/></svg>Mergen<span class="rt"><span class="tg"></span></span></div>
+     <div class="sr"><svg class="i"><use href="#i-release"/></svg>Uitrollen<span class="rt"><span class="d">aan sinds 30 nov</span><span class="tg on"></span></span></div>
+     <div class="sr"><svg class="i"><use href="#i-choice"/></svg>Keuzes<span class="rt"><span class="tg"></span></span></div>
+     <div class="sr"><svg class="i"><use href="#i-feedback"/></svg>Feedback<span class="rt"><span class="tg"></span></span></div>
+     <div class="sr"><svg class="i"><use href="#i-test"/></svg>Testen<span class="rt"><span class="tg"></span></span></div>
+     <div class="sr"><svg class="i"><use href="#i-hand"/></svg>Met de hand<span class="rt"><span class="tg"></span></span></div>
+     <div class="sr"><svg class="i"><use href="#i-nieuw"/></svg>Nieuw (uitval van de triage)<span class="rt"><span class="tg"></span></span></div>
+     <div class="sr"><svg class="i"><use href="#i-twijfel"/></svg>Twijfel in Triaged<span class="rt"><span class="tg"></span></span></div>
+    </div>
+    <div class="sg"><div class="sgh">Live Activity (iPhone)</div>
+     <div class="sr"><svg class="i"><use href="#i-phone"/></svg><div>Op vergrendelscherm en Dynamic Island<div class="d">Aantal dat wacht, het oudste item en hoe lang het wacht. Zonder geluid.</div></div><span class="rt"><span class="tg on"></span></span></div>
+    </div>
+    <div class="sg"><div class="sgh">Stille uren</div>
+     <div class="sr"><svg class="i"><use href="#i-moon"/></svg><div>Geen meldingen<div class="d">De Live Activity telt stil door.</div></div><span class="rt"><span class="time">22:00</span>tot<span class="time">07:30</span><span class="tg on"></span></span></div>
+    </div>
+    <div class="sg"><div class="sgh">Toestellen</div>
+     <div class="sr"><svg class="i"><use href="#i-phone"/></svg>iPhone<span class="rt"><span class="d">laatst gezien 14:40</span><span class="btn sm ghost">Verwijder</span></span></div>
+    </div>
+   </section>
+  </div>
+ </div>
+</section>
+
+<!-- ================= WEB: VERBINDINGEN ================= -->
+<section class="sec">
+ <h2>Verbindingen</h2>
+ <p class="lede">Iedereen koppelt zijn eigen diensten. Linear en Sentry via OAuth, een webhook met een eigen geheim. Per verbinding zie je de status en wat Helm daar ophaalt. Daaronder de agents die via MCP items posten.</p>
+ <div class="board-row">
+ <div class="board">
+  <div class="lbl"><b>W5</b> Instellingen › Verbindingen · donker · Sentry heeft een fout</div>
+  <div class="web dark wide2" style="height:900px">
+   <aside class="side">
+    <div class="brand"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm</div>
+    <div class="nav big"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="n hot">24</span></div>
+    <div class="sp"></div>
+    <div class="nav"><svg class="i"><use href="#i-done"/></svg>Beantwoord</div>
+    <div class="nav on"><svg class="i"><use href="#i-gear"/></svg>Instellingen</div>
+   </aside>
+   <section class="set" style="background:var(--bg)">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;max-width:720px"><div><h1>Instellingen</h1><div class="sub">Van jouw account; geldt voor al je toestellen.</div></div><span class="btn pri">+ Verbinding</span></div>
+    <div class="tabs"><span>Meldingen</span><span class="on">Verbindingen</span><span>Routes</span><span>Secties</span><span>Account</span></div>
+    <div class="sg"><div class="sgh">Diensten<small>3 verbonden</small></div>
+     <div class="conn"><span class="lgo" style="background:#5E6AD2">L</span><div><div class="nm">Linear <span class="chip ok">Verbonden</span></div><div class="ds">Werkruimte AppElent · OAuth · lezen en schrijven · bijgewerkt 14:51</div></div><span class="btn sm">Beheer</span>
+      <div class="src"><span class="chip">Haalt op → Nieuw: label needs-triage</span><span class="chip">→ Triaged: afgelopen 3 weken</span><span class="chip">+ bron</span></div></div>
+     <div class="conn"><span class="lgo" style="background:#362D59">S</span><div><div class="nm">Sentry <span class="chip bad">Fout</span></div><div class="ds">Organisatie appelent · OAuth · toegang ingetrokken op 29 nov 22:10</div></div><span class="btn sm pri">Opnieuw verbinden</span>
+      <div class="src"><span class="chip">Haalt op → Feedback: gebruikersfeedback</span><span class="chip bad">laatste ophaalpoging mislukt</span></div></div>
+     <div class="conn"><span class="lgo" style="background:#2A2F37;color:var(--acc)"><svg class="i" style="width:18px;height:18px"><use href="#i-term"/></svg></span><div><div class="nm">Webhook · OpenBot <span class="chip ok">Actief</span></div><div class="ds">https://…/hooks/helm · ondertekend, geheim eindigt op <span class="mono">a91f</span> · laatste levering 14:02, 200</div></div><span class="btn sm">Beheer</span></div>
+    </div>
+    <div class="sg"><div class="sgh">Agents via MCP<small>posten met jouw toestemming</small></div>
+     <div class="conn"><span class="lgo" style="background:#1F232A;color:var(--tx)">T3</span><div><div class="nm">T3 Code</div><div class="ds">31 items · laatst gepost 12:41 · lezen en schrijven</div></div><span class="btn sm ghost">Intrekken</span></div>
+     <div class="conn"><span class="lgo" style="background:#1F232A;color:var(--tx)">OB</span><div><div class="nm">OpenBot · Head of Engineering</div><div class="ds">8 items · haalt antwoorden op · laatst 14:17</div></div><span class="btn sm ghost">Intrekken</span></div>
+     <div class="conn"><span class="lgo" style="background:#1F232A;color:var(--tx)">OB</span><div><div class="nm">OpenBot · Maintainer</div><div class="ds">2 items (Feedback) · laatst gisteren 09:05</div></div><span class="btn sm ghost">Intrekken</span></div>
+     <div class="conn" style="grid-template-columns:36px minmax(0,1fr)"><span class="lgo" style="background:transparent;color:var(--tx3);border:1px dashed var(--line2)">+</span><div><div class="nm" style="font-weight:600">Agent koppelen</div><div class="ds">Voeg in je agent deze MCP-server toe: <span class="mono" style="color:var(--tx)">https://helm.appelent.nl/mcp</span> · hij vraagt dan om in te loggen.</div></div></div>
+    </div>
+   </section>
+  </div>
+ </div>
+ <div class="board">
+  <div class="lbl"><b>W5b</b> Webhook toegevoegd: geheim één keer zichtbaar · licht</div>
+  <div class="light" style="position:relative;width:560px;height:420px;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(20,23,28,.18)">
+   <div class="modal-bg"><div class="modal">
+    <h3>Webhook toegevoegd</h3>
+    <p>Bewaar dit geheim nu; je ziet het maar één keer. Helm ondertekent elk antwoord ermee, zodat de ontvanger kan nagaan dat het van jou komt.</p>
+    <div class="lab">Ondertekeningsgeheim</div>
+    <div class="secret">whsec_7Qm2…voorbeeld…Lp4a91f<span class="btn sm"><svg class="i" style="width:13px"><use href="#i-copy"/></svg>Kopieer</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:18px"><span style="font-size:12.5px;color:var(--tx3)">Kwijt? Maak later een nieuw geheim.</span><span class="btn pri">Ik heb het bewaard</span></div>
+   </div></div>
+  </div>
+ </div>
+ </div>
+</section>
+
+<!-- ================= WEB: ROUTES ================= -->
+<section class="sec">
+ <h2>Routes</h2>
+ <p class="lede">Per sectie stel je in waar een antwoord heen gaat. Simpel per sectie (keuze 8A). Agents kunnen antwoorden ook altijd zelf ophalen via MCP; een route is daarbovenop. Elke levering is te volgen in Beantwoord.</p>
+ <div class="board">
+  <div class="lbl"><b>W6</b> Instellingen › Routes · licht · route Mergen open</div>
+  <div class="web light wide2" style="height:960px">
+   <aside class="side">
+    <div class="brand"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm</div>
+    <div class="nav big"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="n hot">24</span></div>
+    <div class="sp"></div>
+    <div class="nav"><svg class="i"><use href="#i-done"/></svg>Beantwoord</div>
+    <div class="nav on"><svg class="i"><use href="#i-gear"/></svg>Instellingen</div>
+   </aside>
+   <section class="set">
+    <h1>Instellingen</h1><div class="sub">Van jouw account; geldt voor al je toestellen.</div>
+    <div class="tabs" style="max-width:900px"><span>Meldingen</span><span>Verbindingen</span><span class="on">Routes</span><span>Secties</span><span>Account</span></div>
+    <div class="sg" style="max-width:900px"><div class="sgh">Waar gaat je antwoord heen?<small>Altijd ook: ophalen via MCP</small></div>
+     <div class="rt-row"><span class="sn"><svg class="i"><use href="#i-design"/></svg>Design &amp; datamodel</span><span class="ac"><span class="act"><i style="background:#5E6AD2">L</i>Opmerking</span><span class="act"><i style="background:#5E6AD2">L</i>Label → ready-for-agent</span></span><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+     <div class="rt-row" style="background:var(--surf2)"><span class="sn"><svg class="i"><use href="#i-merge"/></svg>Mergen</span><span class="ac"><span class="act"><i style="background:#5E6AD2">L</i>Opmerking</span><span class="act"><i style="background:#2A2F37;color:#F2A93B">W</i>Webhook OpenBot</span></span><svg class="i" style="color:var(--tx3)"><use href="#i-down"/></svg></div>
+     <div class="rt-edit">
+      <div class="ln"><span class="tile" style="width:22px;height:22px;background:#5E6AD2;color:#fff;font-size:10px;font-weight:800">L</span><span>Linear-opmerking</span><span class="tpl">[Helm] {naam}: {keuze}. {notitie}</span><span class="btn sm ghost">Wijzig</span></div>
+      <div class="ln"><span class="tile" style="width:22px;height:22px;background:#2A2F37;color:#F2A93B;font-size:10px;font-weight:800">W</span><span>Webhook · OpenBot</span><span class="tpl">POST JSON {item, keuze, notitie, headSha} · ondertekend</span><span class="btn sm ghost">Wijzig</span></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><span class="btn sm">+ Actie</span><span class="btn sm ghost">Probeer met laatste antwoord</span><span style="margin-left:auto;font-size:12.5px;color:var(--tx3)">Laatste 7 dagen: 23 geleverd, 1 mislukt</span></div>
+     </div>
+     <div class="rt-row"><span class="sn"><svg class="i"><use href="#i-release"/></svg>Uitrollen</span><span class="ac"><span class="act"><i style="background:#5E6AD2">L</i>Opmerking</span><span class="act"><i style="background:#2A2F37;color:#F2A93B">W</i>Webhook OpenBot</span></span><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+     <div class="rt-row"><span class="sn"><svg class="i"><use href="#i-choice"/></svg>Keuzes</span><span class="ac"><span class="act"><i style="background:#5E6AD2">L</i>Opmerking</span></span><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+     <div class="rt-row"><span class="sn"><svg class="i"><use href="#i-feedback"/></svg>Feedback</span><span class="ac"><span class="act"><i style="background:#362D59">S</i>Doen → opgelost, Niet doen → genegeerd</span><span class="act"><i style="background:#5E6AD2">L</i>Doen → nieuw issue</span></span><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+     <div class="rt-row"><span class="sn"><svg class="i"><use href="#i-test"/></svg>Testen</span><span class="ac"><span class="act"><i style="background:#5E6AD2">L</i>Opmerking</span><span class="act"><i style="background:#5E6AD2">L</i>Probleem → status Todo</span></span><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+     <div class="rt-row"><span class="sn"><svg class="i"><use href="#i-hand"/></svg>Met de hand</span><span class="ac"><span class="act"><i style="background:#5E6AD2">L</i>Opmerking</span><span class="act"><i style="background:#2A2F37;color:#F2A93B">W</i>Webhook OpenBot</span></span><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+     <div class="rt-row"><span class="sn"><svg class="i"><use href="#i-nieuw"/></svg>Nieuw en Triaged</span><span class="ac"><span class="act"><i style="background:#5E6AD2">L</i>Velden direct in het issue</span></span><span style="font-size:12px;color:var(--tx3)">vast</span></div>
+    </div>
+    <div style="font-size:12.5px;color:var(--tx3);max-width:900px">Een sectie zonder route werkt ook: de agent die het item postte haalt je antwoord op via MCP.</div>
+   </section>
+  </div>
+ </div>
+</section>
+
+<!-- ================= ONBOARDING ================= -->
+<section class="sec">
+ <h2>Eerste keer: onboarding</h2>
+ <p class="lede">Een nieuwe gebruiker ziet in Nu geen lege lijst maar drie stappen. Alleen stap 2 is nodig om items te krijgen; Linear en routes kunnen later.</p>
+ <div class="board-row">
+ <div class="board">
+  <div class="lbl"><b>O1</b> Nu bij een nieuw account · licht · stap 1 klaar</div>
+  <div class="web light wide2" style="height:720px">
+   <aside class="side">
+    <div class="brand"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm</div>
+    <div class="nav on big"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="n">0</span></div>
+    <div class="sp"></div>
+    <div class="nav"><svg class="i"><use href="#i-gear"/></svg>Instellingen</div>
+   </aside>
+   <section style="background:var(--bg);padding:0 40px">
+    <div class="onb">
+     <h1>Welkom bij Helm</h1>
+     <p>Hier komt alleen wat jouw beslissing of jouw handen nodig heeft. Je agents zetten het hier neer; jij antwoordt, en Helm brengt het antwoord terug.</p>
+     <div class="ostep done"><span class="no"><svg class="i" style="width:15px"><use href="#i-check"/></svg></span><div><h4>Verbind Linear</h4><p>Werkruimte AppElent verbonden. Nieuw en Triaged lezen hier mee.</p></div><span class="chip ok">Klaar</span></div>
+     <div class="ostep cur"><span class="no">2</span><div><h4>Laat je agents hier posten</h4><p>Voeg Helm toe als MCP-server in Claude, OpenBot of T3. De agent vraagt één keer om in te loggen.</p><div class="code" style="margin-top:10px">https://helm.appelent.nl/mcp<svg class="i"><use href="#i-copy"/></svg></div></div><span class="btn pri">Hoe?</span></div>
+     <div class="ostep"><span class="no">3</span><div><h4>Kies waar je antwoorden heen gaan</h4><p>Bijvoorbeeld een opmerking in Linear of een webhook naar je eigen agent. Zonder route haalt de agent het antwoord zelf op.</p></div><span class="btn">Later</span></div>
+     <div style="font-size:12.5px;color:var(--tx3);margin-top:14px">Je ziet dit tot het eerste item binnenkomt. Sentry kan ook, onder Instellingen › Verbindingen.</div>
+    </div>
+   </section>
+  </div>
+ </div>
+ <div class="board">
+  <div class="lbl"><b>O2</b> iPhone · donker · zelfde stappen</div>
+  <div class="phone dark"><div class="island"></div>
+   <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+   <div class="nb"><span></span><span class="r"><span class="cb"><svg class="i"><use href="#i-gear"/></svg></span></span></div>
+   <div class="lt">Welkom bij Helm</div>
+   <div class="lsub">Alleen wat jou nodig heeft. Drie stappen, alleen de tweede is nodig.</div>
+   <div style="padding:0 16px">
+    <div class="ostep done" style="grid-template-columns:30px 1fr"><span class="no"><svg class="i" style="width:15px"><use href="#i-check"/></svg></span><div><h4>Linear verbonden</h4><p>Werkruimte AppElent</p></div></div>
+    <div class="ostep cur" style="grid-template-columns:30px 1fr"><span class="no">2</span><div><h4>Laat je agents posten</h4><p>Voeg deze MCP-server toe in je agent:</p><div class="code" style="margin-top:8px;font-size:12px">helm.appelent.nl/mcp<svg class="i"><use href="#i-copy"/></svg></div></div></div>
+    <div class="ostep" style="grid-template-columns:30px 1fr"><span class="no">3</span><div><h4>Routes (later)</h4><p>Waar je antwoorden heen gaan.</p></div></div>
+   </div>
+   <div class="tabbar"><div class="on"><svg class="i"><use href="#i-inbox"/></svg>Nu</div><div><svg class="i"><use href="#i-grid"/></svg>Secties</div><div><svg class="i"><use href="#i-done"/></svg>Beantwoord</div></div>
+   <div class="home"></div>
+  </div>
+ </div>
+ </div>
+</section>
+
+<!-- ================= iPHONE ================= -->
+<section class="sec">
+ <h2>iPhone</h2>
+ <p class="lede">Native: grote titel, tabbalk, schermacties rechtsboven, swipe met een zichtbaar alternatief (de knop in de rij). Het item opent als eigen scherm met terug-swipe.</p>
+ <div class="board-row">
+
+  <div class="board"><div class="lbl"><b>P1</b> Nu · donker</div>
+   <div class="phone dark"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span></span><span class="r"><span class="cb"><svg class="i"><use href="#i-search"/></svg></span><span class="cb"><svg class="i"><use href="#i-gear"/></svg></span></span></div>
+    <div class="lt">Nu</div>
+    <div class="lsub"><b>24 wachten op jou</b> · oudste 10d</div>
+    <div class="chips"><span class="pc on">Alles <b>24</b></span><span class="pc">Mergen <b>10</b></span><span class="pc">Twijfel <b>4</b></span><span class="pc">Uitrollen <b>3</b></span></div>
+    <div class="ih">Langer dan een week</div>
+    <div class="ir"><span class="tile hot"><svg class="i"><use href="#i-release"/></svg></span><div style="min-width:0"><div class="t">Gather naar de App Store</div><div class="q">Mag Gather nu naar productie?</div><div class="m"><span class="dot g"></span>Gather · <span class="old">10d</span></div></div><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+    <div class="ir"><span class="tile hot"><svg class="i"><use href="#i-hand"/></svg></span><div style="min-width:0"><div class="t">Apple-sleutels klaarzetten</div><div class="q">Kan nu al · ~25 min</div><div class="m"><span class="dot g"></span>Gather · <span class="old">10d</span></div></div><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+    <div class="ir"><span class="tile hot"><svg class="i"><use href="#i-test"/></svg></span><div style="min-width:0"><div class="t">Fairway web: inloggen testen</div><div class="q">Klaar om op je toestel te testen</div><div class="m"><span class="dot fw"></span>Fairway · <span class="old">9d</span></div></div><span class="pill pri">Werkt</span></div>
+    <div class="ih">Deze week</div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-twijfel"/></svg></span><div style="min-width:0"><div class="t">Arcade 2FA: live check</div><div class="q">Risico high, prio laag. Klopt dat?</div><div class="m"><span class="dot a"></span>Arcade Club · 6d</div></div><span class="pill pri">Klopt</span></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-choice"/></svg></span><div style="min-width:0"><div class="t">Waar komt RPE bij een set?</div><div class="q">Advies: vaste kolom naast reps</div><div class="m"><span class="dot f"></span>Foundry · 3d</div></div><span class="pill pri">Kolom</span></div>
+    <div class="ih">Laatste 48 uur</div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-merge"/></svg></span><div style="min-width:0"><div class="t">10 merges in Gather</div><div class="q">Alle groen · advies: Mergen</div></div><svg class="i" style="color:var(--tx3)"><use href="#i-down"/></svg></div>
+    <div class="tabbar"><div class="on"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="bd">24</span></div><div><svg class="i"><use href="#i-grid"/></svg>Secties</div><div><svg class="i"><use href="#i-done"/></svg>Beantwoord</div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>P2</b> Item: merge · donker</div>
+   <div class="phone dark"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Nu</span><span class="r"><span class="cb" style="width:auto;padding:0 12px;border-radius:18px;font-size:14px;font-weight:600;color:var(--tx)">2 van 10</span></span></div>
+    <div class="pd">
+     <div><div style="display:flex;gap:6px;margin-bottom:8px"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip mono">APP-333</span><span class="chip warn">wacht 26u</span></div><h2>Herinneringen bij afspraken</h2></div>
+     <div class="ask">PR #711 opnieuw mergen op <span class="mono" style="font-size:16px">eba57b54</span>?</div>
+     <div class="why"><div class="lab">Waarom jij</div><p>Na een merge gaat dit door tot productie. Dat doet de fabriek alleen na jouw ja.</p></div>
+     <div class="body" style="color:var(--tx2)">Herinnering 15 min en 1 uur vooraf. Na de rebase zijn alle checks groen.</div>
+     <div class="ta" style="height:44px;font-size:15px;display:flex;align-items:center;gap:8px"><svg class="i"><use href="#i-note"/></svg>Notitie (mag leeg)</div>
+     <div class="popt rec"><div class="ol">Mergen <span class="chip">Advies</span></div><div class="oc">Squash-merge op eba57b54, door tot productie.</div></div>
+     <div class="popt"><div class="ol">Niet nu</div><div class="oc">PR blijft open; zet in je notitie wat eerst moet.</div></div>
+     <div class="links"><span class="lnk"><svg class="i"><use href="#i-pr"/></svg>PR #711</span><span class="lnk"><svg class="i"><use href="#i-issue"/></svg>Linear</span><span class="lnk"><svg class="i"><use href="#i-term"/></svg>T3</span></div>
+    </div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>P3</b> Item: met de hand · licht</div>
+   <div class="phone light"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Nu</span></div>
+    <div class="pd" style="gap:14px">
+     <div><div style="display:flex;gap:6px;margin-bottom:8px"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip">~25 min</span><span class="chip bad">wacht 10d</span></div><h2>Apple-sleutels klaarzetten</h2></div>
+     <div class="why"><div class="lab">Waarom jij</div><p>Een API-sleutel maken kan alleen in je eigen App Store Connect; daar is geen MCP voor.</p></div>
+     <div class="step"><span class="no">1</span><div>Open App Store Connect → Gebruikers en toegang → Integraties.</div></div>
+     <div class="step"><span class="no">2</span><div>Maak een sleutel met de rol App Manager en de naam<div class="code">appelent-eas<svg class="i"><use href="#i-copy"/></svg></div></div></div>
+     <div class="step"><span class="no">3</span><div>Bewaar de .p8 in 1Password als<div class="code">ASC API key – Gather<svg class="i"><use href="#i-copy"/></svg></div></div></div>
+     <div class="step"><span class="no">4</span><div>Zet de Key ID en Issuer ID in je notitie.</div></div>
+     <div class="ta" style="height:42px;font-size:15px;display:flex;align-items:center;gap:8px"><svg class="i"><use href="#i-note"/></svg>Notitie (mag leeg)</div>
+     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <span class="pill pri" style="justify-content:center;height:44px;border-radius:12px;font-size:16px">Gedaan</span>
+      <span class="pill" style="justify-content:center;height:44px;border-radius:12px;font-size:16px">Laat T3 het doen</span>
+      <span class="pill" style="justify-content:center;height:40px;border-radius:12px">Probleem</span>
+      <span class="pill" style="justify-content:center;height:40px;border-radius:12px">Later</span>
+     </div>
+    </div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>P4</b> Swipe en ongedaan maken · licht</div>
+   <div class="phone light"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span></span><span class="r"><span class="cb"><svg class="i"><use href="#i-search"/></svg></span><span class="cb"><svg class="i"><use href="#i-gear"/></svg></span></span></div>
+    <div class="lt">Mergen</div>
+    <div class="lsub"><b>10 wachten</b> · alle in Gather</div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-merge"/></svg></span><div style="min-width:0"><div class="t">HomeWizard via de iPhone</div><div class="q">PR #700 opnieuw mergen?</div><div class="m">APP-498 · 26u</div></div><span class="pill pri">Mergen</span></div>
+    <div class="swipe"><div class="sa"><svg class="i" style="width:22px;height:22px"><use href="#i-merge"/></svg>Mergen</div><div class="ir" style="padding-left:12px"><span class="tile"><svg class="i"><use href="#i-merge"/></svg></span><div style="min-width:0"><div class="t">Watch: Boodschappen</div><div class="q">PR #705 opnieuw mergen?</div><div class="m">APP-655 · 26u</div></div><span></span></div></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-merge"/></svg></span><div style="min-width:0"><div class="t">Energie: geen dubbele uren</div><div class="q">PR #702 opnieuw mergen?</div><div class="m">APP-722 · 26u</div></div><span class="pill pri">Mergen</span></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-merge"/></svg></span><div style="min-width:0"><div class="t">Lid verlaat Groep</div><div class="q">PR #691 opnieuw mergen?</div><div class="m">APP-881 · high · 26u</div></div><span class="pill pri">Mergen</span></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-merge"/></svg></span><div style="min-width:0"><div class="t">Gedeelde kosten: bonfoto</div><div class="q">PR #717 mergen?</div><div class="m">APP-326 · 25u</div></div><span class="pill pri">Mergen</span></div>
+    <div style="position:absolute;left:12px;right:12px;bottom:100px"><div class="toast" style="font-size:15px;padding:12px 14px;border-radius:14px"><span class="ring"></span><div>Mergen · APP-343<div style="font-size:13px;color:#A3ACB8">Tik voor notitie</div></div><span class="u">Ongedaan</span></div></div>
+    <div class="tabbar"><div class="on"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="bd">23</span></div><div><svg class="i"><use href="#i-grid"/></svg>Secties</div><div><svg class="i"><use href="#i-done"/></svg>Beantwoord</div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>P5</b> Secties · licht</div>
+   <div class="phone light" style="--bg:#F2F3F6"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"></div>
+    <div class="lt">Secties</div>
+    <div class="gh">Beslissen</div>
+    <div class="grpd">
+     <div class="gr"><span class="tile"><svg class="i"><use href="#i-design"/></svg></span>Design &amp; datamodel<span class="rt">1<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile"><svg class="i"><use href="#i-merge"/></svg></span>Mergen<span class="rt">10<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile hot"><svg class="i"><use href="#i-release"/></svg></span>Uitrollen<span class="rt" style="color:var(--acc-tx)">3<svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile"><svg class="i"><use href="#i-choice"/></svg></span>Keuzes<span class="rt">2<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile"><svg class="i"><use href="#i-feedback"/></svg></span>Feedback<span class="rt">1<svg class="i"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="gh">Doen</div>
+    <div class="grpd">
+     <div class="gr"><span class="tile hot"><svg class="i"><use href="#i-test"/></svg></span>Testen<span class="rt" style="color:var(--acc-tx)">1<svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile hot"><svg class="i"><use href="#i-hand"/></svg></span>Met de hand<span class="rt" style="color:var(--acc-tx)">2<svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="gh">Bekijken</div>
+    <div class="grpd">
+     <div class="gr"><span class="tile"><svg class="i"><use href="#i-nieuw"/></svg></span>Nieuw<span class="rt">0<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile"><svg class="i"><use href="#i-triaged"/></svg></span>Triaged<span class="rt">4 twijfel<svg class="i"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="gf">Oranje: hier wacht iets langer dan een week.</div>
+    <div class="tabbar"><div><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="bd">24</span></div><div class="on"><svg class="i"><use href="#i-grid"/></svg>Secties</div><div><svg class="i"><use href="#i-done"/></svg>Beantwoord</div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>P6</b> Instellingen · donker</div>
+   <div class="phone dark" style="--surf:#1A1D23"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Nu</span></div>
+    <div class="lt" style="font-size:30px">Instellingen</div>
+    <div class="gh">Live Activity</div>
+    <div class="grpd"><div class="gr">Vergrendelscherm en Dynamic Island<span class="rt"><span class="tg on"></span></span></div></div>
+    <div class="gf">Aantal en oudste item, zonder geluid.</div>
+    <div class="gh">Meldingen per sectie · standaard uit</div>
+    <div class="grpd">
+     <div class="gr">Uitrollen<span class="rt"><span class="tg on"></span></span></div>
+     <div class="gr">Mergen<span class="rt"><span class="tg"></span></span></div>
+     <div class="gr">Design &amp; datamodel<span class="rt"><span class="tg"></span></span></div>
+     <div class="gr">Met de hand<span class="rt"><span class="tg"></span></span></div>
+     <div class="gr" style="color:var(--acc-tx)">Alle 9 secties<span class="rt"><svg class="i"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="gh">Stille uren</div>
+    <div class="grpd"><div class="gr">Aan<span class="rt"><span class="tg on"></span></span></div><div class="gr">Van – tot<span class="rt">22:00 – 07:30</span></div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>P7</b> Live Activity · vergrendelscherm</div>
+   <div class="phone lock"><div class="island"></div>
+    <div class="sb" style="color:#fff"><span></span><span class="bat"><i></i></span></div>
+    <div class="date">maandag 30 november</div>
+    <div class="clock">9:41</div>
+    <div class="la">
+     <div class="top"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm<b>24 wachten</b></div>
+     <div class="hl">Gather naar de App Store</div>
+     <div class="sl">Uitrollen · oudste, wacht <em>10 dagen</em></div>
+     <div class="cnt"><span><svg class="i"><use href="#i-merge"/></svg>10</span><span><svg class="i"><use href="#i-twijfel"/></svg>4</span><span><svg class="i"><use href="#i-release"/></svg>3</span><span><svg class="i"><use href="#i-hand"/></svg>2</span><span style="color:#A3ACB8">+5</span></div>
+    </div>
+    <div class="lockbtns"><div></div><div></div></div>
+    <div class="home" style="background:#fff"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>P8</b> Dynamic Island</div>
+   <div class="isl-wrap">
+    <div><div class="cap">Compact: aantal links, wachttijd van de oudste rechts</div><div class="di"><span class="l"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>24</span><span class="rt">10d</span></div></div>
+    <div><div class="cap">Minimaal (naast een andere activiteit)</div><div class="dimin"><span class="pillx"></span><span class="m"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span><sup>24</sup></span></div></div>
+    <div><div class="cap">Uitgeklapt (lang drukken)</div><div class="dix"><div class="top"><span class="l"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>24 wachten op jou</span><span>oudste 10d</span></div><div class="hl">Gather naar de App Store</div><div class="sl">Uitrollen · Gather · daarna 10 merges</div><div class="bt">Open in Helm</div></div></div>
+    <div class="cap" style="margin:0">Keuze 4A: geen antwoordknoppen. Bij 0 items stopt de activiteit. iOS houdt een Live Activity maximaal 8 uur actief; daarna start Helm hem opnieuw via een push zolang er iets wacht.</div>
+   </div></div>
+
+ </div>
+</section>
+
+<!-- ================= 9 SECTIES ================= -->
+<section class="sec">
+ <h2>De 9 secties</h2>
+ <p class="lede">Elke sectie gebruikt dezelfde regel en hetzelfde item. Verschillen zitten in de knoppen en in wat in Nu meetelt.</p>
+ <table class="st">
+  <tr><th>Sectie</th><th>Wat erin komt</th><th>Knoppen</th><th>Telt in Nu</th><th>Eén tik in de lijst (2A)</th></tr>
+  <tr><td><span><svg class="i"><use href="#i-nieuw"/></svg>Nieuw</span></td><td>Alleen uitval: issues waar de auto-triage niet uitkwam. Live uit Linear.</td><td>Waarden aanpassen, Klopt</td><td class="yes">ja</td><td>Klopt</td></tr>
+  <tr><td><span><svg class="i"><use href="#i-triaged"/></svg>Triaged</span></td><td>Alles van de afgelopen 3 weken om te raadplegen; Twijfel apart. Live uit Linear.</td><td>Waarden aanpassen, Klopt, Ga door</td><td>alleen Twijfel</td><td>Klopt</td></tr>
+  <tr><td><span><svg class="i"><use href="#i-design"/></svg>Design &amp; datamodel</span></td><td>Ontwerpen en schemawijzigingen die je moet goedkeuren, met canvas of datamodel.</td><td>Akkoord / Bouwen, Niet nu, Anders (notitie)</td><td class="yes">ja</td><td class="no">nee, eerst kijken</td></tr>
+  <tr><td><span><svg class="i"><use href="#i-merge"/></svg>Mergen</span></td><td>PR's die op jouw ja wachten, vastgepind op de commit. Ja hier ruimt ook het verzoek in T3 op.</td><td>Mergen, Niet nu</td><td class="yes">ja, gestapeld per app</td><td>Mergen</td></tr>
+  <tr><td><span><svg class="i"><use href="#i-test"/></svg>Testen</span></td><td>Alleen als het echt met de hand moet, met een previewlink.</td><td>Werkt, Probleem, Later</td><td class="yes">ja</td><td>Werkt</td></tr>
+  <tr><td><span><svg class="i"><use href="#i-release"/></svg>Uitrollen</span></td><td>Naar productie of de App Store, met de duur.</td><td>Uitrollen, Later, Niet doen</td><td class="yes">ja</td><td class="no">nee, eerst kijken</td></tr>
+  <tr><td><span><svg class="i"><use href="#i-hand"/></svg>Met de hand</span></td><td>Alleen wat niet via MCP kan: stappen, kopieerknoppen, duur.</td><td>Gedaan, Laat T3 het doen, Probleem, Later</td><td class="yes">ja</td><td class="no">nee, stappen lezen</td></tr>
+  <tr><td><span><svg class="i"><use href="#i-choice"/></svg>Keuzes</span></td><td>Losse productkeuzes, met advies.</td><td>De opties uit het item</td><td class="yes">ja</td><td>Het advies</td></tr>
+  <tr><td><span><svg class="i"><use href="#i-feedback"/></svg>Feedback</span></td><td>Feedback van gebruikers uit Sentry.</td><td>Doen, Niet doen, Later</td><td class="yes">ja</td><td>Doen / Niet doen</td></tr>
+ </table>
+</section>
+
+<!-- ================= TOKENS ================= -->
+<section class="sec">
+ <h2>Helm-tokens (voorstel)</h2>
+ <p class="lede">Helm heeft nog geen design system. Na je akkoord op dit canvas maak ik daaruit het Helm Design System-artifact; tot dan geldt dit als voorstel.</p>
+ <div class="tok">
+  <div class="note-card"><h3>Donker</h3><div class="sw">
+   <div><i style="background:#0E1013"></i>bg #0E1013</div><div><i style="background:#171A1F"></i>surface #171A1F</div><div><i style="background:#1F232A"></i>surface-2 #1F232A</div><div><i style="background:#30363F"></i>line #30363F</div><div><i style="background:#ECEEF1"></i>text #ECEEF1</div><div><i style="background:#A3ACB8"></i>text-2 #A3ACB8</div><div><i style="background:#F2A93B"></i>accent #F2A93B</div><div><i style="background:#F0705F"></i>danger #F0705F</div><div><i style="background:#46C083"></i>ok #46C083</div></div></div>
+  <div class="note-card"><h3>Licht</h3><div class="sw">
+   <div><i style="background:#F5F6F8"></i>bg #F5F6F8</div><div><i style="background:#FFFFFF"></i>surface #FFFFFF</div><div><i style="background:#F1F3F6"></i>surface-2 #F1F3F6</div><div><i style="background:#D6DBE1"></i>line #D6DBE1</div><div><i style="background:#14171C"></i>text #14171C</div><div><i style="background:#57606C"></i>text-2 #57606C</div><div><i style="background:#F2A93B"></i>accent #F2A93B</div><div><i style="background:#9A5800"></i>accent-text #9A5800</div><div><i style="background:#CF4336"></i>danger #CF4336</div></div></div>
+  <div class="note-card"><h3>Type en vorm</h3><ul>
+   <li>Systeemletter (SF Pro op Apple, Inter elders), mono voor ID's en commits. Geen display-letter.</li>
+   <li>Web: titel 22, item 21, vraag 17, tekst 13,5–14, meta 11,5. iPhone: iOS-schaal (grote titel 34, tekst 17).</li>
+   <li>Radius 8 knoppen, 12 kaarten en opties, 14 panelen. Ruimte in stappen van 4.</li>
+   <li>Eén icoonfamilie, lijn 1,75. Eén accent (amber) voor advies en wat op jou wacht; rood alleen voor te lang wachten en fouten.</li>
+  </ul></div>
+  <div class="note-card"><h3>App-kleuren (alleen als stip)</h3><div class="sw">
+   <div><i style="background:#3FB97A"></i>Gather</div><div><i style="background:#E9743A"></i>Foundry</div><div><i style="background:#9B87F5"></i>Arcade Club</div><div><i style="background:#3FA9D6"></i>Fairway</div><div><i style="background:#8A94A3"></i>Developer Home</div></div></div>
+ </div>
+</section>
+
+<!-- ================= INSPIRATIE ================= -->
+<section class="sec">
+ <h2>Referenties (Mobbin)</h2>
+ <p class="lede">Wat elke referentie bijdroeg. Geen pixels overgenomen.</p>
+ <div class="insp">
+  <a href="https://mobbin.com/screens/5376af98-9e59-4111-8a24-b38173f77e9b" target="_blank" rel="noopener"><b>Cursor · lijst met agents</b><span>Compacte regels, gegroepeerd (vastgezet, ongelezen) met PR-status in de meta.</span><br><i>→ regel in Nu en groepering</i></a>
+  <a href="https://mobbin.com/screens/9744189c-82c8-4c22-ba25-a521fe85105b" target="_blank" rel="noopener"><b>Cursor · Dynamic Island</b><span>Aantal links, verstreken tijd rechts.</span><br><i>→ compacte Dynamic Island</i></a>
+  <a href="https://mobbin.com/screens/84952a91-3939-4838-996a-3d28835e931c" target="_blank" rel="noopener"><b>Blinkit · Live Activity</b><span>Eén kop, één regel context, rustig.</span><br><i>→ vergrendelscherm</i></a>
+  <a href="https://mobbin.com/screens/1b7bfa03-cac2-4261-8612-c22b2fe7f551" target="_blank" rel="noopener"><b>Reddit · verzoeken</b><span>Verzoek met een secundaire en een gevulde primaire knop.</span><br><i>→ twee knoppen in de regel</i></a>
+  <a href="https://mobbin.com/screens/07ac3910-0fa0-4fd6-9106-980c09f8865c" target="_blank" rel="noopener"><b>Muse · goedkeuringen</b><span>Geschiedenis met de uitkomst per verzoek.</span><br><i>→ Beantwoord met status</i></a>
+  <a href="https://mobbin.com/screens/78f01a73-c90d-4830-a690-dc1fb9151650" target="_blank" rel="noopener"><b>Notion Mail · toast</b><span>Actie gedaan, met Ongedaan maken.</span><br><i>→ 5 s ongedaan maken</i></a>
+ </div>
+</section>
+
+<section class="sec">
+ <h2>Nog open na ronde 1</h2>
+ <div class="note-card" style="max-width:1300px"><ul>
+  <li>Triaged op de iPhone (lijst met Twijfel-filter) en Beantwoord op de iPhone: volgen na je keuzes.</li>
+  <li>Grotere tekst (Dynamic Type) en een donker vergrendelscherm met lichte achtergrond: controleren in ronde 2.</li>
+  <li>Item-velden komen uit het generieke model (proposal v2) op APP-1045. Twee dingen staan daar niet in: of iets de fabriek stilzet, en de duur van een klus ("~25 min"). Zonder die velden vallen de oranje markering en de duur weg.</li>
+  <li>Toetsen op het web (J/K, 1–4, N) zijn een voorstel; zeg het als je ze niet wilt.</li>
+  <li>Verbindingen, Routes en Secties op de iPhone: dezelfde groepen als P6, volgen in ronde 2. Een bron toevoegen (Linear-query per sectie) en een route-actie wijzigen krijgen een eigen blad in ronde 2.</li>
+  <li>Bevestigen voor mergen en uitrollen: op de iPhone Face ID als lokale check; dat Clerk dit als "recent ingelogd" accepteert moet Head of Engineering nog bevestigen.</li>
+ </ul></div>
+</section>
+
+</div>
+</body>
+</html>
