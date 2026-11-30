@@ -30,6 +30,7 @@ export const {
 	getDeviceLocales: () => getLocales(),
 	readStoredLocale: () => SecureStore.getItem(STORE_KEY),
 	writeStoredLocale: (locale) => SecureStore.setItem(STORE_KEY, locale),
+	clearStoredLocale: () => void SecureStore.deleteItemAsync(STORE_KEY),
 });
 
 /**

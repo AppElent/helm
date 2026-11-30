@@ -11,7 +11,8 @@
 			"supportsTablet": false,
 			"bundleIdentifier": "com.appelent.helm",
 			"infoPlist": {
-				"ITSAppUsesNonExemptEncryption": false
+				"ITSAppUsesNonExemptEncryption": false,
+				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases."
 			}
 		},
 		"plugins": [
@@ -24,14 +25,25 @@
 				}
 			],
 			"expo-localization",
-			"expo-web-browser"
+			"expo-web-browser",
+			[
+				"expo-widgets",
+				{
+					"bundleIdentifier": "com.appelent.helm.widgets",
+					"groupIdentifier": "group.com.appelent.helm",
+					"enablePushNotifications": true
+				}
+			],
+			"expo-notifications"
 		],
 		"locales": {
 			"nl": {
-				"CFBundleDisplayName": "Helm"
+				"CFBundleDisplayName": "Helm",
+				"NSFaceIDUsageDescription": "Helm gebruikt Face ID om merges en releases te bevestigen."
 			},
 			"en": {
-				"CFBundleDisplayName": "Helm"
+				"CFBundleDisplayName": "Helm",
+				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases."
 			}
 		},
 		"experiments": {
