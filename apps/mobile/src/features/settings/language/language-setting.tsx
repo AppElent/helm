@@ -1,99 +1,76 @@
 import { type Locale, SUPPORTED_LOCALES } from "@helm/core/i18n";
-import { useMutation } from "convex/react";
 import { SymbolView } from "expo-symbols";
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { api } from "../../../convex/api";
+import { StyleSheet } from "react-native";
+import { useHelmActions } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
-import { radius, useColors } from "../../../ui/theme";
+import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
+import { useColors } from "../../../ui/theme";
 
-/** Nederlands or English, saved to the profile so every device follows. */
+/** Systeem, Nederlands or English. A choice is saved to the profile so every device follows. */
 export function LanguageSetting() {
-	const { locale, setLocale, messages: t } = useI18n();
+	const { locale, setLocale, explicit, followSystem, messages: t } = useI18n();
 	const colors = useColors();
-	const save = useMutation(api.profiles.setLocale);
+	const actions = useHelmActions();
 	const [failed, setFailed] = useState(false);
+	const check = (
+		<SymbolView name="checkmark" size={17} tintColor={colors.accentText} />
+	);
 
 	function choose(next: Locale) {
-		if (next === locale) return;
+		if (explicit && next === locale) return;
+		const wasExplicit = explicit;
 		const previous = locale;
 		setFailed(false);
 		setLocale(next);
-		save({ locale: next }).catch(() => {
-			setLocale(previous);
+		actions.saveLocale(next).catch(() => {
+			if (wasExplicit) setLocale(previous);
+			else followSystem();
 			setFailed(true);
 		});
 	}
 
 	return (
-		<View style={styles.section}>
-			<AppText variant="footnote" tone="text2" style={styles.label}>
-				{t.settings.language.title.toUpperCase()}
-			</AppText>
-			<View
-				accessibilityRole="radiogroup"
-				style={[
-					styles.group,
-					{ backgroundColor: colors.surface, borderColor: colors.line },
-				]}
-			>
-				{SUPPORTED_LOCALES.map((option, index) => (
-					<Pressable
-						key={option}
-						accessibilityRole="radio"
-						accessibilityState={{ checked: option === locale }}
-						onPress={() => choose(option)}
-						style={[
-							styles.row,
-							index > 0 && {
-								borderTopColor: colors.line,
-								borderTopWidth: StyleSheet.hairlineWidth,
-							},
-						]}
+		<GroupedSection
+			header={t.settings.language.title}
+			footer={
+				failed ? (
+					<AppText
+						variant="footnote"
+						tone="danger"
+						accessibilityRole="alert"
+						style={styles.footer}
 					>
-						<AppText>{t.languages[option]}</AppText>
-						{option === locale ? (
-							<SymbolView
-								name="checkmark"
-								size={17}
-								tintColor={colors.accentText}
-							/>
-						) : null}
-					</Pressable>
-				))}
-			</View>
-			{failed ? (
-				<AppText
-					variant="footnote"
-					tone="danger"
-					accessibilityRole="alert"
-					style={styles.label}
-				>
-					{t.settings.language.saveFailed}
-				</AppText>
-			) : (
-				<AppText variant="footnote" tone="text2" style={styles.label}>
-					{t.settings.language.hint}
-				</AppText>
-			)}
-		</View>
+						{t.settings.language.saveFailed}
+					</AppText>
+				) : (
+					t.settings.language.hint
+				)
+			}
+		>
+			<GroupedRow
+				title={t.settings.language.system}
+				accessory={explicit ? undefined : check}
+				onPress={() => {
+					setFailed(false);
+					followSystem();
+				}}
+				chevron={false}
+			/>
+			{SUPPORTED_LOCALES.map((option) => (
+				<GroupedRow
+					key={option}
+					title={t.languages[option]}
+					accessory={explicit && option === locale ? check : undefined}
+					onPress={() => choose(option)}
+					chevron={false}
+				/>
+			))}
+		</GroupedSection>
 	);
 }
 
 const styles = StyleSheet.create({
-	section: { gap: 6 },
-	label: { paddingHorizontal: 16 },
-	group: {
-		borderRadius: radius.card,
-		borderWidth: StyleSheet.hairlineWidth,
-		overflow: "hidden",
-	},
-	row: {
-		minHeight: 44,
-		paddingHorizontal: 16,
-		flexDirection: "row",
-		alignItems: "center",
-		justifyContent: "space-between",
-	},
+	footer: { paddingHorizontal: 16 },
 });

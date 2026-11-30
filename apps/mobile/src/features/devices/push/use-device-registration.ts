@@ -1,0 +1,94 @@
+import type { DeviceRegistration } from "@helm/core/devices";
+import { wantsPushPermission } from "@helm/core/notification-settings";
+import {
+	getIosPushNotificationServiceEnvironmentAsync,
+	nativeApplicationVersion,
+} from "expo-application";
+import Constants from "expo-constants";
+import * as Notifications from "expo-notifications";
+import { useRouter } from "expo-router";
+import { addPushToStartTokenListener } from "expo-widgets";
+import { useEffect, useState } from "react";
+import { useHelmActions, useSettings } from "../../../data/helm-data";
+import {
+	getDevicePublicKey,
+	getInstallationId,
+} from "../identity/device-identity";
+
+Notifications.setNotificationHandler({
+	handleNotification: async () => ({
+		shouldShowBanner: true,
+		shouldShowList: true,
+		shouldPlaySound: false,
+		shouldSetBadge: true,
+	}),
+});
+
+/** Asks iOS for permission once a section or Triaged wants alerts. Returns the APNs token. */
+export async function ensurePushPermission(): Promise<string | null> {
+	let status = (await Notifications.getPermissionsAsync()).status;
+	if (status === "undetermined") {
+		status = (await Notifications.requestPermissionsAsync()).status;
+	}
+	if (status !== "granted") return null;
+	return (await Notifications.getDevicePushTokenAsync()).data as string;
+}
+
+/**
+ * Keeps this iPhone's `devices` row current (APP-1048 owns the table): push
+ * token once alerts are wanted, the Live Activity push-to-start token, and the
+ * Secure Enclave public key. Also opens the item a notification is about.
+ */
+export function useDeviceRegistration() {
+	const actions = useHelmActions();
+	const settings = useSettings();
+	const router = useRouter();
+	const [startToken, setStartToken] = useState<string | null>(null);
+	const wantsPush = settings ? wantsPushPermission(settings) : false;
+
+	useEffect(() => {
+		const subscription = addPushToStartTokenListener((event) =>
+			setStartToken(event.activityPushToStartToken),
+		);
+		return () => subscription.remove();
+	}, []);
+
+	useEffect(() => {
+		let cancelled = false;
+		void (async () => {
+			const [installationId, publicKey, environment, pushToken] =
+				await Promise.all([
+					getInstallationId(),
+					getDevicePublicKey().catch(() => null),
+					getIosPushNotificationServiceEnvironmentAsync().catch(() => null),
+					wantsPush
+						? ensurePushPermission().catch(() => null)
+						: Promise.resolve(null),
+				]);
+			if (cancelled) return;
+			const registration: DeviceRegistration = {
+				installationId,
+				name: Constants.deviceName ?? "iPhone",
+				platform: "ios",
+				appVersion: nativeApplicationVersion ?? "0",
+				apnsEnvironment:
+					environment === "production" ? "production" : "development",
+				pushToken,
+				liveActivityStartToken: startToken,
+				publicKey,
+			};
+			await actions.registerDevice(registration);
+		})().catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, [actions, wantsPush, startToken]);
+
+	const response = Notifications.useLastNotificationResponse();
+	useEffect(() => {
+		const itemId = response?.notification.request.content.data?.itemId;
+		if (typeof itemId === "string") {
+			router.push({ pathname: "/item/[id]", params: { id: itemId } });
+		}
+	}, [response, router]);
+}

@@ -1,0 +1,255 @@
+import { fmt } from "@helm/core/i18n";
+import type { Item, TriageFields } from "@helm/core/items";
+import { Link } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
+import { useState } from "react";
+import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { useHelmActions, useItems } from "../../../data/helm-data";
+import { useMessages } from "../../../i18n";
+import { AppText } from "../../../ui/app-text";
+import { Chip } from "../../../ui/chip";
+import { SmallButton } from "../../../ui/small-button";
+import { radius, useColors } from "../../../ui/theme";
+import { useAnswerQueue } from "../../answer/queue/answer-queue";
+
+/** Field values as the issue provider names them; not translated. */
+const PRIORITIES = ["Urgent", "High", "Medium", "Low"];
+const RISKS = ["low", "med", "high"];
+const TYPES = ["Feature", "Bug", "Chore"];
+
+/** Triaged (T1, T2): the Twijfel segment first, edits go straight to the issue. */
+export function TriagedList({ items, now }: { items: Item[]; now: number }) {
+	const t = useMessages();
+	const colors = useColors();
+	const [segment, setSegment] = useState<"unsure" | "all">("unsure");
+	const unsure = items.filter((item) => item.uncertainty);
+	const shown = segment === "unsure" ? unsure : items;
+	const apps = [
+		...new Set(
+			(useItems() ?? [])
+				.map((item) => item.app)
+				.filter((app): app is string => Boolean(app)),
+		),
+	].sort();
+
+	return (
+		<View style={styles.wrap}>
+			<View style={styles.segment}>
+				<Chip
+					label={`${t.triaged.unsure} ${unsure.length}`}
+					selected={segment === "unsure"}
+					onPress={() => setSegment("unsure")}
+				/>
+				<Chip
+					label={`${t.triaged.all} ${items.length}`}
+					selected={segment === "all"}
+					onPress={() => setSegment("all")}
+				/>
+			</View>
+			<View
+				style={[
+					styles.card,
+					{ backgroundColor: colors.surface, borderColor: colors.line },
+				]}
+			>
+				{shown.map((item, index) => (
+					<View key={item.id}>
+						{index > 0 ? (
+							<View
+								style={[styles.separator, { backgroundColor: colors.line }]}
+							/>
+						) : null}
+						<TriagedRow item={item} apps={apps} now={now} />
+					</View>
+				))}
+			</View>
+		</View>
+	);
+}
+
+function TriagedRow({
+	item,
+	apps,
+}: {
+	item: Item;
+	apps: string[];
+	now: number;
+}) {
+	const t = useMessages();
+	const colors = useColors();
+	const actions = useHelmActions();
+	const queue = useAnswerQueue();
+	const pending = queue.pendingFor(item.id);
+	const issue = item.refs.find((ref) => ref.kind === "issue");
+	const href = { pathname: "/item/[id]", params: { id: item.id } } as const;
+	const looksRight = item.options.findIndex(
+		(option) => option.label === t.triaged.looksRight,
+	);
+	const goAhead = item.options.findIndex(
+		(option) => option.label === t.triaged.goAhead,
+	);
+
+	const edit = (fields: TriageFields & { app?: string }, field: string) =>
+		actions
+			.updateTriage(item.id, fields)
+			.catch(() =>
+				Alert.alert(
+					fmt(t.triaged.editFailed, { field, provider: issue?.provider ?? "" }),
+				),
+			);
+	const answer = (index: number, note?: string) =>
+		void queue.submit(item, Math.max(index, 0), note);
+
+	const primary = !item.app ? (
+		<SmallButton
+			label={t.triaged.chooseApp}
+			onPress={() =>
+				Alert.alert(t.triaged.chooseApp, undefined, [
+					...apps.map((app) => ({
+						text: app,
+						onPress: () => void edit({ app }, t.triaged.app),
+					})),
+					{ text: t.answer.noteCancel, style: "cancel" as const },
+				])
+			}
+		/>
+	) : item.uncertainty || goAhead < 0 ? (
+		<SmallButton
+			filled
+			label={t.triaged.looksRight}
+			disabled={Boolean(pending)}
+			onPress={() => answer(looksRight)}
+		/>
+	) : (
+		<SmallButton
+			filled
+			label={t.triaged.goAhead}
+			disabled={Boolean(pending)}
+			onPress={() => answer(goAhead)}
+		/>
+	);
+
+	return (
+		<View style={[styles.row, { backgroundColor: colors.surface }]}>
+			<Link href={href} asChild>
+				<Link.Trigger>
+					<Pressable
+						style={StyleSheet.flatten([styles.press, pending && styles.dimmed])}
+					>
+						<View style={styles.body}>
+							<AppText variant="headline" numberOfLines={1}>
+								{item.title}
+							</AppText>
+							<View style={styles.meta}>
+								<AppText variant="footnote" mono tone="text3">
+									{item.displayId}
+								</AppText>
+								{item.uncertainty ? (
+									<Chip label={item.uncertainty} tone="accent" />
+								) : null}
+								{[
+									item.app,
+									item.triage?.priority,
+									item.triage?.risk,
+									item.triage?.type,
+								]
+									.filter(Boolean)
+									.map((value) => (
+										<AppText key={value} variant="footnote" tone="text2">
+											{value}
+										</AppText>
+									))}
+							</View>
+						</View>
+					</Pressable>
+				</Link.Trigger>
+				<Link.Menu>
+					<Link.Menu title={t.triaged.priority} icon="flag">
+						{PRIORITIES.map((value) => (
+							<Link.MenuAction
+								key={value}
+								title={value}
+								isOn={item.triage?.priority === value}
+								onPress={() =>
+									void edit({ priority: value }, t.triaged.priority)
+								}
+							/>
+						))}
+					</Link.Menu>
+					<Link.Menu title={t.triaged.risk} icon="exclamationmark.shield">
+						{RISKS.map((value) => (
+							<Link.MenuAction
+								key={value}
+								title={value}
+								isOn={item.triage?.risk === value}
+								onPress={() => void edit({ risk: value }, t.triaged.risk)}
+							/>
+						))}
+					</Link.Menu>
+					<Link.Menu title={t.triaged.type} icon="tag">
+						{TYPES.map((value) => (
+							<Link.MenuAction
+								key={value}
+								title={value}
+								isOn={item.triage?.type === value}
+								onPress={() => void edit({ type: value }, t.triaged.type)}
+							/>
+						))}
+					</Link.Menu>
+					<Link.Menu title={t.triaged.app} icon="square.grid.2x2">
+						{apps.map((value) => (
+							<Link.MenuAction
+								key={value}
+								title={value}
+								isOn={item.app === value}
+								onPress={() => void edit({ app: value }, t.triaged.app)}
+							/>
+						))}
+					</Link.Menu>
+					{goAhead >= 0 ? (
+						<Link.MenuAction
+							title={t.triaged.goAheadWithoutMe}
+							icon="forward"
+							onPress={() => answer(goAhead, t.triaged.goAheadWithoutMe)}
+						/>
+					) : null}
+					{issue ? (
+						<Link.MenuAction
+							title={t.inbox.openIssue}
+							icon="arrow.up.right.square"
+							onPress={() => void WebBrowser.openBrowserAsync(issue.url)}
+						/>
+					) : null}
+				</Link.Menu>
+			</Link>
+			{primary}
+		</View>
+	);
+}
+
+const styles = StyleSheet.create({
+	press: { flex: 1 },
+	dimmed: { opacity: 0.5 },
+	wrap: { gap: 12 },
+	segment: { flexDirection: "row", gap: 8 },
+	card: {
+		borderRadius: radius.panel,
+		borderWidth: StyleSheet.hairlineWidth,
+		overflow: "hidden",
+	},
+	separator: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
+	row: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 12,
+		paddingHorizontal: 16,
+		paddingVertical: 12,
+	},
+	body: { flex: 1, gap: 4 },
+	meta: {
+		flexDirection: "row",
+		alignItems: "center",
+		flexWrap: "wrap",
+		gap: 8,
+	},
+});
