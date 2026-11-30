@@ -1,3 +1,5 @@
+import type { Locale } from "./i18n.ts";
+
 /**
  * Who may use Helm, and what a client shows while it finds out.
  *
@@ -27,7 +29,7 @@ export function isAllowed(raw: string | undefined, userId: string): boolean {
  */
 export type Viewer =
 	| { status: "notAllowed"; userId: string }
-	| { status: "allowed"; userId: string; profile: { locale: string } | null };
+	| { status: "allowed"; userId: string; profile: { locale: Locale } | null };
 
 export type AccessState =
 	| "loading"

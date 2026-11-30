@@ -1,6 +1,6 @@
 import { useAuth, useClerk, useUser } from "@clerk/react";
 import { accessState, CONNECT_TIMEOUT_MS } from "@helm/core/access";
-import { savedLocaleToApply } from "@helm/core/i18n";
+import { type Locale, savedLocaleToApply } from "@helm/core/i18n";
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useEffect, useRef } from "react";
@@ -77,14 +77,14 @@ function ProfileSync({
 	children,
 }: {
 	hasProfile: boolean;
-	profileLocale: "nl" | "en" | undefined;
+	profileLocale: Locale | undefined;
 	children: React.ReactNode;
 }) {
 	const ensure = useMutation(api.profiles.ensure);
 	const { setLocale } = useI18n();
 	const { user } = useUser();
 	const asked = useRef(false);
-	const lastSaved = useRef<"nl" | "en" | undefined>(undefined);
+	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
 		if (hasProfile || asked.current) return;
