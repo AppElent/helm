@@ -13,9 +13,9 @@ export default function AppLayout() {
 					headerLargeTitle: true,
 					headerShadowVisible: false,
 					headerLargeTitleShadowVisible: false,
-					headerStyle: { backgroundColor: colors.bg },
 					headerTintColor: colors.accentText,
 					headerTitleStyle: { color: colors.text },
+					headerLargeTitleStyle: { color: colors.text },
 				}}
 			>
 				<Stack.Screen name="index" options={{ title: t.now.title }} />

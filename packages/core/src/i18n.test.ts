@@ -4,6 +4,7 @@ import {
 	fmt,
 	resolveLocale,
 	SUPPORTED_LOCALES,
+	savedLocaleToApply,
 } from "./i18n.ts";
 import { MESSAGES } from "./messages.ts";
 
@@ -62,5 +63,23 @@ describe("message catalog", () => {
 		for (const [key, text] of leaves(MESSAGES.en)) {
 			expect(placeholders(nl.get(key)), key).toEqual(placeholders(text));
 		}
+	});
+});
+
+describe("savedLocaleToApply", () => {
+	it("applies the first saved language", () => {
+		expect(savedLocaleToApply(undefined, "en")).toBe("en");
+	});
+
+	it("leaves a pending choice alone while the old value is still saved", () => {
+		expect(savedLocaleToApply("nl", "nl")).toBeUndefined();
+	});
+
+	it("follows a choice saved on another device", () => {
+		expect(savedLocaleToApply("nl", "en")).toBe("en");
+	});
+
+	it("waits while there is no profile", () => {
+		expect(savedLocaleToApply("nl", undefined)).toBeUndefined();
 	});
 });

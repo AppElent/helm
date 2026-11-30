@@ -1,6 +1,7 @@
 import { type Locale, SUPPORTED_LOCALES } from "@helm/core/i18n";
 import { useMutation } from "convex/react";
 import { SymbolView } from "expo-symbols";
+import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { api } from "../../../convex/api";
 import { useI18n } from "../../../i18n";
@@ -12,10 +13,17 @@ export function LanguageSetting() {
 	const { locale, setLocale, messages: t } = useI18n();
 	const colors = useColors();
 	const save = useMutation(api.profiles.setLocale);
+	const [failed, setFailed] = useState(false);
 
 	function choose(next: Locale) {
+		if (next === locale) return;
+		const previous = locale;
+		setFailed(false);
 		setLocale(next);
-		save({ locale: next }).catch(() => undefined);
+		save({ locale: next }).catch(() => {
+			setLocale(previous);
+			setFailed(true);
+		});
 	}
 
 	return (
@@ -55,9 +63,20 @@ export function LanguageSetting() {
 					</Pressable>
 				))}
 			</View>
-			<AppText variant="footnote" tone="text2" style={styles.label}>
-				{t.settings.language.hint}
-			</AppText>
+			{failed ? (
+				<AppText
+					variant="footnote"
+					tone="danger"
+					accessibilityRole="alert"
+					style={styles.label}
+				>
+					{t.settings.language.saveFailed}
+				</AppText>
+			) : (
+				<AppText variant="footnote" tone="text2" style={styles.label}>
+					{t.settings.language.hint}
+				</AppText>
+			)}
 		</View>
 	);
 }

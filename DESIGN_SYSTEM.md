@@ -44,3 +44,10 @@ The approved design (APP-1046, Eric, 30 Nov 2026) is the source for every Helm s
 - **Type:** the system font (SF Pro on Apple, Inter elsewhere); iOS uses the system text styles with Dynamic Type.
 - **Icons:** Lucide on web, SF Symbols on iOS, stroke 1.75.
 - **Language:** Dutch and English (Eric, 30 Nov 2026), every string in [packages/core/src/messages.ts](packages/core/src/messages.ts).
+
+### Decided runtime questions
+
+The companion's "Open runtime questions" section lists two questions. The files in `designs/` stay copies of the designer's originals, so the decisions live here. Both were decided on 30 Nov 2026 (APP-1047 brief):
+
+- **Test deliveries:** "Probeer met laatste antwoord" sends a delivery with `test: true` in the payload. A test delivery never writes to an issue tracker and never merges.
+- **Stack threshold:** stacking starts at two or more items per section, app and wait group.

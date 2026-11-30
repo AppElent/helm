@@ -26,6 +26,7 @@ Board IDs below (W1, P2, S5, …) match the labels on the final canvas.
    - Connections are typed by kind (Issues, Code, Errors, Callbacks), and the provider is a choice within the kind.
    - Item links are shown by kind, never by brand.
    - The UI ships in Dutch and English (boards G1–G4).
+10. MCP views (Eric, 30 Nov: "binnen scope valt ook interactieve mcp elementen"): `show_item`, `show_inbox` and `show_connections` show Helm inside other chat apps, like the Gather and Foundry views (boards M1–M6).
 
 ## Information architecture
 
@@ -253,7 +254,7 @@ Grouped by kind, in this order. Each group header carries a subline: Issues "waa
 - **Route detail:**
   - The ordered actions, each with its template or target and "Wijzig".
   - "+ Actie".
-  - "Probeer met laatste antwoord", which sends with a test marker (see "Open runtime questions", decided).
+  - "Probeer met laatste antwoord", which sends with a test marker (see "Open runtime questions").
   - "Laatste 7 dagen: {n} geleverd, {m} mislukt", where the failed count links to Beantwoord, filtered.
 - **Default issue comment template:** one text per language. NL: `[Helm] {naam}: {keuze}. {notitie}`. EN: `[Helm] {name}: {choice}. {note}`. The text used follows the user's locale.
 - **Callback actions** send only "item X has an answer"; the asker reads the answer through MCP. The route detail says so under the action.
@@ -310,6 +311,93 @@ Only step 2 is needed. The current step has an accent border. The footer reads "
   | Expanded | "{n} wachten op jou", "oudste {age}", the oldest title, "{sectie} · {app} · daarna {next}", and the button "Open in Helm". |
 
   No answer buttons. A tap anywhere deep-links to the oldest item.
+
+## MCP views (M1–M6)
+
+Helm's MCP server ships MCP Apps views (`@modelcontextprotocol/ext-apps`), built like Gather and Foundry (`src/lib/mcp/views/`, one bundled HTML resource, standard `docs/standards/mcp.md` "Views"). They let a decision card show, and be answered, inside Claude, OpenBot or any host that renders MCP Apps. Data model: v2.2.
+
+### General
+
+- **Style:**
+  - Host style variables first (`--color-background-primary`, `--color-text-primary`, `--color-border-primary`, `--font-sans`, `--border-radius-md`, …), with Helm tokens as the fallback through `light-dark()`.
+  - The theme follows the host (`color-scheme: light dark`), and the body is transparent.
+  - The accent stays Helm amber: `light-dark(#9A5800, #F5B851)` for text and `#F2A93B` for fills.
+- **Width:** a fluid layout from 320 px to 720 px. Boards are drawn at 360 (narrow: phone, OpenBot) and 640 (Claude column). Fullscreen mode (when the host supports it) caps at 720 px and centres. Below 420 px, option cards keep the label, consequence and button on two lines; nothing scrolls sideways.
+- **Container:** one card with a 1 px border, radius 14 and padding 12. The eyebrow row has the Helm mark (16 px), "Helm · {sectie}" in accent, and the wait chip on the right.
+- **Language:** `profiles.locale` (NL or EN); the UI strings come from the same catalogs as the app (see Languages). Item text arrives as written by the agent.
+- **Text fallback:** every view tool also returns `structuredContent` and a plain-text version for hosts without views. That text holds the title, question, options with consequence, the recommendation, and the Helm link.
+- **Links:** they open through `openLink`, `http(s)` only. "Open in Helm ↗" deep-links to `https://helm.appelent.nl/i/<itemId>`; on iOS the universal link opens the app.
+- **Focus:** while a call runs, buttons get `aria-disabled` rather than `disabled`, so keyboard focus stays.
+- **Model context:** after an answer, the view sends `updateModelContext`: "{user} answered {ID}: {choice}." The agent then knows without being told.
+
+### `show_item` (M1, M2, M3)
+
+Input: `itemId`. Content, in the order of the app's item detail and condensed:
+
+1. The eyebrow ("Helm · {sectie}", wait chip).
+2. The title.
+3. Chips: app, ID, PR status, "blokkeert werk".
+4. The question.
+5. "Waarom jij".
+6. The note field.
+7. Option cards: label, "Advies" chip, consequence, and a small button "Kies" / "Pick".
+8. Links (ref kinds, compact chips).
+9. A footer: "Gepost door {agent}" and "Open in Helm ↗".
+
+Summary and details are left out to keep the card short; "Open in Helm" has them.
+
+- **Answerable kinds** (Keuzes, Testen, Met de hand, Feedback, Twijfel and Nieuw): tapping "Kies" holds the answer for 5 seconds with "Ongedaan maken" (approved choice 3). Only then does it call the app-only tool `answer_item` (write scope, hidden from the model). The answer is then stored and delivered exactly as in the app (routes, callback).
+- **Kinds `merge`, `release`, `design`, `datamodel`** (M2): the options show without buttons, at reduced emphasis. They are followed by a dashed notice and one full-width primary button "Open in Helm ↗":
+
+  | Kind | NL | EN |
+  | --- | --- | --- |
+  | merge / release | "Mergen en uitrollen vragen Face ID of opnieuw inloggen; dit beantwoord je in Helm." | "Merging needs Face ID or a fresh sign-in, so you answer this one in Helm." |
+  | design / datamodel | "Een ontwerp of datamodel bekijk je op het volle scherm in Helm." | "You review a design or data model full screen in Helm." |
+
+- **States (M3):**
+
+  | State | NL | EN |
+  | --- | --- | --- |
+  | Undo window | "{optie}" with a countdown ring and "Ongedaan maken" | "{option}", "Undo" |
+  | Sent | "**{optie}** · {tijd}" with the subline "Verstuurd: {route actions}" | "Sent: {route actions}" |
+  | Answered elsewhere | "Al beantwoord in Helm om {tijd} ({keuze})." | "Already answered in Helm at {time} ({choice})." |
+  | Withdrawn | "De agent heeft deze vraag ingetrokken." | "The agent withdrew this question." |
+  | Read-only token (no write scope) | All options read-only, plus "Open in Helm ↗" | — |
+  | Send failed | "**Niet verstuurd.** Helm was niet bereikbaar. Je keuze en notitie staan nog klaar." with "Opnieuw" | "**Not sent.** Helm could not be reached. Your choice and note are kept." with "Try again" |
+  | Loading | A two-line skeleton in the card shape | — |
+
+  The answer is checked against the item's current status on the server; a stale card never overwrites a newer answer.
+
+### `show_inbox` (M4, M5)
+
+No input; optional `section`.
+
+- **Header:** "{n} wachten op jou", then "oudste {age} · {k} blokkeren werk", and "bijgewerkt {tijd}" in the eyebrow.
+- **Sections:** grouped Beslissen · Doen · Bekijken. Each row has its icon, name and count; a "blokkeert werk" count chip appears when it is above 0. Empty sections are hidden, and Triaged shows only "{n} twijfel".
+- **Expanding a section:** it shows its 3 oldest items (title, then "{app} · {ID} · {wait}") and "+ {n} meer".
+- **Opening an item:** tapping it shows its `show_item` card inside the same view, with a back row "← Inbox · {sectie}". There is no new tool call for the model; the view fetches the item through the app-only `get_item`.
+- **Footer:** "Tik op een item voor de kaart" / "Tap an item for its card", and "Open Helm ↗".
+- **Empty:** "Niets wacht op jou." / "Nothing is waiting on you."
+
+### `show_connections` (M6)
+
+Status only, with no actions besides "Open Helm ↗".
+
+- **Header:** "Alles verbonden" / "All connected", or "{n} verbinding(en) heeft/hebben aandacht nodig" / "{n} connection(s) need attention".
+- **Body:** grouped by kind (Issues, Code, Fouten, Callbacks, Agents via MCP). Each connection has its provider name, a subline (account, last sync or the error) and a status chip ("Verbonden", "Fout", "Actief").
+- **Footer:** "Herstellen kan alleen in Helm" / "Fix it in Helm".
+
+### Tools (for APP-1048)
+
+| Tool | Visible to | Scope | Purpose |
+| --- | --- | --- | --- |
+| `show_item` | model and view | `helm:read` | the card |
+| `show_inbox` | model and view | `helm:read` | the inbox |
+| `show_connections` | model and view | `helm:read` | connection status |
+| `get_item` | view only | `helm:read` | open a card from the inbox |
+| `answer_item` | view only | `helm:write` | answer from a card; refused for merge, release, design and datamodel |
+
+Verify: a component test per view that writes (`show_item`, `show_inbox` → card), covering success, undo, a retry after a failure, and the read-only state. Screenshots at 360 and 640, light and dark, in NL and EN.
 
 ## Languages (G1, G3, G4)
 
@@ -458,7 +546,5 @@ Unknown apps get a stable hash colour from a fixed set of 8.
 
 ## Open runtime questions (Head of Engineering)
 
-Both decided on 30 Nov 2026 (APP-1047 brief):
-
-- **Test deliveries (decided):** "Probeer met laatste antwoord" sends a delivery with `test: true` in the payload. A test delivery never writes to an issue tracker and never merges.
-- **Stack threshold (decided):** stacking starts at two or more items per section, app and wait group.
+- **Test deliveries:** "Probeer met laatste antwoord" needs a way for the receiver to recognise a test delivery. The proposal is `test: true` in the webhook payload and no issue write for tests.
+- **Stack threshold:** two or more items, per section, app and wait group. Confirm this performs well with live issue pulls.

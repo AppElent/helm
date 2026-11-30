@@ -2,6 +2,7 @@ import { useAuth, useUser } from "@clerk/react";
 import { fmt } from "@helm/core/i18n";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
+import { useState } from "react";
 import { api } from "../../../convex/_generated/api";
 import { LanguageSetting } from "../../components/LanguageSetting";
 import { type Locale, useI18n } from "../../lib/i18n";
@@ -18,11 +19,19 @@ function SettingsPage() {
 	const { signOut } = useAuth();
 	const email = user?.primaryEmailAddress?.emailAddress;
 
+	const [saveFailed, setSaveFailed] = useState(false);
+
+	// The profile carries the choice to every device. A failed save puts the
+	// saved language back and says so.
 	const choose = (next: Locale) => {
+		if (next === locale) return;
+		const previous = locale;
+		setSaveFailed(false);
 		setLocale(next);
-		// The profile carries the choice to every device. A failed save (offline)
-		// leaves the saved language, which wins again on the next visit.
-		saveLocale({ locale: next }).catch(() => undefined);
+		saveLocale({ locale: next }).catch(() => {
+			setLocale(previous);
+			setSaveFailed(true);
+		});
 	};
 
 	return (
@@ -31,7 +40,11 @@ function SettingsPage() {
 				{messages.settings.title}
 			</h1>
 			<div className="grid gap-8">
-				<LanguageSetting value={locale} onChange={choose} />
+				<LanguageSetting
+					value={locale}
+					onChange={choose}
+					saveFailed={saveFailed}
+				/>
 				<section className="grid gap-2">
 					<h2 className="m-0 mb-1 text-[11px] font-semibold tracking-[0.07em] text-ink-3 uppercase">
 						{messages.settings.account.title}

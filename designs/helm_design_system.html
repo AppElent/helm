@@ -433,6 +433,175 @@ svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;str
   </div></div>
  </div>
 </div></section>
+<!-- ================= MCP VIEWS ================= -->
+<style>
+.host{border-radius:16px;padding:18px;box-shadow:0 12px 34px rgba(20,23,28,.14)}
+.host.hl{background:#FAF9F7;color:#1F1E1C}
+.host.hd{background:#262624;color:#EDEBE6}
+.host .msg{font-size:14px;line-height:1.5;margin-bottom:10px;opacity:.9}
+.host .tool{font-size:11.5px;opacity:.6;margin-bottom:8px;font-family:var(--mono)}
+.mv{--r:10px;border:1px solid var(--line2);border-radius:14px;background:var(--surf);color:var(--tx);padding:12px;font-size:14px;line-height:1.45}
+.mv .eb{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;color:var(--acc-tx);letter-spacing:.02em}
+.mv .eb .lg{width:16px;height:16px;border-radius:5px;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center}
+.mv .eb .lg svg{width:11px;height:11px;stroke-width:2.2}
+.mv .eb .sp{flex:1}
+.mv h4{font-size:16px;font-weight:650;margin:6px 0 2px;line-height:1.3}
+.mv .meta{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.mv .q{font-size:15px;font-weight:600;margin-bottom:8px}
+.mv .why{background:var(--surf2);border-radius:10px;padding:9px 11px;margin-bottom:10px}
+.mv .why p{font-size:13.5px}
+.mv .o{border:1px solid var(--line2);border-radius:10px;padding:9px 11px;margin-bottom:6px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center}
+.mv .o .l{font-weight:650;font-size:14px;display:flex;gap:6px;align-items:center}
+.mv .o .c{grid-column:1;font-size:12.5px;color:var(--tx2)}
+.mv .o .b{grid-column:2;grid-row:1/span 2}
+.mv .o.rec{border-color:var(--acc-line);background:var(--acc-soft)}
+.mv .note{border:1px solid var(--line2);border-radius:10px;padding:8px 10px;color:var(--tx3);font-size:13px;margin:4px 0 8px;background:var(--bg2)}
+.mv .lk{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.mv .lk span{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--tx2);border:1px solid var(--line);border-radius:7px;padding:4px 8px}
+.mv .lk svg{width:13px;height:13px}
+.mv .ft{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:12px;color:var(--tx3)}
+.mv .ft a{color:var(--acc-tx);font-weight:600;text-decoration:none}
+.mv .gate{border:1px dashed var(--line2);border-radius:10px;padding:10px 11px;font-size:13px;color:var(--tx2);margin-bottom:8px}
+.mv .big{display:flex;justify-content:center;align-items:center;gap:6px;height:38px;border-radius:10px;background:var(--acc);color:var(--acc-ink);font-weight:650;font-size:14px}
+.mv .sec-r{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--line);font-size:14px}
+.mv .sec-r:first-of-type{border-top:0}
+.mv .sec-r .n{font-variant-numeric:tabular-nums;color:var(--tx2);font-size:13px;display:flex;gap:6px;align-items:center}
+.mv .it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 2px;border-top:1px solid var(--line)}
+.mv .it .t{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mv .it .s{font-size:12px;color:var(--tx3)}
+.mv .grp{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);font-weight:650;margin:10px 0 2px;padding:0}
+.mv .done{display:flex;gap:8px;align-items:center;background:var(--ok-soft);color:var(--tx);border-radius:10px;padding:9px 11px;font-size:13.5px}
+.mv .undo{display:flex;gap:10px;align-items:center;background:var(--surf2);border-radius:10px;padding:9px 11px;font-size:13.5px}
+.mv .undo .u{margin-left:auto;color:var(--acc-tx);font-weight:650;white-space:nowrap}
+.mv .undo .ring{width:16px;height:16px;border-radius:50%;border:2px solid var(--line2);border-top-color:var(--acc)}
+.mv .nt{border-radius:10px;padding:9px 11px;font-size:13px;margin-bottom:8px}
+.mv .nt.bad{background:var(--bad-soft)}
+.mv .nt.info{background:var(--surf2);color:var(--tx2)}
+.w360{width:360px}.w640{width:640px}
+</style>
+<section class="sec">
+ <h2>MCP-weergaven</h2>
+ <p class="lede">Dezelfde kaart als in Helm, maar in een chatkolom. Gebouwd zoals de Gather- en Foundry-weergaven: de kleuren en letter van de host waar die er zijn, Helm-tokens als terugval, licht en donker volgen de host, de taal volgt het profiel. Breedtes: 360 (smal, telefoon en OpenBot) en 640 (Claude-kolom). Bij Mergen, Uitrollen, Design en Datamodel staat één knop "Open in Helm" in plaats van antwoorden (Face ID of opnieuw inloggen, of het volle scherm nodig).</p>
+
+ <div class="board-row">
+  <div class="board"><div class="lbl"><b>M1</b> show_item · Keuze · NL · licht · 640 · te beantwoorden</div>
+   <div class="host hl w640 light" style="background:#FAF9F7">
+    <div class="msg">Er staat nog één keuze voor Foundry open. Hier is hij:</div>
+    <div class="tool">helm · show_item</div>
+    <div class="mv">
+     <div class="eb"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm · Keuzes<span class="sp"></span><span class="chip">wacht 3d</span></div>
+     <h4>Foundry: waar komt RPE bij een set?</h4>
+     <div class="meta"><span class="chip"><span class="dot f"></span>Foundry</span><span class="chip mono">APP-219</span></div>
+     <div class="q">RPE zit nu achter "Meer" bij een set. Waar wil je het?</div>
+     <div class="why"><div class="lab">Waarom jij</div><p>Dit verandert hoe elke set gelogd wordt; dat is een productkeuze.</p></div>
+     <div class="note">Notitie (mag leeg)</div>
+     <div class="o rec"><div class="l">Vaste kolom naast reps <span class="chip warn">Advies</span></div><div class="c">Altijd zichtbaar; de set-regel wordt iets breder.</div><span class="b btn sm pri">Kies</span></div>
+     <div class="o"><div class="l">Aan/uit in instellingen</div><div class="c">Standaard uit; wie RPE gebruikt zet het aan.</div><span class="b btn sm">Kies</span></div>
+     <div class="o"><div class="l">Laten zoals het is</div><div class="c">Achter "Meer"; geen werk.</div><span class="b btn sm">Kies</span></div>
+     <div class="lk"><span><svg class="i"><use href="#i-issue"/></svg>Issue APP-219</span><span><svg class="i"><use href="#i-design"/></svg>Design</span></div>
+     <div class="ft"><span>Gepost door Head of Engineering</span><a>Open in Helm ↗</a></div>
+    </div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>M2</b> show_item · Merge · EN · donker · 360 · alleen "Open in Helm"</div>
+   <div class="host hd w360 dark" style="background:#262624">
+    <div class="tool">helm · show_item</div>
+    <div class="mv">
+     <div class="eb"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm · Merge<span class="sp"></span><span class="chip warn">26h</span></div>
+     <h4>Reminders for appointments</h4>
+     <div class="meta"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip ok">CI passing</span><span class="blk">blocks work</span></div>
+     <div class="q">Merge PR #711 again at <span class="mono">eba57b54</span>?</div>
+     <div class="why"><div class="lab">Why you</div><p>A merge goes all the way to production; that needs your yes.</p></div>
+     <div class="o rec" style="opacity:.9"><div class="l">Merge <span class="chip warn">Recommended</span></div><div class="c">Squash-merge at eba57b54, through to production.</div></div>
+     <div class="o"><div class="l">Not now</div><div class="c">The PR stays open.</div></div>
+     <div class="gate">Merging needs Face ID or a fresh sign-in, so you answer this one in Helm.</div>
+     <div class="big">Open in Helm ↗</div>
+     <div class="lk"><span><svg class="i"><use href="#i-pr"/></svg>PR #711</span><span><svg class="i"><use href="#i-issue"/></svg>Issue</span><span><svg class="i"><use href="#i-term"/></svg>Thread</span></div>
+    </div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>M3</b> show_item · na de tik · NL · licht · 360 · toestanden</div>
+   <div class="host hl w360 light" style="background:#FAF9F7;display:flex;flex-direction:column;gap:10px">
+    <div class="mv"><div class="eb"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm · Keuzes</div><h4 style="font-size:14.5px">Waar komt RPE bij een set?</h4>
+     <div class="undo"><span class="ring"></span>Vaste kolom naast reps<span class="u">Ongedaan maken</span></div></div>
+    <div class="mv"><div class="eb"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm · Keuzes</div><h4 style="font-size:14.5px">Waar komt RPE bij een set?</h4>
+     <div class="done"><svg class="i" style="color:var(--ok)"><use href="#i-done"/></svg><div><b>Vaste kolom naast reps</b> · 14:05<br><span style="color:var(--tx2);font-size:12.5px">Verstuurd: issue-opmerking, callback Head of Engineering</span></div></div></div>
+    <div class="mv"><div class="eb"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm · Testen</div><h4 style="font-size:14.5px">Fairway web: inloggen testen</h4>
+     <div class="nt info">Al beantwoord in Helm om 13:40 (Werkt).</div></div>
+    <div class="mv"><div class="eb"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm · Feedback</div><h4 style="font-size:14.5px">Add household chores module</h4>
+     <div class="nt bad"><b>Niet verstuurd.</b> Helm was niet bereikbaar. Je keuze en notitie staan nog klaar.</div><span class="btn sm pri">Opnieuw</span></div>
+   </div></div>
+ </div>
+
+ <div class="board-row" style="margin-top:36px">
+  <div class="board"><div class="lbl"><b>M4</b> show_inbox · NL · licht · 640</div>
+   <div class="host hl w640 light" style="background:#FAF9F7">
+    <div class="msg">Dit staat er voor je open in Helm:</div>
+    <div class="tool">helm · show_inbox</div>
+    <div class="mv">
+     <div class="eb"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm<span class="sp"></span><span style="color:var(--tx3);font-weight:500">bijgewerkt 14:52</span></div>
+     <h4>24 wachten op jou</h4>
+     <div style="font-size:13px;color:var(--tx2);margin-bottom:6px">oudste 10 dagen · <span style="color:var(--acc-tx);font-weight:600">3 blokkeren werk</span></div>
+     <div class="grp">Beslissen</div>
+     <div class="sec-r"><svg class="i"><use href="#i-design"/></svg>Design &amp; datamodel<span class="n"><span class="blk">1</span>1<svg class="i" style="width:13px"><use href="#i-chev"/></svg></span></div>
+     <div class="sec-r" style="background:var(--surf2);border-radius:8px;padding-left:6px;padding-right:6px"><svg class="i"><use href="#i-merge"/></svg>Mergen<span class="n"><span class="blk">1</span>10<svg class="i" style="width:13px"><use href="#i-down"/></svg></span></div>
+     <div style="padding:0 0 4px 34px">
+      <div class="it" style="border-top:0"><div style="min-width:0"><div class="t">Lid verlaat Groep</div><div class="s">Gather · APP-881 · 26u</div></div><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+      <div class="it"><div style="min-width:0"><div class="t">Herinneringen bij afspraken</div><div class="s">Gather · APP-333 · 26u</div></div><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+      <div class="it"><div style="font-size:12.5px;color:var(--acc-tx);font-weight:600">+ 8 meer</div><span></span></div>
+     </div>
+     <div class="sec-r"><svg class="i"><use href="#i-release"/></svg>Uitrollen<span class="n">3<svg class="i" style="width:13px"><use href="#i-chev"/></svg></span></div>
+     <div class="sec-r"><svg class="i"><use href="#i-choice"/></svg>Keuzes<span class="n">2<svg class="i" style="width:13px"><use href="#i-chev"/></svg></span></div>
+     <div class="sec-r"><svg class="i"><use href="#i-feedback"/></svg>Feedback<span class="n">1<svg class="i" style="width:13px"><use href="#i-chev"/></svg></span></div>
+     <div class="grp">Doen</div>
+     <div class="sec-r"><svg class="i"><use href="#i-test"/></svg>Testen<span class="n">1<svg class="i" style="width:13px"><use href="#i-chev"/></svg></span></div>
+     <div class="sec-r"><svg class="i"><use href="#i-hand"/></svg>Met de hand<span class="n"><span class="blk">1</span>2<svg class="i" style="width:13px"><use href="#i-chev"/></svg></span></div>
+     <div class="grp">Bekijken</div>
+     <div class="sec-r"><svg class="i"><use href="#i-triaged"/></svg>Triaged<span class="n">4 twijfel<svg class="i" style="width:13px"><use href="#i-chev"/></svg></span></div>
+     <div class="ft"><span>Tik op een item voor de kaart</span><a>Open Helm ↗</a></div>
+    </div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>M5</b> show_inbox → kaart · EN · donker · 360</div>
+   <div class="host hd w360 dark" style="background:#262624">
+    <div class="tool">helm · show_inbox</div>
+    <div class="mv">
+     <div class="eb" style="color:var(--tx2)"><svg class="i" style="width:14px;height:14px"><use href="#i-back"/></svg>Inbox · Test</div>
+     <h4>Fairway web: test sign-in</h4>
+     <div class="meta"><span class="chip"><span class="dot fw"></span>Fairway</span><span class="chip">~5 min</span><span class="chip bad">9d</span></div>
+     <div class="q">Built and ready to test on your device. Does sign-in with the test account work?</div>
+     <div class="why"><div class="lab">Why you</div><p>Sign-in on a real device can't be tested by an agent.</p></div>
+     <div class="note">Note (optional)</div>
+     <div class="o rec"><div class="l">Works <span class="chip warn">Recommended</span></div><div class="c">The issue moves on to release.</div><span class="b btn sm pri">Pick</span></div>
+     <div class="o"><div class="l">Problem</div><div class="c">Describe it in your note; the issue goes back to Todo.</div><span class="b btn sm">Pick</span></div>
+     <div class="o"><div class="l">Later</div><div class="c">Stays in your inbox.</div><span class="b btn sm">Pick</span></div>
+     <div class="lk"><span><svg class="i"><use href="#i-eye"/></svg>Preview</span><span><svg class="i"><use href="#i-issue"/></svg>Issue APP-505</span></div>
+    </div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>M6</b> show_connections · NL · donker · 360 · alleen status</div>
+   <div class="host hd w360 dark" style="background:#262624">
+    <div class="tool">helm · show_connections</div>
+    <div class="mv">
+     <div class="eb"><span class="lg"><svg class="i"><use href="#i-helm"/></svg></span>Helm · Verbindingen</div>
+     <h4>1 verbinding heeft aandacht nodig</h4>
+     <div class="grp">Issues</div>
+     <div class="it" style="border-top:0"><div><div class="t">Linear</div><div class="s">AppElent · 14:51</div></div><span class="chip ok">Verbonden</span></div>
+     <div class="it"><div><div class="t">GitHub Issues</div><div class="s">6 repo's</div></div><span class="chip ok">Verbonden</span></div>
+     <div class="grp">Code</div>
+     <div class="it" style="border-top:0"><div><div class="t">GitHub · PR-status</div><div class="s">CI en mergebaar</div></div><span class="chip ok">Verbonden</span></div>
+     <div class="grp">Fouten</div>
+     <div class="it" style="border-top:0"><div><div class="t">Sentry</div><div class="s">toegang ingetrokken 29 nov</div></div><span class="chip bad">Fout</span></div>
+     <div class="grp">Callbacks</div>
+     <div class="it" style="border-top:0"><div><div class="t">Webhook · OpenBot</div><div class="s">laatste levering 14:02</div></div><span class="chip ok">Actief</span></div>
+     <div class="grp">Agents via MCP</div>
+     <div class="it" style="border-top:0"><div><div class="t">3 agents</div><div class="s">T3 Code, Head of Engineering, Maintainer</div></div><span></span></div>
+     <div class="ft"><span>Herstellen kan alleen in Helm</span><a>Open Helm ↗</a></div>
+    </div>
+   </div></div>
+ </div>
+</section>
+
 <section class="sec"><h2>Regels</h2><div class="note-card" style="max-width:1300px"><ul>
  <li>Eén accent (amber) voor wat op je wacht, het advies en "blokkeert werk". Rood alleen voor fouten en wachten langer dan 7 dagen.</li>
  <li>Het advies is de gevulde knop; "Advies" staat één keer.</li>

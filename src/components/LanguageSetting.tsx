@@ -5,9 +5,11 @@ import { type Locale, useMessages } from "../lib/i18n";
 export function LanguageSetting({
 	value,
 	onChange,
+	saveFailed = false,
 }: {
 	value: Locale;
 	onChange: (locale: Locale) => void;
+	saveFailed?: boolean;
 }) {
 	const { settings, languages } = useMessages();
 	return (
@@ -33,7 +35,13 @@ export function LanguageSetting({
 					</label>
 				))}
 			</div>
-			<p className="m-0 text-[12.5px] text-ink-3">{settings.language.hint}</p>
+			{saveFailed ? (
+				<p role="alert" className="m-0 text-[12.5px] text-danger">
+					{settings.language.saveFailed}
+				</p>
+			) : (
+				<p className="m-0 text-[12.5px] text-ink-3">{settings.language.hint}</p>
+			)}
 		</fieldset>
 	);
 }

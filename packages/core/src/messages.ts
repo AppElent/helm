@@ -30,6 +30,11 @@ const en = {
 		code: "Code",
 		verify: "Sign in",
 		otherEmail: "Use another email address",
+		secondFactor: {
+			totp: "Enter the code from your authenticator app.",
+			phone_code: "We sent a second code to your phone.",
+			email_code: "We sent a second code to your email address.",
+		},
 		stalledTitle: "Still connecting",
 		stalledBody:
 			"Your session is taking longer than usual to reach the server. Reload to try again.",
@@ -42,6 +47,8 @@ const en = {
 			invalidEmail: "Enter a valid email address.",
 			invalidCode: "That code is not right. Check it and try again.",
 			failed: "Signing in did not work. Please try again.",
+			secondFactorUnsupported:
+				"This account needs a second step the app cannot do yet. Sign in on the web instead.",
 		},
 	},
 	now: {
@@ -55,6 +62,7 @@ const en = {
 		language: {
 			title: "Language",
 			hint: "Helm uses this language on all your devices.",
+			saveFailed: "Your language could not be saved. Please try again.",
 		},
 		account: {
 			title: "Account",
@@ -98,6 +106,11 @@ const nl = {
 		code: "Code",
 		verify: "Inloggen",
 		otherEmail: "Ander e-mailadres gebruiken",
+		secondFactor: {
+			totp: "Vul de code uit je authenticator-app in.",
+			phone_code: "We hebben een tweede code naar je telefoon gestuurd.",
+			email_code: "We hebben een tweede code naar je e-mailadres gestuurd.",
+		},
 		stalledTitle: "Nog aan het verbinden",
 		stalledBody:
 			"Je sessie doet er langer dan normaal over om de server te bereiken. Laad opnieuw om het nog eens te proberen.",
@@ -111,6 +124,8 @@ const nl = {
 			invalidCode:
 				"Die code klopt niet. Controleer hem en probeer het opnieuw.",
 			failed: "Inloggen lukte niet. Probeer het opnieuw.",
+			secondFactorUnsupported:
+				"Dit account heeft een tweede stap nodig die de app nog niet kan. Log in op het web.",
 		},
 	},
 	now: {
@@ -124,6 +139,7 @@ const nl = {
 		language: {
 			title: "Taal",
 			hint: "Helm gebruikt deze taal op al je apparaten.",
+			saveFailed: "Je taal kon niet worden opgeslagen. Probeer het opnieuw.",
 		},
 		account: {
 			title: "Account",

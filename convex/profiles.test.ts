@@ -32,7 +32,7 @@ describe("profiles.viewer", () => {
 		const t = setup();
 		expect(
 			await t.withIdentity(STRANGER).query(api.profiles.viewer, {}),
-		).toEqual({ status: "notAllowed" });
+		).toEqual({ status: "notAllowed", userId: "user_stranger" });
 	});
 
 	it("admits nobody when the allowlist is unset", async () => {
@@ -40,6 +40,7 @@ describe("profiles.viewer", () => {
 		const t = setup();
 		expect(await t.withIdentity(ERIC).query(api.profiles.viewer, {})).toEqual({
 			status: "notAllowed",
+			userId: "user_eric",
 		});
 	});
 
@@ -47,6 +48,7 @@ describe("profiles.viewer", () => {
 		const t = setup();
 		expect(await t.withIdentity(ERIC).query(api.profiles.viewer, {})).toEqual({
 			status: "allowed",
+			userId: "user_eric",
 			profile: null,
 		});
 	});
@@ -100,6 +102,7 @@ describe("profiles.ensure", () => {
 
 		expect(await t.withIdentity(ERIC).query(api.profiles.viewer, {})).toEqual({
 			status: "allowed",
+			userId: "user_eric",
 			profile: { locale: "nl", name: undefined, timezone: undefined },
 		});
 		const rows = await t.run((ctx) => ctx.db.query("profiles").collect());

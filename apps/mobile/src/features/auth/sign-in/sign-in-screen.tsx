@@ -1,5 +1,5 @@
 import { fmt } from "@helm/core/i18n";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
 	KeyboardAvoidingView,
 	Pressable,
@@ -22,11 +22,10 @@ import { useEmailCodeSignIn } from "./use-email-code-sign-in";
 export function SignInScreen() {
 	const t = useMessages();
 	const colors = useColors();
-	const { busy, error, setError, send, verify, startOver } =
+	const { busy, error, setError, step, send, verify, startOver } =
 		useEmailCodeSignIn();
 	const [email, setEmail] = useState("");
 	const [code, setCode] = useState("");
-	const [step, setStep] = useState<"email" | "code">("email");
 
 	const field = [
 		styles.field,
@@ -43,14 +42,25 @@ export function SignInScreen() {
 			setError("invalidEmail");
 			return;
 		}
-		if (await send(email)) setStep("code");
+		await send(email);
 	}
+
+	// A new step asks for a new code; a wrong code stays to be corrected.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: clears on each new step.
+	useEffect(() => {
+		setCode("");
+	}, [step]);
 
 	async function onOtherEmail() {
 		await startOver();
-		setCode("");
-		setStep("email");
 	}
+
+	const subtitle =
+		step.kind === "email"
+			? t.auth.subtitle
+			: step.kind === "code"
+				? fmt(t.auth.codeSent, { email: email.trim() })
+				: t.auth.secondFactor[step.strategy];
 
 	return (
 		<SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]}>
@@ -59,14 +69,10 @@ export function SignInScreen() {
 					<AppText variant="largeTitle" accessibilityRole="header">
 						{t.auth.title}
 					</AppText>
-					<AppText tone="text2">
-						{step === "email"
-							? t.auth.subtitle
-							: fmt(t.auth.codeSent, { email: email.trim() })}
-					</AppText>
+					<AppText tone="text2">{subtitle}</AppText>
 				</View>
 
-				{step === "email" ? (
+				{step.kind === "email" ? (
 					<TextInput
 						accessibilityLabel={t.auth.email}
 						autoCapitalize="none"
@@ -85,6 +91,7 @@ export function SignInScreen() {
 					/>
 				) : (
 					<TextInput
+						key={step.kind}
 						accessibilityLabel={t.auth.code}
 						autoComplete="one-time-code"
 						autoFocus
@@ -105,7 +112,7 @@ export function SignInScreen() {
 					</AppText>
 				) : null}
 
-				{step === "email" ? (
+				{step.kind === "email" ? (
 					<PrimaryButton label={t.auth.sendCode} busy={busy} onPress={onSend} />
 				) : (
 					<>
@@ -117,6 +124,8 @@ export function SignInScreen() {
 						/>
 						<Pressable
 							accessibilityRole="button"
+							accessibilityState={{ disabled: busy }}
+							disabled={busy}
 							onPress={onOtherEmail}
 							style={styles.link}
 						>

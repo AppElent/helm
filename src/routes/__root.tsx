@@ -1,3 +1,4 @@
+import { FALLBACK_LOCALE } from "@helm/core/i18n";
 import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { StatusScreen } from "../components/StatusScreen";
@@ -7,6 +8,7 @@ import {
 	type Locale,
 	LocaleProvider,
 	readClientLocale,
+	useI18n,
 	useMessages,
 } from "../lib/i18n";
 import { getSsrLocale } from "../lib/i18n/server";
@@ -37,8 +39,25 @@ function NotFound() {
 	return <StatusScreen title="404" body={common.error} />;
 }
 
+/**
+ * The document in the first paint's language. When the loader failed there is
+ * no loader data; Dutch then still renders the error. After the first paint
+ * the provider owns the language, so `lang` and the text never disagree.
+ */
 function RootDocument({ children }: { children: ReactNode }) {
-	const { locale } = Route.useLoaderData();
+	const data = Route.useLoaderData() as { locale: Locale } | undefined;
+	return (
+		<LocaleProvider
+			config={i18nConfig}
+			initialLocale={data?.locale ?? FALLBACK_LOCALE}
+		>
+			<Html>{children}</Html>
+		</LocaleProvider>
+	);
+}
+
+function Html({ children }: { children: ReactNode }) {
+	const { locale } = useI18n();
 	return (
 		<html lang={locale}>
 			<head>
@@ -55,9 +74,7 @@ function RootDocument({ children }: { children: ReactNode }) {
 				<HeadContent />
 			</head>
 			<body className="font-sans antialiased">
-				<LocaleProvider config={i18nConfig} initialLocale={locale}>
-					<AuthProviders>{children}</AuthProviders>
-				</LocaleProvider>
+				<AuthProviders>{children}</AuthProviders>
 				<Scripts />
 			</body>
 		</html>

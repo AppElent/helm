@@ -49,3 +49,15 @@ export function fmt(
 		key in params ? String(params[key]) : match,
 	);
 }
+
+/**
+ * The saved language to apply on this device, or `undefined` to leave the
+ * screen as it is. Only a change of the saved value moves the screen, so a
+ * choice that is still being saved is not undone by the old saved value.
+ */
+export function savedLocaleToApply<L extends string>(
+	lastSeen: L | undefined,
+	saved: L | undefined,
+): L | undefined {
+	return saved !== undefined && saved !== lastSeen ? saved : undefined;
+}

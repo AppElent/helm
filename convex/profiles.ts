@@ -29,23 +29,28 @@ function publicProfile(profile: Doc<"profiles">) {
 /**
  * What the signed-in caller may see of Helm: `notAllowed` for an account that
  * is not invited (so the client can say so instead of failing), otherwise the
- * caller's own profile, `null` until `ensure` created it.
+ * caller's own profile, `null` until `ensure` created it. `userId` is the
+ * caller's own Clerk id, so a client can match the answer to its session.
  */
 export const viewer = query({
 	args: {},
 	returns: v.union(
-		v.object({ status: v.literal("notAllowed") }),
+		v.object({ status: v.literal("notAllowed"), userId: v.string() }),
 		v.object({
 			status: v.literal("allowed"),
+			userId: v.string(),
 			profile: v.union(profileValidator, v.null()),
 		}),
 	),
 	handler: async (ctx) => {
 		const userId = await requireUserId(ctx);
-		if (!isAllowedUser(userId)) return { status: "notAllowed" as const };
+		if (!isAllowedUser(userId)) {
+			return { status: "notAllowed" as const, userId };
+		}
 		const profile = await ownProfile(ctx, userId);
 		return {
 			status: "allowed" as const,
+			userId,
 			profile: profile ? publicProfile(profile) : null,
 		};
 	},

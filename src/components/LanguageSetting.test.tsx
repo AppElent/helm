@@ -27,6 +27,16 @@ describe("LanguageSetting", () => {
 		expect(onChange).toHaveBeenCalledWith("en");
 	});
 
+	it("says so when the choice could not be saved", () => {
+		renderIn(
+			"nl",
+			<LanguageSetting value="nl" onChange={() => {}} saveFailed />,
+		);
+		expect(screen.getByRole("alert")).toHaveTextContent(
+			"Je taal kon niet worden opgeslagen",
+		);
+	});
+
 	it("reads in English for an English reader", () => {
 		renderIn("en", <LanguageSetting value="en" onChange={() => {}} />);
 		expect(screen.getByRole("group", { name: "Language" })).toBeInTheDocument();

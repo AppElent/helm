@@ -7,13 +7,18 @@ export function PrimaryButton({
 	onPress,
 	busy = false,
 	disabled = false,
+	variant = "primary",
 }: {
 	label: string;
 	onPress: () => void;
 	busy?: boolean;
 	disabled?: boolean;
+	/** `secondary`: the quieter second choice next to a primary button. */
+	variant?: "primary" | "secondary";
 }) {
 	const colors = useColors();
+	const secondary = variant === "secondary";
+	const labelColor = secondary ? colors.accentText : colors.onAccent;
 	return (
 		<Pressable
 			accessibilityRole="button"
@@ -23,15 +28,15 @@ export function PrimaryButton({
 			style={({ pressed }) => [
 				styles.button,
 				{
-					backgroundColor: colors.accent,
+					backgroundColor: secondary ? "transparent" : colors.accent,
 					opacity: pressed || disabled ? 0.7 : 1,
 				},
 			]}
 		>
 			{busy ? (
-				<ActivityIndicator color={colors.onAccent} />
+				<ActivityIndicator color={labelColor} />
 			) : (
-				<AppText variant="headline" style={{ color: colors.onAccent }}>
+				<AppText variant="headline" style={{ color: labelColor }}>
 					{label}
 				</AppText>
 			)}

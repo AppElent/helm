@@ -3,8 +3,9 @@
  * Infisical (`/` shared, `/helm` overrides); routing is the shared model in
  * docs/standards/environments.md.
  *
- * The production Convex deployment, Worker route and Infisical `/helm` folder
- * do not exist yet (APP-1047 Restpunten); until then only `local` resolves.
+ * Convex: dev `patient-shrimp-973`, production `laudable-seal-93` (EU Ireland,
+ * empty until the first production deploy). The Worker route and the
+ * Infisical `/helm` folder do not exist yet (APP-1047 Restpunten).
  */
 import type { EnvironmentEntry } from "./scripts/lib/env/types.ts";
 
@@ -13,7 +14,10 @@ export const ENV_CONFIG = {
 	source: { paths: ["/", "/helm"] },
 	convex: {
 		project: "eric-jansen:helm",
-		deployments: {},
+		deployments: {
+			dev: "patient-shrimp-973",
+			production: "laudable-seal-93",
+		},
 	},
 	worker: { name: "helm" },
 	mobile: { path: "apps/mobile" },

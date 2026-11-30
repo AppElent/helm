@@ -1,6 +1,7 @@
 import {
 	FALLBACK_LOCALE,
 	type Locale,
+	resolveLocale,
 	SUPPORTED_LOCALES,
 } from "@helm/core/i18n";
 import { MESSAGES, type Messages } from "@helm/core/messages";
@@ -30,3 +31,19 @@ export const {
 	readStoredLocale: () => SecureStore.getItem(STORE_KEY),
 	writeStoredLocale: (locale) => SecureStore.setItem(STORE_KEY, locale),
 });
+
+/**
+ * This phone's own language, ignoring the stored choice. A new profile starts
+ * from it, so a choice made by the previous account on this phone does not
+ * carry over to the next one.
+ */
+export function deviceLocale(): Locale {
+	return resolveLocale(
+		SUPPORTED_LOCALES,
+		FALLBACK_LOCALE,
+		undefined,
+		getLocales()
+			.map((entry) => entry.languageTag)
+			.join(","),
+	);
+}
