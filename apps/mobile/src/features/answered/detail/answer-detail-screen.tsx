@@ -1,0 +1,154 @@
+import { fmt } from "@helm/core/i18n";
+import { answerState } from "@helm/core/phone-inbox";
+import { useRouter } from "expo-router";
+import { useState } from "react";
+import { Alert, ScrollView, StyleSheet, View } from "react-native";
+import { useAnswer, useHelmActions } from "../../../data/helm-data";
+import { useI18n } from "../../../i18n";
+import { AppText } from "../../../ui/app-text";
+import { Chip } from "../../../ui/chip";
+import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
+import { PrimaryButton } from "../../../ui/primary-button";
+import { SmallButton } from "../../../ui/small-button";
+import { useColors } from "../../../ui/theme";
+import { STATE_TONE } from "../list/answered-screen";
+
+/** Beantwoord detail (B2): your answer and what Helm did with it. */
+export function AnswerDetailScreen({ id }: { id: string }) {
+	const { messages: t, locale } = useI18n();
+	const colors = useColors();
+	const router = useRouter();
+	const actions = useHelmActions();
+	const answer = useAnswer(id);
+	const [busy, setBusy] = useState<"reopen" | "resend" | null>(null);
+	if (!answer) {
+		return (
+			<View style={[styles.missing, { backgroundColor: colors.bg }]}>
+				<AppText tone="text2">
+					{answer === null ? t.item.notFound : t.common.loading}
+				</AppText>
+			</View>
+		);
+	}
+	const state = answerState(answer);
+	const at = (time: number) =>
+		new Date(time).toLocaleString(locale, {
+			day: "numeric",
+			month: "short",
+			hour: "2-digit",
+			minute: "2-digit",
+		});
+
+	const run = async (kind: "reopen" | "resend") => {
+		setBusy(kind);
+		try {
+			await (kind === "reopen"
+				? actions.reopen(answer.id)
+				: actions.resend(answer.id));
+			// Push, not replace: `item/[id]` sits next to the tabs, so replace would drop them.
+			if (kind === "reopen")
+				router.push({
+					pathname: "/item/[id]",
+					params: { id: answer.itemId },
+				});
+		} catch {
+			Alert.alert(t.common.error);
+		} finally {
+			setBusy(null);
+		}
+	};
+
+	return (
+		<ScrollView
+			contentInsetAdjustmentBehavior="automatic"
+			style={{ backgroundColor: colors.bg }}
+			contentContainerStyle={styles.content}
+		>
+			<View style={styles.block}>
+				<AppText variant="title" accessibilityRole="header">
+					{answer.item.title}
+				</AppText>
+				<View style={styles.chips}>
+					<Chip label={answer.item.displayId} mono />
+					{answer.item.app ? <Chip label={answer.item.app} /> : null}
+					<Chip label={t.answered.states[state]} tone={STATE_TONE[state]} />
+				</View>
+			</View>
+
+			<GroupedSection header={t.answered.yourAnswer}>
+				<GroupedRow
+					title={answer.choice}
+					subtitle={
+						answer.headSha
+							? `${at(answer.at)} · ${answer.headSha}`
+							: at(answer.at)
+					}
+				/>
+				{answer.note ? <GroupedRow title={answer.note} /> : null}
+			</GroupedSection>
+
+			<GroupedSection
+				header={fmt(t.answered.whatHelmDid, {
+					section: t.sections[answer.item.section],
+				})}
+			>
+				{answer.deliveries.map((delivery) => (
+					<GroupedRow
+						key={delivery.id}
+						symbol={
+							delivery.state === "done"
+								? "checkmark.circle"
+								: delivery.state === "failed"
+									? "xmark.octagon"
+									: "clock"
+						}
+						symbolTint={
+							delivery.state === "done"
+								? colors.ok
+								: delivery.state === "failed"
+									? colors.danger
+									: colors.text3
+						}
+						title={`${t.answered.actions[delivery.action]} · ${delivery.target}`}
+						subtitle={[
+							delivery.at ? at(delivery.at) : t.answered.states.pending,
+							delivery.lastError ?? delivery.result,
+						]
+							.filter(Boolean)
+							.join(" · ")}
+					/>
+				))}
+				{answer.pulledViaMcpAt ? (
+					<GroupedRow
+						symbol="arrow.down.circle"
+						title={t.answered.pulledViaMcp}
+						subtitle={at(answer.pulledViaMcpAt)}
+					/>
+				) : null}
+			</GroupedSection>
+
+			{state === "failed" ? (
+				<View style={styles.block}>
+					<PrimaryButton
+						label={t.answered.reopen}
+						busy={busy === "reopen"}
+						onPress={() => void run("reopen")}
+					/>
+					<SmallButton
+						label={t.answered.resend}
+						busy={busy === "resend"}
+						grow
+						onPress={() => void run("resend")}
+					/>
+				</View>
+			) : null}
+		</ScrollView>
+	);
+}
+
+const styles = StyleSheet.create({
+	content: { padding: 16, paddingBottom: 120, gap: 24 },
+	missing: { flex: 1, alignItems: "center", justifyContent: "center" },
+	block: { gap: 10 },
+	chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+});

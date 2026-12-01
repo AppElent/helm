@@ -1,0 +1,113 @@
+import type { ConnectionsOverview, Route } from "@helm/core/connections";
+import type {
+	DeviceRegistration,
+	DeviceSummary,
+	LiveActivityTokenUpdate,
+} from "@helm/core/devices";
+import type { Locale } from "@helm/core/i18n";
+import type { Answer, AnswerInput, Item, TriageFields } from "@helm/core/items";
+import type { NotificationSettings } from "@helm/core/notification-settings";
+import { createContext, type ReactNode, useContext } from "react";
+
+/**
+ * The phone's one door to Helm's data. Screens read and write only through
+ * `useHelmData()`; the Convex source (`convex-helm-data.ts`) in the app, the typed fake in
+ * tests, is chosen in `app/(app)/_layout.tsx`.
+ *
+ * Read hooks return `undefined` while loading, like Convex `useQuery`.
+ */
+export type HelmActions = {
+	/** Stores the answer; the server starts the deliveries. */
+	answer(input: AnswerInput): Promise<void>;
+	/** Beantwoord › failed: put the question back (with a new head if there is one). */
+	reopen(answerId: string): Promise<void>;
+	/** Beantwoord › failed: retry the failed deliveries. */
+	resend(answerId: string): Promise<void>;
+	/** Triaged: write a field to the issue through the provider adapter. */
+	updateTriage(
+		itemId: string,
+		fields: TriageFields & { app?: string },
+	): Promise<void>;
+	saveSettings(patch: Partial<NotificationSettings>): Promise<void>;
+	registerDevice(registration: DeviceRegistration): Promise<void>;
+	setLiveActivityToken(update: LiveActivityTokenUpdate): Promise<void>;
+	removeDevice(installationId: string): Promise<void>;
+	saveLocale(locale: Locale): Promise<void>;
+	/** Routes › "Probeer met laatste antwoord": a delivery with `test: true`. */
+	tryRoute(section: Route["section"]): Promise<void>;
+};
+
+export type HelmData = {
+	useItems(): Item[] | undefined;
+	useAnswers(): Answer[] | undefined;
+	useSettings(): NotificationSettings | undefined;
+	useDevices(): DeviceSummary[] | undefined;
+	useConnections(): ConnectionsOverview | undefined;
+	useRoutes(): Route[] | undefined;
+	useActions(): HelmActions;
+	/** Name of the issue provider for banners ("Linear"), when one is unreachable. */
+	useUnreachableProvider(): string | null;
+};
+
+const Context = createContext<HelmData | null>(null);
+
+export function HelmDataProvider({
+	source,
+	children,
+}: {
+	source: HelmData;
+	children: ReactNode;
+}) {
+	return <Context.Provider value={source}>{children}</Context.Provider>;
+}
+
+export function useHelmData(): HelmData {
+	const value = useContext(Context);
+	if (!value)
+		throw new Error("useHelmData must be used within HelmDataProvider");
+	return value;
+}
+
+export function useItems() {
+	return useHelmData().useItems();
+}
+
+export function useItem(id: string): Item | null | undefined {
+	const items = useHelmData().useItems();
+	if (items === undefined) return undefined;
+	return items.find((item) => item.id === id) ?? null;
+}
+
+export function useAnswers() {
+	return useHelmData().useAnswers();
+}
+
+export function useAnswer(id: string): Answer | null | undefined {
+	const answers = useHelmData().useAnswers();
+	if (answers === undefined) return undefined;
+	return answers.find((answer) => answer.id === id) ?? null;
+}
+
+export function useSettings() {
+	return useHelmData().useSettings();
+}
+
+export function useDevices() {
+	return useHelmData().useDevices();
+}
+
+export function useConnections() {
+	return useHelmData().useConnections();
+}
+
+export function useRoutes() {
+	return useHelmData().useRoutes();
+}
+
+export function useUnreachableProvider() {
+	return useHelmData().useUnreachableProvider();
+}
+
+export function useHelmActions(): HelmActions {
+	return useHelmData().useActions();
+}

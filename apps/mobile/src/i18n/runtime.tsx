@@ -25,12 +25,17 @@ export type NativeLocaleConfig<L extends string, M> = {
 	getDeviceLocales: () => readonly NativeDeviceLocale[] | string;
 	readStoredLocale?: () => unknown;
 	writeStoredLocale?: (locale: L) => void;
+	/** Forget the stored choice, so the device languages decide again. */
+	clearStoredLocale?: () => void;
 };
 
 export type NativeI18nValue<L extends string, M> = {
 	locale: L;
 	messages: M;
 	setLocale: (locale: L) => void;
+	/** True when the reader chose a language; false when it follows the device. */
+	explicit: boolean;
+	followSystem: () => void;
 };
 
 export type NativeLocaleProviderProps<L extends string, M> = {
@@ -64,16 +69,22 @@ function readStored<L extends string, M>(
 	}
 }
 
+function safeDeviceLocales<L extends string, M>(
+	config: NativeLocaleConfig<L, M>,
+): readonly NativeDeviceLocale[] | string {
+	try {
+		return config.getDeviceLocales();
+	} catch {
+		// An unavailable native locale module falls back to the configured locale.
+		return "";
+	}
+}
+
 /** Resolve the first-paint locale: stored choice, then device locales, then fallback. */
 export function readInitialLocale<L extends string, M>(
 	config: NativeLocaleConfig<L, M>,
 ): L {
-	let deviceLocales: readonly NativeDeviceLocale[] | string = "";
-	try {
-		deviceLocales = config.getDeviceLocales();
-	} catch {
-		// An unavailable native locale module falls back to the configured locale.
-	}
+	const deviceLocales = safeDeviceLocales(config);
 	const stored = readStored(config);
 	return resolveLocale(
 		config.locales,
@@ -95,10 +106,14 @@ export function LocaleProvider<L extends string, M>({
 	children,
 }: NativeLocaleProviderProps<L, M>) {
 	const [locale, setLocaleState] = useState(() => readInitialLocale(config));
+	const [explicit, setExplicit] = useState(() =>
+		hasExplicitLocaleChoice(config),
+	);
 	const setLocale = useCallback(
 		(next: L) => {
 			if (!isLocale(config.locales, next)) return;
 			setLocaleState(next);
+			setExplicit(true);
 			try {
 				config.writeStoredLocale?.(next);
 			} catch {
@@ -107,9 +122,31 @@ export function LocaleProvider<L extends string, M>({
 		},
 		[config],
 	);
+	const followSystem = useCallback(() => {
+		try {
+			config.clearStoredLocale?.();
+		} catch {
+			// Best effort, like writing.
+		}
+		setExplicit(false);
+		setLocaleState(
+			resolveLocale(
+				config.locales,
+				config.fallback,
+				undefined,
+				deviceLocaleHeader(safeDeviceLocales(config)),
+			),
+		);
+	}, [config]);
 	const value = useMemo<NativeI18nValue<L, M>>(
-		() => ({ locale, messages: config.messages[locale], setLocale }),
-		[config, locale, setLocale],
+		() => ({
+			locale,
+			messages: config.messages[locale],
+			setLocale,
+			explicit,
+			followSystem,
+		}),
+		[config, locale, setLocale, explicit, followSystem],
 	);
 	return <Context.Provider value={value}>{children}</Context.Provider>;
 }

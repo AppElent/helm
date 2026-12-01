@@ -2,6 +2,7 @@ import type { Locale } from "./i18n.ts";
 import { inbox } from "./messages/inbox.ts";
 import { item } from "./messages/item.ts";
 import { mcp } from "./messages/mcp.ts";
+import { type PhoneMessages, phone } from "./messages/phone.ts";
 import { settings as prefs } from "./messages/settings.ts";
 
 /**
@@ -241,4 +242,12 @@ const nl = {
 export const MESSAGES: Record<Locale, Messages> = {
 	en: { ...en, ...inbox.en, ...item.en, ...mcp.en, prefs: prefs.en },
 	nl: { ...nl, ...inbox.nl, ...item.nl, ...mcp.nl, prefs: prefs.nl },
+};
+
+/** The iPhone app's catalog: the shared areas, with the phone's areas on top. */
+export type PhoneCatalog = Omit<Messages, keyof PhoneMessages> & PhoneMessages;
+
+export const PHONE_MESSAGES: Record<Locale, PhoneCatalog> = {
+	en: { ...MESSAGES.en, ...phone.en },
+	nl: { ...MESSAGES.nl, ...phone.nl },
 };

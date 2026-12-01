@@ -17,7 +17,7 @@ export function useProfileSync(
 	profile: Profile | undefined,
 	name: string | undefined,
 ) {
-	const { setLocale } = useI18n();
+	const { locale, explicit, setLocale } = useI18n();
 	const ensure = useMutation(api.profiles.ensure);
 	const asked = useRef(false);
 	const lastSaved = useRef<Locale | undefined>(undefined);
@@ -36,6 +36,7 @@ export function useProfileSync(
 	useEffect(() => {
 		const next = savedLocaleToApply(lastSaved.current, saved);
 		lastSaved.current = saved ?? lastSaved.current;
-		if (next) setLocale(next);
-	}, [saved, setLocale]);
+		// Following the system and already showing that language: keep "Systeem".
+		if (next && (explicit || next !== locale)) setLocale(next);
+	}, [saved, setLocale, explicit, locale]);
 }

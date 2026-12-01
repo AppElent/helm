@@ -1,18 +1,15 @@
-import { useClerk, useUser } from "@clerk/expo";
-import { fmt } from "@helm/core/i18n";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useRouter } from "expo-router";
+import { ScrollView, StyleSheet } from "react-native";
 import { useMessages } from "../../../i18n";
-import { AppText } from "../../../ui/app-text";
-import { radius, useColors } from "../../../ui/theme";
+import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
+import { useColors } from "../../../ui/theme";
 import { LanguageSetting } from "../language/language-setting";
 
-/** Instellingen: language and account. */
+/** Instellingen (P6): Meldingen, Verbindingen, Routes, Secties, language, Account. */
 export function SettingsOverviewScreen() {
 	const t = useMessages();
 	const colors = useColors();
-	const { user } = useUser();
-	const { signOut } = useClerk();
-	const email = user?.primaryEmailAddress?.emailAddress ?? "";
+	const router = useRouter();
 
 	return (
 		<ScrollView
@@ -20,49 +17,40 @@ export function SettingsOverviewScreen() {
 			style={{ backgroundColor: colors.bg }}
 			contentContainerStyle={styles.content}
 		>
+			<GroupedSection>
+				<GroupedRow
+					symbol="bell.badge"
+					title={t.notifications.title}
+					onPress={() => router.push("/instellingen/meldingen")}
+				/>
+				<GroupedRow
+					symbol="link"
+					title={t.connections.title}
+					onPress={() => router.push("/instellingen/verbindingen")}
+				/>
+				<GroupedRow
+					symbol="arrow.triangle.branch"
+					title={t.routes.title}
+					onPress={() => router.push("/instellingen/routes")}
+				/>
+				<GroupedRow
+					symbol="square.stack"
+					title={t.sectionSettings.title}
+					onPress={() => router.push("/instellingen/secties")}
+				/>
+			</GroupedSection>
 			<LanguageSetting />
-			<View style={styles.section}>
-				<AppText variant="footnote" tone="text2" style={styles.label}>
-					{t.settings.account.title.toUpperCase()}
-				</AppText>
-				<View
-					style={[
-						styles.group,
-						{ backgroundColor: colors.surface, borderColor: colors.line },
-					]}
-				>
-					<View style={styles.row}>
-						<AppText tone="text2" numberOfLines={1}>
-							{fmt(t.auth.signedInAs, { email })}
-						</AppText>
-					</View>
-					<Pressable
-						accessibilityRole="button"
-						onPress={() => signOut()}
-						style={[
-							styles.row,
-							{
-								borderTopColor: colors.line,
-								borderTopWidth: StyleSheet.hairlineWidth,
-							},
-						]}
-					>
-						<AppText tone="danger">{t.auth.signOut}</AppText>
-					</Pressable>
-				</View>
-			</View>
+			<GroupedSection>
+				<GroupedRow
+					symbol="person.crop.circle"
+					title={t.settings.account.title}
+					onPress={() => router.push("/instellingen/account")}
+				/>
+			</GroupedSection>
 		</ScrollView>
 	);
 }
 
 const styles = StyleSheet.create({
-	content: { padding: 16, gap: 28 },
-	section: { gap: 6 },
-	label: { paddingHorizontal: 16 },
-	group: {
-		borderRadius: radius.card,
-		borderWidth: StyleSheet.hairlineWidth,
-		overflow: "hidden",
-	},
-	row: { minHeight: 44, paddingHorizontal: 16, justifyContent: "center" },
+	content: { padding: 16, paddingBottom: 60, gap: 28 },
 });

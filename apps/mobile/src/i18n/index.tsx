@@ -4,7 +4,10 @@ import {
 	resolveLocale,
 	SUPPORTED_LOCALES,
 } from "@helm/core/i18n";
-import { MESSAGES, type Messages } from "@helm/core/messages";
+import {
+	PHONE_MESSAGES as MESSAGES,
+	type PhoneCatalog as Messages,
+} from "@helm/core/messages";
 import { getLocales } from "expo-localization";
 import * as SecureStore from "expo-secure-store";
 import { createNativeI18n } from "./runtime";
@@ -30,6 +33,7 @@ export const {
 	getDeviceLocales: () => getLocales(),
 	readStoredLocale: () => SecureStore.getItem(STORE_KEY),
 	writeStoredLocale: (locale) => SecureStore.setItem(STORE_KEY, locale),
+	clearStoredLocale: () => void SecureStore.deleteItemAsync(STORE_KEY),
 });
 
 /**
