@@ -66,7 +66,7 @@ function ItemDetail({ item }: { item: Item }) {
 	const pending = queue.pendingFor(item.id);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
 	const [showDetails, setShowDetails] = useState(false);
-	const [copied, setCopied] = useState<string | null>(null);
+	const [copied, setCopied] = useState<number | null>(null);
 	const moved = headMoved(item);
 	const wait = waitLabel(item.createdAt, now);
 	const age = fmt(wait.unit === "h" ? t.inbox.waitHours : t.inbox.waitDays, {
@@ -101,9 +101,9 @@ function ItemDetail({ item }: { item: Item }) {
 		else router.replace("/");
 	};
 
-	const copy = async (value: string) => {
+	const copy = async (index: number, value: string) => {
 		await Clipboard.setStringAsync(value);
-		setCopied(value);
+		setCopied(index);
 	};
 
 	const refLabel = (ref: ItemRef) => {
@@ -224,20 +224,30 @@ function ItemDetail({ item }: { item: Item }) {
 				<GroupedSection header={t.item.steps}>
 					{steps.map((step, index) => (
 						<GroupedRow
-							key={step.text}
-							title={`${index + 1}. ${step.text}`}
-							subtitle={
-								step.code ? (
-									<AppText variant="footnote" mono tone="accentText" selectable>
-										{step.code}
-									</AppText>
-								) : undefined
+							// biome-ignore lint/suspicious/noArrayIndexKey: steps can repeat a command; the position is their identity
+							key={index}
+							accessibilityLabel={`${index + 1}. ${step.text}`}
+							title={
+								<AppText selectable>
+									{`${index + 1}. `}
+									{step.segments.map((segment, part) => (
+										<AppText
+											// biome-ignore lint/suspicious/noArrayIndexKey: segments are positional
+											key={part}
+											mono={segment.kind === "code"}
+											tone={segment.kind === "code" ? "accentText" : "text"}
+											style={segment.kind === "bold" && styles.bold}
+										>
+											{segment.value}
+										</AppText>
+									))}
+								</AppText>
 							}
 							accessory={
 								step.code ? (
 									<SmallButton
-										label={copied === step.code ? t.item.copied : t.item.copy}
-										onPress={() => void copy(step.code ?? "")}
+										label={copied === index ? t.item.copied : t.item.copy}
+										onPress={() => void copy(index, step.code ?? "")}
 									/>
 								) : undefined
 							}

@@ -2,7 +2,7 @@
 name: post-a-decision
 description: Use when you need the user to decide, approve, test or hand something back, and they are not answering you in chat. Covers writing a good Helm item and posting it with post_item.
 metadata:
-  version: "2"
+  version: "3"
   access: write
 ---
 
@@ -26,6 +26,11 @@ metadata:
      `recommended`.
    - `why`: one line on why this needs the user and not you.
    - `details`: Markdown with the evidence (what changed, proof, risks).
+     For a `hands` item, write the steps as numbered lines (`1. `, `2. `).
+     Put one command per step, in backticks: the phone shows a Copy button
+     that copies the step's longest backtick span. Steps show `**bold**` and
+     backtick code inline; other Markdown and indented sub-lines under a step
+     do not appear in the step list.
    - `refs`: the issue, PR, thread or design. A `merge` item needs a `pr` ref
      with its `headSha`; without it, the user cannot approve it.
    - On a `merge` item, set `merges: true` on exactly the one option that
