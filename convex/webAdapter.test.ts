@@ -157,6 +157,51 @@ describe("web data over Convex", () => {
 		});
 	});
 
+	it("refuses an answer to an item that changed after the user chose", async () => {
+		const t = setup();
+		const web = helm(t);
+		const { item } = await postAs(t, WRITE);
+		await web.refresh();
+		const seen = web.api.getSnapshot()?.items[0];
+		expect(seen?.version).toBe(item.updatedAt);
+		// The agent swaps the options during the undo window.
+		await t.withIdentity(WRITE).mutation(api.items.update, {
+			itemId: item.id,
+			patch: { options: [{ label: "Rudder" }, { label: "Helm" }] },
+		});
+		await web.refresh();
+		await expect(
+			web.api.answer({
+				itemId: item.id,
+				optionId: "0",
+				itemVersion: seen?.version,
+			}),
+		).rejects.toMatchObject({ data: { code: "itemChanged" } });
+	});
+
+	it("shows a merge item in the merge section whatever section it names", async () => {
+		const t = setup();
+		const web = helm(t);
+		await postAs(t, WRITE, {
+			kind: "merge",
+			section: "choice",
+			options: [{ label: "Mergen", merges: true }, { label: "Niet nu" }],
+			refs: [
+				{
+					kind: "pr",
+					provider: "github",
+					externalId: "AppElent/helm#7",
+					headSha: HEAD,
+				},
+			],
+		});
+		await web.refresh();
+		expect(web.api.getSnapshot()?.items[0]).toMatchObject({
+			kind: "merge",
+			section: "merge",
+		});
+	});
+
 	it("maps settings, reopens an answer, and refuses what is not built yet", async () => {
 		const t = setup();
 		const web = helm(t);

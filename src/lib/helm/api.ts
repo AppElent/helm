@@ -62,6 +62,10 @@ export type HelmApi = {
 		note?: string;
 		recentSignInAt?: number;
 		sessionToken?: string;
+		/** The item's `version` when the user chose; Convex refuses a newer item. */
+		itemVersion?: number;
+		/** The PR head the user saw; Convex refuses a moved head. */
+		headSha?: string;
 	}): Promise<string>;
 	/** "Klopt" or "Ga door" on a live issue: writes to the issue. */
 	answerIssue(args: {

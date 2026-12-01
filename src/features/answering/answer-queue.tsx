@@ -31,6 +31,9 @@ export type Choice =
 			label: string;
 			displayId: string;
 			section: SectionKey;
+			/** The item's version and PR head when the user chose. */
+			version?: number;
+			headSha?: string;
 	  }
 	| {
 			kind: "issue";
@@ -122,6 +125,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 						optionId: choice.optionId,
 						note: notesRef.current[choice.itemId],
 						recentSignInAt,
+						itemVersion: choice.version,
+						headSha: choice.headSha,
 						sessionToken:
 							recentSignInAt && needsRecentSignIn(choice.section)
 								? await session.sessionToken()

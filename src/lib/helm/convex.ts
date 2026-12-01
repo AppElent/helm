@@ -101,7 +101,12 @@ export function toViewItem(item: ServerItem): Item {
 	return {
 		id: item.id,
 		origin,
-		section: item.section,
+		// Merge and release always show in their own section, where the app
+		// asks for the recent sign-in the server requires for those kinds.
+		section:
+			item.kind === "merge" || item.kind === "release"
+				? item.kind
+				: item.section,
 		// Triage items show as a decision; the view has no triage kind.
 		kind: VIEW_KINDS.includes(item.kind as ItemKind)
 			? (item.kind as ItemKind)
@@ -137,6 +142,7 @@ export function toViewItem(item: ServerItem): Item {
 		estimateMinutes: item.estimateMinutes,
 		status: item.status,
 		createdAt: item.waitingSince,
+		version: item.updatedAt,
 	};
 }
 
@@ -455,17 +461,20 @@ export function createConvexHelm(
 			offline = value;
 		},
 
-		answer: ({ itemId, optionId, note, sessionToken }) =>
+		answer: ({ itemId, optionId, note, sessionToken, itemVersion, headSha }) =>
 			call(async () => {
 				const item = openItem(itemId);
 				if (!item) fail("itemClosed");
 				const args = {
 					itemId: item.id,
 					choiceIndex: optionIndex(optionId),
-					itemVersion: item.updatedAt,
+					// The version and head the user saw when choosing; the server
+					// refuses a changed item or a moved head.
+					itemVersion: itemVersion ?? item.updatedAt,
 					comment: note?.trim() || undefined,
-					// The head the user saw; the server refuses a moved one.
-					headSha: item.refs.find((ref) => ref.kind === "pr")?.headSha,
+					headSha:
+						headSha ??
+						item.refs.find((ref) => ref.kind === "pr" && ref.headSha)?.headSha,
 				};
 				const answer =
 					item.kind === "merge" || item.kind === "release"

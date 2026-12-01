@@ -1,6 +1,11 @@
 import { fmt } from "@helm/core/i18n";
 import { type InboxRow, oneTapOptions, type RowStack } from "@helm/core/inbox";
-import { displayId, type Item, type TriageIssue } from "@helm/core/view";
+import {
+	displayId,
+	type Item,
+	prHead,
+	type TriageIssue,
+} from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { useState } from "react";
@@ -119,6 +124,8 @@ export function ItemRow({
 			label,
 			displayId: id,
 			section: item.section,
+			version: item.version,
+			headSha: prHead(item),
 		};
 		queue.choose(choice);
 	};

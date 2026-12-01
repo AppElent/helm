@@ -5,6 +5,7 @@ import {
 	isAppOnlyKind,
 	LIMITS,
 	needsRecentSignIn,
+	RECENT_SIGN_IN_MS,
 	type Section,
 } from "@helm/core/model";
 import { type Infer, v } from "convex/values";
@@ -103,7 +104,11 @@ function appKeyOf(app: string | undefined): string | undefined {
 	return app?.trim().toLowerCase() || undefined;
 }
 
-function cleanContent(input: Content, kind: ItemKind) {
+/**
+ * `kind` checks the merging option; an update passes it only when it sets
+ * the options, so a merge item posted before `merges` existed stays editable.
+ */
+function cleanContent(input: Content, kind: ItemKind | undefined) {
 	const options = (input.options ?? []).map((option) => ({
 		label: requiredText(option.label, LIMITS.optionLabel),
 		consequence: text(option.consequence, LIMITS.optionConsequence),
@@ -113,7 +118,7 @@ function cleanContent(input: Content, kind: ItemKind) {
 	// A merge item marks its one merging option, so a client can turn off
 	// just that option when the head moves; no other kind marks one.
 	const merging = options.filter((option) => option.merges).length;
-	if (merging !== (kind === "merge" ? 1 : 0))
+	if (kind !== undefined && merging !== (kind === "merge" ? 1 : 0))
 		throw appError("mergeOptionInvalid");
 	if (
 		input.recommended !== undefined &&
@@ -360,7 +365,7 @@ export const update = mutation({
 						? patch.estimateMinutes
 						: item.estimateMinutes,
 			},
-			item.kind,
+			patch.options ? item.kind : undefined,
 		);
 		await ctx.db.patch(item._id, {
 			...merged,
@@ -594,14 +599,10 @@ async function requireDeviceSignature(
 		)
 		.unique();
 	if (!device?.publicKey) throw appError("deviceUnknown");
-	if (Math.abs(Date.now() - input.signedAt) > CONFIRMATION_MAX_SKEW_MS)
-		throw appError("deviceSignatureInvalid");
-	// Each signature counts once: a replay, or an older one sent late, fails.
-	if (
-		device.lastSignedAt !== undefined &&
-		input.signedAt <= device.lastSignedAt
-	)
-		throw appError("deviceSignatureInvalid");
+	const now = Date.now();
+	if (!signatureRecent(input.signedAt, device.confirmedAt, now))
+		// Too old to count: the phone signs again (APP-1048 contract).
+		throw appError("recentSignInRequired");
 	const valid = await verifyDeviceSignature({
 		publicKey: device.publicKey,
 		signature: input.signature,
@@ -614,7 +615,29 @@ async function requireDeviceSignature(
 		}),
 	});
 	if (!valid) throw appError("deviceSignatureInvalid");
-	await ctx.db.patch(device._id, { lastSignedAt: input.signedAt });
+	// The window starts when the server accepts a signature.
+	await ctx.db.patch(device._id, { confirmedAt: now });
+}
+
+/**
+ * The Face ID window (APP-1048 contract): a signature counts when it is
+ * fresh (within the clock skew), or when it was made inside the five
+ * minutes since the server last accepted one from this device, so a queued
+ * answer signed in that window still goes through. A signature cannot be
+ * used twice: it signs the item's version, and answering closes the item.
+ */
+function signatureRecent(
+	signedAt: number,
+	confirmedAt: number | undefined,
+	now: number,
+): boolean {
+	if (signedAt > now + CONFIRMATION_MAX_SKEW_MS) return false;
+	if (now - signedAt <= CONFIRMATION_MAX_SKEW_MS) return true;
+	return (
+		confirmedAt !== undefined &&
+		now - confirmedAt < RECENT_SIGN_IN_MS &&
+		signedAt >= confirmedAt - CONFIRMATION_MAX_SKEW_MS
+	);
 }
 
 /**

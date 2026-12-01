@@ -99,6 +99,11 @@ export type Item = {
 	status: ItemStatus;
 	/** The item's own `createdAt`, or the source's for pulled items. */
 	createdAt: number;
+	/**
+	 * The stored item's version (Convex `updatedAt`). An answer sends back the
+	 * version the user saw, so an item changed since then is refused.
+	 */
+	version?: number;
 };
 
 /** Live PR status from the Code connection, for the item's `pr` ref. */
@@ -256,4 +261,9 @@ export function displayId(item: Pick<Item, "refs" | "id">): string {
 
 export function prRef(item: Pick<Item, "refs">): Ref | undefined {
 	return item.refs.find((ref) => ref.kind === "pr");
+}
+
+/** The PR head a merge answer pins: the first `pr` ref with one, as Convex does. */
+export function prHead(item: Pick<Item, "refs">): string | undefined {
+	return item.refs.find((ref) => ref.kind === "pr" && ref.headSha)?.headSha;
 }

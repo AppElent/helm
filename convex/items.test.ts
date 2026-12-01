@@ -488,30 +488,70 @@ describe("items.answer", () => {
 		});
 		expect(answer.via).toBe("device");
 
-		// The same signature, or an older one, never counts twice.
-		const { item: next } = await postAs(t, WRITE, {
-			dedupeKey: "release-2",
-			kind: "release",
-			options: [{ label: "Uitrollen" }, { label: "Later" }],
-		});
-		const replay = (at: number) =>
-			sign(`helm-answer:v2:${next.id}:0::${next.updatedAt}:${at}`).then(
-				(signature) =>
-					t.withIdentity(ERIC).mutation(api.items.answer, {
-						itemId: next.id,
-						itemVersion: next.updatedAt,
-						choiceIndex: 0,
-						device: { installationId: "iphone-1", signedAt: at, signature },
-					}),
+		// The same signature never counts twice: answering closed the item.
+		await expect(
+			t.withIdentity(ERIC).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				device: {
+					installationId: "iphone-1",
+					signedAt,
+					signature: await sign(
+						`helm-answer:v2:${item.id}:0::${item.updatedAt}:${signedAt}`,
+					),
+				},
+			}),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
+
+		// The five-minute window runs from the signature the server accepted.
+		vi.useFakeTimers({ toFake: ["Date"], now: signedAt });
+		try {
+			const release = async (key: string) =>
+				(
+					await postAs(t, WRITE, {
+						dedupeKey: key,
+						kind: "release",
+						options: [{ label: "Uitrollen" }, { label: "Later" }],
+					})
+				).item;
+			const answerAt = async (
+				target: { id: string; updatedAt: number },
+				at: number,
+			) =>
+				t.withIdentity(ERIC).mutation(api.items.answer, {
+					itemId: target.id as never,
+					itemVersion: target.updatedAt,
+					choiceIndex: 0,
+					device: {
+						installationId: "iphone-1",
+						signedAt: at,
+						signature: await sign(
+							`helm-answer:v2:${target.id}:0::${target.updatedAt}:${at}`,
+						),
+					},
+				});
+			const minute = 60_000;
+			const second = await release("release-2");
+			// Signed before the window opened: sign again.
+			await expect(
+				answerAt(second, signedAt - 3 * minute),
+			).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
+			// Queued inside the window, sent three minutes later: still counts.
+			vi.setSystemTime(signedAt + 4 * minute);
+			expect((await answerAt(second, signedAt + minute)).via).toBe("device");
+			// The window (now from +4 min) has run out by +12 min.
+			vi.setSystemTime(signedAt + 12 * minute);
+			const third = await release("release-3");
+			await expect(
+				answerAt(third, signedAt + 8 * minute),
+			).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
+			expect((await answerAt(third, signedAt + 12 * minute)).via).toBe(
+				"device",
 			);
-		await expect(replay(signedAt)).rejects.toMatchObject({
-			data: { code: "deviceSignatureInvalid" },
-		});
-		// Outside the two-minute skew window.
-		await expect(replay(Date.now() - 3 * 60_000)).rejects.toMatchObject({
-			data: { code: "deviceSignatureInvalid" },
-		});
-		expect((await replay(signedAt + 1)).via).toBe("device");
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("takes one answer per item: a second tab or device gets itemClosed", async () => {
@@ -568,6 +608,28 @@ describe("items.answer", () => {
 				patch: { options: [{ label: "Mergen" }] },
 			}),
 		).rejects.toMatchObject({ data: { code: "mergeOptionInvalid" } });
+		// A merge item from before `merges` can still get a new head.
+		await t.run((ctx) =>
+			ctx.db.patch(item.id, {
+				options: [{ label: "Mergen" }, { label: "Niet nu" }],
+			}),
+		);
+		const updated = await t.withIdentity(WRITE).mutation(api.items.update, {
+			itemId: item.id,
+			patch: {
+				refs: [
+					{
+						kind: "pr",
+						provider: "github",
+						externalId: "AppElent/helm#9",
+						headSha: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+					},
+				],
+			},
+		});
+		expect(updated.refs[0]?.headSha).toBe(
+			"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+		);
 	});
 });
 

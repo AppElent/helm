@@ -154,10 +154,10 @@ export const storeDeviceKey = internalMutation({
 		}
 		// An uncompressed P-256 SPKI is 91 bytes.
 		if (bytes.length !== 91) throw appError("invalidInput");
-		// A new key starts a new signature sequence.
+		// A new key starts without a Face ID window.
 		await ctx.db.patch(device._id, {
 			publicKey,
-			lastSignedAt: undefined,
+			confirmedAt: undefined,
 			updatedAt: Date.now(),
 		});
 		const updated = await ctx.db.get(device._id);
