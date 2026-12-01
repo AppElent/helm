@@ -71,24 +71,10 @@ export const ENTRIES = [
 		key: "convexDeployKey",
 		infisicalKey: "convex-deploy-key",
 		description:
-			"Deploy key: preview kind in Infisical staging, production kind in prod",
+			"Deploy key: dev kind (patient-shrimp-973) in Infisical dev, which staging reads (APP-1064); preview kind in staging; production kind in prod",
 		secret: true,
 		lands: {
-			workflow: {
-				name: "CONVEX_DEPLOY_KEY",
-				environments: ["preview", "production"],
-			},
-		},
-	},
-	{
-		key: "convexStagingDeployKey",
-		infisicalKey: "convex-staging-deploy-key",
-		description:
-			"Deploy key for the dev deployment patient-shrimp-973 (`dev:` kind), in Infisical dev: staging deploys its functions there (APP-1064). Until it exists, the staging deploy ships only the Worker and warns.",
-		optional: true,
-		secret: true,
-		lands: {
-			workflow: { name: "CONVEX_DEPLOY_KEY", environments: ["staging"] },
+			workflow: { name: "CONVEX_DEPLOY_KEY", environments: WEB_DEPLOYED },
 		},
 	},
 	{

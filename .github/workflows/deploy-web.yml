@@ -50,15 +50,11 @@ jobs:
       - name: Check environment
         run: node scripts/env.mjs check "$ENVIRONMENT_NAME" --ci
 
-      # Staging's key is a `dev:` key for patient-shrimp-973, so `convex dev
-      # --once` pushes to exactly that deployment. Until the key exists in
-      # Infisical (convex-staging-deploy-key), only the Worker ships.
+      # Staging's key is a `dev:` key for patient-shrimp-973 (Infisical dev
+      # `convex-deploy-key`), so `convex dev --once` pushes to exactly that
+      # deployment. `Check environment` already fails when the key is missing.
       - name: Convex functions
         run: |
-          if [ -z "$CONVEX_DEPLOY_KEY" ]; then
-            echo "::warning::No CONVEX_DEPLOY_KEY in the $ENVIRONMENT_NAME Environment; Convex functions were not deployed."
-            exit 0
-          fi
           case "$ENVIRONMENT_NAME:$CONVEX_DEPLOY_KEY" in
             staging:dev:*) pnpm exec convex dev --once ;;
             *) echo "::error::CONVEX_DEPLOY_KEY in $ENVIRONMENT_NAME is not the expected kind."; exit 1 ;;
