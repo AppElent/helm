@@ -1,5 +1,4 @@
 import { isAllowed } from "@helm/core/access";
-import { RECENT_SIGN_IN_MS } from "@helm/core/model";
 import type { Auth, UserIdentity } from "convex/server";
 import { appError } from "./errors";
 
@@ -105,24 +104,4 @@ export async function requireAppCaller(ctx: Ctx): Promise<Caller> {
 	const caller = await requireCaller(ctx);
 	if (caller.clientId) throw appError("connectedAppRefused");
 	return caller;
-}
-
-/**
- * Whether the caller's session verified a factor in the last five minutes.
- * Clerk puts the factor ages in minutes in `fva` ([first, second], -1 for
- * never).
- *
- * Convex drops `fva` from the identity (it changes every minute and would
- * bust the query cache), so on a real deployment this is always false: it
- * fails closed. Until a Clerk reverification step lands, merge and release
- * answers need a Face ID device signature. See the PR's open points.
- */
-export function signedInRecently(caller: Caller): boolean {
-	const fva = caller.identity.fva;
-	if (!Array.isArray(fva)) return false;
-	const limit = RECENT_SIGN_IN_MS / 60_000;
-	return fva.some(
-		(minutes) =>
-			typeof minutes === "number" && minutes >= 0 && minutes <= limit,
-	);
 }

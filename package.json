@@ -8,7 +8,7 @@
 		"pnpm": ">=11"
 	},
 	"scripts": {
-		"dev": "vite dev --host 127.0.0.1 --port 3047",
+		"dev": "vite dev --host localhost --port 3000 --strictPort",
 		"build": "vite build",
 		"preview": "vite preview",
 		"generate-routes": "tsr generate",

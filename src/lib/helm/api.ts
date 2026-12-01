@@ -51,12 +51,21 @@ export type HelmApi = {
 	/** Test seam: make every call fail as if the network were down. */
 	setOffline(offline: boolean): void;
 
-	/** Answer an item. Merge and release need `recentSignInAt` within 5 minutes. */
+	/**
+	 * Answer an item. Merge and release need a sign-in within 5 minutes:
+	 * `recentSignInAt` for the screens, and `sessionToken` (a fresh Clerk
+	 * session token) so the server can check it itself.
+	 */
 	answer(args: {
 		itemId: string;
 		optionId: string;
 		note?: string;
 		recentSignInAt?: number;
+		sessionToken?: string;
+		/** The item's `version` when the user chose; Convex refuses a newer item. */
+		itemVersion?: number;
+		/** The PR head the user saw; Convex refuses a moved head. */
+		headSha?: string;
 	}): Promise<string>;
 	/** "Klopt" or "Ga door" on a live issue: writes to the issue. */
 	answerIssue(args: {

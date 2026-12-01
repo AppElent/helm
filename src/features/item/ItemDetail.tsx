@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import { headMoved, isMergeOption } from "@helm/core/inbox";
-import { displayId, type Item, type Ref } from "@helm/core/view";
+import { displayId, type Item, prHead, type Ref } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArrowLeft,
@@ -291,6 +291,8 @@ function Detail({
 											label: option.label,
 											displayId: id,
 											section: item.section,
+											version: item.version,
+											headSha: prHead(item),
 										})
 									}
 									className={cx(

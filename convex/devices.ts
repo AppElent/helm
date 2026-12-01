@@ -1,10 +1,18 @@
-import { v } from "convex/values";
+import { type Infer, v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { mutation, type QueryCtx, query } from "./_generated/server";
-import { requireAppCaller, signedInRecently } from "./lib/auth";
+import {
+	action,
+	internalMutation,
+	mutation,
+	type QueryCtx,
+	query,
+} from "./_generated/server";
+import { requireAppCaller } from "./lib/auth";
 import { fromBase64 } from "./lib/crypto";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
+import { requireRecentSignIn } from "./lib/recentSignIn";
 
 const deviceValidator = v.object({
 	id: v.id("devices"),
@@ -105,15 +113,32 @@ export const register = mutation({
 
 /**
  * Stores the device's Secure Enclave public key (P-256, SPKI, base64) that
- * signs merge and release answers behind Face ID. Only after a full sign-in
- * in the last five minutes, so a stolen session cannot plant its own key.
+ * signs merge and release answers behind Face ID. Only after a sign-in in
+ * the last five minutes (`sessionToken`, see `lib/recentSignIn.ts`), so a
+ * stolen session cannot plant its own key.
  */
-export const setDeviceKey = mutation({
+export const setDeviceKey = action({
+	args: {
+		installationId: v.string(),
+		publicKey: v.string(),
+		sessionToken: v.string(),
+	},
+	returns: deviceValidator,
+	handler: async (
+		ctx,
+		{ sessionToken, ...args },
+	): Promise<Infer<typeof deviceValidator>> => {
+		const caller = await requireAppCaller(ctx);
+		await requireRecentSignIn(sessionToken, caller.userId);
+		return await ctx.runMutation(internal.devices.storeDeviceKey, args);
+	},
+});
+
+export const storeDeviceKey = internalMutation({
 	args: { installationId: v.string(), publicKey: v.string() },
 	returns: deviceValidator,
 	handler: async (ctx, args) => {
 		const caller = await requireAppCaller(ctx);
-		if (!signedInRecently(caller)) throw appError("recentSignInRequired");
 		const device = await ownDevice(
 			ctx,
 			caller.userId,
@@ -129,7 +154,12 @@ export const setDeviceKey = mutation({
 		}
 		// An uncompressed P-256 SPKI is 91 bytes.
 		if (bytes.length !== 91) throw appError("invalidInput");
-		await ctx.db.patch(device._id, { publicKey, updatedAt: Date.now() });
+		// A new key starts without a Face ID window.
+		await ctx.db.patch(device._id, {
+			publicKey,
+			confirmedAt: undefined,
+			updatedAt: Date.now(),
+		});
 		const updated = await ctx.db.get(device._id);
 		if (!updated) throw appError("notFound");
 		return publicDevice(updated);

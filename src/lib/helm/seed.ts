@@ -847,10 +847,7 @@ function demoRoutes(): Route[] {
 		},
 		{
 			section: "feedback",
-			actions: [
-				{ id: "r8", type: "error.status", provider: "sentry" },
-				{ id: "r9", type: "issue.create", provider: "linear" },
-			],
+			actions: [{ id: "r8", type: "error.status", provider: "sentry" }],
 			delivered7d: 3,
 			failed7d: 0,
 		},

@@ -18,6 +18,7 @@ import { Route as AppBeantwoordRouteImport } from './routes/_app/beantwoord'
 import { Route as AppInstellingenRouteImport } from './routes/_app/instellingen'
 import { Route as AppIItemIdRouteImport } from './routes/_app/i.$itemId'
 import { Route as AppSectieSectionRouteImport } from './routes/_app/sectie.$section'
+import { Route as AppConnectionsProviderCallbackRouteImport } from './routes/_app/connections.$provider.callback'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -63,6 +64,12 @@ const AppSectieSectionRoute = AppSectieSectionRouteImport.update({
   path: '/sectie/$section',
   getParentRoute: () => AppRoute,
 } as any)
+const AppConnectionsProviderCallbackRoute =
+  AppConnectionsProviderCallbackRouteImport.update({
+    id: '/connections/$provider/callback',
+    path: '/connections/$provider/callback',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -73,6 +80,7 @@ export interface FileRoutesByFullPath {
   '/instellingen': typeof AppInstellingenRoute
   '/i/$itemId': typeof AppIItemIdRoute
   '/sectie/$section': typeof AppSectieSectionRoute
+  '/connections/$provider/callback': typeof AppConnectionsProviderCallbackRoute
 }
 export interface FileRoutesByTo {
   '/mcp': typeof McpRoute
@@ -83,6 +91,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/i/$itemId': typeof AppIItemIdRoute
   '/sectie/$section': typeof AppSectieSectionRoute
+  '/connections/$provider/callback': typeof AppConnectionsProviderCallbackRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -95,6 +104,7 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/i/$itemId': typeof AppIItemIdRoute
   '/_app/sectie/$section': typeof AppSectieSectionRoute
+  '/_app/connections/$provider/callback': typeof AppConnectionsProviderCallbackRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/instellingen'
     | '/i/$itemId'
     | '/sectie/$section'
+    | '/connections/$provider/callback'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/mcp'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/'
     | '/i/$itemId'
     | '/sectie/$section'
+    | '/connections/$provider/callback'
   id:
     | '__root__'
     | '/_app'
@@ -128,6 +140,7 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/i/$itemId'
     | '/_app/sectie/$section'
+    | '/_app/connections/$provider/callback'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -202,6 +215,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSectieSectionRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/connections/$provider/callback': {
+      id: '/_app/connections/$provider/callback'
+      path: '/connections/$provider/callback'
+      fullPath: '/connections/$provider/callback'
+      preLoaderRoute: typeof AppConnectionsProviderCallbackRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -211,6 +231,7 @@ interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
   AppIItemIdRoute: typeof AppIItemIdRoute
   AppSectieSectionRoute: typeof AppSectieSectionRoute
+  AppConnectionsProviderCallbackRoute: typeof AppConnectionsProviderCallbackRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -219,6 +240,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
   AppIItemIdRoute: AppIItemIdRoute,
   AppSectieSectionRoute: AppSectieSectionRoute,
+  AppConnectionsProviderCallbackRoute: AppConnectionsProviderCallbackRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
@@ -232,3 +254,12 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}

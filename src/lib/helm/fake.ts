@@ -29,9 +29,9 @@ function fail(code: string): never {
 
 /**
  * The in-memory stand-in for the Convex backend (APP-1048), behind the same
- * `HelmApi` the app uses. It enforces what the server will: an item answers
+ * `HelmApi` the app uses. It enforces the main server rules: an item answers
  * once, merge and release need a recent sign-in, a merge is refused when the
- * PR head moved. Nothing leaves the browser.
+ * PR head moved. It has no item versions. Nothing leaves the browser.
  */
 export function createFakeHelm(
 	initial: HelmState,

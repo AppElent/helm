@@ -112,6 +112,8 @@ const en = {
 			"Helm cannot store secrets right now. Try again later.",
 		itemChanged:
 			"This item changed while you were looking at it. Check it again and answer.",
+		mergeOptionInvalid:
+			"A merge item needs exactly one option with merges: true, and other items none.",
 	},
 };
 
@@ -228,6 +230,8 @@ const nl = {
 			"Helm kan nu geen geheimen bewaren. Probeer het later opnieuw.",
 		itemChanged:
 			"Dit item is veranderd terwijl je keek. Bekijk het opnieuw en antwoord dan.",
+		mergeOptionInvalid:
+			"Een merge-item heeft precies één optie met merges: true nodig, en andere items geen.",
 	},
 } satisfies typeof en;
 

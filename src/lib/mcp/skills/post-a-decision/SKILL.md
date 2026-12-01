@@ -28,6 +28,8 @@ metadata:
    - `details`: Markdown with the evidence (what changed, proof, risks).
    - `refs`: the issue, PR, thread or design. A `merge` item needs a `pr` ref
      with its `headSha`; without it, the user cannot approve it.
+   - On a `merge` item, set `merges: true` on exactly the one option that
+     merges, such as "Mergen". Other kinds never set it.
    - `tier`, `blocksWork`, `estimateMinutes` where you know them.
    - `callback.url`: an https URL that wakes you, when you have one.
 4. Stop and wait. Do not ask the same question in chat too.

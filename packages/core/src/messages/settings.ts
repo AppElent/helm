@@ -36,6 +36,8 @@ const en = {
 	},
 	connections: {
 		add: "+ Connection",
+		connecting: "Connecting…",
+		connectFailed: "Connecting did not work.",
 		kinds: {
 			issues: "Issues",
 			code: "Code",
@@ -219,6 +221,8 @@ const nl = {
 	},
 	connections: {
 		add: "+ Verbinding",
+		connecting: "Verbinden…",
+		connectFailed: "Verbinden is niet gelukt.",
 		kinds: {
 			issues: "Issues",
 			code: "Code",

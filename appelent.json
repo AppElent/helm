@@ -14,7 +14,7 @@
 			"mobileUrlName": "EXPO_PUBLIC_CONVEX_URL"
 		},
 		"ports": {
-			"web": 3047,
+			"web": 3000,
 			"mobile": 8147
 		}
 	}

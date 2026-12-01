@@ -22,6 +22,7 @@ import type * as lib_deliveries from "../lib/deliveries.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_items from "../lib/items.js";
 import type * as lib_oauth from "../lib/oauth.js";
+import type * as lib_recentSignIn from "../lib/recentSignIn.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as profiles from "../profiles.js";
 import type * as routes from "../routes.js";
@@ -48,6 +49,7 @@ declare const fullApi: ApiFromModules<{
   "lib/errors": typeof lib_errors;
   "lib/items": typeof lib_items;
   "lib/oauth": typeof lib_oauth;
+  "lib/recentSignIn": typeof lib_recentSignIn;
   "lib/validators": typeof lib_validators;
   profiles: typeof profiles;
   routes: typeof routes;

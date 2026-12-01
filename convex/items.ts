@@ -1,5 +1,7 @@
 import {
+	CONFIRMATION_MAX_SKEW_MS,
 	DEFAULT_SECTION,
+	type ItemKind,
 	isAppOnlyKind,
 	LIMITS,
 	needsRecentSignIn,
@@ -16,7 +18,7 @@ import {
 	mutation,
 	query,
 } from "./_generated/server";
-import { requireAppCaller, requireCaller, signedInRecently } from "./lib/auth";
+import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf } from "./lib/callbackUrl";
 import {
 	canonicalJson,
@@ -45,6 +47,7 @@ import {
 	requirePostedByCaller,
 	text,
 } from "./lib/items";
+import { requireRecentSignIn } from "./lib/recentSignIn";
 import {
 	itemKindValidator,
 	linkValidator,
@@ -101,12 +104,22 @@ function appKeyOf(app: string | undefined): string | undefined {
 	return app?.trim().toLowerCase() || undefined;
 }
 
-function cleanContent(input: Content) {
+/**
+ * `kind` checks the merging option; an update passes it only when it sets
+ * the options, so a merge item posted before `merges` existed stays editable.
+ */
+function cleanContent(input: Content, kind: ItemKind | undefined) {
 	const options = (input.options ?? []).map((option) => ({
 		label: requiredText(option.label, LIMITS.optionLabel),
 		consequence: text(option.consequence, LIMITS.optionConsequence),
+		merges: option.merges === true ? true : undefined,
 	}));
 	if (options.length > LIMITS.options) throw appErrorInvalid();
+	// A merge item marks its one merging option, so a client can turn off
+	// just that option when the head moves; no other kind marks one.
+	const merging = options.filter((option) => option.merges).length;
+	if (kind !== undefined && merging !== (kind === "merge" ? 1 : 0))
+		throw appError("mergeOptionInvalid");
 	if (
 		input.recommended !== undefined &&
 		(!Number.isInteger(input.recommended) ||
@@ -195,7 +208,7 @@ export const post = action({
 	handler: async (ctx, args): Promise<Infer<typeof postResult>> => {
 		const caller = await requireCaller(ctx);
 		const dedupeKey = requiredText(args.dedupeKey, LIMITS.dedupeKey);
-		const content = cleanContent(args);
+		const content = cleanContent(args, args.kind);
 		const section: Section = args.section ?? DEFAULT_SECTION[args.kind];
 		const agent = text(args.agent, LIMITS.agent);
 		let callback: Infer<typeof storedCallbackValidator> | undefined;
@@ -326,31 +339,34 @@ export const update = mutation({
 		const item = await ownItem(ctx, caller.userId, itemId);
 		requirePostedByCaller(caller, item);
 		if (item.status !== "open") throw appError("itemClosed");
-		const merged = cleanContent({
-			title: patch.title ?? item.title,
-			app: "app" in patch ? patch.app : item.app,
-			why: "why" in patch ? patch.why : item.why,
-			summary: "summary" in patch ? patch.summary : item.summary,
-			details: "details" in patch ? patch.details : item.details,
-			question: "question" in patch ? patch.question : item.question,
-			options: patch.options ?? item.options,
-			recommended:
-				"recommended" in patch
-					? patch.recommended
-					: patch.options
-						? undefined
-						: item.recommended,
-			uncertainty:
-				"uncertainty" in patch ? patch.uncertainty : item.uncertainty,
-			links: patch.links ?? item.links,
-			refs: patch.refs ?? item.refs,
-			tier: "tier" in patch ? patch.tier : item.tier,
-			blocksWork: patch.blocksWork ?? item.blocksWork,
-			estimateMinutes:
-				"estimateMinutes" in patch
-					? patch.estimateMinutes
-					: item.estimateMinutes,
-		});
+		const merged = cleanContent(
+			{
+				title: patch.title ?? item.title,
+				app: "app" in patch ? patch.app : item.app,
+				why: "why" in patch ? patch.why : item.why,
+				summary: "summary" in patch ? patch.summary : item.summary,
+				details: "details" in patch ? patch.details : item.details,
+				question: "question" in patch ? patch.question : item.question,
+				options: patch.options ?? item.options,
+				recommended:
+					"recommended" in patch
+						? patch.recommended
+						: patch.options
+							? undefined
+							: item.recommended,
+				uncertainty:
+					"uncertainty" in patch ? patch.uncertainty : item.uncertainty,
+				links: patch.links ?? item.links,
+				refs: patch.refs ?? item.refs,
+				tier: "tier" in patch ? patch.tier : item.tier,
+				blocksWork: patch.blocksWork ?? item.blocksWork,
+				estimateMinutes:
+					"estimateMinutes" in patch
+						? patch.estimateMinutes
+						: item.estimateMinutes,
+			},
+			patch.options ? item.kind : undefined,
+		);
 		await ctx.db.patch(item._id, {
 			...merged,
 			appKey: appKeyOf(merged.app),
@@ -411,103 +427,157 @@ function itemHeadSha(item: Doc<"items">): string | undefined {
 	return item.refs.find((ref) => ref.kind === "pr" && ref.headSha)?.headSha;
 }
 
+const answerArgs = {
+	itemId: v.id("items"),
+	choiceIndex: v.number(),
+	/**
+	 * The item's `updatedAt` as the user saw it. An item changed since
+	 * (options reordered, ref rewritten, reopened) fails with `itemChanged`,
+	 * so an answer always means the option the user tapped.
+	 */
+	itemVersion: v.number(),
+	comment: v.optional(v.string()),
+	headSha: v.optional(v.string()),
+};
+
+type AnswerArgs = Infer<ReturnType<typeof v.object<typeof answerArgs>>>;
+
 /**
  * Answers an open item: stores the answer, then delivers it through the
  * matching route and the item's own callback, in the background so the UI
  * never waits on a delivery.
  *
+ * - One answer per item: the first answer closes the item, and every later
+ *   one (another tab, another device) fails with `itemClosed`. Convex runs
+ *   mutations serializably, so two answers cannot both see it open.
  * - A connected app (an MCP view, elicitation) may answer only kinds that do
  *   not need the full app: never merge, release, design or datamodel.
- * - A merge or release answer needs a sign-in in the last five minutes, or a
- *   Face ID signature from a registered iPhone (`device`).
+ * - A merge or release answer needs a Face ID signature from a registered
+ *   iPhone (`device`) here, or a recent sign-in through `answerSignedIn`.
  * - A merge answer carries the `headSha` the user saw; when the item's head
  *   moved since, it fails with `headMoved`.
  */
 export const answer = mutation({
 	args: {
-		itemId: v.id("items"),
-		choiceIndex: v.number(),
-		/**
-		 * The item's `updatedAt` as the user saw it. An item changed since
-		 * (options reordered, ref rewritten, reopened) fails with `itemChanged`,
-		 * so an answer always means the option the user tapped.
-		 */
-		itemVersion: v.number(),
-		comment: v.optional(v.string()),
-		headSha: v.optional(v.string()),
+		...answerArgs,
 		/** Where a connected app asked: an MCP view or elicitation. */
 		via: v.optional(v.union(v.literal("view"), v.literal("elicitation"))),
 		device: v.optional(
 			v.object({
 				installationId: v.string(),
-				/** Base64 ECDSA P-256 signature (DER or raw) of `helm-answer:v1:…`. */
+				/** Base64 ECDSA P-256 signature (DER or raw) of `helm-answer:v2:…`. */
 				signature: v.string(),
 				signedAt: v.number(),
 			}),
 		),
 	},
 	returns: publicAnswerValidator,
-	handler: async (ctx, args) => {
+	handler: async (ctx, { via, device, ...args }) => {
 		const caller = await requireCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, args.itemId);
-		if (item.status !== "open") throw appError("itemClosed");
-		if (caller.clientId && isAppOnlyKind(item.kind))
-			throw appError("openInHelm");
-		if (args.itemVersion !== item.updatedAt) throw appError("itemChanged");
-		const option = item.options[args.choiceIndex];
-		if (!Number.isInteger(args.choiceIndex) || !option)
-			throw appError("invalidOption");
-		const head = itemHeadSha(item);
-		// A merge answer is always about one commit: no pinned head, no merge.
-		if (item.kind === "merge" && (!head || args.headSha !== head))
-			throw appError("headMoved");
-		let via: Doc<"answers">["via"] = caller.clientId
-			? (args.via ?? "view")
-			: "app";
-		if (needsRecentSignIn(item.kind)) {
-			if (args.device) {
+		return await answerItem(
+			ctx,
+			caller,
+			args,
+			async (item) => {
+				if (!device) throw appError("recentSignInRequired");
 				await requireDeviceSignature(ctx, caller.userId, item, {
-					...args.device,
+					...device,
 					choiceIndex: args.choiceIndex,
 					headSha: args.headSha,
 					itemVersion: args.itemVersion,
 				});
-				via = "device";
-			} else if (!signedInRecently(caller)) {
-				throw appError("recentSignInRequired");
-			}
-		}
-		const now = Date.now();
-		const answerId = await ctx.db.insert("answers", {
-			owner: caller.userId,
-			itemId: item._id,
-			choice: option.label,
-			choiceIndex: args.choiceIndex,
-			comment: text(args.comment, LIMITS.comment),
-			headSha: item.kind === "merge" ? (args.headSha ?? head) : args.headSha,
+				return "device";
+			},
 			via,
-			at: now,
-			waiting: true,
-			clientId: item.origin.type === "mcp" ? item.origin.clientId : undefined,
-		});
-		await ctx.db.patch(item._id, {
-			status: "answered",
-			answeredAt: now,
-			updatedAt: nextVersion(item),
-		});
-		await audit(ctx, {
-			owner: caller.userId,
-			actor: actorOf(caller),
-			action: "answered",
-			itemId: item._id,
-			detail: option.label,
-		});
-		await scheduleDeliveries(ctx, { ...item, status: "answered" }, answerId);
-		const stored = await ctx.db.get(answerId);
-		if (!stored) throw appError("notFound");
-		return publicAnswer(stored);
+		);
 	},
 });
+
+/**
+ * Answers an item from the web app after Clerk's reverification: the
+ * `sessionToken` is a fresh Clerk session token whose `fva` claim shows a
+ * sign-in in the last five minutes. Convex leaves `fva` out of the identity,
+ * so the action verifies the token itself before the answer is stored.
+ */
+export const answerSignedIn = action({
+	args: { ...answerArgs, sessionToken: v.string() },
+	returns: publicAnswerValidator,
+	handler: async (
+		ctx,
+		{ sessionToken, ...args },
+	): Promise<Infer<typeof publicAnswerValidator>> => {
+		const caller = await requireAppCaller(ctx);
+		await requireRecentSignIn(sessionToken, caller.userId);
+		return await ctx.runMutation(internal.items.answerAfterSignIn, args);
+	},
+});
+
+/** `answerSignedIn` after the token check; the caller comes along with it. */
+export const answerAfterSignIn = internalMutation({
+	args: answerArgs,
+	returns: publicAnswerValidator,
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		return await answerItem(ctx, caller, args, async () => "app");
+	},
+});
+
+/**
+ * The shared answer path. `confirm` runs only for kinds that need a recent
+ * sign-in and returns how the answer was confirmed.
+ */
+async function answerItem(
+	ctx: MutationCtx,
+	caller: Caller,
+	args: AnswerArgs,
+	confirm: (item: Doc<"items">) => Promise<"app" | "device">,
+	connectedVia?: "view" | "elicitation",
+) {
+	const item = await ownItem(ctx, caller.userId, args.itemId);
+	if (item.status !== "open") throw appError("itemClosed");
+	if (caller.clientId && isAppOnlyKind(item.kind)) throw appError("openInHelm");
+	if (args.itemVersion !== item.updatedAt) throw appError("itemChanged");
+	const option = item.options[args.choiceIndex];
+	if (!Number.isInteger(args.choiceIndex) || !option)
+		throw appError("invalidOption");
+	const head = itemHeadSha(item);
+	// A merge answer is always about one commit: no pinned head, no merge.
+	if (item.kind === "merge" && (!head || args.headSha !== head))
+		throw appError("headMoved");
+	let via: Doc<"answers">["via"] = caller.clientId
+		? (connectedVia ?? "view")
+		: "app";
+	if (needsRecentSignIn(item.kind)) via = await confirm(item);
+	const now = Date.now();
+	const answerId = await ctx.db.insert("answers", {
+		owner: caller.userId,
+		itemId: item._id,
+		choice: option.label,
+		choiceIndex: args.choiceIndex,
+		comment: text(args.comment, LIMITS.comment),
+		headSha: item.kind === "merge" ? (args.headSha ?? head) : args.headSha,
+		via,
+		at: now,
+		waiting: true,
+		clientId: item.origin.type === "mcp" ? item.origin.clientId : undefined,
+	});
+	await ctx.db.patch(item._id, {
+		status: "answered",
+		answeredAt: now,
+		updatedAt: nextVersion(item),
+	});
+	await audit(ctx, {
+		owner: caller.userId,
+		actor: actorOf(caller),
+		action: "answered",
+		itemId: item._id,
+		detail: option.label,
+	});
+	await scheduleDeliveries(ctx, { ...item, status: "answered" }, answerId);
+	const stored = await ctx.db.get(answerId);
+	if (!stored) throw appError("notFound");
+	return publicAnswer(stored);
+}
 
 async function requireDeviceSignature(
 	ctx: MutationCtx,
@@ -529,8 +599,10 @@ async function requireDeviceSignature(
 		)
 		.unique();
 	if (!device?.publicKey) throw appError("deviceUnknown");
-	if (Math.abs(Date.now() - input.signedAt) > RECENT_SIGN_IN_MS)
-		throw appError("deviceSignatureInvalid");
+	const now = Date.now();
+	if (!signatureRecent(input.signedAt, device.confirmedAt, now))
+		// Too old to count: the phone signs again (APP-1048 contract).
+		throw appError("recentSignInRequired");
 	const valid = await verifyDeviceSignature({
 		publicKey: device.publicKey,
 		signature: input.signature,
@@ -543,6 +615,35 @@ async function requireDeviceSignature(
 		}),
 	});
 	if (!valid) throw appError("deviceSignatureInvalid");
+	// The window starts at the newest Face ID the server accepted, never at
+	// a late delivery of an older one.
+	await ctx.db.patch(device._id, {
+		confirmedAt: Math.max(
+			device.confirmedAt ?? 0,
+			Math.min(input.signedAt, now),
+		),
+	});
+}
+
+/**
+ * The Face ID window (APP-1048 contract): a signature counts when it is
+ * fresh (within the clock skew), or when it was made inside the five
+ * minutes since the server last accepted one from this device, so a queued
+ * answer signed in that window still goes through. A signature cannot be
+ * used twice: it signs the item's version, and answering closes the item.
+ */
+function signatureRecent(
+	signedAt: number,
+	confirmedAt: number | undefined,
+	now: number,
+): boolean {
+	if (signedAt > now + CONFIRMATION_MAX_SKEW_MS) return false;
+	if (now - signedAt <= CONFIRMATION_MAX_SKEW_MS) return true;
+	return (
+		confirmedAt !== undefined &&
+		now - confirmedAt < RECENT_SIGN_IN_MS &&
+		signedAt >= confirmedAt - CONFIRMATION_MAX_SKEW_MS
+	);
 }
 
 /**
@@ -659,6 +760,8 @@ export const listAnswered = query({
 		v.object({
 			item: publicItemValidator,
 			answer: v.union(publicAnswerValidator, v.null()),
+			/** The current answer's deliveries, for Beantwoord's rows. */
+			deliveries: v.array(publicDeliveryValidator),
 			state: v.union(
 				v.literal("done"),
 				v.literal("pending"),
@@ -690,8 +793,9 @@ export const listAnswered = query({
 			rows.map(async (item) => {
 				const current = await currentAnswer(ctx, item._id);
 				let state: "done" | "pending" | "failed" | "closed" = "closed";
+				let deliveries: Doc<"deliveries">[] = [];
 				if (current) {
-					const deliveries = await ctx.db
+					deliveries = await ctx.db
 						.query("deliveries")
 						.withIndex("by_answer", (q) => q.eq("answerId", current._id))
 						.collect();
@@ -704,6 +808,7 @@ export const listAnswered = query({
 				return {
 					item: publicItem(item),
 					answer: current ? publicAnswer(current) : null,
+					deliveries: deliveries.map(publicDelivery),
 					state,
 				};
 			}),

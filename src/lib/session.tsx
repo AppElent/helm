@@ -17,6 +17,11 @@ export type Session = {
 	recentSignInAt(): number | undefined;
 	/** Asks the user to sign in again; resolves false when they cancel. */
 	confirmIdentity(): Promise<boolean>;
+	/**
+	 * A fresh session token for the server's recent sign-in check (its `fva`
+	 * claim), sent with merge and release answers. `undefined` when signed out.
+	 */
+	sessionToken(): Promise<string | undefined>;
 };
 
 const SessionContext = createContext<Session | null>(null);
@@ -63,6 +68,7 @@ export function stubSession(overrides: Partial<Session> = {}): Session {
 			confirmedAt = Date.now();
 			return true;
 		},
+		sessionToken: async () => "stub-session-token",
 		...overrides,
 	};
 }

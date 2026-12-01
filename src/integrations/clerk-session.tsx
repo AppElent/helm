@@ -53,6 +53,10 @@ export function ClerkSession({ children }: { children: ReactNode }) {
 					return false;
 				}
 			},
+			// Skip the cache: the token must carry the `fva` of the sign-in
+			// that just happened, not one minted before the reverification.
+			sessionToken: async () =>
+				(await clerk.session?.getToken({ skipCache: true })) ?? undefined,
 		}),
 		[user, signOut, saveLocale, clerk, reverify],
 	);

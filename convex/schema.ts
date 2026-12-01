@@ -254,6 +254,8 @@ export default defineSchema({
 		 * release answers behind Face ID. Registered after a full sign-in.
 		 */
 		publicKey: v.optional(v.string()),
+		/** When the server last accepted a Face ID signature: opens the 5-minute window. */
+		confirmedAt: v.optional(v.number()),
 		registeredAt: v.number(),
 		updatedAt: v.number(),
 		lastSeenAt: v.number(),

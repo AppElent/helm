@@ -31,6 +31,9 @@ export type Choice =
 			label: string;
 			displayId: string;
 			section: SectionKey;
+			/** The item's version and PR head when the user chose. */
+			version?: number;
+			headSha?: string;
 	  }
 	| {
 			kind: "issue";
@@ -43,7 +46,11 @@ export type Choice =
 
 /** In its undo window; `paused` while the note is being written ("+ notitie"). */
 type Pending = Choice & { deadline: number; paused: boolean };
-type Failed = Choice & { message: string };
+/** `retryable` is false when the item changed or closed: sending again cannot work. */
+type Failed = Choice & { message: string; retryable: boolean };
+
+/** Refusals about the item itself; the user looks at it again instead of retrying. */
+const FINAL_CODES = new Set(["itemChanged", "headMoved", "itemClosed"]);
 export type Notice = {
 	id: number;
 	message: string;
@@ -116,11 +123,18 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			setFailures((all) => all.filter((f) => f.itemId !== choice.itemId));
 			try {
 				if (choice.kind === "item") {
+					const recentSignInAt = session.recentSignInAt();
 					await api.answer({
 						itemId: choice.itemId,
 						optionId: choice.optionId,
 						note: notesRef.current[choice.itemId],
-						recentSignInAt: session.recentSignInAt(),
+						recentSignInAt,
+						itemVersion: choice.version,
+						headSha: choice.headSha,
+						sessionToken:
+							recentSignInAt && needsRecentSignIn(choice.section)
+								? await session.sessionToken()
+								: undefined,
 					});
 				} else {
 					await api.answerIssue({
@@ -141,6 +155,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					{
 						...choice,
 						message: errorMessage(messages, caught, messages.answering.notSent),
+						retryable: !FINAL_CODES.has(code ?? ""),
 					},
 				]);
 			} finally {
@@ -241,8 +256,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			},
 			sendNow: commitPending,
 			retry() {
-				if (!failed) return;
-				const { message: _message, ...choice } = failed;
+				if (!failed?.retryable) return;
+				const { message: _message, retryable: _retryable, ...choice } = failed;
 				void send(choice);
 			},
 			dismissFailed: () =>
