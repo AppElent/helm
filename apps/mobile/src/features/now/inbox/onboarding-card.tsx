@@ -9,7 +9,7 @@ import { AppText } from "../../../ui/app-text";
 import { SmallButton } from "../../../ui/small-button";
 import { radius, useColors } from "../../../ui/theme";
 
-const SETUP_HELP = "https://helm.appelent.nl/instellingen/verbindingen";
+const SETUP_HELP = "https://helm.appelent.nl/instellingen?tab=connections";
 
 /** O1/O2: shown in Nu until the first item arrives. Only step 2 is needed. */
 export function OnboardingCard() {

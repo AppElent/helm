@@ -16,6 +16,7 @@ import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known/$'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppBeantwoordRouteImport } from './routes/_app/beantwoord'
 import { Route as AppInstellingenRouteImport } from './routes/_app/instellingen'
+import { Route as InstellingenTabRouteImport } from './routes/instellingen.$tab'
 import { Route as AppIItemIdRouteImport } from './routes/_app/i.$itemId'
 import { Route as AppSectieSectionRouteImport } from './routes/_app/sectie.$section'
 import { Route as AppConnectionsProviderCallbackRouteImport } from './routes/_app/connections.$provider.callback'
@@ -54,6 +55,11 @@ const AppInstellingenRoute = AppInstellingenRouteImport.update({
   path: '/instellingen',
   getParentRoute: () => AppRoute,
 } as any)
+const InstellingenTabRoute = InstellingenTabRouteImport.update({
+  id: '/instellingen/$tab',
+  path: '/instellingen/$tab',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppIItemIdRoute = AppIItemIdRouteImport.update({
   id: '/i/$itemId',
   path: '/i/$itemId',
@@ -78,6 +84,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/beantwoord': typeof AppBeantwoordRoute
   '/instellingen': typeof AppInstellingenRoute
+  '/instellingen/$tab': typeof InstellingenTabRoute
   '/i/$itemId': typeof AppIItemIdRoute
   '/sectie/$section': typeof AppSectieSectionRoute
   '/connections/$provider/callback': typeof AppConnectionsProviderCallbackRoute
@@ -88,6 +95,7 @@ export interface FileRoutesByTo {
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/beantwoord': typeof AppBeantwoordRoute
   '/instellingen': typeof AppInstellingenRoute
+  '/instellingen/$tab': typeof InstellingenTabRoute
   '/': typeof AppIndexRoute
   '/i/$itemId': typeof AppIItemIdRoute
   '/sectie/$section': typeof AppSectieSectionRoute
@@ -101,6 +109,7 @@ export interface FileRoutesById {
   '/.well-known/$': typeof DotwellKnownSplatRoute
   '/_app/beantwoord': typeof AppBeantwoordRoute
   '/_app/instellingen': typeof AppInstellingenRoute
+  '/instellingen/$tab': typeof InstellingenTabRoute
   '/_app/': typeof AppIndexRoute
   '/_app/i/$itemId': typeof AppIItemIdRoute
   '/_app/sectie/$section': typeof AppSectieSectionRoute
@@ -115,6 +124,7 @@ export interface FileRouteTypes {
     | '/.well-known/$'
     | '/beantwoord'
     | '/instellingen'
+    | '/instellingen/$tab'
     | '/i/$itemId'
     | '/sectie/$section'
     | '/connections/$provider/callback'
@@ -125,6 +135,7 @@ export interface FileRouteTypes {
     | '/.well-known/$'
     | '/beantwoord'
     | '/instellingen'
+    | '/instellingen/$tab'
     | '/'
     | '/i/$itemId'
     | '/sectie/$section'
@@ -137,6 +148,7 @@ export interface FileRouteTypes {
     | '/.well-known/$'
     | '/_app/beantwoord'
     | '/_app/instellingen'
+    | '/instellingen/$tab'
     | '/_app/'
     | '/_app/i/$itemId'
     | '/_app/sectie/$section'
@@ -148,6 +160,7 @@ export interface RootRouteChildren {
   McpRoute: typeof McpRoute
   SignInRoute: typeof SignInRoute
   DotwellKnownSplatRoute: typeof DotwellKnownSplatRoute
+  InstellingenTabRoute: typeof InstellingenTabRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -201,6 +214,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppInstellingenRouteImport
       parentRoute: typeof AppRoute
     }
+    '/instellingen/$tab': {
+      id: '/instellingen/$tab'
+      path: '/instellingen/$tab'
+      fullPath: '/instellingen/$tab'
+      preLoaderRoute: typeof InstellingenTabRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/i/$itemId': {
       id: '/_app/i/$itemId'
       path: '/i/$itemId'
@@ -250,6 +270,7 @@ const rootRouteChildren: RootRouteChildren = {
   McpRoute: McpRoute,
   SignInRoute: SignInRoute,
   DotwellKnownSplatRoute: DotwellKnownSplatRoute,
+  InstellingenTabRoute: InstellingenTabRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

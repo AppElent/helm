@@ -11,7 +11,7 @@ import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 
-const WEB_CONNECTIONS = "https://helm.appelent.nl/instellingen/verbindingen";
+const WEB_CONNECTIONS = "https://helm.appelent.nl/instellingen?tab=connections";
 
 /** Verbindingen (V1): by kind; adding or reconnecting opens Helm on the web. */
 export function ConnectionsScreen() {
