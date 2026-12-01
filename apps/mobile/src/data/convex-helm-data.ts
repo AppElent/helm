@@ -2,7 +2,7 @@ import { useAuth } from "@clerk/expo";
 import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
 import { useAction, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Id } from "../convex/api";
 import { useQuery } from "../convex/query-cache";
 import { getInstallationId } from "../features/devices/identity/device-identity";
@@ -72,25 +72,37 @@ function useActions(): HelmActions {
 	const setDeviceKey = useAction(api.devices.setDeviceKey);
 	const removeDevice = useMutation(api.devices.remove);
 	const setLocale = useMutation(api.profiles.setLocale);
+	// Read at call time, so `actions` stays the same object while these
+	// queries change: the device registration effect re-runs on `actions`, and
+	// each registration changes `devices.list`.
+	const latest = useRef({ answered, devices, settings });
+	latest.current = { answered, devices, settings };
 
 	return useMemo<HelmActions>(() => {
 		const answerRow = (answerId: string) => {
-			const row = answered?.find((r) => r.answer?.id === answerId);
+			const row = latest.current.answered?.find(
+				(r) => r.answer?.id === answerId,
+			);
 			if (!row) throw new Error(`No answer ${answerId}.`);
 			return row;
 		};
 
 		/**
-		 * Stores the Secure Enclave key once per key. The server takes it only
+		 * Stores the Secure Enclave key when the server has none for this
+		 * phone, or the phone has a new key. The server takes it only
 		 * within five minutes of a sign-in (a fresh Clerk session token), so a
 		 * stolen session cannot plant its own; later attempts wait for the next
 		 * sign-in.
 		 */
-		const storeKey = async (registration: DeviceRegistration) => {
+		const storeKey = async (
+			registration: DeviceRegistration,
+			hasDeviceKey: boolean,
+		) => {
 			const { publicKey, installationId } = registration;
 			if (!publicKey) return;
 			const registered = `${userId}:${publicKey}`;
-			if (SecureStore.getItem(REGISTERED_KEY) === registered) return;
+			if (hasDeviceKey && SecureStore.getItem(REGISTERED_KEY) === registered)
+				return;
 			const sessionToken = await getToken({ skipCache: true });
 			if (!sessionToken) return;
 			await setDeviceKey({
@@ -122,25 +134,26 @@ function useActions(): HelmActions {
 			},
 			updateTriage: async () => unavailable(),
 			async saveSettings(patch) {
+				const { settings } = latest.current;
 				if (!settings) throw new Error("Settings are not loaded yet.");
 				for (const update of settingsUpdates(toSettings(settings), patch))
 					await updateSettings(update);
 			},
 			async registerDevice(registration) {
-				await register({
+				const device = await register({
 					installationId: registration.installationId,
 					name: registration.name,
 					pushToken: registration.pushToken ?? undefined,
 					liveActivityToken: registration.liveActivityStartToken ?? undefined,
 				});
-				await storeKey(registration);
+				await storeKey(registration, device.hasDeviceKey);
 			},
 			// The server starts and updates the Live Activity with the
 			// push-to-start token from `registerDevice`; it keeps no
 			// per-activity tokens yet.
 			setLiveActivityToken: async () => {},
 			async removeDevice(installationId) {
-				const device = devices?.find(
+				const device = latest.current.devices?.find(
 					(d) => d.installationId === installationId,
 				);
 				if (!device) throw new Error(`No device ${installationId}.`);
@@ -152,9 +165,6 @@ function useActions(): HelmActions {
 			tryRoute: async () => unavailable(),
 		};
 	}, [
-		answered,
-		devices,
-		settings,
 		getToken,
 		userId,
 		answer,

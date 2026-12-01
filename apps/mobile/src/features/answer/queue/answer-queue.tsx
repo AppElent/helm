@@ -90,14 +90,19 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const sign = useCallback(
 		async (entry: Pick<QueuedAnswer, "input" | "choice" | "displayId">) => {
 			const { itemId, choiceIndex, headSha, itemVersion } = entry.input;
-			const result = await confirmAnswer(
-				{ itemId, choiceIndex, headSha, itemVersion },
-				fmt(t.answer.confirmReason, {
-					option: entry.choice,
-					id: entry.displayId,
-				}),
-				isConfirmationRecent(lastConfirmedAt.current, Date.now()),
-			).catch(() => ({ type: "unavailable" as const }));
+			const ask = (reuse: boolean) =>
+				confirmAnswer(
+					{ itemId, choiceIndex, headSha, itemVersion },
+					fmt(t.answer.confirmReason, {
+						option: entry.choice,
+						id: entry.displayId,
+					}),
+					reuse,
+				).catch(() => ({ type: "unavailable" as const }));
+			const reuse = isConfirmationRecent(lastConfirmedAt.current, Date.now());
+			let result = await ask(reuse);
+			// iOS can end the earlier Face ID (device locked): ask again.
+			if (reuse && result.type === "unavailable") result = await ask(false);
 			if (result.type === "cancelled") return null;
 			if (result.type === "unavailable") {
 				Alert.alert(t.answer.confirmUnavailable);
@@ -133,11 +138,15 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				} catch (error) {
 					// The server's window ran out (or it never saw this phone's
 					// signature): sign again with Face ID and send once more.
+					const code = serverErrorCode(error);
 					if (
 						attempt > 0 ||
 						!entry.confirms ||
-						serverErrorCode(error) !== "recentSignInRequired"
+						code !== "recentSignInRequired"
 					) {
+						// The server has no key for this phone: only a new sign-in stores one.
+						if (code === "deviceUnknown")
+							Alert.alert(t.serverErrors.deviceUnknown);
 						fail(entry);
 						return;
 					}
@@ -168,7 +177,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			}
 			void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 		},
-		[actions, sign, update],
+		[actions, sign, update, t],
 	);
 
 	// Commit what is due: once a second, and right away when back online.
