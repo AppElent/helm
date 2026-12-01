@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import { headMoved, isMergeOption } from "@helm/core/inbox";
-import { isT3ThreadRef, t3ThreadUrl } from "@helm/core/ref-url";
+import { t3ThreadRefUrl } from "@helm/core/ref-url";
 import { displayId, type Item, prHead, type Ref } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -491,9 +491,7 @@ function Links({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
 								})
 							: (ref.state ?? ref.note);
 					// A T3 thread link opens the T3 app, not a new tab (APP-1087).
-					const t3Thread = isT3ThreadRef(ref)
-						? t3ThreadUrl(ref.url)
-						: undefined;
+					const t3Thread = t3ThreadRefUrl(ref);
 					return (
 						<li key={`${ref.kind}-${ref.externalId}`}>
 							<a

@@ -1,4 +1,4 @@
-import { isT3ThreadRef, t3ThreadUrl, webUrl } from "@helm/core/ref-url";
+import { t3ThreadRefUrl, webUrl } from "@helm/core/ref-url";
 
 type Opener = (url: string) => Promise<unknown>;
 
@@ -11,7 +11,7 @@ export function openRef(
 	ref: { kind: string; provider: string; url?: string },
 	openers: { openApp: Opener; openWeb: Opener },
 ): void {
-	const thread = isT3ThreadRef(ref) ? t3ThreadUrl(ref.url) : undefined;
+	const thread = t3ThreadRefUrl(ref);
 	if (thread) {
 		openers.openApp(thread).catch(() => {});
 		return;

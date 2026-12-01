@@ -43,6 +43,13 @@ export function isT3ThreadRef(ref: RefTarget): boolean {
 	return ref.kind === "thread" && ref.provider.toLowerCase() === "t3";
 }
 
+/** The T3 thread link of a T3 thread ref, or `undefined` for any other ref. */
+export function t3ThreadRefUrl(
+	ref: RefTarget & { url?: string },
+): string | undefined {
+	return isT3ThreadRef(ref) ? t3ThreadUrl(ref.url) : undefined;
+}
+
 /**
  * The URL this ref may carry, or `undefined` when it may not: http(s) on any
  * ref, and a T3 thread link on a T3 thread ref only.

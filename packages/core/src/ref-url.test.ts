@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isT3ThreadRef, refUrl, t3ThreadUrl, webUrl } from "./ref-url.ts";
+import {
+	isT3ThreadRef,
+	refUrl,
+	t3ThreadRefUrl,
+	t3ThreadUrl,
+	webUrl,
+} from "./ref-url.ts";
 
 const THREAD =
 	"t3-thread://v2/0c0eb609-de32-4bb4-9af2-7ae149502aa0/thread:project:8405914c-9119-4fc3-a463-3d92bafb06a3:a841d4e0-4f38-45b1-895c-eee9646d7057";
@@ -85,5 +91,17 @@ describe("isT3ThreadRef", () => {
 	it("is only a thread ref from t3", () => {
 		expect(isT3ThreadRef(T3_THREAD)).toBe(true);
 		expect(isT3ThreadRef({ kind: "issue", provider: "t3" })).toBe(false);
+	});
+});
+
+describe("t3ThreadRefUrl", () => {
+	it("is the T3 thread link of a T3 thread ref only", () => {
+		expect(t3ThreadRefUrl({ ...T3_THREAD, url: THREAD })).toBe(THREAD);
+		expect(
+			t3ThreadRefUrl({ kind: "issue", provider: "t3", url: THREAD }),
+		).toBeUndefined();
+		expect(
+			t3ThreadRefUrl({ ...T3_THREAD, url: "https://t3.example" }),
+		).toBeUndefined();
 	});
 });
