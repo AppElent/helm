@@ -7,11 +7,16 @@ import * as Sentry from "@sentry/react";
  * Sentry is off (local runs) or the integration did not load. The caller
  * shows the localized fallback.
  */
+let current: { removeFromDom(): void } | undefined;
+
 export async function openFeedbackForm(
 	text: Messages["feedback"],
 ): Promise<void> {
 	const feedback = Sentry.getFeedback();
 	if (!feedback) throw new Error("Sentry feedback is not available.");
+	// A dialog left after a submit (or a close we missed) never piles up.
+	current?.removeFromDom();
+	current = undefined;
 	const form = await feedback.createForm({
 		formTitle: text.report,
 		messageLabel: text.message,
@@ -27,6 +32,7 @@ export async function openFeedbackForm(
 		// report opens in the language of that moment.
 		onFormClose: () => form.removeFromDom(),
 	});
+	current = form;
 	form.appendToDom();
 	form.open();
 }

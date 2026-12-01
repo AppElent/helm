@@ -41,9 +41,9 @@ jobs:
     env:
       # Repository scope, written by `pnpm env:apply preview --only github`.
       EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
-      # Repository scope holds no Sentry token, so preview updates upload no
-      # source maps yet; `pnpm mobile:update:preview` from a Mac does.
-      SENTRY_DISABLE_AUTO_UPLOAD: "true"
+      # Repository scope, PREVIEW_SENTRY_AUTH_TOKEN: uploads the update's source
+      # maps. Without it the update publishes with a warning, stacks minified.
+      SENTRY_AUTH_TOKEN: ${{ secrets.PREVIEW_SENTRY_AUTH_TOKEN }}
       CHANNEL: preview
       TAG: ota-preview
       FORCE: ${{ inputs.force && 'true' || 'false' }}

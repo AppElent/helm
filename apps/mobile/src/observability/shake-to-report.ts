@@ -17,6 +17,7 @@ export const DISMISS_SETTLE_MS = 600;
 let blockers = 0;
 let started = false;
 let listening = false;
+let pending: (() => void) | undefined;
 
 function sync() {
 	const shouldListen = started && blockers === 0;
@@ -48,8 +49,23 @@ export function holdShakeToReport(): () => void {
 			// still-held blockers.
 			blockers = Math.max(0, blockers - 1);
 			sync();
+			if (blockers === 0 && pending) {
+				const open = pending;
+				pending = undefined;
+				open();
+			}
 		}, DISMISS_SETTLE_MS);
 	};
+}
+
+/**
+ * Runs `open` once no modal is presented: now, or when the last blocker has
+ * been released and its dismissal has settled. For opening the feedback form
+ * from inside a modal that is closing.
+ */
+export function whenNothingPresented(open: () => void) {
+	if (blockers === 0) open();
+	else pending = open;
 }
 
 /** Pauses shake-to-report while the calling modal is mounted. */
@@ -62,4 +78,5 @@ export function resetShakeToReportForTests() {
 	blockers = 0;
 	started = false;
 	listening = false;
+	pending = undefined;
 }

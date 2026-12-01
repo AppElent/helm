@@ -16,7 +16,7 @@
 // `diff` needs `<base>` installed (`pnpm install`), because native modules
 // are fingerprinted from node_modules.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -76,6 +76,12 @@ function diff(baseRepo) {
 	const baseApp = join(resolve(baseRepo), relative(repoRoot, appRoot));
 	if (!existsSync(join(baseApp, "package.json"))) {
 		return "### Mobile runtime\n\nThe base branch has no mobile app yet; every build is new.";
+	}
+	const basePackage = JSON.parse(
+		readFileSync(join(baseApp, "package.json"), "utf8"),
+	);
+	if (!basePackage.dependencies?.["expo-updates"]) {
+		return "### Mobile runtime\n\nThe base branch has no `expo-updates` yet, so it has no runtime fingerprint. After merging, build `preview-internal` before an update can reach installed builds.";
 	}
 	const rows = [];
 	const sources = new Set();

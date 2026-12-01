@@ -6,12 +6,24 @@ jest.mock("expo", () => ({
 	isRunningInExpoGo: () => false,
 }));
 
-describe("Sentry init", () => {
-	beforeEach(() => {
-		jest.clearAllMocks();
+/** Loads the module fresh, as a development run or a release build. */
+function load(dev: boolean) {
+	const global = globalThis as { __DEV__?: boolean };
+	const previous = global.__DEV__;
+	global.__DEV__ = dev;
+	try {
 		jest.isolateModules(() => {
 			require("./sentry");
 		});
+	} finally {
+		global.__DEV__ = previous;
+	}
+}
+
+describe("Sentry init in a release build", () => {
+	beforeEach(() => {
+		jest.clearAllMocks();
+		load(false);
 	});
 
 	it("initializes once, before the processor, tag and shake listener", () => {
@@ -29,11 +41,9 @@ describe("Sentry init", () => {
 		expect(Sentry.setTag).toHaveBeenCalledWith("app", "helm-mobile");
 	});
 
-	it("sends nothing from development runs and no PII", () => {
-		const options = jest.mocked(Sentry.init).mock.calls[0]?.[0];
-		// Jest runs with __DEV__, like Metro.
-		expect(options).toMatchObject({
-			enabled: false,
+	it("reports to the update channel's environment, without PII", () => {
+		expect(jest.mocked(Sentry.init).mock.calls[0]?.[0]).toMatchObject({
+			enabled: true,
 			sendDefaultPii: false,
 			environment: "preview",
 			tracePropagationTargets: [],
@@ -73,5 +83,19 @@ describe("Sentry init", () => {
 		});
 		configureFeedbackLanguage("en");
 		expect(integration.options.formTitle).toBe("Report a problem");
+	});
+});
+
+describe("Sentry init in a development run", () => {
+	beforeEach(() => {
+		jest.clearAllMocks();
+		load(true);
+	});
+
+	it("sends nothing and leaves shake to the dev menu", () => {
+		expect(jest.mocked(Sentry.init).mock.calls[0]?.[0]).toMatchObject({
+			enabled: false,
+		});
+		expect(Sentry.enableFeedbackOnShake).not.toHaveBeenCalled();
 	});
 });

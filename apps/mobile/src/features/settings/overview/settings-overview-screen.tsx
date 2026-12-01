@@ -3,7 +3,7 @@ import { useRouter } from "expo-router";
 import { Alert, ScrollView, StyleSheet } from "react-native";
 import { useMessages } from "../../../i18n";
 import { feedbackAvailable } from "../../../observability/sentry";
-import { DISMISS_SETTLE_MS } from "../../../observability/shake-to-report";
+import { whenNothingPresented } from "../../../observability/shake-to-report";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
 import { LanguageSetting } from "../language/language-setting";
@@ -15,20 +15,15 @@ export function SettingsOverviewScreen() {
 	const router = useRouter();
 
 	// The form is a modal of its own and cannot present over Instellingen, so
-	// Instellingen closes first and the form opens once it has gone.
+	// Instellingen closes first and the form opens once it has gone (its
+	// layout holds a shake blocker until then).
 	const reportProblem = () => {
 		if (!feedbackAvailable()) {
 			Alert.alert(t.feedback.unavailable);
 			return;
 		}
+		whenNothingPresented(() => Sentry.showFeedbackForm());
 		router.back();
-		setTimeout(() => {
-			try {
-				Sentry.showFeedbackForm();
-			} catch {
-				Alert.alert(t.feedback.unavailable);
-			}
-		}, DISMISS_SETTLE_MS);
 	};
 
 	return (

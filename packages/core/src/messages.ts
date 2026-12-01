@@ -83,7 +83,7 @@ const en = {
 	/** Report a problem: the Settings row and Sentry's feedback form. */
 	feedback: {
 		report: "Report a problem",
-		hint: "Or shake your iPhone.",
+		hint: "Elsewhere in Helm, you can also shake your iPhone.",
 		message: "What went wrong?",
 		description: "Describe what you did and what you expected.",
 		submit: "Send report",
@@ -227,7 +227,7 @@ const nl = {
 	},
 	feedback: {
 		report: "Probleem melden",
-		hint: "Of schud je iPhone.",
+		hint: "Buiten Instellingen kun je ook je iPhone schudden.",
 		message: "Wat ging er mis?",
 		description: "Beschrijf wat je deed en wat je verwachtte.",
 		submit: "Melding versturen",

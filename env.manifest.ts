@@ -214,7 +214,11 @@ export const ENTRIES = [
 		secret: true,
 		lands: {
 			"local-tooling": { name: "SENTRY_AUTH_TOKEN", environments: ["local"] },
-			workflow: { name: "SENTRY_AUTH_TOKEN", environments: APP },
+			// preview: repository scope (PREVIEW_SENTRY_AUTH_TOKEN), for the CI OTA.
+			workflow: {
+				name: "SENTRY_AUTH_TOKEN",
+				environments: ["preview", ...APP],
+			},
 			"eas-tooling": { name: "SENTRY_AUTH_TOKEN", environments: APP },
 		},
 	},

@@ -30,7 +30,7 @@ export function UpdatePrompt() {
 			{
 				text: t.appUpdate.restart,
 				isPreferred: true,
-				onPress: () => void Updates.reloadAsync(),
+				onPress: () => void Updates.reloadAsync().catch(() => undefined),
 			},
 		]);
 	}, [isUpdatePending, downloadedUpdate, t]);

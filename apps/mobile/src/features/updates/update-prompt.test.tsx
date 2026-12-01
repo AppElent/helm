@@ -22,24 +22,44 @@ it("stays quiet while no update is pending", async () => {
 	expect(Alert.alert).not.toHaveBeenCalled();
 });
 
-it("offers a restart once an update has downloaded, and restarts on tap", async () => {
-	jest.mocked(Updates.useUpdates).mockReturnValue({
+function pending(updateId: string) {
+	return {
 		isUpdatePending: true,
-		downloadedUpdate: { updateId: "u1" },
-	} as ReturnType<typeof Updates.useUpdates>);
-	const { rerender } = await renderPrompt();
+		downloadedUpdate: { updateId },
+	} as ReturnType<typeof Updates.useUpdates>;
+}
+
+it("offers a restart once an update has downloaded, and restarts on tap", async () => {
+	jest.mocked(Updates.useUpdates).mockReturnValueOnce(pending("u1"));
+	await renderPrompt();
 	expect(Alert.alert).toHaveBeenCalledTimes(1);
 	const [title, , buttons] = jest.mocked(Alert.alert).mock.calls[0] ?? [];
 	expect(title).toBe("Update ready");
 	const restart = (buttons as AlertButton[]).find((b) => b.text === "Restart");
 	restart?.onPress?.();
 	expect(Updates.reloadAsync).toHaveBeenCalled();
+});
 
-	// "Later" holds until the next download.
-	await rerender(
-		<LocaleProvider config={i18nConfig}>
-			<UpdatePrompt />
-		</LocaleProvider>,
-	);
+it("asks once per downloaded update", async () => {
+	jest.mocked(Updates.useUpdates).mockImplementation(() => pending("u1"));
+	const { rerender } = await renderPrompt();
+	const again = () =>
+		rerender(
+			<LocaleProvider config={i18nConfig}>
+				<UpdatePrompt />
+			</LocaleProvider>,
+		);
+	// "Later": the same update, in a fresh object, does not ask again.
+	await again();
 	expect(Alert.alert).toHaveBeenCalledTimes(1);
+	// A newer download asks again.
+	jest.mocked(Updates.useUpdates).mockImplementation(() => pending("u2"));
+	await again();
+	expect(Alert.alert).toHaveBeenCalledTimes(2);
+	jest.mocked(Updates.useUpdates).mockImplementation(
+		() =>
+			({
+				isUpdatePending: false,
+			}) as ReturnType<typeof Updates.useUpdates>,
+	);
 });

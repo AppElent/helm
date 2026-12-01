@@ -16,7 +16,12 @@ export type ExecutionContext = {
 };
 
 const instrumented = Sentry.withSentry(
-	() => ({ ...sentryOptions(), integrations: withoutConsole }),
+	() => ({
+		...sentryOptions(),
+		integrations: withoutConsole,
+		// Never send trace headers to Clerk, Convex or Linear.
+		tracePropagationTargets: [],
+	}),
 	{
 		async fetch(request: Request, _env: Env, _ctx: ExecutionContext) {
 			Sentry.setTag("app", SENTRY_SURFACES.webServer);

@@ -74,9 +74,17 @@ export function configureFeedbackLanguage(locale: Locale) {
 	});
 }
 
-/** Whether the feedback form can open: Sentry on, in a build with its module. */
+/**
+ * Whether the feedback form can open: Sentry on, in a build with its module,
+ * with the feedback integration set up. `showFeedbackForm` never throws, so
+ * this is the only way to know.
+ */
 export function feedbackAvailable(): boolean {
-	return enabled && native;
+	return (
+		enabled &&
+		native &&
+		Boolean(Sentry.getClient()?.getIntegrationByName("MobileFeedback"))
+	);
 }
 
 Sentry.init({
@@ -103,4 +111,5 @@ Sentry.init({
 // Feedback events skip beforeSend; redact what a person typed separately.
 Sentry.addEventProcessor(sanitizeFeedbackEvent);
 Sentry.setTag("app", SENTRY_SURFACES.mobile);
-if (native) startShakeToReport();
+// Not in development: the form could not send, and shake opens the dev menu.
+if (feedbackAvailable()) startShakeToReport();
