@@ -48,6 +48,12 @@
 		},
 		"experiments": {
 			"typedRoutes": true
-		}
+		},
+		"extra": {
+			"eas": {
+				"projectId": "e40edd0b-59d9-4c96-a149-23e20b5a3971"
+			}
+		},
+		"owner": "appelent"
 	}
 }
