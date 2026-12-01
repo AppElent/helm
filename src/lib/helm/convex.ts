@@ -14,6 +14,7 @@ import type {
 	SectionKey,
 	Settings,
 } from "@helm/core/view";
+import { prHead } from "@helm/core/view";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
 import type { HelmApi, HelmSnapshot } from "./api";
@@ -472,9 +473,7 @@ export function createConvexHelm(
 					// refuses a changed item or a moved head.
 					itemVersion: itemVersion ?? item.updatedAt,
 					comment: note?.trim() || undefined,
-					headSha:
-						headSha ??
-						item.refs.find((ref) => ref.kind === "pr" && ref.headSha)?.headSha,
+					headSha: headSha ?? prHead(item),
 				};
 				const answer =
 					item.kind === "merge" || item.kind === "release"

@@ -615,8 +615,14 @@ async function requireDeviceSignature(
 		}),
 	});
 	if (!valid) throw appError("deviceSignatureInvalid");
-	// The window starts when the server accepts a signature.
-	await ctx.db.patch(device._id, { confirmedAt: now });
+	// The window starts at the newest Face ID the server accepted, never at
+	// a late delivery of an older one.
+	await ctx.db.patch(device._id, {
+		confirmedAt: Math.max(
+			device.confirmedAt ?? 0,
+			Math.min(input.signedAt, now),
+		),
+	});
 }
 
 /**

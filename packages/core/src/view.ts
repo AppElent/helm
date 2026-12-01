@@ -264,6 +264,8 @@ export function prRef(item: Pick<Item, "refs">): Ref | undefined {
 }
 
 /** The PR head a merge answer pins: the first `pr` ref with one, as Convex does. */
-export function prHead(item: Pick<Item, "refs">): string | undefined {
+export function prHead(item: {
+	refs: readonly { kind: string; headSha?: string }[];
+}): string | undefined {
 	return item.refs.find((ref) => ref.kind === "pr" && ref.headSha)?.headSha;
 }

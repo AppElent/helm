@@ -540,7 +540,8 @@ describe("items.answer", () => {
 			// Queued inside the window, sent three minutes later: still counts.
 			vi.setSystemTime(signedAt + 4 * minute);
 			expect((await answerAt(second, signedAt + minute)).via).toBe("device");
-			// The window (now from +4 min) has run out by +12 min.
+			// The window runs from the newest accepted Face ID (+1 min), so it
+			// has run out by +12 min.
 			vi.setSystemTime(signedAt + 12 * minute);
 			const third = await release("release-3");
 			await expect(

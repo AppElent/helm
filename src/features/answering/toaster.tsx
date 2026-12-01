@@ -82,18 +82,23 @@ export function Toaster() {
 					</span>{" "}
 					{failed.message}
 				</span>
-				<Button
-					size="sm"
-					variant="primary"
-					className="ml-auto"
-					onClick={queue.retry}
-				>
-					{answering.retry}
-				</Button>
+				{failed.retryable && (
+					<Button
+						size="sm"
+						variant="primary"
+						className="ml-auto"
+						onClick={queue.retry}
+					>
+						{answering.retry}
+					</Button>
+				)}
 				<button
 					type="button"
 					aria-label={answering.cancel}
-					className="text-[#aab2bd] hover:text-white"
+					className={cx(
+						"text-[#aab2bd] hover:text-white",
+						!failed.retryable && "ml-auto",
+					)}
 					onClick={queue.dismissFailed}
 				>
 					×

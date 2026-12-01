@@ -154,6 +154,28 @@ describe("the answering flow", () => {
 		);
 	});
 
+	it("sends the item version and head the user saw", async () => {
+		const { answer } = setup();
+		act(() => queue.choose({ ...TEST, version: 7, headSha: "abc" }));
+		await act(async () => vi.advanceTimersByTime(UNDO_MS));
+		expect(answer).toHaveBeenCalledWith(
+			expect.objectContaining({ itemVersion: 7, headSha: "abc" }),
+		);
+	});
+
+	it("offers no retry when the item changed since the user chose", async () => {
+		const { api, answer } = setup();
+		vi.spyOn(api, "answer").mockRejectedValueOnce({
+			data: { code: "itemChanged" },
+		});
+		act(() => queue.choose(TEST));
+		await act(async () => vi.advanceTimersByTime(UNDO_MS));
+		expect(queue.failed).toMatchObject({ itemId: "app-505", retryable: false });
+		answer.mockClear();
+		await act(async () => queue.retry());
+		expect(answer).not.toHaveBeenCalled();
+	});
+
 	it("pauses for a note, and sends the note with the answer", async () => {
 		const { answer } = setup();
 		act(() => queue.choose(TEST));
