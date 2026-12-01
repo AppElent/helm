@@ -1,0 +1,35 @@
+name: Deploy
+
+# A merge to main: checks → staging. Staging (helm-stg.appelent.nl) runs on the
+# Convex dev deployment patient-shrimp-973 for v1 (APP-1064, an exception
+# recorded in env.manifest.ts). Production comes with its own card.
+#
+# A manual "Run workflow" redeploys main through the same chain; any other ref
+# runs only the checks.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One Deploy run at a time, in the order they started; nothing in flight is
+# cancelled.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  # The same suite as pull requests, because admins can bypass required checks.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions: { contents: read }
+
+  staging:
+    needs: checks
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy-web.yml
+    permissions: { contents: read }
+    with:
+      environment: staging
+      worker: helm-staging
+      url: https://helm-stg.appelent.nl
+    secrets: inherit

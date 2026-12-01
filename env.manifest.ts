@@ -4,18 +4,24 @@
  * docs/standards/environments.md.
  *
  * Convex: dev `patient-shrimp-973`, production `laudable-seal-93` (EU Ireland,
- * empty until the first production deploy). The Worker route and the
- * Infisical `/helm` folder do not exist yet (APP-1047 Restpunten).
+ * empty until the first production deploy).
+ *
+ * Exception (APP-1064, Head of Engineering): for v1, staging
+ * (helm-stg.appelent.nl) runs on the dev deployment and reads Infisical `dev`,
+ * so its Clerk keys, Convex URL and backend values match the deployment it
+ * talks to. The standard (staging is a frontend on production Convex, from
+ * Infisical `prod`) returns with its own card once production goes live.
  */
 import type { EnvironmentEntry } from "./scripts/lib/env/types.ts";
 
 export const ENV_CONFIG = {
 	appName: "helm",
-	source: { paths: ["/", "/helm"] },
+	source: { paths: ["/", "/helm"], environments: { staging: "dev" } },
 	convex: {
 		project: "eric-jansen:helm",
 		deployments: {
 			dev: "patient-shrimp-973",
+			staging: "patient-shrimp-973",
 			production: "laudable-seal-93",
 		},
 	},
@@ -31,8 +37,8 @@ export const ENVIRONMENTS = [
 	"production",
 ] as const;
 
-const WEB = ["local", "preview", "production"];
-const WEB_DEPLOYED = ["preview", "production"];
+const WEB = ["local", "preview", "staging", "production"];
+const WEB_DEPLOYED = ["preview", "staging", "production"];
 const APP = ["staging", "production"];
 
 export const ENTRIES = [
@@ -68,7 +74,21 @@ export const ENTRIES = [
 			"Deploy key: preview kind in Infisical staging, production kind in prod",
 		secret: true,
 		lands: {
-			workflow: { name: "CONVEX_DEPLOY_KEY", environments: WEB_DEPLOYED },
+			workflow: {
+				name: "CONVEX_DEPLOY_KEY",
+				environments: ["preview", "production"],
+			},
+		},
+	},
+	{
+		key: "convexStagingDeployKey",
+		infisicalKey: "convex-staging-deploy-key",
+		description:
+			"Deploy key for the dev deployment patient-shrimp-973 (`dev:` kind), in Infisical dev: staging deploys its functions there (APP-1064). Until it exists, the staging deploy ships only the Worker and warns.",
+		optional: true,
+		secret: true,
+		lands: {
+			workflow: { name: "CONVEX_DEPLOY_KEY", environments: ["staging"] },
 		},
 	},
 	{
@@ -123,7 +143,7 @@ export const ENTRIES = [
 	},
 	{
 		key: "linearOauthClientId",
-		infisicalKey: "LINEAR_OAUTH_CLIENT_ID",
+		infisicalKey: "linear-client-id",
 		description:
 			"Helm's Linear OAuth app: client id, for the issues connection flow (/connections/linear/callback)",
 		secret: false,
@@ -133,7 +153,7 @@ export const ENTRIES = [
 	},
 	{
 		key: "linearOauthClientSecret",
-		infisicalKey: "LINEAR_OAUTH_CLIENT_SECRET",
+		infisicalKey: "linear-client-secret",
 		description: "Helm's Linear OAuth app: client secret",
 		secret: true,
 		lands: {
@@ -145,7 +165,7 @@ export const ENTRIES = [
 	},
 	{
 		key: "githubOauthClientId",
-		infisicalKey: "GITHUB_OAUTH_CLIENT_ID",
+		infisicalKey: "github-client-id",
 		description:
 			"Helm's GitHub OAuth app: client id, for the issues and code connections (/connections/github/callback)",
 		secret: false,
@@ -155,7 +175,7 @@ export const ENTRIES = [
 	},
 	{
 		key: "githubOauthClientSecret",
-		infisicalKey: "GITHUB_OAUTH_CLIENT_SECRET",
+		infisicalKey: "github-client-secret",
 		description: "Helm's GitHub OAuth app: client secret",
 		secret: true,
 		lands: {
@@ -167,7 +187,7 @@ export const ENTRIES = [
 	},
 	{
 		key: "helmEncryptionKey",
-		infisicalKey: "HELM_ENCRYPTION_KEY",
+		infisicalKey: "helm-encryption-key",
 		description:
 			"32 random bytes, base64: encrypts connection secrets and callback URLs at rest (AES-GCM, key version 1)",
 		secret: true,
@@ -187,7 +207,7 @@ export const ENTRIES = [
 	},
 	{
 		key: "cloudflareApiToken",
-		infisicalKey: "cloudflare-api-token",
+		infisicalKey: "cloudflare-account-token",
 		description: "Worker deploy token",
 		secret: true,
 		lands: {
