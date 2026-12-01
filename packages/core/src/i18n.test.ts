@@ -6,7 +6,7 @@ import {
 	SUPPORTED_LOCALES,
 	savedLocaleToApply,
 } from "./i18n.ts";
-import { MESSAGES } from "./messages.ts";
+import { MESSAGES, PHONE_MESSAGES } from "./messages.ts";
 
 describe("resolveLocale", () => {
 	it("prefers an explicit choice", () => {
@@ -43,10 +43,13 @@ function leaves(value: unknown, path = ""): [string, unknown][] {
 	);
 }
 
-describe("message catalog", () => {
+describe.each([
+	["shared", MESSAGES],
+	["phone", PHONE_MESSAGES],
+] as const)("%s message catalog", (_name, catalog) => {
 	it("has the same keys in Dutch and English, all non-empty strings", () => {
-		const en = leaves(MESSAGES.en);
-		const nl = leaves(MESSAGES.nl);
+		const en = leaves(catalog.en);
+		const nl = leaves(catalog.nl);
 		expect(nl.map(([key]) => key)).toEqual(en.map(([key]) => key));
 		for (const [key, text] of [...en, ...nl]) {
 			expect(typeof text, key).toBe("string");
@@ -59,8 +62,8 @@ describe("message catalog", () => {
 			String(text)
 				.match(/\{\w+\}/g)
 				?.sort() ?? [];
-		const nl = new Map(leaves(MESSAGES.nl));
-		for (const [key, text] of leaves(MESSAGES.en)) {
+		const nl = new Map(leaves(catalog.nl));
+		for (const [key, text] of leaves(catalog.en)) {
 			expect(placeholders(nl.get(key)), key).toEqual(placeholders(text));
 		}
 	});

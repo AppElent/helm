@@ -1,0 +1,154 @@
+import { CONNECTION_KINDS, type Connection } from "@helm/core/connections";
+import { fmt } from "@helm/core/i18n";
+import * as Clipboard from "expo-clipboard";
+import * as WebBrowser from "expo-web-browser";
+import { ScrollView, StyleSheet, View } from "react-native";
+import { useConnections } from "../../../data/helm-data";
+import { useI18n } from "../../../i18n";
+import { AppText } from "../../../ui/app-text";
+import { Chip } from "../../../ui/chip";
+import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
+import { SmallButton } from "../../../ui/small-button";
+import { useColors } from "../../../ui/theme";
+
+const WEB_CONNECTIONS = "https://helm.appelent.nl/instellingen/verbindingen";
+
+/** Verbindingen (V1): by kind; adding or reconnecting opens Helm on the web. */
+export function ConnectionsScreen() {
+	const { messages: t, locale } = useI18n();
+	const colors = useColors();
+	const overview = useConnections();
+	if (!overview)
+		return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+	const date = (at: number) =>
+		new Date(at).toLocaleString(locale, {
+			day: "numeric",
+			month: "short",
+			hour: "2-digit",
+			minute: "2-digit",
+		});
+	const openWeb = () => void WebBrowser.openBrowserAsync(WEB_CONNECTIONS);
+
+	const status = (connection: Connection) =>
+		connection.status === "revoked" ? (
+			<SmallButton label={t.connections.connect} onPress={openWeb} />
+		) : connection.status === "error" ? (
+			<Chip label={t.connections.status.error} tone="danger" />
+		) : (
+			<Chip
+				label={
+					connection.kind === "callback"
+						? t.connections.status.active
+						: t.connections.status.connected
+				}
+				tone="ok"
+			/>
+		);
+
+	const subtitle = (connection: Connection) => {
+		const lines: string[] = [];
+		if (connection.sharedGrant) lines.push(t.connections.viaGithub);
+		if (connection.kind === "code") lines.push(t.connections.codeHint);
+		if (connection.status === "revoked" && connection.revokedAt)
+			lines.push(
+				fmt(t.connections.revoked, { date: date(connection.revokedAt) }),
+			);
+		if (connection.syncFailed) lines.push(t.connections.syncFailed);
+		if (connection.secretLast4)
+			lines.push(fmt(t.connections.secret, { last4: connection.secretLast4 }));
+		if (connection.lastDeliveryAt)
+			lines.push(
+				fmt(t.connections.lastDelivery, {
+					time: date(connection.lastDeliveryAt),
+				}),
+			);
+		for (const source of connection.sources ?? [])
+			lines.push(
+				fmt(t.connections.fetches, {
+					section: t.sections[source.section],
+					filter: source.filter,
+				}),
+			);
+		return lines.join("\n");
+	};
+
+	return (
+		<ScrollView
+			contentInsetAdjustmentBehavior="automatic"
+			style={{ backgroundColor: colors.bg }}
+			contentContainerStyle={styles.content}
+		>
+			{CONNECTION_KINDS.map((kind) => {
+				const rows = overview.connections.filter(
+					(connection) => connection.kind === kind,
+				);
+				return (
+					<GroupedSection
+						key={kind}
+						header={t.connections.kinds[kind]}
+						headerRight={t.connections.kindHints[kind]}
+						footer={
+							kind === "callback" && overview.perItemCallbacks > 0
+								? fmt(t.connections.perItemCallbacks, {
+										n: overview.perItemCallbacks,
+									})
+								: undefined
+						}
+					>
+						{rows.length === 0 ? (
+							<GroupedRow title={t.connections.add} onPress={openWeb} />
+						) : null}
+						{rows.map((connection) => (
+							<GroupedRow
+								key={connection.id}
+								title={`${connection.provider} · ${connection.account}`}
+								subtitle={subtitle(connection) || undefined}
+								accessory={status(connection)}
+							/>
+						))}
+					</GroupedSection>
+				);
+			})}
+
+			<GroupedSection header={t.connections.agents}>
+				{overview.agents.map((agent) => (
+					<GroupedRow
+						key={agent.id}
+						symbol="cpu"
+						title={agent.name}
+						subtitle={fmt(t.connections.agentStats, {
+							n: agent.itemCount,
+							time: date(agent.lastAt),
+						})}
+					/>
+				))}
+				<GroupedRow
+					title={t.connections.linkAgent}
+					subtitle={
+						<AppText variant="footnote" mono tone="text2" selectable>
+							{overview.mcpUrl}
+						</AppText>
+					}
+					accessory={
+						<SmallButton
+							label={t.item.copy}
+							onPress={() => void Clipboard.setStringAsync(overview.mcpUrl)}
+						/>
+					}
+				/>
+			</GroupedSection>
+
+			<View style={styles.add}>
+				<SmallButton label={t.connections.add} grow onPress={openWeb} />
+				<AppText variant="footnote" tone="text2">
+					{t.connections.addHint}
+				</AppText>
+			</View>
+		</ScrollView>
+	);
+}
+
+const styles = StyleSheet.create({
+	content: { padding: 16, paddingBottom: 60, gap: 24 },
+	add: { gap: 8, paddingHorizontal: 4 },
+});

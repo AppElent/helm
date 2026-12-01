@@ -46,6 +46,8 @@ export type Colors = typeof light;
 export const type = {
 	largeTitle: { fontSize: 34, fontWeight: "700" },
 	title: { fontSize: 22, fontWeight: "600" },
+	/** The question in an item (helm_final.md: 19 px semibold on iOS). */
+	question: { fontSize: 19, fontWeight: "600" },
 	headline: { fontSize: 17, fontWeight: "600" },
 	body: { fontSize: 17, fontWeight: "400" },
 	subheadline: { fontSize: 15, fontWeight: "400" },

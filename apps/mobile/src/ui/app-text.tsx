@@ -7,14 +7,25 @@ type Variant = keyof typeof type;
 export function AppText({
 	variant = "body",
 	tone = "text",
+	mono = false,
 	style,
 	...props
 }: TextProps & {
 	variant?: Variant;
-	tone?: "text" | "text2" | "text3" | "accentText" | "danger";
+	tone?: "text" | "text2" | "text3" | "accentText" | "danger" | "ok";
+	/** IDs and commit SHAs. */
+	mono?: boolean;
 }) {
 	const colors = useColors();
 	return (
-		<Text {...props} style={[type[variant], { color: colors[tone] }, style]} />
+		<Text
+			{...props}
+			style={[
+				type[variant],
+				{ color: colors[tone] },
+				mono && { fontFamily: "Menlo" },
+				style,
+			]}
+		/>
 	);
 }

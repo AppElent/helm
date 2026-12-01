@@ -1,0 +1,289 @@
+import { fmt } from "@helm/core/i18n";
+import { askedHeadSha, needsConfirmation } from "@helm/core/phone-inbox";
+import type { Item } from "@helm/core/items";
+import * as Haptics from "expo-haptics";
+import { useNetworkState } from "expo-network";
+import {
+	createContext,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { Alert } from "react-native";
+import { useHelmActions } from "../../../data/helm-data";
+import { useMessages } from "../../../i18n";
+import { confirmAnswer } from "../../devices/identity/device-identity";
+import {
+	confirmationStale,
+	isDue,
+	type QueuedAnswer,
+	queueAnswer,
+	resume,
+	withNote,
+} from "./answer-queue-state";
+import { AnswerToast } from "./answer-toast";
+
+type AnswerQueue = {
+	/** Starts the answering flow. Resolves false when Face ID was cancelled. */
+	submit(item: Item, optionIndex: number, note?: string): Promise<boolean>;
+	/** The queued answer for an item (its row dims), if any. */
+	pendingFor(itemId: string): QueuedAnswer | undefined;
+	/** A note draft kept after a failed send. */
+	draftFor(itemId: string): string | undefined;
+};
+
+const Context = createContext<AnswerQueue | null>(null);
+
+export function useAnswerQueue(): AnswerQueue {
+	const value = useContext(Context);
+	if (!value)
+		throw new Error("useAnswerQueue must be used within AnswerQueueProvider");
+	return value;
+}
+
+let sequence = 0;
+
+/**
+ * The answering flow (helm_final.md "Answering flow"): Face ID first for merge
+ * and release, then a 5-second undo toast, then the write. Only the newest
+ * toast shows; an earlier answer commits when a new one replaces it. Offline,
+ * answers wait here until the phone is back online.
+ */
+export function AnswerQueueProvider({ children }: { children: ReactNode }) {
+	const t = useMessages();
+	const actions = useHelmActions();
+	const network = useNetworkState();
+	const online = network.isConnected !== false;
+	const [queue, setQueue] = useState<QueuedAnswer[]>([]);
+	const [drafts, setDrafts] = useState<Record<string, string>>({});
+	const lastConfirmedAt = useRef<number | null>(null);
+	const queueRef = useRef(queue);
+	queueRef.current = queue;
+
+	const update = useCallback(
+		(key: string, patch: (entry: QueuedAnswer) => QueuedAnswer | null) =>
+			setQueue((current) =>
+				current.flatMap((entry) => {
+					if (entry.key !== key) return [entry];
+					const next = patch(entry);
+					return next ? [next] : [];
+				}),
+			),
+		[],
+	);
+
+	/** Face ID for merge and release. Null when cancelled or unavailable. */
+	const sign = useCallback(
+		async (
+			input: { itemId: string; choice: string; headSha?: string },
+			displayId: string,
+		) => {
+			const result = await confirmAnswer(
+				input,
+				fmt(t.answer.confirmReason, { option: input.choice, id: displayId }),
+			).catch(() => ({ type: "unavailable" as const }));
+			if (result.type === "cancelled") return null;
+			if (result.type === "unavailable") {
+				Alert.alert(t.answer.confirmUnavailable);
+				return null;
+			}
+			return result.confirmation;
+		},
+		[t],
+	);
+
+	const send = useCallback(
+		async (entry: QueuedAnswer) => {
+			const fail = () => {
+				update(entry.key, (current) => ({ ...current, phase: "failed" }));
+				if (entry.input.note) {
+					setDrafts((current) => ({
+						...current,
+						[entry.input.itemId]: entry.input.note ?? "",
+					}));
+				}
+			};
+			// The server would refuse it without a fresh Face ID: let Opnieuw sign again.
+			if (confirmationStale(entry, Date.now(), lastConfirmedAt.current)) {
+				fail();
+				return;
+			}
+			update(entry.key, (current) => ({ ...current, phase: "sending" }));
+			try {
+				await actions.answer(entry.input);
+				update(entry.key, () => null);
+				setDrafts(({ [entry.input.itemId]: _, ...rest }) => rest);
+				// The server recorded this confirmation; only now does it cover the next one.
+				if (entry.input.confirmation) {
+					lastConfirmedAt.current = entry.input.confirmation.signedAt;
+				}
+				void Haptics.notificationAsync(
+					Haptics.NotificationFeedbackType.Success,
+				);
+			} catch {
+				fail();
+			}
+		},
+		[actions, update],
+	);
+
+	// Commit what is due: once a second, and right away when back online.
+	useEffect(() => {
+		const tick = () => {
+			const now = Date.now();
+			for (const entry of queueRef.current) {
+				if (isDue(entry, now, online)) void send(entry);
+			}
+		};
+		tick();
+		const timer = setInterval(tick, 250);
+		return () => clearInterval(timer);
+	}, [online, send]);
+
+	const busy = useRef(new Set<string>());
+
+	const submit = useCallback(
+		async (item: Item, optionIndex: number, note?: string) => {
+			const option = item.options[optionIndex];
+			if (!option) return false;
+			// One answer per item: a swipe or second tap while one is queued or signing does nothing.
+			const queued = queueRef.current.some(
+				(entry) => entry.input.itemId === item.id && entry.phase !== "failed",
+			);
+			if (queued || busy.current.has(item.id)) return false;
+			busy.current.add(item.id);
+			try {
+				let confirmation: QueuedAnswer["input"]["confirmation"];
+				if (
+					needsConfirmation(item.section, lastConfirmedAt.current, Date.now())
+				) {
+					const signed = await sign(
+						{
+							itemId: item.id,
+							choice: option.label,
+							headSha: askedHeadSha(item),
+						},
+						item.displayId,
+					);
+					if (!signed) return false;
+					confirmation = signed;
+				}
+				sequence += 1;
+				const entry = queueAnswer(
+					item,
+					optionIndex,
+					note,
+					Date.now(),
+					`q${sequence}`,
+					confirmation,
+				);
+				// Only the newest toast shows: an earlier answer in its window commits now.
+				setQueue((current) => [
+					...current
+						.filter((queued) => queued.input.itemId !== item.id)
+						.map((queued) =>
+							queued.phase === "undo"
+								? { ...queued, deadline: 0, paused: false }
+								: queued,
+						),
+					entry,
+				]);
+				void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+				return true;
+			} finally {
+				busy.current.delete(item.id);
+			}
+		},
+		[sign],
+	);
+
+	const current = queue.at(-1);
+
+	const undo = useCallback(() => {
+		if (current?.phase !== "undo" && current?.phase !== "failed") return;
+		update(current.key, () => null);
+		// The note as queued comes back when the item is opened again (empty clears it).
+		const { itemId, note } = current.input;
+		setDrafts(({ [itemId]: _, ...rest }) =>
+			note ? { ...rest, [itemId]: note } : rest,
+		);
+	}, [current, update]);
+
+	const retry = useCallback(async () => {
+		if (current?.phase !== "failed") return;
+		const itemId = current.input.itemId;
+		// Same per-item lock as submit, held through Face ID.
+		if (busy.current.has(itemId)) return;
+		busy.current.add(itemId);
+		try {
+			let entry = current;
+			if (confirmationStale(entry, Date.now(), lastConfirmedAt.current)) {
+				const signed = await sign(entry.input, entry.displayId);
+				if (!signed) return;
+				entry = { ...entry, input: { ...entry.input, confirmation: signed } };
+				const next = entry;
+				update(next.key, () => next);
+			}
+			await send(entry);
+		} finally {
+			busy.current.delete(itemId);
+		}
+	}, [current, send, sign, update]);
+
+	const editNote = useCallback(() => {
+		if (current?.phase !== "undo") return;
+		const left = current.deadline - Date.now();
+		update(current.key, (entry) => ({ ...entry, paused: true }));
+		Alert.prompt(
+			t.answer.noteTitle,
+			undefined,
+			[
+				{
+					text: t.answer.noteCancel,
+					style: "cancel",
+					onPress: () =>
+						update(current.key, (entry) => resume(entry, Date.now(), left)),
+				},
+				{
+					text: t.answer.noteSave,
+					onPress: (value?: string) =>
+						update(current.key, (entry) =>
+							resume(withNote(entry, value ?? ""), Date.now(), left),
+						),
+				},
+			],
+			"plain-text",
+			current.input.note ?? "",
+		);
+	}, [current, t, update]);
+
+	const value = useMemo<AnswerQueue>(
+		() => ({
+			submit,
+			pendingFor: (itemId) =>
+				queue.find(
+					(entry) => entry.input.itemId === itemId && entry.phase !== "failed",
+				),
+			draftFor: (itemId) => drafts[itemId],
+		}),
+		[submit, queue, drafts],
+	);
+
+	return (
+		<Context.Provider value={value}>
+			{children}
+			{current ? (
+				<AnswerToast
+					entry={current}
+					onUndo={undo}
+					onRetry={() => void retry()}
+					onNote={editNote}
+				/>
+			) : null}
+		</Context.Provider>
+	);
+}
