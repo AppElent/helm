@@ -84,7 +84,8 @@ export function GroupedRow({
 }: {
 	symbol?: SymbolViewProps["name"];
 	symbolTint?: string;
-	title: string;
+	/** A string, or a text node for inline styling; a node wraps freely. */
+	title: ReactNode;
 	subtitle?: ReactNode;
 	detail?: string;
 	accessory?: ReactNode;
@@ -104,9 +105,13 @@ export function GroupedRow({
 				/>
 			) : null}
 			<View style={styles.flex}>
-				<AppText tone={tone} numberOfLines={2}>
-					{title}
-				</AppText>
+				{typeof title === "string" ? (
+					<AppText tone={tone} numberOfLines={2}>
+						{title}
+					</AppText>
+				) : (
+					title
+				)}
 				{typeof subtitle === "string" ? (
 					<AppText variant="footnote" tone="text2">
 						{subtitle}
