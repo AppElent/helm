@@ -26,7 +26,9 @@ jobs:
       # Environment-scoped: each GitHub Environment holds its own copies, as
       # declared in env.manifest.ts and checked by `Check environment`.
       ENVIRONMENT_NAME: ${{ inputs.environment }}
-      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      # Only production changes the backend: staging never gets a deploy key,
+      # even one left in its Environment or at repo scope.
+      CONVEX_DEPLOY_KEY: ${{ inputs.environment == 'production' && secrets.CONVEX_DEPLOY_KEY || '' }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       # Public values are variables: the build inlines them into the bundle.
