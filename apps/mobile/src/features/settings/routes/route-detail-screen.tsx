@@ -12,7 +12,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 import { routeActionKey, routeActionLabel } from "./route-action-label";
 
-const WEB_ROUTES = "https://helm.appelent.nl/instellingen/routes";
+const WEB_ROUTES = "https://helm.appelent.nl/instellingen?tab=routes";
 
 /** Route detail (V3): ordered actions, a test delivery, last 7 days. Editing is on the web. */
 export function RouteDetailScreen({ section }: { section: SectionKey }) {

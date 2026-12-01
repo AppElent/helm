@@ -117,7 +117,11 @@ export const FEATURES = defineFeatures([
 		status: "parity",
 		platforms: ["web", "mobile"],
 		routes: {
-			web: ["_app/instellingen", "_app/connections.$provider.callback"],
+			web: [
+				"_app/instellingen",
+				"instellingen.$tab",
+				"_app/connections.$provider.callback",
+			],
 			mobile: ["(app)/instellingen/index", "(app)/instellingen/account"],
 		},
 	},
