@@ -1,4 +1,4 @@
-import { LIMITS } from "@helm/core/model";
+import { refUrl, webUrl } from "@helm/core/ref-url";
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -251,15 +251,19 @@ export function requiredText(value: string, limit: number): string {
 	return trimmed;
 }
 
+/** A link's URL: absolute http(s) only. */
 export function httpUrl(value: string): string {
-	if (value.length > LIMITS.url) throw appError("invalidInput");
-	let url: URL;
-	try {
-		url = new URL(value);
-	} catch {
-		throw appError("invalidInput");
-	}
-	if (url.protocol !== "https:" && url.protocol !== "http:")
-		throw appError("invalidInput");
-	return url.href;
+	const url = webUrl(value);
+	if (!url) throw appError("invalidInput");
+	return url;
+}
+
+/** A ref's URL: http(s), or a T3 thread link on a T3 thread ref (APP-1087). */
+export function refUrlOf(
+	ref: { kind: string; provider: string },
+	value: string,
+): string {
+	const url = refUrl(ref, value);
+	if (!url) throw appError("invalidInput");
+	return url;
 }

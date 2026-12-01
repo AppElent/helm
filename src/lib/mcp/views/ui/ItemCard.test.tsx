@@ -254,6 +254,36 @@ describe("ItemCard view", () => {
 		});
 	});
 
+	it("opens a T3 thread ref through the host, and drops other schemes (APP-1087)", () => {
+		const app = stubApp(vi.fn());
+		const thread = "t3-thread://v2/env/thread:project:a:b";
+		render(
+			<ItemCard
+				app={app}
+				result={{
+					...card,
+					item: {
+						...card.item,
+						refs: [
+							{ kind: "thread", provider: "t3", externalId: "b", url: thread },
+							{
+								kind: "issue",
+								provider: "t3",
+								externalId: "APP-1",
+								url: thread,
+							},
+						],
+					},
+				}}
+			/>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: "thread · b" }));
+		expect(app.openLink).toHaveBeenCalledWith({ url: thread });
+		app.openLink.mockClear();
+		fireEvent.click(screen.getByRole("button", { name: "issue · APP-1" }));
+		expect(app.openLink).not.toHaveBeenCalled();
+	});
+
 	it("says when the item was answered elsewhere or withdrawn", () => {
 		render(<ItemCard app={stubApp(vi.fn())} result={answered(0)} />);
 		expect(screen.getByRole("status").textContent).toMatch(

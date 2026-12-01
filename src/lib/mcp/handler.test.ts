@@ -193,6 +193,32 @@ describe("Helm MCP endpoint", () => {
 		expect(backend.calls).toEqual([]);
 	});
 
+	it("passes a T3 thread link on a T3 thread ref and refuses it elsewhere (APP-1087)", async () => {
+		const thread = "t3-thread://v2/env/thread:project:a:b";
+		const backend = fakeBackend();
+		const ok = await callTool(backend, "update_item", {
+			itemId: "item_1",
+			refs: [{ kind: "thread", provider: "t3", externalId: "b", url: thread }],
+		});
+		expect(ok.isError).toBeFalsy();
+		expect(backend.calls[0]?.args).toMatchObject({
+			patch: { refs: [{ url: thread }] },
+		});
+		for (const ref of [
+			{ kind: "issue", provider: "t3", url: thread },
+			{ kind: "thread", provider: "t3", url: "javascript:alert(1)" },
+			{ kind: "thread", provider: "t3", url: "t3-thread://v1/env/b" },
+		]) {
+			const refused = fakeBackend();
+			const out = await callTool(refused, "update_item", {
+				itemId: "item_1",
+				refs: [{ ...ref, externalId: "b" }],
+			});
+			expect(out.isError).toBe(true);
+			expect(refused.calls).toEqual([]);
+		}
+	});
+
 	it("passes update, resolve and ack through to Convex", async () => {
 		const backend = fakeBackend();
 		await callTool(backend, "update_item", {

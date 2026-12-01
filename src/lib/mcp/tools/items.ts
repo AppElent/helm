@@ -7,6 +7,7 @@ import {
 	SECTIONS,
 	TIERS,
 } from "@helm/core/model";
+import { refUrl } from "@helm/core/ref-url";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -47,27 +48,39 @@ const option = z.object({
 		),
 });
 
-const ref = z.object({
-	kind: z.enum(REF_KINDS),
-	provider: z
-		.string()
-		.min(1)
-		.max(LIMITS.refProvider)
-		.describe("github, linear, sentry, t3, figma…"),
-	externalId: z
-		.string()
-		.min(1)
-		.max(LIMITS.refExternalId)
-		.describe("Such as AppElent/helm#12 or APP-1048."),
-	url: z.string().url().optional(),
-	headSha: z
-		.string()
-		.max(64)
-		.optional()
-		.describe(
-			"For a pr ref: the commit the question is about. A merge answer is refused when it moved.",
-		),
-});
+const ref = z
+	.object({
+		kind: z.enum(REF_KINDS),
+		provider: z
+			.string()
+			.min(1)
+			.max(LIMITS.refProvider)
+			.describe("github, linear, sentry, t3, figma…"),
+		externalId: z
+			.string()
+			.min(1)
+			.max(LIMITS.refExternalId)
+			.describe("Such as AppElent/helm#12 or APP-1048."),
+		url: z
+			.string()
+			.max(LIMITS.url)
+			.optional()
+			.describe(
+				"An http(s) link. A thread ref from t3 may also carry its t3-thread://v2/<environment>/<threadId> link.",
+			),
+		headSha: z
+			.string()
+			.max(64)
+			.optional()
+			.describe(
+				"For a pr ref: the commit the question is about. A merge answer is refused when it moved.",
+			),
+	})
+	.refine((value) => value.url === undefined || refUrl(value, value.url), {
+		message:
+			"url must be http(s), or a t3-thread://v2/<environment>/<threadId> link on a t3 thread ref.",
+		path: ["url"],
+	});
 
 const link = z.object({
 	label: z.string().min(1).max(LIMITS.optionLabel),

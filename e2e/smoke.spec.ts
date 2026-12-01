@@ -237,3 +237,19 @@ test("the keyboard moves through Nu and opens an item", async ({ page }) => {
 	await page.keyboard.press("/");
 	await expect(page.locator("#inbox-search")).toBeFocused();
 });
+
+test("a T3 thread ref links to the thread in T3 (APP-1087)", async ({
+	page,
+}) => {
+	await page.goto("/i/app-505");
+	const thread = page.locator('a[href^="t3-thread://"]');
+	await expect(thread).toHaveAttribute("href", "t3-thread://v2/local/thread");
+	await expect(thread).not.toHaveAttribute("target", /.*/);
+	await expect(
+		page.locator('a[href$="/issue/APP-505"]').last(),
+	).toHaveAttribute("target", "_blank");
+	await thread.scrollIntoViewIfNeeded();
+	await page.screenshot({
+		path: `e2e/screenshots/app-1087-${test.info().project.name}.png`,
+	});
+});

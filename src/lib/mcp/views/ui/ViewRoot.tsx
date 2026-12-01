@@ -1,4 +1,5 @@
 import { resolveLocale, SUPPORTED_LOCALES } from "@helm/core/i18n";
+import { refUrl, webUrl } from "@helm/core/ref-url";
 import type { App, McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { useEffect, useMemo, useState } from "react";
@@ -34,7 +35,19 @@ export async function callTool<Result>(
 
 /** Opens a web link through the host; anything else is dropped. */
 export function openWeb(app: App, url: string) {
-	if (/^https?:\/\//i.test(url)) void app.openLink({ url });
+	if (webUrl(url)) void app.openLink({ url });
+}
+
+/**
+ * Opens a ref's link through the host: a web link, or a T3 thread link on a
+ * T3 thread ref (APP-1087). A host that refuses the scheme leaves it closed.
+ */
+export function openRef(
+	app: App,
+	ref: { kind: string; provider: string; url?: string },
+) {
+	const url = refUrl(ref, ref.url);
+	if (url) app.openLink({ url }).catch(() => {});
 }
 
 export function Skeleton() {

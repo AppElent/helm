@@ -43,6 +43,7 @@ import {
 	publicDeliveryValidator,
 	publicItem,
 	publicItemValidator,
+	refUrlOf,
 	requiredText,
 	requirePostedByCaller,
 	text,
@@ -127,13 +128,22 @@ function cleanContent(input: Content, kind: ItemKind | undefined) {
 			input.recommended >= options.length)
 	)
 		throw appErrorInvalid();
-	const refs = (input.refs ?? []).map((ref) => ({
-		kind: ref.kind,
-		provider: requiredText(ref.provider, LIMITS.refProvider).toLowerCase(),
-		externalId: requiredText(ref.externalId, LIMITS.refExternalId),
-		url: ref.url === undefined ? undefined : httpUrl(ref.url),
-		headSha: ref.kind === "pr" ? commitSha(ref.headSha) : undefined,
-	}));
+	const refs = (input.refs ?? []).map((ref) => {
+		const provider = requiredText(
+			ref.provider,
+			LIMITS.refProvider,
+		).toLowerCase();
+		return {
+			kind: ref.kind,
+			provider,
+			externalId: requiredText(ref.externalId, LIMITS.refExternalId),
+			url:
+				ref.url === undefined
+					? undefined
+					: refUrlOf({ kind: ref.kind, provider }, ref.url),
+			headSha: ref.kind === "pr" ? commitSha(ref.headSha) : undefined,
+		};
+	});
 	const links = (input.links ?? []).map((link) => ({
 		label: requiredText(link.label, LIMITS.optionLabel),
 		url: httpUrl(link.url),

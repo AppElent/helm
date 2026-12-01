@@ -7,6 +7,7 @@ import {
 	type Section,
 	waitLabel,
 } from "@helm/core/model";
+import { refUrl, webUrl } from "@helm/core/ref-url";
 import type { FunctionReturnType } from "convex/server";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
@@ -38,19 +39,6 @@ export function displayIdOf(item: Pick<PublicItem, "refs" | "id">): string {
 	return item.refs.find((ref) => ref.kind === "issue")?.externalId ?? item.id;
 }
 
-/** Only web links reach a view; it opens them through the host. */
-function webUrl(value: string | undefined): string | undefined {
-	if (!value) return undefined;
-	try {
-		const url = new URL(value);
-		return url.protocol === "https:" || url.protocol === "http:"
-			? url.href
-			: undefined;
-	} catch {
-		return undefined;
-	}
-}
-
 export function viewItem(item: PublicItem): ViewItem {
 	return {
 		id: item.id,
@@ -71,7 +59,8 @@ export function viewItem(item: PublicItem): ViewItem {
 			kind: ref.kind,
 			provider: ref.provider,
 			externalId: ref.externalId,
-			url: webUrl(ref.url),
+			// Web links, plus a T3 thread link on a T3 thread ref (APP-1087).
+			url: refUrl(ref, ref.url),
 			headSha: ref.headSha,
 		})),
 		links: item.links.flatMap((link) => {
