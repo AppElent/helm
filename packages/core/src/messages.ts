@@ -57,7 +57,11 @@ const en = {
 			failed: "Signing in did not work. Please try again.",
 			secondFactorUnsupported:
 				"This account needs a second step the app cannot do yet. Sign in on the web instead.",
+			socialIncomplete:
+				"This account is not finished yet. Sign in on the web to complete it, then try again.",
 		},
+		or: "or",
+		continueWithMicrosoft: "Continue with Microsoft",
 	},
 	now: {
 		title: "Now",
@@ -174,7 +178,11 @@ const nl = {
 			failed: "Inloggen lukte niet. Probeer het opnieuw.",
 			secondFactorUnsupported:
 				"Dit account heeft een tweede stap nodig die de app nog niet kan. Log in op het web.",
+			socialIncomplete:
+				"Dit account is nog niet af. Log in op het web om het af te maken en probeer het daarna opnieuw.",
 		},
+		or: "of",
+		continueWithMicrosoft: "Doorgaan met Microsoft",
 	},
 	now: {
 		title: "Nu",

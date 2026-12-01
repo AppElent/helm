@@ -59,7 +59,7 @@ export const FEATURES = defineFeatures([
 		kind: "floor",
 		status: "parity",
 		platforms: ["web", "mobile"],
-		routes: { web: ["sign-in"], mobile: ["sign-in"] },
+		routes: { web: ["sign-in"], mobile: ["sign-in", "sso-callback"] },
 	},
 	{
 		id: "sign-up",
