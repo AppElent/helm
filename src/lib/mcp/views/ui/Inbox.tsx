@@ -1,6 +1,6 @@
 import { SECTION_GROUPS } from "@helm/core/model";
 import type { App } from "@modelcontextprotocol/ext-apps";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { InboxResult, InboxSection, ItemCardResult } from "../types";
 import { ItemCard } from "./ItemCard";
 import { viewText } from "./i18n";
@@ -27,6 +27,11 @@ export function Inbox({
 		() => new Set(result.section ? [result.section] : []),
 	);
 	const [open, setOpen] = useState<Open>({ type: "list" });
+	// A new result from the host replaces the list and closes any open card.
+	useEffect(() => {
+		setResult(initial);
+		setOpen({ type: "list" });
+	}, [initial]);
 
 	const show = async (section: InboxSection["key"], itemId: string) => {
 		setOpen({ type: "loading", section });

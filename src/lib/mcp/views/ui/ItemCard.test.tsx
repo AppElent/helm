@@ -350,6 +350,14 @@ describe("Inbox view", () => {
 		expect(screen.getByText("4 waiting on you")).toBeTruthy();
 	});
 
+	it("shows a newer inbox the host delivers", () => {
+		const { rerender } = render(
+			<Inbox app={stubApp(vi.fn())} result={inbox} />,
+		);
+		rerender(<Inbox app={stubApp(vi.fn())} result={{ ...inbox, open: 2 }} />);
+		expect(screen.getByText("2 waiting on you")).toBeTruthy();
+	});
+
 	it("says when nothing is waiting", () => {
 		render(
 			<Inbox
