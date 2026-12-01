@@ -1,0 +1,33 @@
+/**
+ * Jest with jest-expo and React Native Testing Library, for component tests
+ * (`*.test.tsx`). Plain logic tests (`*.test.ts`) stay in the root Vitest
+ * `mobile` project.
+ *
+ * Under pnpm, packages live at `node_modules/.pnpm/<name>@<v>/node_modules/<name>`,
+ * so the usual `node_modules/(?!expo|…)` allow-list stops at `.pnpm`. Matching
+ * the package name anywhere in the path keeps the Flow-typed Expo and React
+ * Native packages transformable.
+ */
+const mustTransform = [
+	"@expo",
+	"@react-native",
+	"@react-navigation",
+	"@sentry",
+	"@testing-library",
+	"expo",
+	"expo-.*",
+	"jest-expo",
+	"react-native",
+	"react-native-.*",
+].join("|");
+
+module.exports = {
+	preset: "jest-expo",
+	// Agents run suites in parallel worktrees; uncapped, Jest exhausts memory.
+	...(process.env.CI ? {} : { maxWorkers: "25%" }),
+	setupFiles: ["<rootDir>/jest.setup.ts"],
+	testMatch: ["<rootDir>/src/**/*.test.tsx"],
+	transformIgnorePatterns: [
+		`node_modules[\\\\/](?!([^\\\\/]+[\\\\/])*(${mustTransform})[\\\\/])`,
+	],
+};

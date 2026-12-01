@@ -1,10 +1,13 @@
 import { Stack } from "expo-router";
 import { useMessages } from "../../../src/i18n";
+import { useShakeToReportBlocker } from "../../../src/observability/shake-to-report";
 import { stackOptions } from "../../../src/ui/stack-options";
 import { useColors } from "../../../src/ui/theme";
 
 export default function SettingsStack() {
 	const t = useMessages();
+	// Instellingen is a modal; the feedback form cannot present over it.
+	useShakeToReportBlocker();
 	return (
 		<Stack screenOptions={stackOptions(useColors())}>
 			<Stack.Screen name="index" options={{ title: t.settings.title }} />

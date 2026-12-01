@@ -80,6 +80,30 @@ const en = {
 			title: "Account",
 		},
 	},
+	/** Report a problem: the Settings row and Sentry's feedback form. */
+	feedback: {
+		report: "Report a problem",
+		hint: "Or shake your iPhone.",
+		message: "What went wrong?",
+		description: "Describe what you did and what you expected.",
+		submit: "Send report",
+		cancel: "Cancel",
+		add: "Add a screenshot",
+		take: "Take a screenshot",
+		remove: "Remove screenshot",
+		error: "Your report could not be sent. Please try again.",
+		success: "Thanks, your report was sent.",
+		required: "(required)",
+		unavailable:
+			"Reporting a problem is not available here. Please try again later.",
+	},
+	/** The restart prompt once an over-the-air update has downloaded. */
+	appUpdate: {
+		title: "Update ready",
+		body: "Restart Helm to use the new version.",
+		restart: "Restart",
+		later: "Later",
+	},
 	languages: {
 		nl: "Nederlands",
 		en: "English",
@@ -200,6 +224,28 @@ const nl = {
 		account: {
 			title: "Account",
 		},
+	},
+	feedback: {
+		report: "Probleem melden",
+		hint: "Of schud je iPhone.",
+		message: "Wat ging er mis?",
+		description: "Beschrijf wat je deed en wat je verwachtte.",
+		submit: "Melding versturen",
+		cancel: "Annuleren",
+		add: "Screenshot toevoegen",
+		take: "Screenshot maken",
+		remove: "Screenshot verwijderen",
+		error: "Je melding kon niet worden verstuurd. Probeer het opnieuw.",
+		success: "Bedankt, je melding is verstuurd.",
+		required: "(verplicht)",
+		unavailable:
+			"Een probleem melden kan hier niet. Probeer het later opnieuw.",
+	},
+	appUpdate: {
+		title: "Update klaar",
+		body: "Start Helm opnieuw om de nieuwe versie te gebruiken.",
+		restart: "Opnieuw starten",
+		later: "Later",
 	},
 	languages: {
 		nl: "Nederlands",

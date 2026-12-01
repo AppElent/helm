@@ -31,6 +31,9 @@ jobs:
       CONVEX_DEPLOY_KEY: ${{ inputs.environment == 'production' && secrets.CONVEX_DEPLOY_KEY || '' }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      # Uploads the build's hidden source maps to Sentry `helm`; without it the
+      # build skips the upload (vite.config.ts) and stacks stay minified.
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       # Public values are variables: the build inlines them into the bundle.
       VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
       VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
@@ -79,6 +82,19 @@ jobs:
       - name: Build
         if: inputs.environment != 'production'
         run: pnpm build
+
+      # Maps are for Sentry only. The upload deletes the client maps, but a
+      # build without SENTRY_AUTH_TOKEN keeps them, so never serve any.
+      - name: Remove public source maps
+        run: |
+          find dist/client -name '*.map' -delete
+          if find dist/client -name '*.map' | grep -q .; then
+            echo "::error::Source maps left in dist/client."
+            exit 1
+          fi
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::warning::No SENTRY_AUTH_TOKEN: source maps were not uploaded to Sentry." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       # A build for the wrong env would replace another environment's Worker.
       - name: Guard Worker name

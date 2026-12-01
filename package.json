@@ -13,7 +13,7 @@
 		"preview": "vite preview",
 		"generate-routes": "tsr generate",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p convex/tsconfig.json && pnpm --filter @helm/core typecheck && pnpm --filter @helm/mobile typecheck",
-		"test": "vitest run",
+		"test": "vitest run && pnpm --filter @helm/mobile test",
 		"test:e2e": "playwright test",
 		"screenshots": "playwright test screenshots",
 		"format": "biome format --write",
@@ -27,7 +27,9 @@
 		"env:plan": "node scripts/env.mjs plan",
 		"env:apply": "node scripts/env.mjs apply",
 		"env:generate": "node scripts/env.mjs generate",
-		"env:exec": "node scripts/env.mjs exec"
+		"env:exec": "node scripts/env.mjs exec",
+		"mobile:update:preview": "node scripts/env.mjs exec staging --only eas -- node apps/mobile/scripts/publish-update.mjs preview",
+		"mobile:update:production": "node scripts/env.mjs exec production --only eas -- node apps/mobile/scripts/publish-update.mjs production"
 	},
 	"dependencies": {
 		"@clerk/localizations": "4.25.0",
@@ -37,6 +39,8 @@
 		"@modelcontextprotocol/core": "2.4.0",
 		"@modelcontextprotocol/ext-apps": "2.1.0",
 		"@modelcontextprotocol/server": "2.4.0",
+		"@sentry/cloudflare": "11.12.0",
+		"@sentry/react": "11.12.0",
 		"@tailwindcss/vite": "^4.3.5",
 		"@tanstack/react-router": "^1.170.46",
 		"@tanstack/react-start": "^1.169.7",
@@ -53,6 +57,7 @@
 		"@edge-runtime/vm": "^5.0.0",
 		"@modelcontextprotocol/client": "2.4.0",
 		"@playwright/test": "^1.65.1",
+		"@sentry/vite-plugin": "11.12.0",
 		"@tanstack/router-cli": "^1.168.0",
 		"@testing-library/dom": "^10.4.2",
 		"@testing-library/jest-dom": "^6.9.1",

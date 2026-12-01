@@ -1,0 +1,105 @@
+name: Mobile Update (preview)
+
+# Publishes the iPhone app's JavaScript to the `preview` channel, the one the
+# installed build follows (Helm has one bundle ID and no app variants; see
+# CODING_STANDARDS.md "Helm decisions"). deploy.yml calls it after the
+# production deploy, because the app calls production Convex. A manual run
+# skips that ordering: start it only once production has deployed.
+#
+# Skipped when nothing the app bundles changed since the last publish (the
+# `ota-preview` tag), so a web-only merge does not show "Update ready" for
+# nothing.
+#
+# Gated by the runtime fingerprint: an update is published only when something
+# on the channel already runs this fingerprint, an earlier update or a finished
+# EAS build. A native change (new module, config plugin, SDK bump) changes the
+# fingerprint; the job then publishes nothing and says a rebuild is due.
+#
+# Local builds (`eas build --local`) are not recorded on EAS, so after
+# installing one, run this workflow by hand with `force` to seed the channel.
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even when nothing changed or nothing on the channel has this fingerprint
+        type: boolean
+        default: false
+
+concurrency:
+  group: mobile-update-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # Moves the ota-preview tag.
+      contents: write
+    env:
+      # Repository scope, written by `pnpm env:apply preview --only github`.
+      EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
+      # Repository scope holds no Sentry token, so preview updates upload no
+      # source maps yet; `pnpm mobile:update:preview` from a Mac does.
+      SENTRY_DISABLE_AUTO_UPLOAD: "true"
+      CHANNEL: preview
+      TAG: ota-preview
+      FORCE: ${{ inputs.force && 'true' || 'false' }}
+    steps:
+      - name: Check Expo token
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::warning::PREVIEW_EXPO_TOKEN is not set, so no preview update was published. Run pnpm env:apply preview --only github." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "missing=true" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.missing != 'true'
+        with:
+          fetch-depth: 0
+
+      - name: Changed since last publish
+        id: changed
+        if: env.missing != 'true'
+        run: |
+          tip=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$tip" != "$(git rev-parse HEAD)" ]; then
+            echo "Skipped: main moved on to \`${tip:0:7}\`; its run publishes." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # convex/_generated: the app imports the API proxy from the root.
+          if [ "$FORCE" != true ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null &&
+            git diff --quiet "$TAG" HEAD -- apps/mobile packages/core convex/_generated pnpm-lock.yaml; then
+            echo "Nothing the app bundles changed since \`$TAG\`; no preview update published." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: steps.changed.outputs.changed == 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.changed.outputs.changed == 'true'
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - if: steps.changed.outputs.changed == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Match fingerprints
+        id: match
+        if: steps.changed.outputs.changed == 'true'
+        working-directory: apps/mobile
+        run: node scripts/channel-runtime.mjs "$CHANNEL" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT" ${{ inputs.force && '--force' || '' }}
+
+      - name: eas update
+        if: steps.match.outputs.platforms != ''
+        run: |
+          message="$(git log -1 --format=%s) ($(jq -r .expo.version apps/mobile/app.json)+$(git rev-parse --short=7 HEAD))"
+          EXPO_NO_DOTENV=1 node apps/mobile/scripts/publish-update.mjs "$CHANNEL" --without-build \
+            --platform ios --non-interactive --message "$message"
+          git tag -f "$TAG"
+          git push -f origin "refs/tags/$TAG"

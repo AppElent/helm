@@ -5,7 +5,11 @@
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
 		"noUncheckedSideEffectImports": true,
-		"allowImportingTsExtensions": true
+		"allowImportingTsExtensions": true,
+		// TypeScript 6 picks up no `@types/*` package on its own: name Jest's
+		// globals for jest.setup.ts and the `*.test.tsx` files. Vitest's
+		// `*.test.ts` files stay excluded.
+		"types": ["jest", "react"]
 	},
 	"include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
 	"exclude": ["**/*.test.ts"]

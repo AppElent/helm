@@ -18,6 +18,7 @@ import { followsSystemLocale, markSystemLocale } from "../../lib/i18n/system";
 import { useSession } from "../../lib/session";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConnectionsTab } from "./Connections";
+import { ReportProblem } from "./ReportProblem";
 import { RoutesTab } from "./Routes";
 
 export const SETTINGS_TABS = [
@@ -336,6 +337,7 @@ function AccountTab() {
 					</Button>
 				</SettingRow>
 			</Panel>
+			<ReportProblem />
 		</div>
 	);
 }
