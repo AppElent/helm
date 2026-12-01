@@ -127,6 +127,52 @@ describe("connections and routes", () => {
 		).rejects.toMatchObject({ data: { code: "notAllowed" } });
 	});
 
+	it("shows a connected app the status only, of its own user", async () => {
+		const t = setup();
+		const eric = t.withIdentity(ERIC);
+		await eric.action(api.connections.createCallback, {
+			name: "OpenBot",
+			url: "https://openbot.example.com/hook",
+		});
+		await t.withIdentity(WRITE).action(api.items.post, {
+			dedupeKey: "k",
+			kind: "choice",
+			title: "Pick",
+			agent: "T3",
+		} as never);
+		const read = await t
+			.withIdentity(agent("helm:read"))
+			.query(api.connections.status, {});
+		expect(read.connections).toEqual([
+			expect.objectContaining({
+				kind: "callback",
+				provider: "webhook",
+				name: "OpenBot",
+				status: "active",
+			}),
+		]);
+		// No id, secret, URL or error text, whatever the row holds.
+		const allowed = [
+			"kind",
+			"provider",
+			"name",
+			"account",
+			"status",
+			"lastUsedAt",
+		];
+		for (const key of Object.keys(read.connections[0] ?? {}))
+			expect(allowed).toContain(key);
+		expect(JSON.stringify(read)).not.toMatch(/secret|urlCipher|lastError/i);
+		expect(read.agents.map((a) => a.name)).toEqual(["T3"]);
+		const anna = await t
+			.withIdentity(agent("helm:read", "user_anna"))
+			.query(api.connections.status, {});
+		expect(anna).toEqual({ connections: [], agents: [] });
+		await expect(
+			t.withIdentity(STRANGER).query(api.connections.status, {}),
+		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+	});
+
 	it("keeps names unique per kind, rotates secrets, and guards removal", async () => {
 		const t = setup();
 		const eric = t.withIdentity(ERIC);

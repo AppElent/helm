@@ -1,9 +1,15 @@
 import { isServerErrorCode } from "@helm/core/errors";
 import { MESSAGES } from "@helm/core/messages";
-import type {
-	CallToolResult,
-	McpServer,
-	ToolAnnotations,
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import {
+	type CallToolResult,
+	CLIENT_CAPABILITIES_META_KEY,
+	type ClientCapabilities,
+	type InputRequiredResult,
+	isInputRequiredResult,
+	type McpServer,
+	type ServerContext,
+	type ToolAnnotations,
 } from "@modelcontextprotocol/server";
 import type {
 	FunctionArgs,
@@ -13,6 +19,7 @@ import type {
 import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { MCP_SCOPES, type McpAccess } from "../auth";
+import { type ViewName, viewUri } from "../views/types";
 
 /** The Convex calls tools make, as the signed-in user. ConvexHttpClient fits. */
 export type HelmBackend = {
@@ -38,6 +45,14 @@ export type ToolContext = {
 	/** Fetches the OAuth userinfo document for the caller's token. */
 	userInfo: () => Promise<Record<string, unknown> | undefined>;
 	now: () => Date;
+	/** The JSON-RPC method this request runs, when the body named one. */
+	method?: string;
+	/**
+	 * Whether the client shows MCP Apps views: `false` when a 2026-07-28
+	 * request declares capabilities without the UI extension, `undefined`
+	 * when the request does not say (the stateless 2025 transport).
+	 */
+	viewHost?: boolean;
 };
 
 type Shape = Record<string, z.ZodType>;
@@ -50,9 +65,22 @@ type ToolDefinition<Input extends Shape> = {
 	/** Read tools need helm:read; write tools need helm:write. */
 	access: "read" | "write";
 	annotations?: Omit<ToolAnnotations, "title" | "readOnlyHint">;
+	/** Hosts with MCP Apps render this view with the result. */
+	view?: ViewName;
+	/**
+	 * `app`: only views may call it; hosts hide it from the model (MCP Apps
+	 * `ui.visibility`). Default: the model and views alike.
+	 */
+	visibility?: "app";
+	/**
+	 * The text half of the result, for hosts without views and for the
+	 * model. The structured result is unchanged.
+	 */
+	summary?: (value: never) => string;
 	run: (
 		args: z.infer<z.ZodObject<Input>>,
 		context: ToolContext,
+		request: ServerContext | undefined,
 	) => Promise<unknown>;
 };
 
@@ -82,40 +110,79 @@ export function registerTools(
 	const read = write || context.access.scopes.has(MCP_SCOPES.read);
 	for (const tool of tools) {
 		if (!(tool.access === "read" ? read : write)) continue;
-		server.registerTool(
-			tool.name,
-			{
+		// An app-only tool is the view's button. A client that says it shows
+		// no views would hand it to the model, so it is not listed there.
+		if (tool.visibility === "app" && context.viewHost === false) continue;
+		const config = {
+			title: tool.title,
+			description: tool.description,
+			inputSchema: z.object(tool.input),
+			annotations: {
 				title: tool.title,
-				description: tool.description,
-				inputSchema: z.object(tool.input),
-				annotations: {
-					title: tool.title,
-					readOnlyHint: tool.access === "read",
-					openWorldHint: false,
-					...(tool.access === "write"
-						? { destructiveHint: false, idempotentHint: false }
-						: {}),
-					...tool.annotations,
+				readOnlyHint: tool.access === "read",
+				openWorldHint: false,
+				...(tool.access === "write"
+					? { destructiveHint: false, idempotentHint: false }
+					: {}),
+				...tool.annotations,
+			},
+		};
+		const callback = async (
+			args: unknown,
+			request?: ServerContext,
+		): Promise<CallToolResult | InputRequiredResult> => {
+			try {
+				const value = await tool.run(args as never, context, request);
+				if (isInputRequiredResult(value)) return value;
+				return toolResult(value, tool.summary?.(value as never));
+			} catch (error) {
+				return toolError(error);
+			}
+		};
+		if (tool.view || tool.visibility) {
+			registerAppTool(
+				server,
+				tool.name,
+				{
+					...config,
+					_meta: {
+						ui: {
+							...(tool.view ? { resourceUri: viewUri(tool.view) } : {}),
+							...(tool.visibility ? { visibility: [tool.visibility] } : {}),
+						},
+					},
 				},
-			},
-			async (args: unknown): Promise<CallToolResult> => {
-				try {
-					return toolResult(await tool.run(args as never, context));
-				} catch (error) {
-					return toolError(error);
-				}
-			},
-		);
+				callback as never,
+			);
+		} else {
+			server.registerTool(tool.name, config, callback);
+		}
 	}
 }
 
-export function toolResult(value: unknown): CallToolResult {
+/**
+ * Form elicitation on protocol revision 2026-07-28, read from the request's
+ * own capabilities. An empty `elicitation` object means form mode. The
+ * stateless 2025 fallback has no capabilities and no way to elicit.
+ */
+export function supportsFormElicitation(request: ServerContext | undefined) {
+	const envelope = request?.mcpReq.envelope as
+		| Record<string, ClientCapabilities | undefined>
+		| undefined;
+	const elicitation = envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation;
+	if (!elicitation) return false;
+	return elicitation.form !== undefined || elicitation.url === undefined;
+}
+
+export function toolResult(value: unknown, summary?: string): CallToolResult {
 	const structured =
 		value && typeof value === "object" && !Array.isArray(value)
 			? (value as Record<string, unknown>)
 			: { result: value };
 	return {
-		content: [{ type: "text" as const, text: JSON.stringify(structured) }],
+		content: [
+			{ type: "text" as const, text: summary ?? JSON.stringify(structured) },
+		],
 		structuredContent: structured,
 	};
 }
@@ -131,7 +198,7 @@ export function toolError(error: unknown): CallToolResult {
 		const data = error.data as { code?: unknown } | undefined;
 		const code = data && typeof data === "object" ? data.code : undefined;
 		if (isServerErrorCode(code))
-			return errorResult(`${MESSAGES.en.serverErrors[code]} (${code})`);
+			return errorResult(`${MESSAGES.en.serverErrors[code]} (${code})`, code);
 		return errorResult("Helm refused this.");
 	}
 	if (error instanceof Error && /ArgumentValidationError/.test(error.message))
@@ -142,10 +209,12 @@ export function toolError(error: unknown): CallToolResult {
 	return errorResult("The Helm tool failed.");
 }
 
-function errorResult(message: string): CallToolResult {
+/** `code` lets a view tell Helm's refusals apart without reading words. */
+function errorResult(message: string, code?: string): CallToolResult {
 	return {
 		isError: true,
 		content: [{ type: "text" as const, text: message }],
+		...(code ? { structuredContent: { error: { code } } } : {}),
 	};
 }
 

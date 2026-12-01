@@ -1,5 +1,6 @@
 import viteReact from "@vitejs/plugin-react";
 import { configDefaults, defineConfig } from "vitest/config";
+import { helmMcpViews } from "./src/lib/mcp/views/vitePlugin.ts";
 
 const exclude = [...configDefaults.exclude, "**/.claude/**"];
 
@@ -11,7 +12,7 @@ export default defineConfig({
 		maxWorkers: process.env.CI ? undefined : "25%",
 		projects: [
 			{
-				plugins: [viteReact()],
+				plugins: [viteReact(), helmMcpViews()],
 				test: {
 					name: "web",
 					environment: "jsdom",

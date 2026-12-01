@@ -3,6 +3,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { helmMcpViews } from "./src/lib/mcp/views/vitePlugin.ts";
 
 export default defineConfig(({ command, mode }) => {
 	// The e2e mode skips sign-in (src/lib/env.ts); it must never be built.
@@ -15,6 +16,7 @@ export default defineConfig(({ command, mode }) => {
 			tailwindcss(),
 			tanstackStart(),
 			viteReact(),
+			helmMcpViews(),
 		],
 	};
 });

@@ -7,7 +7,7 @@ import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalMutation, mutation, query } from "./_generated/server";
-import { requireAppCaller } from "./lib/auth";
+import { requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf } from "./lib/callbackUrl";
 import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
 import { appError } from "./lib/errors";
@@ -83,6 +83,69 @@ export const list = query({
 		return {
 			connections: rows.map(publicConnection),
 			openItemCallbacks: open.filter((item) => item.callback?.urlCipher).length,
+		};
+	},
+});
+
+/** How many recent items `status` reads to name the agents that post. */
+const AGENT_SCAN = 200;
+
+/**
+ * Connection status only, for the MCP view `show_connections` (M6): what is
+ * connected and whether it works. Connected apps may read it with
+ * `helm:read`; no secret, URL or provider error text leaves, and changing a
+ * connection stays in the Helm app (`list` and the rest are app only).
+ */
+export const status = query({
+	args: {},
+	returns: v.object({
+		connections: v.array(
+			v.object({
+				kind: connectionKindValidator,
+				provider: v.string(),
+				name: v.string(),
+				account: v.optional(v.string()),
+				status: connectionStatusValidator,
+				lastUsedAt: v.optional(v.number()),
+			}),
+		),
+		/**
+		 * Agents that posted through MCP among the last items touched, newest
+		 * first: "lately", not every agent ever.
+		 */
+		agents: v.array(v.object({ name: v.string(), lastPostedAt: v.number() })),
+	}),
+	handler: async (ctx) => {
+		const caller = await requireCaller(ctx);
+		const rows = await ctx.db
+			.query("connections")
+			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
+			.collect();
+		const recent = await ctx.db
+			.query("items")
+			.withIndex("by_owner_updated", (q) => q.eq("owner", caller.userId))
+			.order("desc")
+			.take(AGENT_SCAN);
+		const agents = new Map<string, number>();
+		for (const item of recent) {
+			if (item.origin.type !== "mcp") continue;
+			const name = item.origin.agent ?? item.origin.clientId;
+			agents.set(name, Math.max(agents.get(name) ?? 0, item.createdAt));
+		}
+		return {
+			// No ids: a connected app must not learn a callback's id it was
+			// never given (it could attach that callback to its own items).
+			connections: rows.map((row) => ({
+				kind: row.kind,
+				provider: row.provider,
+				name: row.name,
+				account: row.account,
+				status: row.status,
+				lastUsedAt: row.lastUsedAt,
+			})),
+			agents: [...agents]
+				.map(([name, lastPostedAt]) => ({ name, lastPostedAt }))
+				.sort((a, b) => b.lastPostedAt - a.lastPostedAt),
 		};
 	},
 });

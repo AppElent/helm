@@ -1,168 +1,21 @@
 // @vitest-environment node
-import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { describe, expect, it } from "vitest";
-import type { McpAccess } from "./auth";
 import {
-	type HelmMcpOptions,
-	handleHelmMcpRequest,
-	MAX_REQUEST_BODY_BYTES,
-} from "./handler";
+	callTool,
+	fakeBackend,
+	ORIGIN,
+	options,
+	READ,
+	READ_WRITE,
+	result,
+	rpc,
+	toolNames,
+} from "../../../test/mcp";
+import { handleHelmMcpRequest, MAX_REQUEST_BODY_BYTES } from "./handler";
 import { HELM_MCP_TOOLS } from "./server";
 import { skillCatalogFor } from "./skills";
-import type { HelmBackend } from "./tools/define";
 import { handleWellKnownRequest } from "./wellKnown";
-
-const ORIGIN = "https://helm.example";
-const READ_WRITE = ["helm:read", "helm:write"];
-const READ = ["helm:read"];
-
-type Call = {
-	kind: "query" | "mutation" | "action";
-	name: string;
-	args: unknown;
-};
-
-const ITEM = {
-	id: "item_1",
-	origin: { type: "mcp", clientId: "client_t3", agent: "T3" },
-	section: "choice",
-	kind: "choice",
-	title: "Pick a name",
-	options: [{ label: "Helm" }, { label: "Rudder" }],
-	links: [],
-	refs: [],
-	blocksWork: false,
-	dedupeKey: "choice:name",
-	status: "open",
-	waitingSince: Date.parse("2026-11-30T10:00:00Z"),
-	createdAt: Date.parse("2026-11-30T10:00:00Z"),
-	updatedAt: Date.parse("2026-11-30T10:00:00Z"),
-};
-
-const ANSWER = {
-	id: "answer_1",
-	itemId: "item_1",
-	choice: "Helm",
-	choiceIndex: 0,
-	via: "app",
-	at: Date.parse("2026-11-30T11:00:00Z"),
-	superseded: false,
-};
-
-function fakeBackend(
-	responses: Record<string, (args: unknown) => unknown> = {},
-): HelmBackend & { calls: Call[] } {
-	const calls: Call[] = [];
-	const all: Record<string, (args: unknown) => unknown> = {
-		"profiles:viewer": () => ({
-			status: "allowed",
-			profile: { name: "Eric", locale: "en", timezone: "Europe/Amsterdam" },
-		}),
-		"items:listOpen": () => [ITEM],
-		"items:get": () => ({ item: ITEM, answer: null, deliveries: [] }),
-		"items:post": () => ({ item: ITEM, created: true }),
-		"items:update": () => ITEM,
-		"items:resolve": () => ({ ...ITEM, status: "resolved" }),
-		"answers:list": () => [{ answer: ANSWER, item: ITEM }],
-		"answers:markFetched": () => null,
-		"answers:ack": () => ({ ...ANSWER, ack: { outcome: "done", at: 1 } }),
-		...responses,
-	};
-	const run =
-		(kind: Call["kind"]) => async (reference: never, args: unknown) => {
-			const name = getFunctionName(reference);
-			calls.push({ kind, name, args });
-			const respond = all[name];
-			if (!respond) throw new Error(`unexpected call ${name}`);
-			return respond(args);
-		};
-	return {
-		calls,
-		query: run("query") as HelmBackend["query"],
-		mutation: run("mutation") as HelmBackend["mutation"],
-		action: run("action") as HelmBackend["action"],
-	};
-}
-
-function options(
-	backend: HelmBackend,
-	scopes: string[] = READ_WRITE,
-): HelmMcpOptions {
-	return {
-		issuer: "https://clerk.example",
-		verifyToken: async (token, resource): Promise<McpAccess | undefined> =>
-			token === "good" && resource === `${ORIGIN}/mcp`
-				? {
-						userId: "user_eric",
-						clientId: "client_t3",
-						scopes: new Set(scopes),
-						token,
-					}
-				: undefined,
-		createBackend: () => backend,
-		fetchUserInfo: async () => ({ name: "Eric", email: "eric@example.com" }),
-		now: () => new Date("2026-11-30T12:00:00Z"),
-	};
-}
-
-function rpc(
-	method: string,
-	params?: unknown,
-	init: { token?: string | null; origin?: string; httpMethod?: string } = {},
-) {
-	const headers = new Headers({
-		accept: "application/json, text/event-stream",
-		"content-type": "application/json",
-	});
-	const token = init.token === undefined ? "good" : init.token;
-	if (token) headers.set("authorization", `Bearer ${token}`);
-	if (init.origin) headers.set("origin", init.origin);
-	const httpMethod = init.httpMethod ?? "POST";
-	return new Request(`${ORIGIN}/mcp`, {
-		method: httpMethod,
-		headers,
-		body:
-			httpMethod === "POST"
-				? JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })
-				: undefined,
-	});
-}
-
-async function result<T>(response: Response) {
-	expect(response.status).toBe(200);
-	return ((await response.json()) as { result: T }).result;
-}
-
-type ToolResult = {
-	isError?: boolean;
-	content: { text: string }[];
-	structuredContent?: Record<string, unknown>;
-};
-
-async function callTool(
-	backend: HelmBackend,
-	name: string,
-	args: Record<string, unknown>,
-	scopes?: string[],
-) {
-	return result<ToolResult>(
-		await handleHelmMcpRequest(
-			rpc("tools/call", { name, arguments: args }),
-			options(backend, scopes),
-		),
-	);
-}
-
-async function toolNames(scopes: string[]) {
-	const listed = await result<{ tools: { name: string }[] }>(
-		await handleHelmMcpRequest(
-			rpc("tools/list"),
-			options(fakeBackend(), scopes),
-		),
-	);
-	return listed.tools.map((t) => t.name).sort();
-}
 
 describe("Helm MCP endpoint", () => {
 	it("challenges an unauthenticated request with resource metadata", async () => {
@@ -250,22 +103,32 @@ describe("Helm MCP endpoint", () => {
 		expect(await toolNames(READ)).toEqual([
 			"get_current_user",
 			"get_item",
+			"get_profile",
 			"list_answers",
 			"list_open_items",
+			"show_connections",
+			"show_inbox",
+			"show_item",
 		]);
 	});
 
-	it("lists every tool for a write token, and no tool answers an item", async () => {
+	it("lists every tool for a write token; only the user answers an item", async () => {
 		const names = await toolNames(READ_WRITE);
 		expect(names).toEqual(HELM_MCP_TOOLS.map((t) => t.name).sort());
 		expect(names).toEqual([
 			"ack_answer",
+			"answer_item",
+			"ask_item",
 			"get_current_user",
 			"get_item",
+			"get_profile",
 			"list_answers",
 			"list_open_items",
 			"post_item",
 			"resolve_item",
+			"show_connections",
+			"show_inbox",
+			"show_item",
 			"update_item",
 		]);
 		expect(await toolNames(["helm:write"])).toEqual(names);
@@ -448,10 +311,15 @@ describe("skills", () => {
 		const write = await skillCatalogFor({ scopes: new Set(READ_WRITE) });
 		expect(read.entries.map((s) => s.frontmatter.name).sort()).toEqual([
 			"process-answers",
+			"whats-open",
 		]);
 		expect(write.entries.map((s) => s.frontmatter.name).sort()).toEqual([
 			"post-a-decision",
 			"process-answers",
+			"set-up-a-callback",
+			"triage-feedback",
+			"wait-for-an-answer",
+			"whats-open",
 		]);
 	});
 
