@@ -83,6 +83,29 @@ export function ItemCard({
 		}
 	}, [app, item.id]);
 
+	/** Best effort: the answer is already in Helm when the host refuses this. */
+	const tellModel = useCallback(
+		(after: ItemCardResult, choiceIndex: number, comment?: string) => {
+			const choice = after.answer?.choice ?? item.options[choiceIndex]?.label;
+			app
+				.updateModelContext({
+					content: [
+						{
+							type: "text",
+							text: text.fmt(comment ? v.modelContextNote : v.modelContext, {
+								user: after.userName ?? v.you,
+								id: item.displayId,
+								choice: choice ?? "",
+								note: comment ?? "",
+							}),
+						},
+					],
+				})
+				.catch(() => {});
+		},
+		[app, item, text, v],
+	);
+
 	const send = useCallback(
 		async (choiceIndex: number) => {
 			setPhase({ type: "sending", choiceIndex });
@@ -97,23 +120,7 @@ export function ItemCard({
 				setResult(after);
 				setSentHere(true);
 				setPhase({ type: "idle" });
-				const choice = after.answer?.choice ?? item.options[choiceIndex]?.label;
-				// Telling the model is best effort; the answer is already in Helm.
-				app
-					.updateModelContext({
-						content: [
-							{
-								type: "text",
-								text: text.fmt(comment ? v.modelContextNote : v.modelContext, {
-									user: after.userName ?? v.you,
-									id: item.displayId,
-									choice: choice ?? "",
-									note: comment ?? "",
-								}),
-							},
-						],
-					})
-					.catch(() => {});
+				tellModel(after, choiceIndex, comment);
 			} catch (error) {
 				const code = error instanceof ToolCallError ? error.code : undefined;
 				if (code === "itemChanged") {
@@ -122,17 +129,20 @@ export function ItemCard({
 				} else if (code === "itemClosed" || code === "openInHelm") {
 					setPhase({ type: "idle" });
 					const fresh = await refresh();
-					// A retry after a lost response finds its own answer stored.
+					// A retry after a lost response finds its own answer stored:
+					// it is this card's answer, and the model has not heard of it.
 					if (
 						fresh?.answer?.via === "view" &&
 						fresh.answer.choiceIndex === choiceIndex &&
 						(fresh.answer.comment ?? undefined) === comment
-					)
+					) {
 						setSentHere(true);
+						tellModel(fresh, choiceIndex, comment);
+					}
 				} else setPhase({ type: "failed", choiceIndex });
 			}
 		},
-		[app, item, note, refresh, text, v],
+		[app, item, note, refresh, tellModel],
 	);
 
 	const tick = useCallback(

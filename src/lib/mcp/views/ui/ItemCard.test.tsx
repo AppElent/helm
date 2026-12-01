@@ -181,13 +181,17 @@ describe("ItemCard view", () => {
 			.mockResolvedValueOnce(refused())
 			.mockResolvedValueOnce(refused("itemClosed"))
 			.mockResolvedValue(ok(answered(0)));
-		render(<ItemCard app={stubApp(call)} result={card} />);
+		const app = stubApp(call);
+		render(<ItemCard app={app} result={card} />);
 		fireEvent.click(screen.getByRole("button", { name: "Kies: Helm" }));
 		await waitOut();
 		await act(async () => {
 			fireEvent.click(screen.getByRole("button", { name: "Opnieuw" }));
 		});
 		expect(screen.getByText("Verstuurd: opmerking op het issue")).toBeTruthy();
+		expect(app.updateModelContext).toHaveBeenCalledWith({
+			content: [{ type: "text", text: "Eric beantwoordde APP-12: Helm." }],
+		});
 	});
 
 	it("reloads the card when the item changed under it", async () => {
