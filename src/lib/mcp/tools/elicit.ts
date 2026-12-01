@@ -16,11 +16,11 @@ import { itemCard, itemIdInput } from "./views";
 /**
  * Elicitation (MCP 2026-07-28, multi-round-trip): `ask_item` answers
  * `input_required` with the item's question as a form; the client asks the
- * user and retries the same call with their answer. The key names the item's
- * version, so an answer given to one version never counts for another.
+ * user and retries the same call with their answer. The key names the item
+ * and its version, so an answer never counts for another item or version.
  */
-function answerKey(itemVersion: number) {
-	return `answer-${itemVersion}`;
+function answerKey(itemId: string, itemVersion: number) {
+	return `answer-${itemId}-${itemVersion}`;
 }
 
 const answerForm = z.object({
@@ -70,7 +70,7 @@ export const elicitTools = [
 						"This client cannot ask the user a form. Call show_item to show the card, or point the user to Helm.",
 					url,
 				};
-			const key = answerKey(item.updatedAt);
+			const key = answerKey(item.id, item.updatedAt);
 			const response = inputResponse(request?.mcpReq.inputResponses, key);
 			if (response.kind === "missing") {
 				const { locale } = await viewerProfile(context);
@@ -128,12 +128,13 @@ export const elicitTools = [
 				comment: accepted.note?.trim() || undefined,
 				via: "elicitation",
 			});
-			const after = await context.backend.query(api.items.get, { itemId: id });
+			// The answer is stored; the pick is the option the form showed.
+			const choice = item.options[choiceIndex]?.label;
 			return {
 				asked: true,
 				answered: true,
-				choice: after.answer?.choice,
-				message: `The user answered: ${after.answer?.choice}. Helm delivers it like any answer.`,
+				choice,
+				message: `The user answered: ${choice}. Helm delivers it like any answer.`,
 			};
 		},
 	}),

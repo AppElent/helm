@@ -117,7 +117,6 @@ export type InboxResult = ViewBase & {
 };
 
 export type ViewConnection = {
-	id: string;
 	kind: ConnectionKind;
 	provider: string;
 	name: string;

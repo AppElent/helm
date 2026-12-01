@@ -45,7 +45,10 @@ export function Connections({
 					<h3 className="group-title">{v.kinds[kind]}</h3>
 					<ul className="rows">
 						{rows.map((row) => (
-							<li key={row.id} className="row static">
+							<li
+								key={`${row.provider}:${row.name}:${row.account ?? ""}`}
+								className="row static"
+							>
 								<span className="row-main">
 									<span className="row-title">{row.name}</span>
 									<span className="muted small">
@@ -54,7 +57,7 @@ export function Connections({
 											row.account,
 											row.lastUsedAt
 												? text.fmt(c.lastUsed, {
-														time: text.time(row.lastUsedAt),
+														time: text.wait(row.lastUsedAt, result.now),
 													})
 												: c.never,
 										]

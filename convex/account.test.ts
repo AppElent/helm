@@ -151,9 +151,8 @@ describe("connections and routes", () => {
 				status: "active",
 			}),
 		]);
-		// No secret, URL or error text, whatever the row holds.
+		// No id, secret, URL or error text, whatever the row holds.
 		const allowed = [
-			"id",
 			"kind",
 			"provider",
 			"name",

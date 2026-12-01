@@ -13,7 +13,14 @@ type Open =
 	| { type: "card"; section: InboxSection["key"]; card: ItemCardResult }
 	| { type: "failed"; section: InboxSection["key"] };
 
-export function Inbox({ app, result }: { app: App; result: InboxResult }) {
+export function Inbox({
+	app,
+	result: initial,
+}: {
+	app: App;
+	result: InboxResult;
+}) {
+	const [result, setResult] = useState(initial);
 	const text = viewText(result.locale);
 	const { m, v } = text;
 	const [expanded, setExpanded] = useState<Set<string>>(
@@ -33,7 +40,17 @@ export function Inbox({ app, result }: { app: App; result: InboxResult }) {
 	};
 	const backLabel = (section: InboxSection["key"]) =>
 		text.fmt(v.inbox.back, { section: m.sections[section] });
-	const toList = () => setOpen({ type: "list" });
+	const toList = () => {
+		const fromCard = open.type === "card";
+		setOpen({ type: "list" });
+		// An item may have been answered on the card: count again.
+		if (fromCard)
+			callTool<InboxResult>(
+				app,
+				"show_inbox",
+				result.section ? { section: result.section } : {},
+			).then(setResult, () => {});
+	};
 
 	if (open.type === "card")
 		return (

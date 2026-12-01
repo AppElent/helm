@@ -47,6 +47,12 @@ export type ToolContext = {
 	now: () => Date;
 	/** The JSON-RPC method this request runs, when the body named one. */
 	method?: string;
+	/**
+	 * Whether the client shows MCP Apps views: `false` when a 2026-07-28
+	 * request declares capabilities without the UI extension, `undefined`
+	 * when the request does not say (the stateless 2025 transport).
+	 */
+	viewHost?: boolean;
 };
 
 type Shape = Record<string, z.ZodType>;
@@ -104,6 +110,9 @@ export function registerTools(
 	const read = write || context.access.scopes.has(MCP_SCOPES.read);
 	for (const tool of tools) {
 		if (!(tool.access === "read" ? read : write)) continue;
+		// An app-only tool is the view's button. A client that says it shows
+		// no views would hand it to the model, so it is not listed there.
+		if (tool.visibility === "app" && context.viewHost === false) continue;
 		const config = {
 			title: tool.title,
 			description: tool.description,

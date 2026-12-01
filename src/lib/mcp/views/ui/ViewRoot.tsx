@@ -62,6 +62,7 @@ export function ViewRoot({ view }: { view: ViewName }) {
 					setResult(content);
 				}
 			};
+			created.ontoolcancelled = () => setFailed(true);
 			created.addEventListener("hostcontextchanged", (changed) =>
 				setContext((previous) => ({
 					...(previous ?? created.getHostContext()),
@@ -100,7 +101,10 @@ export function ViewRoot({ view }: { view: ViewName }) {
 		);
 	return (
 		<main className={fullscreen ? "view fullscreen" : "view"}>
-			{result.view === "item" && <ItemCard app={app} result={result} />}
+			{result.view === "item" && (
+				// A new item is a new card: no hold or note carries over.
+				<ItemCard key={result.item.id} app={app} result={result} />
+			)}
 			{result.view === "inbox" && <Inbox app={app} result={result} />}
 			{result.view === "connections" && (
 				<Connections app={app} result={result} />

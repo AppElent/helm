@@ -30,7 +30,6 @@ const CONNECTIONS = {
 	"connections:status": () => ({
 		connections: [
 			{
-				id: "conn_1",
 				kind: "issues",
 				provider: "linear",
 				name: "Linear",
@@ -39,7 +38,6 @@ const CONNECTIONS = {
 				lastUsedAt: Date.parse("2026-11-30T11:00:00Z"),
 			},
 			{
-				id: "conn_2",
 				kind: "code",
 				provider: "github",
 				name: "GitHub",
@@ -79,6 +77,29 @@ describe("MCP views", () => {
 		expect(tools.show_connections?.resourceUri).toBe("ui://helm/connections");
 		expect(tools.answer_item?.visibility).toEqual(["app"]);
 		expect(tools.get_item).toBeUndefined();
+	});
+
+	it("does not list answer_item to a client that shows no views", async () => {
+		const names = async (capabilities: Record<string, unknown>) =>
+			(
+				await result<{ tools: Tool[] }>(
+					await handleHelmMcpRequest(
+						modern("tools/list", {}, capabilities),
+						options(fakeBackend(), READ_WRITE),
+					),
+				)
+			).tools.map((tool) => tool.name);
+		expect(await names({})).not.toContain("answer_item");
+		expect(await names({})).toContain("ask_item");
+		expect(
+			await names({
+				extensions: {
+					"io.modelcontextprotocol/ui": {
+						mimeTypes: ["text/html;profile=mcp-app"],
+					},
+				},
+			}),
+		).toContain("answer_item");
 	});
 
 	it("serves one self-contained view document per view, on Claude's view domain", async () => {
@@ -322,7 +343,7 @@ describe("MCP views", () => {
 			needsAttention: 1,
 			agents: [{ name: "T3" }],
 		});
-		expect(out.content[0]?.text).toContain("- code: GitHub (github) — error");
+		expect(out.content[0]?.text).toContain("- Code: GitHub (github) — Error");
 	});
 
 	it("returns the user's profile", async () => {
@@ -359,7 +380,7 @@ type CallResult = {
 };
 
 const ELICIT = { elicitation: { form: {} } };
-const KEY = `answer-${ITEM.updatedAt}`;
+const KEY = `answer-${ITEM.id}-${ITEM.updatedAt}`;
 const ask = (extra: Record<string, unknown> = {}) => ({
 	name: "ask_item",
 	arguments: { itemId: "item_1" },
@@ -443,6 +464,27 @@ describe("elicitation", () => {
 			asked: true,
 			answered: false,
 		});
+		expect(answers(backend.calls)).toEqual([]);
+	});
+
+	it("asks again, and answers nothing, when the item changed between the two round trips", async () => {
+		const backend = askBackend({ updatedAt: ITEM.updatedAt + 1 });
+		const reply = await send<CallResult>(
+			modern(
+				"tools/call",
+				ask({
+					inputResponses: {
+						[KEY]: { action: "accept", content: { choice: "0" } },
+					},
+				}),
+				ELICIT,
+			),
+			backend,
+		);
+		expect(reply.result?.resultType).toBe("input_required");
+		expect(Object.keys(reply.result?.inputRequests ?? {})).toEqual([
+			`answer-${ITEM.id}-${ITEM.updatedAt + 1}`,
+		]);
 		expect(answers(backend.calls)).toEqual([]);
 	});
 

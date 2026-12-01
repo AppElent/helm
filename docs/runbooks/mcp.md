@@ -125,8 +125,11 @@ the endpoint is a stateless Worker with no stream to push
 
 ## Known limits
 
-- `answer_item` is hidden from the model by the host. The visibility flag is
-  advice to hosts, so a write token could still call it directly; Convex then
-  applies the same rules as for the app, and refuses app-only kinds.
+- `answer_item` is hidden from the model by the host. A 2026-07-28 client
+  that declares capabilities without the MCP Apps extension does not get it
+  listed at all. The visibility flag is still advice to hosts, so a write
+  token could call it directly; Convex then applies the same rules as for the
+  app, and refuses app-only kinds. Helm cannot prove a person made the pick:
+  `via` says which surface claims it.
 - No resource subscriptions (see Resources).
 - Views follow the user's Helm language even when the host's differs.

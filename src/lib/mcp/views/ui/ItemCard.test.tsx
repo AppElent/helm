@@ -165,6 +165,31 @@ describe("ItemCard view", () => {
 		});
 	});
 
+	it("ignores a second pick while holding, and sends once", async () => {
+		const call = vi.fn().mockResolvedValue(ok(answered(0)));
+		render(<ItemCard app={stubApp(call)} result={card} />);
+		fireEvent.click(screen.getByRole("button", { name: "Kies: Helm" }));
+		fireEvent.click(screen.getByRole("button", { name: "Kies: Rudder" }));
+		await waitOut();
+		expect(call).toHaveBeenCalledTimes(1);
+		expect(call.mock.calls[0]?.[0].arguments.choiceIndex).toBe(0);
+	});
+
+	it("shows its own answer as sent when a retry finds it already stored", async () => {
+		const call = vi
+			.fn()
+			.mockResolvedValueOnce(refused())
+			.mockResolvedValueOnce(refused("itemClosed"))
+			.mockResolvedValue(ok(answered(0)));
+		render(<ItemCard app={stubApp(call)} result={card} />);
+		fireEvent.click(screen.getByRole("button", { name: "Kies: Helm" }));
+		await waitOut();
+		await act(async () => {
+			fireEvent.click(screen.getByRole("button", { name: "Opnieuw" }));
+		});
+		expect(screen.getByText("Verstuurd: opmerking op het issue")).toBeTruthy();
+	});
+
 	it("reloads the card when the item changed under it", async () => {
 		const call = vi
 			.fn()
@@ -275,7 +300,10 @@ const inbox: InboxResult = {
 
 describe("Inbox view", () => {
 	it("opens an item's card from a section and goes back", async () => {
-		const call = vi.fn().mockResolvedValue(ok(card));
+		const call = vi
+			.fn()
+			.mockResolvedValueOnce(ok(card))
+			.mockResolvedValue(ok(inbox));
 		render(<Inbox app={stubApp(call)} result={inbox} />);
 		expect(screen.getByText("5 waiting on you")).toBeTruthy();
 		expect(screen.getByText("oldest 2d · 1 blocking work")).toBeTruthy();
@@ -292,10 +320,34 @@ describe("Inbox view", () => {
 			arguments: { itemId: "item_1" },
 		});
 		expect(screen.getByRole("heading", { name: "Welke naam?" })).toBeTruthy();
-		fireEvent.click(
-			screen.getByRole("button", { name: "← Inbox · Decisions" }),
-		);
+		await act(async () => {
+			fireEvent.click(
+				screen.getByRole("button", { name: "← Inbox · Decisions" }),
+			);
+		});
 		expect(screen.getByText("5 waiting on you")).toBeTruthy();
+	});
+
+	it("counts again after coming back from a card", async () => {
+		const call = vi
+			.fn()
+			.mockResolvedValueOnce(ok(card))
+			.mockResolvedValue(ok({ ...inbox, open: 4, blocking: 0, sections: [] }));
+		render(<Inbox app={stubApp(call)} result={inbox} />);
+		fireEvent.click(screen.getByRole("button", { name: /Decisions/ }));
+		await act(async () => {
+			fireEvent.click(screen.getByRole("button", { name: /Welke naam\?/ }));
+		});
+		await act(async () => {
+			fireEvent.click(
+				screen.getByRole("button", { name: "← Inbox · Decisions" }),
+			);
+		});
+		expect(call).toHaveBeenLastCalledWith({
+			name: "show_inbox",
+			arguments: {},
+		});
+		expect(screen.getByText("4 waiting on you")).toBeTruthy();
 	});
 
 	it("says when nothing is waiting", () => {

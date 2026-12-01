@@ -101,7 +101,6 @@ export const status = query({
 	returns: v.object({
 		connections: v.array(
 			v.object({
-				id: v.id("connections"),
 				kind: connectionKindValidator,
 				provider: v.string(),
 				name: v.string(),
@@ -110,7 +109,10 @@ export const status = query({
 				lastUsedAt: v.optional(v.number()),
 			}),
 		),
-		/** Agents that posted lately through MCP, newest first. */
+		/**
+		 * Agents that posted through MCP among the last items touched, newest
+		 * first: "lately", not every agent ever.
+		 */
 		agents: v.array(v.object({ name: v.string(), lastPostedAt: v.number() })),
 	}),
 	handler: async (ctx) => {
@@ -131,8 +133,9 @@ export const status = query({
 			agents.set(name, Math.max(agents.get(name) ?? 0, item.createdAt));
 		}
 		return {
+			// No ids: a connected app must not learn a callback's id it was
+			// never given (it could attach that callback to its own items).
 			connections: rows.map((row) => ({
-				id: row._id,
 				kind: row.kind,
 				provider: row.provider,
 				name: row.name,

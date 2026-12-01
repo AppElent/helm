@@ -1,4 +1,7 @@
+import { getUiCapability } from "@modelcontextprotocol/ext-apps/server";
 import {
+	CLIENT_CAPABILITIES_META_KEY,
+	type ClientCapabilities,
 	createMcpHandler,
 	isLegacyRequest,
 	readRequestBody,
@@ -186,6 +189,7 @@ export async function handleHelmMcpRequest(
 			endpointUrl: mcpResourceUrl(request),
 			now: options.now ?? (() => new Date()),
 			method: methodOf(parsedBody),
+			viewHost: viewHostOf(parsedBody),
 			userInfo: () =>
 				(options.fetchUserInfo ?? ((a) => fetchUserInfo(issuer, a)))(access),
 		});
@@ -233,6 +237,22 @@ function methodOf(body: unknown): string | undefined {
 		return undefined;
 	const method = (body as { method?: unknown }).method;
 	return typeof method === "string" ? method : undefined;
+}
+
+/**
+ * On 2026-07-28 every request carries the client's capabilities. A client
+ * that lists them without the MCP Apps extension shows no views.
+ */
+function viewHostOf(body: unknown): boolean | undefined {
+	if (typeof body !== "object" || body === null || Array.isArray(body))
+		return undefined;
+	const meta = (body as { params?: { _meta?: Record<string, unknown> } }).params
+		?._meta;
+	const capabilities = meta?.[CLIENT_CAPABILITIES_META_KEY] as
+		| ClientCapabilities
+		| undefined;
+	if (!capabilities) return undefined;
+	return getUiCapability(capabilities) !== undefined;
 }
 
 function convexBackend(token: string): HelmBackend {

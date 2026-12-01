@@ -72,11 +72,14 @@ export function ItemCard({
 
 	const refresh = useCallback(async () => {
 		try {
-			setResult(
-				await callTool<ItemCardResult>(app, "show_item", { itemId: item.id }),
-			);
+			const fresh = await callTool<ItemCardResult>(app, "show_item", {
+				itemId: item.id,
+			});
+			setResult(fresh);
+			return fresh;
 		} catch {
 			// The card keeps what it showed; the notice says what happened.
+			return undefined;
 		}
 	}, [app, item.id]);
 
@@ -95,19 +98,22 @@ export function ItemCard({
 				setSentHere(true);
 				setPhase({ type: "idle" });
 				const choice = after.answer?.choice ?? item.options[choiceIndex]?.label;
-				void app.updateModelContext({
-					content: [
-						{
-							type: "text",
-							text: text.fmt(comment ? v.modelContextNote : v.modelContext, {
-								user: after.userName ?? v.you,
-								id: item.displayId,
-								choice: choice ?? "",
-								note: comment ?? "",
-							}),
-						},
-					],
-				});
+				// Telling the model is best effort; the answer is already in Helm.
+				app
+					.updateModelContext({
+						content: [
+							{
+								type: "text",
+								text: text.fmt(comment ? v.modelContextNote : v.modelContext, {
+									user: after.userName ?? v.you,
+									id: item.displayId,
+									choice: choice ?? "",
+									note: comment ?? "",
+								}),
+							},
+						],
+					})
+					.catch(() => {});
 			} catch (error) {
 				const code = error instanceof ToolCallError ? error.code : undefined;
 				if (code === "itemChanged") {
@@ -115,7 +121,14 @@ export function ItemCard({
 					await refresh();
 				} else if (code === "itemClosed" || code === "openInHelm") {
 					setPhase({ type: "idle" });
-					await refresh();
+					const fresh = await refresh();
+					// A retry after a lost response finds its own answer stored.
+					if (
+						fresh?.answer?.via === "view" &&
+						fresh.answer.choiceIndex === choiceIndex &&
+						(fresh.answer.comment ?? undefined) === comment
+					)
+						setSentHere(true);
 				} else setPhase({ type: "failed", choiceIndex });
 			}
 		},
@@ -321,7 +334,9 @@ function Status({
 				<span className="status-body">
 					<strong>{label}</strong>
 					<span className="muted small">
-						{text.fmt(v.undoWindow, { seconds: left })}
+						{phase.type === "sending"
+							? v.sending
+							: text.fmt(v.undoWindow, { seconds: left })}
 					</span>
 				</span>
 				<button

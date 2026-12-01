@@ -1,3 +1,4 @@
+import { plural } from "@helm/core/i18n";
 import { MESSAGES } from "@helm/core/messages";
 import {
 	isAppOnlyKind,
@@ -140,7 +141,10 @@ export function itemCardText(
 		lines.push(`${index + 1}. ${option.label}${advice}${consequence}`);
 	});
 	if (answer) lines.push(`${m.item.answer}: ${answer.choice}`);
-	else if (item.status !== "open") lines.push(`Status: ${item.status}`);
+	else if (item.status !== "open")
+		lines.push(
+			item.status === "withdrawn" ? m.mcpViews.withdrawn : m.mcpViews.closed,
+		);
 	lines.push(`Helm: ${url}`);
 	return lines.join("\n");
 }
@@ -216,7 +220,10 @@ export const viewTools = [
 						)
 						.join("\n")}`,
 			);
-			return [`${result.open} open · ${result.helmUrl}`, ...lines].join("\n\n");
+			return [
+				`${plural(result.locale, result.open, m.inbox.waiting)} · ${result.helmUrl}`,
+				...lines,
+			].join("\n\n");
 		},
 		async run({ section }, context): Promise<InboxResult> {
 			const items = await context.backend.query(api.items.listOpen, {
@@ -249,17 +256,24 @@ export const viewTools = [
 		view: "connections",
 		input: {},
 		summary: (result: ConnectionsResult) => {
-			const m = MESSAGES[result.locale].mcpViews.connections;
+			const v = MESSAGES[result.locale].mcpViews;
+			const m = v.connections;
+			const status = {
+				active: m.connected,
+				error: m.error,
+				revoked: m.revoked,
+			} as const;
 			const head =
 				result.needsAttention === 0
 					? m.allConnected
-					: `${result.needsAttention} ⚠`;
+					: plural(result.locale, result.needsAttention, m.attention);
 			return [
 				head,
 				...result.connections.map(
-					(c) => `- ${c.kind}: ${c.name} (${c.provider}) — ${c.status}`,
+					(c) =>
+						`- ${v.kinds[c.kind]}: ${c.name} (${c.provider}) — ${status[c.status]}`,
 				),
-				...result.agents.map((a) => `- MCP: ${a.name}`),
+				...result.agents.map((a) => `- ${m.agents}: ${a.name}`),
 			].join("\n");
 		},
 		async run(_, context): Promise<ConnectionsResult> {
