@@ -30,7 +30,8 @@ export { localeValidator };
  * Helm's data model v2 with v2.1 (APP-1045, approved by Eric on 30 Nov 2026).
  * Every row has an owner, the Clerk user id, and every function scopes its
  * reads and writes to the caller through `lib/auth.ts`. There is no admin
- * view of another user's rows.
+ * view of another user's rows. The one exception is the job-failure
+ * bookkeeping at the end (APP-1082): no owner, internal functions only.
  */
 export default defineSchema({
 	profiles: defineTable({
