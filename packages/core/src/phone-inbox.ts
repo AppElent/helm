@@ -269,20 +269,59 @@ export function failedDeliveryBanner(
 	);
 }
 
+/** A run of step text: plain, `**bold**`, or a `` `code` `` span. */
+export type InlineSegment = { kind: "text" | "bold" | "code"; value: string };
+
+/** Splits step text on `**bold**` and backtick code; anything else stays plain. */
+export function inlineSegments(text: string): InlineSegment[] {
+	const segments: InlineSegment[] = [];
+	const pattern = /`([^`]+)`|\*\*([^*]+)\*\*/g;
+	let last = 0;
+	for (const match of text.matchAll(pattern)) {
+		const start = match.index ?? 0;
+		if (start > last)
+			segments.push({ kind: "text", value: text.slice(last, start) });
+		segments.push(
+			match[1] !== undefined
+				? { kind: "code", value: match[1] }
+				: { kind: "bold", value: match[2] ?? "" },
+		);
+		last = start + match[0].length;
+	}
+	if (last < text.length)
+		segments.push({ kind: "text", value: text.slice(last) });
+	return segments;
+}
+
+/** One numbered step: readable text, its segments, and the command to copy. */
+export type HandsStep = {
+	/** The step without markdown markers, nothing cut out. */
+	text: string;
+	segments: InlineSegment[];
+	/** The longest code span: the command the Copy button copies. */
+	code?: string;
+};
+
 /** Numbered steps of a hands-on item: one per `1.` line of `details`. */
-export function handsSteps(
-	details: string | undefined,
-): { text: string; code?: string }[] {
+export function handsSteps(details: string | undefined): HandsStep[] {
 	if (!details) return [];
 	return details
 		.split("\n")
-		.map((line) => /^\s*\d+[.)]\s+(.*)$/.exec(line)?.[1])
+		.map((line) => /^\s*\d+[.)]\s+(.*)$/.exec(line)?.[1]?.trim())
 		.filter((line): line is string => Boolean(line))
-		.map((text) => {
-			const code = /`([^`]+)`/.exec(text)?.[1];
-			return code
-				? { text: text.replace(/`[^`]+`/, "").trim(), code }
-				: { text };
+		.map((raw) => {
+			const segments = inlineSegments(raw);
+			const text = segments.map((segment) => segment.value).join("");
+			const code = segments
+				.filter((segment) => segment.kind === "code")
+				.reduce<string | undefined>(
+					(longest, segment) =>
+						segment.value.length > (longest?.length ?? 0)
+							? segment.value
+							: longest,
+					undefined,
+				);
+			return code ? { text, segments, code } : { text, segments };
 		});
 }
 

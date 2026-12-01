@@ -104,7 +104,9 @@ const content = {
 		.string()
 		.max(LIMITS.details)
 		.optional()
-		.describe("Markdown with the evidence: what changed, proof, risks."),
+		.describe(
+			"Markdown with the evidence: what changed, proof, risks. For a hands item, put the steps as numbered lines (`1. `), one command per step in backticks; the phone copies a step's longest backtick span.",
+		),
 	question: z.string().max(LIMITS.question).optional(),
 	options: z
 		.array(option)

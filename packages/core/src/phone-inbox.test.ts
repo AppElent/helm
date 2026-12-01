@@ -9,6 +9,7 @@ import {
 	groupAnswersByDay,
 	handsSteps,
 	headMoved,
+	inlineSegments,
 	isInNow,
 	nowHeader,
 	optionEnabled,
@@ -316,10 +317,67 @@ describe("details helpers", () => {
 				"Intro\n1. Open App Store Connect\n2) Run `pnpm verify` now\n- bullet",
 			),
 		).toEqual([
-			{ text: "Open App Store Connect" },
-			{ text: "Run  now", code: "pnpm verify" },
+			{
+				text: "Open App Store Connect",
+				segments: [{ kind: "text", value: "Open App Store Connect" }],
+			},
+			{
+				text: "Run pnpm verify now",
+				segments: [
+					{ kind: "text", value: "Run " },
+					{ kind: "code", value: "pnpm verify" },
+					{ kind: "text", value: " now" },
+				],
+				code: "pnpm verify",
+			},
 		]);
 		expect(handsSteps(undefined)).toEqual([]);
+	});
+
+	// The details of the APP-1081 item, as posted.
+	const app1081 = [
+		"**Stappen, per repo** (`~/Developer/workouts`, `gather`, `golf-app`, `games`, op `main` en bijgewerkt):",
+		"",
+		"1. `pnpm env:plan production --only convex`",
+		"   - Je ziet alleen namen, geen waardes.",
+		"   - Staat er geen `→ convex.../SENTRY_DSN` bij, dan is hij al gezet. Klaar voor die app.",
+		"2. Staat **alleen** `SENTRY_DSN` in de plan-output: `pnpm env:apply production --only convex`",
+		"   - Staat er ook andere drift in: niet applyen, alleen de namen melden.",
+		'3. Nog een keer `pnpm env:plan production --only convex`: die moet nu "no changes" geven.',
+	].join("\n");
+
+	it("copies the longest code span and keeps the whole step", () => {
+		const steps = handsSteps(app1081);
+		expect(steps.map((step) => step.code)).toEqual([
+			"pnpm env:plan production --only convex",
+			"pnpm env:apply production --only convex",
+			"pnpm env:plan production --only convex",
+		]);
+		expect(steps[1]?.text).toBe(
+			"Staat alleen SENTRY_DSN in de plan-output: pnpm env:apply production --only convex",
+		);
+		expect(steps[2]?.text).toBe(
+			'Nog een keer pnpm env:plan production --only convex: die moet nu "no changes" geven.',
+		);
+	});
+
+	it("parses bold and code instead of showing markers", () => {
+		const steps = handsSteps(app1081);
+		expect(steps[1]?.segments).toEqual([
+			{ kind: "text", value: "Staat " },
+			{ kind: "bold", value: "alleen" },
+			{ kind: "text", value: " " },
+			{ kind: "code", value: "SENTRY_DSN" },
+			{ kind: "text", value: " in de plan-output: " },
+			{ kind: "code", value: "pnpm env:apply production --only convex" },
+		]);
+		for (const step of steps) expect(step.text).not.toMatch(/\*\*|`/);
+	});
+
+	it("leaves unpaired markers as text", () => {
+		expect(inlineSegments("a ** b ` c")).toEqual([
+			{ kind: "text", value: "a ** b ` c" },
+		]);
 	});
 
 	it("orders refs issue, pr, thread, design, error", () => {
