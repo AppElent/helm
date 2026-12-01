@@ -13,12 +13,14 @@ import { AppText } from "../../../ui/app-text";
 import { PrimaryButton } from "../../../ui/primary-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { CODE_LENGTH, isPlausibleEmail, normalizeCode } from "./sign-in-input";
+import { SocialButtons } from "./social-buttons";
 import { useAutoFillField } from "./use-autofill-field";
 import { useEmailCodeSignIn } from "./use-email-code-sign-in";
 
 /**
- * Email, then the code Clerk mailed. Apple and Microsoft sign-in follow once
- * the App ID and redirect URLs exist (APP-1047 Restpunten).
+ * Email, then the code Clerk mailed; or Sign in with Apple or Microsoft under
+ * the email form (APP-1084). All three land on the same Clerk user when the
+ * provider returns the same verified email.
  */
 export function SignInScreen() {
 	const t = useMessages();
@@ -132,11 +134,14 @@ export function SignInScreen() {
 				) : null}
 
 				{step.kind === "email" ? (
-					<PrimaryButton
-						label={t.auth.sendCode}
-						busy={busy}
-						onPress={() => emailField.press(email)}
-					/>
+					<>
+						<PrimaryButton
+							label={t.auth.sendCode}
+							busy={busy}
+							onPress={() => emailField.press(email)}
+						/>
+						<SocialButtons />
+					</>
 				) : (
 					<>
 						<PrimaryButton

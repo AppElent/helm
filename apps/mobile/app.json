@@ -10,6 +10,7 @@
 		"ios": {
 			"supportsTablet": false,
 			"bundleIdentifier": "com.appelent.helm",
+			"usesAppleSignIn": true,
 			"infoPlist": {
 				"ITSAppUsesNonExemptEncryption": false,
 				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases."
@@ -26,6 +27,7 @@
 			],
 			"expo-localization",
 			"expo-web-browser",
+			"expo-apple-authentication",
 			[
 				"expo-widgets",
 				{
