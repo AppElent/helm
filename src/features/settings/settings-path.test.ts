@@ -4,7 +4,7 @@ import { Route } from "../../routes/instellingen.$tab";
 import { settingsTabFromSlug } from "./settings-path";
 
 function redirectFor(tab: string) {
-	const beforeLoad = Route.options.beforeLoad as (ctx: {
+	const beforeLoad = Route.options.beforeLoad as unknown as (ctx: {
 		params: { tab: string };
 	}) => unknown;
 	try {
