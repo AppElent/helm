@@ -179,6 +179,21 @@ describe("web data over Convex", () => {
 		).rejects.toMatchObject({ data: { code: "itemChanged" } });
 	});
 
+	it("shows more than one page of open items", async () => {
+		const t = setup();
+		const web = helm(t);
+		const { item } = await postAs(t, WRITE);
+		const row = await t.run(async (ctx) => ctx.db.get(item.id));
+		await t.run(async (ctx) => {
+			if (!row) throw new Error("missing");
+			const { _id, _creationTime, ...rest } = row;
+			for (let i = 1; i <= 100; i++)
+				await ctx.db.insert("items", { ...rest, title: `Item ${i}` });
+		});
+		await web.refresh();
+		expect(web.api.getSnapshot()?.items).toHaveLength(101);
+	});
+
 	it("shows a merge item in the merge section whatever section it names", async () => {
 		const t = setup();
 		const web = helm(t);

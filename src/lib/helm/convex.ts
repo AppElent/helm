@@ -1,4 +1,5 @@
 import type { Locale } from "@helm/core/i18n";
+import { LIMITS } from "@helm/core/model";
 import type {
 	Answer,
 	Connection,
@@ -345,7 +346,8 @@ export function createConvexHelm(
 	let state: ServerState | undefined;
 
 	const watches = {
-		open: client.watchQuery(api.items.listOpen, {}),
+		// The whole inbox, up to the server's scan cap (500), not one page.
+		open: client.watchQuery(api.items.listOpen, { limit: LIMITS.listPage * 5 }),
 		answered: client.watchQuery(api.items.listAnswered, { limit: 100 }),
 		settings: client.watchQuery(api.settings.get, {}),
 		devices: client.watchQuery(api.devices.list, {}),
