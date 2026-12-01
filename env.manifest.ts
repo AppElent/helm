@@ -3,25 +3,22 @@
  * Infisical (`/` shared, `/helm` overrides); routing is the shared model in
  * docs/standards/environments.md.
  *
- * Convex: dev `patient-shrimp-973`, production `laudable-seal-93` (EU Ireland,
- * empty until the first production deploy).
+ * Convex: dev `patient-shrimp-973`, production `laudable-seal-93` (EU Ireland).
  *
- * Exception (APP-1064, Head of Engineering): for v1, staging
- * (helm-stg.appelent.nl) runs on the dev deployment and reads Infisical `dev`,
- * so its Clerk keys, Convex URL and backend values match the deployment it
- * talks to. The standard (staging is a frontend on production Convex, from
- * Infisical `prod`) returns with its own card once production goes live.
+ * Staging (helm-stg.appelent.nl) is the standard: a frontend on the production
+ * Convex deployment, from Infisical `prod` (APP-1076). It has no
+ * `convex.deployments.staging`, so no Convex variables and no deploy key reach
+ * it; only the production deploy changes the backend.
  */
 import type { EnvironmentEntry } from "./scripts/lib/env/types.ts";
 
 export const ENV_CONFIG = {
 	appName: "helm",
-	source: { paths: ["/", "/helm"], environments: { staging: "dev" } },
+	source: { paths: ["/", "/helm"] },
 	convex: {
 		project: "eric-jansen:helm",
 		deployments: {
 			dev: "patient-shrimp-973",
-			staging: "patient-shrimp-973",
 			production: "laudable-seal-93",
 		},
 	},
@@ -40,6 +37,8 @@ export const ENVIRONMENTS = [
 const WEB = ["local", "preview", "staging", "production"];
 const WEB_DEPLOYED = ["preview", "staging", "production"];
 const APP = ["staging", "production"];
+// Deployments with their own Convex backend; staging shares production's.
+const BACKEND = ["local", "preview", "production"];
 
 export const ENTRIES = [
 	{
@@ -71,10 +70,13 @@ export const ENTRIES = [
 		key: "convexDeployKey",
 		infisicalKey: "convex-deploy-key",
 		description:
-			"Deploy key: dev kind (patient-shrimp-973) in Infisical dev, which staging reads (APP-1064); preview kind in staging; production kind in prod",
+			"Deploy key scoping every `convex` command in CI: preview kind in Infisical staging, prod: in prod. Absent from staging by design: a merge to main changes the production backend only through the production job.",
 		secret: true,
 		lands: {
-			workflow: { name: "CONVEX_DEPLOY_KEY", environments: WEB_DEPLOYED },
+			workflow: {
+				name: "CONVEX_DEPLOY_KEY",
+				environments: ["preview", "production"],
+			},
 		},
 	},
 	{
@@ -103,7 +105,7 @@ export const ENTRIES = [
 		lands: {
 			"convex-functions": {
 				name: "CLERK_JWT_ISSUER_DOMAIN",
-				environments: WEB,
+				environments: BACKEND,
 			},
 		},
 	},
@@ -114,7 +116,10 @@ export const ENTRIES = [
 			"Invite list: comma-separated Clerk user ids that may use Helm. Everyone else gets notAllowed.",
 		secret: false,
 		lands: {
-			"convex-functions": { name: "HELM_ALLOWED_USER_IDS", environments: WEB },
+			"convex-functions": {
+				name: "HELM_ALLOWED_USER_IDS",
+				environments: BACKEND,
+			},
 		},
 	},
 	{
@@ -124,7 +129,7 @@ export const ENTRIES = [
 			"Comma-separated MCP endpoint URLs (<origin>/mcp) whose Clerk OAuth tokens Convex accepts; `none` where no MCP endpoint is served",
 		secret: false,
 		lands: {
-			"convex-functions": { name: "MCP_RESOURCE_URLS", environments: WEB },
+			"convex-functions": { name: "MCP_RESOURCE_URLS", environments: BACKEND },
 		},
 	},
 	{
@@ -134,7 +139,10 @@ export const ENTRIES = [
 			"Helm's Linear OAuth app: client id, for the issues connection flow (/connections/linear/callback)",
 		secret: false,
 		lands: {
-			"convex-functions": { name: "LINEAR_OAUTH_CLIENT_ID", environments: WEB },
+			"convex-functions": {
+				name: "LINEAR_OAUTH_CLIENT_ID",
+				environments: BACKEND,
+			},
 		},
 	},
 	{
@@ -145,7 +153,7 @@ export const ENTRIES = [
 		lands: {
 			"convex-functions": {
 				name: "LINEAR_OAUTH_CLIENT_SECRET",
-				environments: WEB,
+				environments: BACKEND,
 			},
 		},
 	},
@@ -156,7 +164,10 @@ export const ENTRIES = [
 			"Helm's GitHub OAuth app: client id, for the issues and code connections (/connections/github/callback)",
 		secret: false,
 		lands: {
-			"convex-functions": { name: "GITHUB_OAUTH_CLIENT_ID", environments: WEB },
+			"convex-functions": {
+				name: "GITHUB_OAUTH_CLIENT_ID",
+				environments: BACKEND,
+			},
 		},
 	},
 	{
@@ -167,7 +178,7 @@ export const ENTRIES = [
 		lands: {
 			"convex-functions": {
 				name: "GITHUB_OAUTH_CLIENT_SECRET",
-				environments: WEB,
+				environments: BACKEND,
 			},
 		},
 	},
@@ -178,7 +189,10 @@ export const ENTRIES = [
 			"32 random bytes, base64: encrypts connection secrets and callback URLs at rest (AES-GCM, key version 1)",
 		secret: true,
 		lands: {
-			"convex-functions": { name: "HELM_ENCRYPTION_KEY", environments: WEB },
+			"convex-functions": {
+				name: "HELM_ENCRYPTION_KEY",
+				environments: BACKEND,
+			},
 		},
 	},
 	{

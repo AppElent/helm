@@ -1,7 +1,8 @@
 name: Deploy web
 
-# One web target, called by deploy.yml. Convex functions first, then the
-# Worker, so the backend is complete before the new frontend can be reached.
+# One web target, called by deploy.yml. Production: Convex functions first,
+# then the Worker, so the backend is complete before the new frontend can be
+# reached. Staging is a frontend on production Convex and ships only its Worker.
 # Ends with a smoke check of the custom domain and the MCP OAuth discovery.
 on:
   workflow_call:
@@ -25,7 +26,9 @@ jobs:
       # Environment-scoped: each GitHub Environment holds its own copies, as
       # declared in env.manifest.ts and checked by `Check environment`.
       ENVIRONMENT_NAME: ${{ inputs.environment }}
-      CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+      # Only production changes the backend: staging never gets a deploy key,
+      # even one left in its Environment or at repo scope.
+      CONVEX_DEPLOY_KEY: ${{ inputs.environment == 'production' && secrets.CONVEX_DEPLOY_KEY || '' }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       # Public values are variables: the build inlines them into the bundle.
@@ -45,22 +48,36 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
-      # Fails the deploy rather than shipping a half-configured environment.
-      # `--ci` checks the job env instead of calling APIs.
+      # Fails the deploy rather than shipping a half-configured environment. An
+      # Environment without its own CONVEX_DEPLOY_KEY silently inherits the
+      # repo one, so production checks the prefix first. `--ci` checks the job
+      # env instead of calling APIs.
       - name: Check environment
-        run: node scripts/env.mjs check "$ENVIRONMENT_NAME" --ci
-
-      # Staging's key is a `dev:` key for patient-shrimp-973 (Infisical dev
-      # `convex-deploy-key`), so `convex dev --once` pushes to exactly that
-      # deployment. `Check environment` already fails when the key is missing.
-      - name: Convex functions
         run: |
-          case "$ENVIRONMENT_NAME:$CONVEX_DEPLOY_KEY" in
-            staging:dev:*) pnpm exec convex dev --once ;;
-            *) echo "::error::CONVEX_DEPLOY_KEY in $ENVIRONMENT_NAME is not the expected kind."; exit 1 ;;
-          esac
+          if [ "$ENVIRONMENT_NAME" = production ]; then
+            case "$CONVEX_DEPLOY_KEY" in
+              prod:*) ;;
+              *) echo "::error::CONVEX_DEPLOY_KEY in the production Environment is missing or not a prod: key."; exit 1 ;;
+            esac
+          fi
+          node scripts/env.mjs check "$ENVIRONMENT_NAME" --ci
 
+      # CONVEX_DEPLOY_KEY alone picks the target deployment. Convex exposes that
+      # deployment's URL to --cmd as $CONVEX_URL; bridge it to VITE_CONVEX_URL,
+      # which the app reads at build time.
+      - name: Convex deploy + build
+        if: inputs.environment == 'production'
+        run: |
+          # shellcheck disable=SC2016 # $CONVEX_URL expands inside convex deploy
+          pnpm exec convex deploy \
+            --cmd-url-env-var-name CONVEX_URL \
+            --cmd 'VITE_CONVEX_URL=$CONVEX_URL pnpm build'
+
+      # Staging is a frontend on production Convex: VITE_CONVEX_URL comes from
+      # the staging Environment as the production URL, and no deploy key
+      # reaches this job.
       - name: Build
+        if: inputs.environment != 'production'
         run: pnpm build
 
       # A build for the wrong env would replace another environment's Worker.

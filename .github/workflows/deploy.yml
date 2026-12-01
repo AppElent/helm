@@ -1,8 +1,11 @@
 name: Deploy
 
-# A merge to main: checks → staging. Staging (helm-stg.appelent.nl) runs on the
-# Convex dev deployment patient-shrimp-973 for v1 (APP-1064, an exception
-# recorded in env.manifest.ts). Production comes with its own card.
+# A merge to main: checks → staging → production. Production deploys the commit
+# staging just ran, through the same steps, once staging's smoke check passed.
+#
+# Staging (helm-stg.appelent.nl) is a frontend on the production Convex
+# deployment laudable-seal-93 (env.manifest.ts): only the production job
+# changes the backend, a few minutes after staging's Worker.
 #
 # A manual "Run workflow" redeploys main through the same chain; any other ref
 # runs only the checks.
@@ -32,4 +35,14 @@ jobs:
       environment: staging
       worker: helm-staging
       url: https://helm-stg.appelent.nl
+    secrets: inherit
+
+  production:
+    needs: staging
+    uses: ./.github/workflows/deploy-web.yml
+    permissions: { contents: read }
+    with:
+      environment: production
+      worker: helm
+      url: https://helm.appelent.nl
     secrets: inherit
