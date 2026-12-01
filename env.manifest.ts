@@ -196,6 +196,16 @@ export const ENTRIES = [
 		},
 	},
 	{
+		key: "sentryDsn",
+		infisicalKey: "sentry-dsn",
+		description:
+			"DSN of the `helm` Sentry project. Public by design: it only accepts events. `convex/jobFailures.ts` posts failed crons and scheduled jobs to it; without it nothing is sent.",
+		secret: false,
+		lands: {
+			"convex-functions": { name: "SENTRY_DSN", environments: ["production"] },
+		},
+	},
+	{
 		key: "testUserEmail",
 		infisicalKey: "test-user-email",
 		description: "+clerk_test address on the development instance",

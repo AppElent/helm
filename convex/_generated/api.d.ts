@@ -15,6 +15,7 @@ import type * as crons from "../crons.js";
 import type * as deliveries from "../deliveries.js";
 import type * as devices from "../devices.js";
 import type * as items from "../items.js";
+import type * as jobFailures from "../jobFailures.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_callbackUrl from "../lib/callbackUrl.js";
 import type * as lib_crypto from "../lib/crypto.js";
@@ -42,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   deliveries: typeof deliveries;
   devices: typeof devices;
   items: typeof items;
+  jobFailures: typeof jobFailures;
   "lib/auth": typeof lib_auth;
   "lib/callbackUrl": typeof lib_callbackUrl;
   "lib/crypto": typeof lib_crypto;

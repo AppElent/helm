@@ -30,7 +30,8 @@ export { localeValidator };
  * Helm's data model v2 with v2.1 (APP-1045, approved by Eric on 30 Nov 2026).
  * Every row has an owner, the Clerk user id, and every function scopes its
  * reads and writes to the caller through `lib/auth.ts`. There is no admin
- * view of another user's rows.
+ * view of another user's rows. The one exception is the job-failure
+ * bookkeeping at the end (APP-1082): no owner, internal functions only.
  */
 export default defineSchema({
 	profiles: defineTable({
@@ -275,4 +276,17 @@ export default defineSchema({
 	})
 		.index("by_owner_at", ["owner", "at"])
 		.index("by_item", ["itemId"]),
+
+	// Bookkeeping of `jobFailures.ts`, which reports failed crons and scheduled
+	// jobs to Sentry (APP-1082, approved by Eric on 1 Dec 2026). No user data
+	// and no owner: only internal functions read or write these two tables, the
+	// one exception to the owner rule above. Keep them out of account export
+	// and deletion.
+	/** At most one row: how far `_scheduled_functions` has been scanned. */
+	jobFailureCursor: defineTable({
+		scannedThrough: v.number(),
+		reportFailedAfter: v.number(),
+	}),
+	/** A job that has not succeeded yet, or failed and is not yet delivered. */
+	jobFailureWatch: defineTable({ jobId: v.id("_scheduled_functions") }),
 });
