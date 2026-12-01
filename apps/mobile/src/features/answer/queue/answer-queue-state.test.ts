@@ -1,6 +1,7 @@
 import type { Item } from "@helm/core/items";
 import { describe, expect, it } from "vitest";
 import {
+	commitAll,
 	confirmationStale,
 	isDue,
 	queueAnswer,
@@ -102,6 +103,27 @@ describe("answer queue", () => {
 		expect(isDue(entry, UNDO_MS, false)).toBe(false);
 		expect(isDue({ ...entry, paused: true }, UNDO_MS, true)).toBe(false);
 		expect(isDue({ ...entry, phase: "failed" }, UNDO_MS, true)).toBe(false);
+	});
+
+	it("commits every answer in its window at once when the app leaves", () => {
+		const waiting = queueAnswer(item, 0, undefined, 1_000, "a");
+		const noting = { ...queueAnswer(item, 1, "x", 1_000, "b"), paused: true };
+		const sending = {
+			...queueAnswer(item, 0, undefined, 0, "c"),
+			phase: "sending" as const,
+		};
+		const failed = {
+			...queueAnswer(item, 0, undefined, 0, "d"),
+			phase: "failed" as const,
+		};
+		const committed = commitAll([waiting, noting, sending, failed]);
+		expect(
+			committed.slice(0, 2).map((entry) => isDue(entry, 1_001, true)),
+		).toEqual([true, true]);
+		expect(committed[1]?.input.note).toBe("x");
+		expect(committed.slice(2)).toEqual([sending, failed]);
+		// Offline, they keep waiting until the phone is back online.
+		expect(committed.some((entry) => isDue(entry, 1_001, false))).toBe(false);
 	});
 
 	it("counts down in whole seconds", () => {

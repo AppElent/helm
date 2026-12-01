@@ -63,6 +63,16 @@ export function isDue(
 	);
 }
 
+/**
+ * Makes every answer in its undo window due now, including one paused by the
+ * note prompt: the app is leaving the foreground, where iOS pauses timers.
+ */
+export function commitAll(queue: QueuedAnswer[]): QueuedAnswer[] {
+	return queue.map((entry) =>
+		entry.phase === "undo" ? { ...entry, deadline: 0, paused: false } : entry,
+	);
+}
+
 /** Seconds left on the toast's countdown, rounded up. */
 export function secondsLeft(entry: QueuedAnswer, now: number): number {
 	return Math.max(0, Math.ceil((entry.deadline - now) / 1000));

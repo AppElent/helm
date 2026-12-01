@@ -16,7 +16,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Alert } from "react-native";
+import { Alert, AppState } from "react-native";
 import { useHelmActions } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
 import {
@@ -24,6 +24,7 @@ import {
 	forgetConfirmation,
 } from "../../devices/identity/device-identity";
 import {
+	commitAll,
 	confirmationStale,
 	isDue,
 	type QueuedAnswer,
@@ -69,6 +70,10 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const lastConfirmedAt = useRef<number | null>(null);
 	const queueRef = useRef(queue);
 	queueRef.current = queue;
+	const onlineRef = useRef(online);
+	onlineRef.current = online;
+	/** Keys being sent: the tick and the background commit never send one twice. */
+	const inFlight = useRef(new Set<string>());
 
 	const update = useCallback(
 		(key: string, patch: (entry: QueuedAnswer) => QueuedAnswer | null) =>
@@ -113,7 +118,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		[t],
 	);
 
-	const send = useCallback(
+	const deliver = useCallback(
 		async (first: QueuedAnswer) => {
 			const fail = (entry: QueuedAnswer) => {
 				update(entry.key, (current) => ({ ...current, phase: "failed" }));
@@ -179,6 +184,37 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		},
 		[actions, sign, update, t],
 	);
+
+	const send = useCallback(
+		async (entry: QueuedAnswer) => {
+			if (inFlight.current.has(entry.key)) return;
+			inFlight.current.add(entry.key);
+			try {
+				await deliver(entry);
+			} finally {
+				inFlight.current.delete(entry.key);
+			}
+		},
+		[deliver],
+	);
+
+	// Leaving the app: send every answer in its undo window now. iOS pauses
+	// timers in the background, so the send starts here, not from the tick.
+	// Closing the app from the switcher passes through background too.
+	// `inactive` alone (Control Center, Face ID) keeps the window running.
+	useEffect(() => {
+		const subscription = AppState.addEventListener("change", (next) => {
+			if (next !== "background") return;
+			const committed = commitAll(queueRef.current);
+			queueRef.current = committed;
+			setQueue(commitAll);
+			const now = Date.now();
+			for (const entry of committed) {
+				if (isDue(entry, now, onlineRef.current)) void send(entry);
+			}
+		});
+		return () => subscription.remove();
+	}, [send]);
 
 	// Commit what is due: once a second, and right away when back online.
 	useEffect(() => {
@@ -295,13 +331,18 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					text: t.answer.noteCancel,
 					style: "cancel",
 					onPress: () =>
-						update(current.key, (entry) => resume(entry, Date.now(), left)),
+						update(current.key, (entry) =>
+							entry.phase === "undo" ? resume(entry, Date.now(), left) : entry,
+						),
 				},
 				{
 					text: t.answer.noteSave,
 					onPress: (value?: string) =>
 						update(current.key, (entry) =>
-							resume(withNote(entry, value ?? ""), Date.now(), left),
+							// Sent while the prompt was open (the app went to the background).
+							entry.phase === "undo"
+								? resume(withNote(entry, value ?? ""), Date.now(), left)
+								: entry,
 						),
 				},
 			],
