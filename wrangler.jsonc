@@ -6,10 +6,14 @@
 	"main": "@tanstack/react-start/server-entry",
 	// Production is the top-level config. It has no route yet: the
 	// helm.appelent.nl custom domain is set up by Eric (APP-1047 Restpunten).
-	// `staging` is what a merge to main will deploy once the deploy workflow
-	// exists; `pr` is the route-free per-PR preview.
+	// `staging` is what a merge to main deploys (.github/workflows/deploy.yml),
+	// on helm-stg.appelent.nl; `pr` is the route-free per-PR preview.
 	"env": {
-		"staging": { "name": "helm-staging", "workers_dev": true },
+		"staging": {
+			"name": "helm-staging",
+			"workers_dev": true,
+			"routes": [{ "pattern": "helm-stg.appelent.nl", "custom_domain": true }]
+		},
 		"pr": { "name": "helm-pr", "workers_dev": true, "routes": [] }
 	}
 }
