@@ -24,14 +24,16 @@ const BUTTON_HEIGHT = 50;
  * Microsoft is an outlined button with Microsoft's four-square mark before
  * the label, as Microsoft's branding guide asks.
  *
- * While one provider runs, both are inert, so a second tap cannot start a
- * second flow on top of the first.
+ * While one provider runs, or an email code is on its way, both are inert,
+ * so a second tap cannot start a second flow on top of the first.
  */
-export function SocialButtons() {
+export function SocialButtons({ disabled = false }: { disabled?: boolean }) {
 	const t = useMessages();
 	const colors = useColors();
 	const dark = useColorScheme() === "dark";
 	const { start, pending, error } = useSocialSignIn();
+	// An email code on its way also holds both buttons.
+	const inert = disabled || pending !== null;
 
 	return (
 		<View style={styles.wrap}>
@@ -44,9 +46,8 @@ export function SocialButtons() {
 			</View>
 
 			<View
-				pointerEvents={pending ? "none" : "auto"}
-				accessibilityState={{ disabled: pending !== null }}
-				style={pending ? styles.inert : null}
+				pointerEvents={inert ? "none" : "auto"}
+				style={inert ? styles.inert : null}
 			>
 				<AppleAuthentication.AppleAuthenticationButton
 					testID="sign-in-apple"
@@ -68,20 +69,15 @@ export function SocialButtons() {
 				accessibilityLabel={t.auth.continueWithMicrosoft}
 				accessibilityState={{
 					busy: pending === "microsoft",
-					disabled: pending !== null,
+					disabled: inert,
 				}}
-				disabled={pending !== null}
+				disabled={inert}
 				onPress={() => void start("microsoft")}
 				style={({ pressed }) => [
 					styles.microsoft,
 					{ borderColor: colors.line2, backgroundColor: colors.surface },
 					{
-						opacity:
-							pending !== null && pending !== "microsoft"
-								? 0.5
-								: pressed
-									? 0.7
-									: 1,
+						opacity: inert && pending !== "microsoft" ? 0.5 : pressed ? 0.7 : 1,
 					},
 				]}
 			>

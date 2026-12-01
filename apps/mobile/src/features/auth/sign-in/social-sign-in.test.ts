@@ -164,6 +164,16 @@ describe("Microsoft", () => {
 		expect(await runSocialSignIn("microsoft", d)).toBe("incomplete");
 	});
 
+	it("fails when the flow never started", async () => {
+		const d = deps({
+			startSSO: async () => ({
+				createdSessionId: null,
+				authSessionResult: null,
+			}),
+		});
+		expect(await runSocialSignIn("microsoft", d)).toBe("failed");
+	});
+
 	it("fails on a Clerk error", async () => {
 		const d = deps({
 			startSSO: async () => {

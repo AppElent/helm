@@ -140,7 +140,7 @@ export function SignInScreen() {
 							busy={busy}
 							onPress={() => emailField.press(email)}
 						/>
-						<SocialButtons />
+						<SocialButtons disabled={busy} />
 					</>
 				) : (
 					<>

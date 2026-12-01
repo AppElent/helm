@@ -98,8 +98,10 @@ async function microsoft(deps: SocialSignInDeps): Promise<SocialOutcome> {
 		strategy: "oauth_microsoft",
 		redirectUrl: SSO_REDIRECT_URL,
 	});
+	// No result: the flow never started (Clerk had not loaded).
+	if (!authSessionResult) return "failed";
 	// A closed browser is `cancel` or `dismiss`: the person backed out.
-	if (authSessionResult?.type !== "success") return "canceled";
+	if (authSessionResult.type !== "success") return "canceled";
 	return createdSessionId || signIn?.existingSession
 		? "signedIn"
 		: "incomplete";
