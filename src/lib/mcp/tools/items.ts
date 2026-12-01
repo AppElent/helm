@@ -39,6 +39,12 @@ const option = z.object({
 		.max(LIMITS.optionConsequence)
 		.optional()
 		.describe("What happens when the user picks this, in one line."),
+	merges: z
+		.boolean()
+		.optional()
+		.describe(
+			"On a merge item, true on the one option that merges the PR. Required there, never elsewhere.",
+		),
 });
 
 const ref = z.object({

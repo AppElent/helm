@@ -18,7 +18,6 @@ const ACTION_TYPES: RouteActionType[] = [
 	"issue.comment",
 	"issue.label",
 	"issue.state",
-	"issue.create",
 	"error.status",
 	"callback.notify",
 ];

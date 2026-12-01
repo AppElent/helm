@@ -111,7 +111,18 @@ describe("the answering flow", () => {
 			expect.objectContaining({
 				itemId: "app-356",
 				recentSignInAt: expect.any(Number),
+				// The server checks the sign-in itself, from Clerk's token.
+				sessionToken: "stub-session-token",
 			}),
+		);
+	});
+
+	it("sends no session token with an answer that needs no sign-in", async () => {
+		const { answer } = setup();
+		act(() => queue.choose(TEST));
+		await act(async () => vi.advanceTimersByTime(UNDO_MS));
+		expect(answer).toHaveBeenCalledWith(
+			expect.objectContaining({ itemId: "app-505", sessionToken: undefined }),
 		);
 	});
 

@@ -88,6 +88,9 @@ export function needsRecentSignIn(kind: ItemKind): boolean {
 /** How long a sign-in counts as recent for a merge or release answer. */
 export const RECENT_SIGN_IN_MS = 5 * 60 * 1000;
 
+/** How far a Face ID signature's `signedAt` may be from the server clock. */
+export const CONFIRMATION_MAX_SKEW_MS = 2 * 60 * 1000;
+
 export const ITEM_STATUSES = [
 	"open",
 	"answered",
@@ -126,6 +129,11 @@ export type ItemOption = {
 	label: string;
 	/** What happens when the user picks it, in one line. */
 	consequence?: string;
+	/**
+	 * On a merge item, the one option that merges the PR. When the head moves,
+	 * clients turn off only this option. A merge item has exactly one.
+	 */
+	merges?: boolean;
 };
 
 export type ItemLink = { label: string; url: string };

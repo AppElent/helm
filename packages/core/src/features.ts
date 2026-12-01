@@ -113,7 +113,10 @@ export const FEATURES = defineFeatures([
 		kind: "product",
 		status: "parity",
 		platforms: ["web", "mobile"],
-		routes: { web: ["_app/instellingen"], mobile: ["(app)/instellingen"] },
+		routes: {
+			web: ["_app/instellingen", "_app/connections.$provider.callback"],
+			mobile: ["(app)/instellingen"],
+		},
 	},
 	{
 		id: "language",

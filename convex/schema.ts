@@ -254,6 +254,8 @@ export default defineSchema({
 		 * release answers behind Face ID. Registered after a full sign-in.
 		 */
 		publicKey: v.optional(v.string()),
+		/** The newest accepted signature's `signedAt`: older or equal ones are replays. */
+		lastSignedAt: v.optional(v.number()),
 		registeredAt: v.number(),
 		updatedAt: v.number(),
 		lastSeenAt: v.number(),

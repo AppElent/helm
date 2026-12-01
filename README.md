@@ -5,7 +5,7 @@ One place that shows only what is waiting for you. Web, iPhone and Convex, in Du
 ```bash
 pnpm install
 pnpm env:apply local --only file   # needs the Infisical /helm folder
-pnpm dev                           # http://127.0.0.1:3047
+pnpm dev                           # http://localhost:3000 (the OAuth apps' dev origin)
 pnpm verify                        # Biome, structure, project checks, types, tests
 ```
 

@@ -116,11 +116,16 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			setFailures((all) => all.filter((f) => f.itemId !== choice.itemId));
 			try {
 				if (choice.kind === "item") {
+					const recentSignInAt = session.recentSignInAt();
 					await api.answer({
 						itemId: choice.itemId,
 						optionId: choice.optionId,
 						note: notesRef.current[choice.itemId],
-						recentSignInAt: session.recentSignInAt(),
+						recentSignInAt,
+						sessionToken:
+							recentSignInAt && needsRecentSignIn(choice.section)
+								? await session.sessionToken()
+								: undefined,
 					});
 				} else {
 					await api.answerIssue({

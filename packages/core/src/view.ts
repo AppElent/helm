@@ -54,10 +54,15 @@ export type Ref = {
 };
 
 export type ItemOption = {
-	/** Stable within the item; the answer carries it. */
+	/**
+	 * Stable within the item; the answer carries it. The stored model names
+	 * options by index, so with Convex this is the index as a string.
+	 */
 	id: string;
 	label: string;
 	consequence?: string;
+	/** On a merge item: the option that merges, turned off when the head moved. */
+	merges?: boolean;
 };
 
 export type ItemOrigin =
@@ -110,7 +115,6 @@ export type RouteActionType =
 	| "issue.comment"
 	| "issue.label"
 	| "issue.state"
-	| "issue.create"
 	| "error.status"
 	| "callback.notify";
 

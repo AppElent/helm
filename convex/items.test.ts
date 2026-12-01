@@ -5,18 +5,25 @@ import {
 	clearEnv,
 	decision,
 	ERIC,
+	OTHER_KEY,
 	postAs,
-	recentEric,
 	STRANGER,
+	sessionToken,
 	setup,
 	setupEnv,
+	stubClerkJwks,
 } from "../test/helm";
 import { api } from "./_generated/api";
 
 const WRITE = agent("helm:read helm:write");
 const READ = agent("helm:read");
 
-beforeEach(setupEnv);
+const HEAD = "cccccccccccccccccccccccccccccccccccccccc";
+
+beforeEach(() => {
+	setupEnv();
+	stubClerkJwks();
+});
 afterEach(() => {
 	clearEnv();
 	vi.unstubAllGlobals();
@@ -158,6 +165,7 @@ describe("items.get, update and resolve", () => {
 		const t = setup();
 		const { item } = await postAs(t, WRITE, {
 			kind: "merge",
+			options: [{ label: "Helm", merges: true }, { label: "Rudder" }],
 			refs: [
 				{
 					kind: "pr",
@@ -308,6 +316,9 @@ describe("items.answer", () => {
 			const { item: other } = await postAs(t, WRITE, {
 				dedupeKey: kind,
 				kind,
+				...(kind === "merge" && {
+					options: [{ label: "Mergen", merges: true }, { label: "Niet nu" }],
+				}),
 			});
 			await expect(
 				t.withIdentity({ ...WRITE, fva: [0, -1] }).mutation(api.items.answer, {
@@ -323,7 +334,7 @@ describe("items.answer", () => {
 		const t = setup();
 		const { item } = await postAs(t, WRITE, {
 			kind: "merge",
-			options: [{ label: "Mergen" }, { label: "Niet nu" }],
+			options: [{ label: "Mergen", merges: true }, { label: "Niet nu" }],
 			refs: [
 				{
 					kind: "pr",
@@ -341,30 +352,49 @@ describe("items.answer", () => {
 				headSha: "cccccccccccccccccccccccccccccccccccccccc",
 			}),
 		).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
-		await expect(
-			t.withIdentity(recentEric(9)).mutation(api.items.answer, {
+		const signedIn = (sessionToken: string, headSha = HEAD) =>
+			t.withIdentity(ERIC).action(api.items.answerSignedIn, {
 				itemId: item.id,
 				itemVersion: item.updatedAt,
 				choiceIndex: 0,
-				headSha: "cccccccccccccccccccccccccccccccccccccccc",
-			}),
-		).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
-		await expect(
-			t.withIdentity(recentEric()).mutation(api.items.answer, {
-				itemId: item.id,
-				itemVersion: item.updatedAt,
-				choiceIndex: 0,
-				headSha: "0000000000000000000000000000000000000000",
-			}),
-		).rejects.toMatchObject({ data: { code: "headMoved" } });
-		const answer = await t
-			.withIdentity(recentEric(4))
-			.mutation(api.items.answer, {
-				itemId: item.id,
-				itemVersion: item.updatedAt,
-				choiceIndex: 0,
-				headSha: "cccccccccccccccccccccccccccccccccccccccc",
+				headSha,
+				sessionToken,
 			});
+		// Signed in too long ago, never, by someone else, or not a session token.
+		for (const token of [
+			await sessionToken({ fva: [5, -1] }),
+			await sessionToken({ fva: [-1, -1] }),
+			await sessionToken({ fva: undefined }),
+			await sessionToken({ sub: "user_anna" }),
+			await sessionToken({ sid: undefined }),
+			await sessionToken({ aud: "http://localhost:3000/mcp" }),
+			await sessionToken({ iss: "https://evil.test" }),
+			await sessionToken({ expiresIn: -60 }),
+			await sessionToken({}, OTHER_KEY),
+			"not-a-jwt",
+		])
+			await expect(signedIn(token)).rejects.toMatchObject({
+				data: { code: "recentSignInRequired" },
+			});
+		// A connected app cannot use the web path at all.
+		await expect(
+			t.withIdentity(WRITE).action(api.items.answerSignedIn, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				headSha: HEAD,
+				sessionToken: await sessionToken({}),
+			}),
+		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
+		await expect(
+			signedIn(
+				await sessionToken({}),
+				"0000000000000000000000000000000000000000",
+			),
+		).rejects.toMatchObject({ data: { code: "headMoved" } });
+		const answer = await signedIn(
+			await sessionToken({ fva: [4, -1], aud: undefined }),
+		);
 		expect(answer).toMatchObject({
 			choice: "Mergen",
 			headSha: "cccccccccccccccccccccccccccccccccccccccc",
@@ -387,14 +417,16 @@ describe("items.answer", () => {
 			name: "iPhone",
 		});
 		await expect(
-			t.withIdentity(recentEric(30)).mutation(api.devices.setDeviceKey, {
+			t.withIdentity(ERIC).action(api.devices.setDeviceKey, {
 				installationId: "iphone-1",
 				publicKey,
+				sessionToken: await sessionToken({ fva: [30, -1] }),
 			}),
 		).rejects.toMatchObject({ data: { code: "recentSignInRequired" } });
-		await t.withIdentity(recentEric()).mutation(api.devices.setDeviceKey, {
+		await t.withIdentity(ERIC).action(api.devices.setDeviceKey, {
 			installationId: "iphone-1",
 			publicKey,
+			sessionToken: await sessionToken({}),
 		});
 		const { item } = await postAs(t, WRITE, {
 			kind: "release",
@@ -455,6 +487,87 @@ describe("items.answer", () => {
 			},
 		});
 		expect(answer.via).toBe("device");
+
+		// The same signature, or an older one, never counts twice.
+		const { item: next } = await postAs(t, WRITE, {
+			dedupeKey: "release-2",
+			kind: "release",
+			options: [{ label: "Uitrollen" }, { label: "Later" }],
+		});
+		const replay = (at: number) =>
+			sign(`helm-answer:v2:${next.id}:0::${next.updatedAt}:${at}`).then(
+				(signature) =>
+					t.withIdentity(ERIC).mutation(api.items.answer, {
+						itemId: next.id,
+						itemVersion: next.updatedAt,
+						choiceIndex: 0,
+						device: { installationId: "iphone-1", signedAt: at, signature },
+					}),
+			);
+		await expect(replay(signedAt)).rejects.toMatchObject({
+			data: { code: "deviceSignatureInvalid" },
+		});
+		// Outside the two-minute skew window.
+		await expect(replay(Date.now() - 3 * 60_000)).rejects.toMatchObject({
+			data: { code: "deviceSignatureInvalid" },
+		});
+		expect((await replay(signedAt + 1)).via).toBe("device");
+	});
+
+	it("takes one answer per item: a second tab or device gets itemClosed", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const answerFrom = (choiceIndex: number) =>
+			t.withIdentity(ERIC).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex,
+			});
+		const results = await Promise.allSettled([answerFrom(0), answerFrom(1)]);
+		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+		expect(results.find((r) => r.status === "rejected")).toMatchObject({
+			reason: { data: { code: "itemClosed" } },
+		});
+		const answers = await t.run((ctx) => ctx.db.query("answers").collect());
+		expect(answers).toHaveLength(1);
+	});
+
+	it("needs exactly one merging option on a merge item, and none elsewhere", async () => {
+		const t = setup();
+		for (const [kind, options] of [
+			["merge", [{ label: "Mergen" }, { label: "Niet nu" }]],
+			[
+				"merge",
+				[
+					{ label: "Mergen", merges: true },
+					{ label: "Squash", merges: true },
+				],
+			],
+			["choice", [{ label: "A", merges: true }, { label: "B" }]],
+		] as const)
+			await expect(
+				postAs(t, WRITE, {
+					dedupeKey: `${kind}-${options.length}-${options[1].label}`,
+					kind,
+					options,
+				}),
+			).rejects.toMatchObject({ data: { code: "mergeOptionInvalid" } });
+		const { item } = await postAs(t, WRITE, {
+			dedupeKey: "ok",
+			kind: "merge",
+			options: [{ label: "Mergen", merges: true }, { label: "Niet nu" }],
+		});
+		expect(item.options).toEqual([
+			{ label: "Mergen", merges: true },
+			{ label: "Niet nu" },
+		]);
+		// An update keeps the rule.
+		await expect(
+			t.withIdentity(WRITE).mutation(api.items.update, {
+				itemId: item.id,
+				patch: { options: [{ label: "Mergen" }] },
+			}),
+		).rejects.toMatchObject({ data: { code: "mergeOptionInvalid" } });
 	});
 });
 
@@ -566,13 +679,14 @@ describe("review fixes", () => {
 		const t = setup();
 		const { item } = await postAs(t, WRITE, {
 			kind: "merge",
-			options: [{ label: "Mergen" }, { label: "Niet nu" }],
+			options: [{ label: "Mergen", merges: true }, { label: "Niet nu" }],
 		});
 		await expect(
-			t.withIdentity(recentEric()).mutation(api.items.answer, {
+			t.withIdentity(ERIC).action(api.items.answerSignedIn, {
 				itemId: item.id,
 				itemVersion: item.updatedAt,
 				choiceIndex: 0,
+				sessionToken: await sessionToken({}),
 			}),
 		).rejects.toMatchObject({ data: { code: "headMoved" } });
 	});
@@ -603,6 +717,7 @@ describe("pinned heads and ownership", () => {
 		await expect(
 			postAs(t, WRITE, {
 				kind: "merge",
+				options: [{ label: "Mergen", merges: true }, { label: "Niet nu" }],
 				refs: [
 					{
 						kind: "pr",

@@ -1,3 +1,4 @@
+import { useConvex } from "convex/react";
 import {
 	createContext,
 	type ReactNode,
@@ -5,7 +6,9 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { isE2E } from "../env";
 import type { HelmApi, HelmSnapshot } from "./api";
+import { createConvexHelm } from "./convex";
 import { createFakeHelm } from "./fake";
 import { demoState, emptyState, type HelmState } from "./seed";
 
@@ -15,16 +18,13 @@ export type { HelmApi, HelmSnapshot };
  * The one data-access module of the web app. Screens read through `useHelm`
  * and act through `useHelmApi`; nothing else knows where the data lives.
  *
- * Until APP-1048 ships the Convex functions, this is the in-memory fake: a
- * development or test build starts with demo data (`?seed=empty` for a new
- * account), a production build with an empty account. Switching to Convex
- * replaces `createFakeHelm` in `HelmDataProvider` with an implementation
- * over `convex/react`.
+ * The app runs on Convex (`convex.ts`). The in-memory fake serves only the
+ * Playwright build (`--mode e2e`, demo data; `?seed=empty` for a new
+ * account) and unit tests, which pass their own `api`.
  */
 const HelmContext = createContext<HelmApi | null>(null);
 
 function seedFromUrl(): HelmState {
-	if (!import.meta.env.DEV) return emptyState();
 	const seed =
 		typeof location === "undefined"
 			? null
@@ -40,7 +40,23 @@ export function HelmDataProvider({
 	api?: HelmApi;
 	children: ReactNode;
 }) {
-	const [value] = useState(() => api ?? createFakeHelm(seedFromUrl()));
+	if (api)
+		return <HelmContext.Provider value={api}>{children}</HelmContext.Provider>;
+	return isE2E ? (
+		<FakeData>{children}</FakeData>
+	) : (
+		<ConvexData>{children}</ConvexData>
+	);
+}
+
+function FakeData({ children }: { children: ReactNode }) {
+	const [value] = useState(() => createFakeHelm(seedFromUrl()));
+	return <HelmContext.Provider value={value}>{children}</HelmContext.Provider>;
+}
+
+function ConvexData({ children }: { children: ReactNode }) {
+	const client = useConvex();
+	const [value] = useState(() => createConvexHelm(client));
 	return <HelmContext.Provider value={value}>{children}</HelmContext.Provider>;
 }
 

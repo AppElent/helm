@@ -80,12 +80,17 @@ export function headMoved(item: Pick<Item, "refs">, pr?: PrStatus): boolean {
 	return Boolean(sha && pr && pr.head !== sha);
 }
 
-/** True for the option a moved head switches off (the merge itself). */
+/**
+ * True for the option a moved head switches off (the merge itself): the one
+ * the agent marked `merges`, else the recommended one for older items.
+ */
 export function isMergeOption(
-	item: Pick<Item, "kind" | "recommended">,
+	item: Pick<Item, "kind" | "recommended" | "options">,
 	option: ItemOption,
 ): boolean {
-	return item.kind === "merge" && option.id === item.recommended;
+	if (item.kind !== "merge") return false;
+	if (item.options.some((o) => o.merges)) return option.merges === true;
+	return option.id === item.recommended;
 }
 
 /**

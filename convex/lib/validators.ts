@@ -53,6 +53,8 @@ export const refValidator = v.object({
 export const optionValidator = v.object({
 	label: v.string(),
 	consequence: v.optional(v.string()),
+	/** On a merge item: the option that merges (exactly one). */
+	merges: v.optional(v.boolean()),
 });
 
 export const linkValidator = v.object({ label: v.string(), url: v.string() });
