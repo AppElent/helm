@@ -16,8 +16,9 @@ it. The rules every AppElent MCP server follows are in
   werd" (`client_mismatch`), both on Helm's `/sign-in` and on the hosted
   sign-in before MCP consent (APP-1071). Keep `auth_email.sign_in_strategies`
   at `["email_code"]` on every Clerk instance Helm uses: the development
-  instance `calm-cricket-82` has it since 2026-12-01; check the production
-  instance before Helm goes there.
+  instance `calm-cricket-82` has it since 2026-12-01 (it is shared, so this
+  holds for every AppElent app on it); check the production instance before
+  Helm goes there.
 
 ## Tools
 
