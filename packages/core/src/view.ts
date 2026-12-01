@@ -1,0 +1,255 @@
+import type { Locale } from "./i18n.ts";
+import { SECTIONS, type Section } from "./model.ts";
+
+/**
+ * What the web app shows, as served by the typed fake in `src/lib/helm`.
+ * The stored model lives in `model.ts` (APP-1048); this view adds what the
+ * screens need on top of it: option ids, live PR status, answer snapshots,
+ * triage issues and connection details. Item text is written by the agent in
+ * the user's locale and never translated by Helm.
+ */
+
+/** The fixed sections, in the order Beslissen · Doen · Bekijken. */
+export const SECTION_KEYS = SECTIONS;
+export type SectionKey = Section;
+
+export const SECTION_GROUPS = ["decide", "do", "review"] as const;
+export type SectionGroup = (typeof SECTION_GROUPS)[number];
+
+/** What an agent asks for; `design` and `datamodel` both live in Design & datamodel. */
+export type ItemKind =
+	| "design"
+	| "datamodel"
+	| "merge"
+	| "release"
+	| "choice"
+	| "feedback"
+	| "test"
+	| "hands";
+
+export type RefKind = "issue" | "pr" | "thread" | "design" | "error";
+
+export type ConnectionKind = "issues" | "code" | "errors" | "callback";
+export type Provider =
+	| "linear"
+	| "github"
+	| "sentry"
+	| "webhook"
+	| "t3"
+	| "openbot";
+
+/** A pointer to something outside Helm (data model v2.1 `items.refs`). */
+export type Ref = {
+	kind: RefKind;
+	provider: Provider;
+	externalId: string;
+	url: string;
+	/** Issue state as the provider names it, for the link subline. */
+	state?: string;
+	/** `pr` only: the repository and the head the question was asked about. */
+	repo?: string;
+	headSha?: string;
+	/** Free extra for the subline, such as a thread's status. */
+	note?: string;
+};
+
+export type ItemOption = {
+	/** Stable within the item; the answer carries it. */
+	id: string;
+	label: string;
+	consequence?: string;
+};
+
+export type ItemOrigin =
+	| { type: "mcp"; client: string }
+	| { type: "pull"; provider: Provider };
+
+export type ItemStatus = "open" | "answered" | "resolved" | "withdrawn";
+
+export type Item = {
+	id: string;
+	origin: ItemOrigin;
+	section: SectionKey;
+	kind: ItemKind;
+	title: string;
+	/** App or project tag, for example "Gather". */
+	app?: string;
+	why?: string;
+	summary?: string;
+	/** Markdown. For `hands`, numbered steps; backtick code becomes a copy row. */
+	details?: string;
+	question?: string;
+	options: ItemOption[];
+	/** The id of the recommended option. */
+	recommended?: string;
+	/** Why the agent is unsure (Twijfel). */
+	uncertainty?: string;
+	links: { label: string; url: string }[];
+	refs: Ref[];
+	/** Risk tier when the agent gave one. */
+	tier?: "low" | "med" | "high";
+	hasCallback: boolean;
+	blocksWork: boolean;
+	estimateMinutes?: number;
+	status: ItemStatus;
+	/** The item's own `createdAt`, or the source's for pulled items. */
+	createdAt: number;
+};
+
+/** Live PR status from the Code connection, for the item's `pr` ref. */
+export type PrStatus = {
+	ci: "passing" | "failing" | "running";
+	mergeable: boolean;
+	/** The PR's head now; differs from the ref's `headSha` when it moved. */
+	head: string;
+};
+
+export type DeliveryState = "pending" | "done" | "failed";
+
+export type RouteActionType =
+	| "issue.comment"
+	| "issue.label"
+	| "issue.state"
+	| "issue.create"
+	| "error.status"
+	| "callback.notify";
+
+export type Delivery = {
+	id: string;
+	action: RouteActionType;
+	provider: Provider;
+	/** The connection or callback name, for the row label. */
+	target: string;
+	state: DeliveryState;
+	at: number;
+	result?: string;
+	lastError?: string;
+};
+
+export type Answer = {
+	id: string;
+	itemId: string;
+	/** A snapshot, so Beantwoord still reads after the item is resolved. */
+	item: Pick<Item, "title" | "section" | "app" | "refs" | "options">;
+	choice: string;
+	note?: string;
+	headSha?: string;
+	at: number;
+	deliveries: Delivery[];
+	/** When an agent listed the answer over MCP. */
+	pulledViaMcpAt?: number;
+};
+
+/** A live issue from the issues connection, shown in Nieuw and Triaged. */
+export type TriageIssue = {
+	id: string;
+	provider: Provider;
+	externalId: string;
+	url: string;
+	title: string;
+	/** One line on where the issue stands. */
+	reason: string;
+	scope: "new" | "triaged";
+	app?: string;
+	priority?: TriagePriority;
+	risk?: TriageRisk;
+	type?: TriageType;
+	/** Set when the agent is unsure; Triaged shows these under Twijfel. */
+	unsure?: TwijfelReason;
+	/** ready-for-human: the action is "Ga door" instead of "Klopt". */
+	waitsOnUser: boolean;
+	createdAt: number;
+};
+
+export const TRIAGE_PRIORITIES = ["urgent", "high", "medium", "low"] as const;
+export type TriagePriority = (typeof TRIAGE_PRIORITIES)[number];
+export const TRIAGE_RISKS = ["low", "med", "high"] as const;
+export type TriageRisk = (typeof TRIAGE_RISKS)[number];
+export const TRIAGE_TYPES = ["feature", "improvement", "bug", "chore"] as const;
+export type TriageType = (typeof TRIAGE_TYPES)[number];
+export type TwijfelReason =
+	| "riskVsPriority"
+	| "noApp"
+	| "noType"
+	| "waitsOnYou"
+	| "needsDesign";
+
+export type TriageField = "app" | "priority" | "risk" | "type";
+
+export type ConnectionStatus = "active" | "error" | "revoked";
+
+export type Connection = {
+	id: string;
+	kind: ConnectionKind;
+	provider: Provider;
+	/** Workspace, org or webhook name. */
+	account: string;
+	status: ConnectionStatus;
+	/** When access was revoked, for "toegang ingetrokken op {date}". */
+	revokedAt?: number;
+	lastSyncAt?: number;
+	lastSyncFailed?: boolean;
+	/** Served by another connection's OAuth grant (GitHub Issues and Code). */
+	viaSharedGrant?: boolean;
+	/** Repositories or projects the grant reaches. */
+	scopeCount?: number;
+	/** Callback: the last four characters of the signing secret. */
+	secretLast4?: string;
+	lastDeliveryAt?: number;
+	sources: Source[];
+};
+
+export type Source = {
+	id: string;
+	section: SectionKey;
+	/** Provider-neutral filter text, for example "label needs-triage". */
+	filter: string;
+};
+
+export type McpAgent = {
+	id: string;
+	client: string;
+	itemCount: number;
+	lastPostedAt: number;
+};
+
+export type RouteAction = {
+	id: string;
+	type: RouteActionType;
+	provider: Provider;
+	/** Connection name for callbacks; label or state for issue edits. */
+	target?: string;
+	/** Comment templates, one per language. */
+	template?: Record<Locale, string>;
+};
+
+export type Route = {
+	section: SectionKey;
+	actions: RouteAction[];
+	delivered7d: number;
+	failed7d: number;
+};
+
+export type Settings = {
+	/** Per section: when notifications were switched on; absent means off. */
+	notifications: Partial<Record<SectionKey | "unsure", number>>;
+	liveActivity: boolean;
+	quietHours: { enabled: boolean; from: string; to: string };
+	hiddenSections: SectionKey[];
+};
+
+export type Device = {
+	id: string;
+	name: string;
+	lastSeenAt: number;
+};
+
+/** The id shown in rows and breadcrumbs: the issue ref, else the item id. */
+export function displayId(item: Pick<Item, "refs" | "id">): string {
+	const issue = item.refs.find((ref) => ref.kind === "issue");
+	return issue?.externalId ?? item.id;
+}
+
+export function prRef(item: Pick<Item, "refs">): Ref | undefined {
+	return item.refs.find((ref) => ref.kind === "pr");
+}

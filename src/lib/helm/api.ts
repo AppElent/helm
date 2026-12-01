@@ -1,0 +1,105 @@
+import type { Locale } from "@helm/core/i18n";
+import type {
+	Answer,
+	Connection,
+	ConnectionKind,
+	Device,
+	Item,
+	McpAgent,
+	Provider,
+	PrStatus,
+	Route,
+	RouteActionType,
+	SectionKey,
+	Settings,
+	TriageField,
+	TriageIssue,
+} from "@helm/core/view";
+
+/**
+ * Everything the web app reads from and asks of the backend, in one typed
+ * surface. Today the in-memory fake implements it (`fake.ts`); with APP-1048
+ * a Convex implementation takes its place in `index.tsx`, and no screen
+ * changes. Every call acts for the signed-in user only.
+ */
+export type HelmSnapshot = {
+	/** Open items. */
+	items: Item[];
+	/** Every item, so an answered one still opens from Beantwoord. */
+	allItems: Item[];
+	/** Live issues for Nieuw and Triaged; `undefined` while the provider is unreachable. */
+	issues: TriageIssue[] | undefined;
+	/** Live issues matching a section without an item yet. */
+	unasked: (TriageIssue & { section: SectionKey })[];
+	/** The provider behind the issues connection, for "Ook in {provider}". */
+	issuesProvider: Provider | undefined;
+	/** Code connection status per item id with a `pr` ref. */
+	prStatus: Record<string, PrStatus>;
+	answers: Answer[];
+	dismissedFailures: string[];
+	connections: Connection[];
+	agents: McpAgent[];
+	routes: Route[];
+	settings: Settings;
+	devices: Device[];
+};
+
+export type HelmApi = {
+	subscribe(listener: () => void): () => void;
+	/** `undefined` until the first load. */
+	getSnapshot(): HelmSnapshot | undefined;
+	/** Test seam: make every call fail as if the network were down. */
+	setOffline(offline: boolean): void;
+
+	/** Answer an item. Merge and release need `recentSignInAt` within 5 minutes. */
+	answer(args: {
+		itemId: string;
+		optionId: string;
+		note?: string;
+		recentSignInAt?: number;
+	}): Promise<string>;
+	/** "Klopt" or "Ga door" on a live issue: writes to the issue. */
+	answerIssue(args: {
+		issueId: string;
+		action: "confirm" | "goAhead";
+	}): Promise<void>;
+	editIssue(args: {
+		issueId: string;
+		field: TriageField;
+		value: string;
+	}): Promise<void>;
+	retryIssues(): Promise<void>;
+
+	reopen(answerId: string): Promise<void>;
+	resend(answerId: string): Promise<void>;
+	dismissFailure(answerId: string): Promise<void>;
+
+	setNotification(key: SectionKey | "unsure", on: boolean): Promise<void>;
+	setLiveActivity(on: boolean): Promise<void>;
+	setQuietHours(quietHours: Settings["quietHours"]): Promise<void>;
+	setSectionHidden(section: SectionKey, hidden: boolean): Promise<void>;
+	removeDevice(id: string): Promise<void>;
+
+	/** Starts OAuth with the provider; resolves with the connection id once back. */
+	connect(args: { kind: ConnectionKind; provider: Provider }): Promise<string>;
+	reconnect(id: string): Promise<void>;
+	/** The secret is returned once and never again. */
+	addWebhook(args: { name: string; url: string }): Promise<{ secret: string }>;
+	revokeAgent(id: string): Promise<void>;
+
+	saveTemplate(args: {
+		section: SectionKey;
+		actionId: string;
+		template: Record<Locale, string>;
+	}): Promise<void>;
+	addRouteAction(args: {
+		section: SectionKey;
+		type: RouteActionType;
+	}): Promise<void>;
+	removeRouteAction(args: {
+		section: SectionKey;
+		actionId: string;
+	}): Promise<void>;
+	/** Sends the last answer again, marked as a test; resolves with the action count. */
+	testRoute(section: SectionKey): Promise<number>;
+};

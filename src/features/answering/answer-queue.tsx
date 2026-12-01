@@ -1,0 +1,290 @@
+import { errorMessage } from "@helm/core/errors";
+import { needsRecentSignIn } from "@helm/core/inbox";
+import type { SectionKey } from "@helm/core/view";
+import {
+	createContext,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
+import { useHelmApi } from "../../lib/helm";
+import { useMessages } from "../../lib/i18n";
+import { useSession } from "../../lib/session";
+
+/**
+ * The answering flow (designs/helm_final.md "Answering flow", "Recent
+ * confirmation"): a choice waits 5 seconds with undo before it is sent; merge
+ * and release first ask for a recent sign-in. One answer is pending at a
+ * time; a newer one commits the earlier one at once.
+ */
+export const UNDO_MS = 5000;
+
+export type Choice =
+	| {
+			kind: "item";
+			itemId: string;
+			optionId: string;
+			label: string;
+			displayId: string;
+			section: SectionKey;
+	  }
+	| {
+			kind: "issue";
+			itemId: string;
+			action: "confirm" | "goAhead";
+			label: string;
+			displayId: string;
+			section: SectionKey;
+	  };
+
+/** In its undo window; `paused` while the note is being written ("+ notitie"). */
+type Pending = Choice & { deadline: number; paused: boolean };
+type Failed = Choice & { message: string };
+export type Notice = {
+	id: number;
+	message: string;
+	action?: { label: string; run: () => void };
+};
+
+type AnswerQueue = {
+	pending: Pending | null;
+	/** The newest failed send; every failed choice is kept until sent or dismissed. */
+	failed: Failed | null;
+	confirming: Choice | null;
+	notice: Notice | null;
+	/** Being sent right now: its answer can no longer be changed. */
+	isSending(itemId: string): boolean;
+	/** Pending or being sent: the row stays out of the lists. A failed one comes back. */
+	isBusy(itemId: string): boolean;
+	note(itemId: string): string;
+	setNote(itemId: string, text: string): void;
+	choose(choice: Choice): void;
+	confirm(): Promise<void>;
+	cancelConfirm(): void;
+	undo(): void;
+	/** Sends the pending answer now (after "+ notitie"). */
+	sendNow(): void;
+	retry(): void;
+	dismissFailed(): void;
+	notify(message: string, action?: Notice["action"]): void;
+	dismissNotice(): void;
+	/** "+ notitie": pauses the countdown and keeps the item open for its note. */
+	addNote(): void;
+	/** The item whose note should take focus, once it is on screen. */
+	noteFocusFor: string | null;
+	noteFocused(): void;
+};
+
+const Context = createContext<AnswerQueue | null>(null);
+
+export function AnswerQueueProvider({ children }: { children: ReactNode }) {
+	const api = useHelmApi();
+	const session = useSession();
+	const messages = useMessages();
+	const [pending, setPending] = useState<Pending | null>(null);
+	const [failures, setFailures] = useState<Failed[]>([]);
+	const [sending, setSending] = useState<string[]>([]);
+	const [confirming, setConfirming] = useState<Choice | null>(null);
+	const [notice, setNotice] = useState<Notice | null>(null);
+	const [notes, setNotes] = useState<Record<string, string>>({});
+	const [noteFocusFor, setNoteFocusFor] = useState<string | null>(null);
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	const notesRef = useRef(notes);
+	notesRef.current = notes;
+	const pendingRef = useRef(pending);
+	pendingRef.current = pending;
+	const confirmingRef = useRef(confirming);
+	confirmingRef.current = confirming;
+
+	// The user's latest choice per item: a send whose choice was replaced
+	// since then may not resurface (as a failure or a sign-in prompt).
+	const choiceCount = useRef(new Map<string, number>());
+
+	const askConfirm = useCallback((choice: Choice | null) => {
+		confirmingRef.current = choice;
+		setConfirming(choice);
+	}, []);
+
+	const send = useCallback(
+		async (choice: Choice) => {
+			const turn = choiceCount.current.get(choice.itemId) ?? 0;
+			setSending((ids) => [...ids, choice.itemId]);
+			setFailures((all) => all.filter((f) => f.itemId !== choice.itemId));
+			try {
+				if (choice.kind === "item") {
+					await api.answer({
+						itemId: choice.itemId,
+						optionId: choice.optionId,
+						note: notesRef.current[choice.itemId],
+						recentSignInAt: session.recentSignInAt(),
+					});
+				} else {
+					await api.answerIssue({
+						issueId: choice.itemId,
+						action: choice.action,
+					});
+				}
+				setNotes(({ [choice.itemId]: _sent, ...rest }) => rest);
+			} catch (caught) {
+				if ((choiceCount.current.get(choice.itemId) ?? 0) !== turn) return;
+				const code = (caught as { data?: { code?: string } })?.data?.code;
+				if (code === "recentSignInRequired") {
+					askConfirm(choice);
+					return;
+				}
+				setFailures((all) => [
+					...all.filter((f) => f.itemId !== choice.itemId),
+					{
+						...choice,
+						message: errorMessage(messages, caught, messages.answering.notSent),
+					},
+				]);
+			} finally {
+				setSending((ids) => ids.filter((id) => id !== choice.itemId));
+			}
+		},
+		[api, session, messages, askConfirm],
+	);
+
+	const commitPending = useCallback(() => {
+		clearTimeout(timer.current);
+		const current = pendingRef.current;
+		if (!current) return;
+		pendingRef.current = null;
+		setPending(null);
+		const { deadline: _deadline, paused: _paused, ...choice } = current;
+		void send(choice);
+	}, [send]);
+
+	const start = useCallback(
+		(choice: Choice) => {
+			// Another answer to the same item replaces the waiting one, unsent
+			// (also after "+ notitie"). An answer to another item commits the
+			// earlier one now; only the newest toast shows.
+			if (pendingRef.current?.itemId === choice.itemId) {
+				clearTimeout(timer.current);
+				pendingRef.current = null;
+			} else {
+				commitPending();
+			}
+			const next = { ...choice, deadline: Date.now() + UNDO_MS, paused: false };
+			pendingRef.current = next;
+			setPending(next);
+			timer.current = setTimeout(commitPending, UNDO_MS);
+		},
+		[commitPending],
+	);
+
+	useEffect(() => () => clearTimeout(timer.current), []);
+
+	const failed = failures.at(-1) ?? null;
+
+	const value = useMemo<AnswerQueue>(
+		() => ({
+			pending,
+			failed,
+			confirming,
+			notice,
+			isSending: (itemId) => sending.includes(itemId),
+			isBusy: (itemId) =>
+				pending?.itemId === itemId || sending.includes(itemId),
+			note: (itemId) => notes[itemId] ?? "",
+			setNote: (itemId, text) =>
+				setNotes((all) => ({ ...all, [itemId]: text })),
+			choose(choice) {
+				// A new answer to an item withdraws its waiting and failed ones at
+				// once, also while the new one still asks for a sign-in.
+				choiceCount.current.set(
+					choice.itemId,
+					(choiceCount.current.get(choice.itemId) ?? 0) + 1,
+				);
+				setFailures((all) => all.filter((f) => f.itemId !== choice.itemId));
+				if (pendingRef.current?.itemId === choice.itemId) {
+					clearTimeout(timer.current);
+					pendingRef.current = null;
+					setPending(null);
+				}
+				if (
+					choice.kind === "item" &&
+					needsRecentSignIn(choice.section) &&
+					!session.recentSignInAt()
+				) {
+					askConfirm(choice);
+					return;
+				}
+				askConfirm(null);
+				start(choice);
+			},
+			async confirm() {
+				const choice = confirmingRef.current;
+				if (!choice) return;
+				const ok = await session.confirmIdentity();
+				// Cancelled or replaced while the sign-in ran: this result is stale.
+				if (confirmingRef.current !== choice) return;
+				askConfirm(null);
+				if (ok) start(choice);
+				else
+					setNotice({
+						id: Date.now(),
+						message: messages.answering.confirmFailed,
+					});
+			},
+			cancelConfirm: () => askConfirm(null),
+			undo() {
+				clearTimeout(timer.current);
+				pendingRef.current = null;
+				setPending(null);
+			},
+			sendNow: commitPending,
+			retry() {
+				if (!failed) return;
+				const { message: _message, ...choice } = failed;
+				void send(choice);
+			},
+			dismissFailed: () =>
+				setFailures((all) => all.filter((f) => f !== failed)),
+			notify: (message, action) =>
+				setNotice({ id: Date.now(), message, action }),
+			dismissNotice: () => setNotice(null),
+			addNote() {
+				const current = pendingRef.current;
+				if (!current) return;
+				clearTimeout(timer.current);
+				const next = { ...current, paused: true };
+				pendingRef.current = next;
+				setPending(next);
+				setNoteFocusFor(current.itemId);
+			},
+			noteFocusFor,
+			noteFocused: () => setNoteFocusFor(null),
+		}),
+		[
+			pending,
+			failed,
+			sending,
+			confirming,
+			notice,
+			notes,
+			session,
+			start,
+			send,
+			commitPending,
+			askConfirm,
+			messages,
+			noteFocusFor,
+		],
+	);
+
+	return <Context.Provider value={value}>{children}</Context.Provider>;
+}
+
+export function useAnswerQueue(): AnswerQueue {
+	const queue = useContext(Context);
+	if (!queue)
+		throw new Error("useAnswerQueue must be used inside AnswerQueueProvider");
+	return queue;
+}

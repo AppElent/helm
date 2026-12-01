@@ -14,7 +14,10 @@ import { Route as McpRouteImport } from './routes/mcp'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as DotwellKnownSplatRouteImport } from './routes/[.]well-known/$'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
+import { Route as AppBeantwoordRouteImport } from './routes/_app/beantwoord'
 import { Route as AppInstellingenRouteImport } from './routes/_app/instellingen'
+import { Route as AppIItemIdRouteImport } from './routes/_app/i.$itemId'
+import { Route as AppSectieSectionRouteImport } from './routes/_app/sectie.$section'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -40,9 +43,24 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppBeantwoordRoute = AppBeantwoordRouteImport.update({
+  id: '/beantwoord',
+  path: '/beantwoord',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppInstellingenRoute = AppInstellingenRouteImport.update({
   id: '/instellingen',
   path: '/instellingen',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppIItemIdRoute = AppIItemIdRouteImport.update({
+  id: '/i/$itemId',
+  path: '/i/$itemId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSectieSectionRoute = AppSectieSectionRouteImport.update({
+  id: '/sectie/$section',
+  path: '/sectie/$section',
   getParentRoute: () => AppRoute,
 } as any)
 
@@ -51,14 +69,20 @@ export interface FileRoutesByFullPath {
   '/mcp': typeof McpRoute
   '/sign-in': typeof SignInRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
+  '/beantwoord': typeof AppBeantwoordRoute
   '/instellingen': typeof AppInstellingenRoute
+  '/i/$itemId': typeof AppIItemIdRoute
+  '/sectie/$section': typeof AppSectieSectionRoute
 }
 export interface FileRoutesByTo {
   '/mcp': typeof McpRoute
   '/sign-in': typeof SignInRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
+  '/beantwoord': typeof AppBeantwoordRoute
   '/instellingen': typeof AppInstellingenRoute
   '/': typeof AppIndexRoute
+  '/i/$itemId': typeof AppIItemIdRoute
+  '/sectie/$section': typeof AppSectieSectionRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -66,22 +90,44 @@ export interface FileRoutesById {
   '/mcp': typeof McpRoute
   '/sign-in': typeof SignInRoute
   '/.well-known/$': typeof DotwellKnownSplatRoute
+  '/_app/beantwoord': typeof AppBeantwoordRoute
   '/_app/instellingen': typeof AppInstellingenRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/i/$itemId': typeof AppIItemIdRoute
+  '/_app/sectie/$section': typeof AppSectieSectionRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/mcp' | '/sign-in' | '/.well-known/$' | '/instellingen'
+  fullPaths:
+    | '/'
+    | '/mcp'
+    | '/sign-in'
+    | '/.well-known/$'
+    | '/beantwoord'
+    | '/instellingen'
+    | '/i/$itemId'
+    | '/sectie/$section'
   fileRoutesByTo: FileRoutesByTo
-  to: '/mcp' | '/sign-in' | '/.well-known/$' | '/instellingen' | '/'
+  to:
+    | '/mcp'
+    | '/sign-in'
+    | '/.well-known/$'
+    | '/beantwoord'
+    | '/instellingen'
+    | '/'
+    | '/i/$itemId'
+    | '/sectie/$section'
   id:
     | '__root__'
     | '/_app'
     | '/mcp'
     | '/sign-in'
     | '/.well-known/$'
+    | '/_app/beantwoord'
     | '/_app/instellingen'
     | '/_app/'
+    | '/_app/i/$itemId'
+    | '/_app/sectie/$section'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -128,6 +174,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/beantwoord': {
+      id: '/_app/beantwoord'
+      path: '/beantwoord'
+      fullPath: '/beantwoord'
+      preLoaderRoute: typeof AppBeantwoordRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/instellingen': {
       id: '/_app/instellingen'
       path: '/instellingen'
@@ -135,17 +188,37 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppInstellingenRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/i/$itemId': {
+      id: '/_app/i/$itemId'
+      path: '/i/$itemId'
+      fullPath: '/i/$itemId'
+      preLoaderRoute: typeof AppIItemIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/sectie/$section': {
+      id: '/_app/sectie/$section'
+      path: '/sectie/$section'
+      fullPath: '/sectie/$section'
+      preLoaderRoute: typeof AppSectieSectionRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
 interface AppRouteChildren {
+  AppBeantwoordRoute: typeof AppBeantwoordRoute
   AppInstellingenRoute: typeof AppInstellingenRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppIItemIdRoute: typeof AppIItemIdRoute
+  AppSectieSectionRoute: typeof AppSectieSectionRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
+  AppBeantwoordRoute: AppBeantwoordRoute,
   AppInstellingenRoute: AppInstellingenRoute,
   AppIndexRoute: AppIndexRoute,
+  AppIItemIdRoute: AppIItemIdRoute,
+  AppSectieSectionRoute: AppSectieSectionRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
@@ -159,12 +232,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

@@ -15,7 +15,7 @@
 	--line-2: #d6dbe1;
 	--text: #14171c;
 	--text-2: #57606c;
-	--text-3: #8a929d;
+	--text-3: #626b77;
 	--accent: #f2a93b;
 	--accent-text: #9a5800;
 	--on-accent: #1c1406;
@@ -36,7 +36,7 @@
 		--line-2: #30363f;
 		--text: #eceef1;
 		--text-2: #a3acb8;
-		--text-3: #6e7783;
+		--text-3: #8a939f;
 		--accent-text: #f5b851;
 		--accent-soft: rgba(242, 169, 59, 0.11);
 		--ok: #46c083;
@@ -84,5 +84,15 @@ body {
 	select,
 	textarea {
 		font-size: 16px;
+	}
+}
+
+/* The undo ring empties over the 5 s undo window (toaster.tsx). */
+@keyframes helm-countdown {
+	from {
+		stroke-dashoffset: 0;
+	}
+	to {
+		stroke-dashoffset: var(--helm-ring);
 	}
 }

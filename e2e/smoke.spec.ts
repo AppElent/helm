@@ -1,0 +1,239 @@
+import { expect, type Page, test } from "@playwright/test";
+
+/**
+ * Smoke test of the web app on the demo data (designs/helm_final.md): Nu,
+ * answering with undo, the recent sign-in before a merge, a moved head,
+ * Triaged, Beantwoord, Instellingen and onboarding. Runs at 1280 and 390.
+ */
+
+test.use({ locale: "nl-NL" });
+
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 1024;
+
+async function openNav(page: Page) {
+	if (isPhone(page)) await page.getByRole("button", { name: "Menu" }).click();
+	return page.getByRole("navigation", { name: "Hoofdnavigatie" });
+}
+
+test("Nu lists what waits, grouped by wait, with the sections in the navigation", async ({
+	page,
+}) => {
+	await page.goto("/");
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Nu" }),
+	).toBeVisible();
+	await expect(page.getByText(/wachten op jou · oudste 10d/)).toBeVisible();
+	await expect(
+		page.getByRole("region", { name: "Langer dan een week" }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: /4 merges in Gather/ }),
+	).toBeVisible();
+	// S5: the failed delivery of APP-343.
+	await expect(
+		page.getByRole("alert").filter({ hasText: "APP-343" }),
+	).toBeVisible();
+
+	const nav = await openNav(page);
+	for (const name of ["Beslissen", "Doen", "Bekijken"]) {
+		await expect(nav.getByText(name, { exact: true })).toBeVisible();
+	}
+	await nav.getByRole("link", { name: /Mergen/ }).click();
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Mergen" }),
+	).toBeVisible();
+	await expect(
+		page.getByRole("region", { name: "Wacht op jou" }),
+	).toBeVisible();
+});
+
+test("one tap answers, and undo within 5 seconds puts the item back", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const row = page
+		.getByRole("listitem")
+		.filter({ hasText: "Fairway web: inloggen met testaccount" });
+	await row.getByRole("button", { name: "Werkt" }).click();
+	const toast = page.getByTestId("toast");
+	await expect(toast).toContainText("Werkt · APP-505");
+	await expect(row).toHaveCount(0);
+	await toast.getByRole("button", { name: "Ongedaan maken" }).click();
+	await expect(toast).toHaveCount(0);
+	await expect(
+		page
+			.getByRole("listitem")
+			.filter({ hasText: "Fairway web: inloggen met testaccount" }),
+	).toBeVisible();
+});
+
+test("+ notitie keeps the item open, and the note goes with the answer", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const row = page
+		.getByRole("listitem")
+		.filter({ hasText: "Fairway web: inloggen met testaccount" });
+	await row.getByRole("button", { name: "Werkt" }).click();
+	await page
+		.getByTestId("toast")
+		.getByRole("button", { name: "+ notitie" })
+		.click();
+	await expect(
+		page.getByRole("heading", {
+			level: 1,
+			name: "Fairway web: inloggen met testaccount",
+		}),
+	).toBeVisible();
+	const note = page.locator("#item-note");
+	await expect(note).toBeFocused();
+	await note.fill("Inloggen werkt op Safari");
+	await page
+		.getByTestId("toast")
+		.getByRole("button", { name: "Versturen" })
+		.click();
+	await (await openNav(page)).getByRole("link", { name: "Beantwoord" }).click();
+	await page
+		.getByRole("link", { name: "Fairway web: inloggen met testaccount" })
+		.click();
+	await expect(page.getByText("Inloggen werkt op Safari")).toBeVisible();
+});
+
+test("a merge asks for a recent sign-in, then sends after the undo window", async ({
+	page,
+}) => {
+	await page.goto("/i/app-356?from=merge");
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Groep verlaten" }),
+	).toBeVisible();
+	await page
+		.getByRole("region", { name: "Antwoord" })
+		.getByRole("button", { name: /^Mergen/ })
+		.click();
+	const confirm = page.getByRole("alertdialog", {
+		name: "Bevestig dat jij het bent.",
+	});
+	await expect(confirm).toBeVisible();
+	await confirm.getByRole("button", { name: "Doorgaan" }).click();
+	await expect(page.getByTestId("toast")).toContainText("Mergen · APP-356");
+	// Answering moves on to the next item in the list.
+	await expect(page).not.toHaveURL(/app-356/);
+	await expect(page.getByTestId("toast")).toHaveCount(0, { timeout: 8000 });
+
+	// The fake data lives in the page, so move within the app instead of reloading.
+	await (await openNav(page)).getByRole("link", { name: "Beantwoord" }).click();
+	await expect(
+		page.getByRole("link", { name: "Groep verlaten" }),
+	).toBeVisible();
+});
+
+test("a moved head switches merge off and says why", async ({ page }) => {
+	await page.goto("/i/app-343?from=merge");
+	await expect(
+		page.getByText("De PR is veranderd na deze vraag"),
+	).toBeVisible();
+	const answer = page.getByRole("region", { name: "Antwoord" });
+	await expect(answer.getByRole("button", { name: /^Mergen/ })).toBeDisabled();
+	await expect(answer.getByRole("button", { name: /^Niet nu/ })).toBeEnabled();
+});
+
+test("Triaged shows only the unsure issues, and fields write straight back", async ({
+	page,
+}) => {
+	await page.goto("/sectie/triaged");
+	await expect(page.getByRole("radio", { name: /Twijfel 4/ })).toBeChecked();
+	const priority = page.getByRole("combobox", { name: "Prio APP-832" });
+	await priority.selectOption("urgent");
+	await expect(priority).toHaveValue("urgent");
+	await page
+		.locator("label")
+		.filter({ hasText: /^Alles/ })
+		.click();
+	await expect(page.getByRole("radio", { name: /Alles/ })).toBeChecked();
+	await expect(
+		page.getByRole("listitem").filter({ hasText: "APP-832" }),
+	).toBeVisible();
+});
+
+test("Beantwoord shows what Helm did, and will not resend a merge for a moved head", async ({
+	page,
+}) => {
+	await page.goto("/beantwoord");
+	await page
+		.getByRole("link", { name: "Agenda toont maaltijden en taken" })
+		.click();
+	await expect(page.getByText(/Wat Helm ermee deed/)).toBeVisible();
+	await page.getByRole("button", { name: "Opnieuw versturen" }).click();
+	await expect(page.getByTestId("toast")).toContainText(
+		"De PR is veranderd na deze vraag",
+	);
+});
+
+test("Instellingen switches the language for the whole app", async ({
+	page,
+}) => {
+	await page.goto("/instellingen?tab=account");
+	await page.getByRole("radio", { name: "English" }).check();
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Settings" }),
+	).toBeVisible();
+	// System follows the browser, which reads Dutch here.
+	await page.getByRole("radio", { name: "System" }).check();
+	await expect(page.getByRole("radio", { name: "Systeem" })).toBeChecked();
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Instellingen" }),
+	).toBeVisible();
+});
+
+test("Verbindingen groups by kind and adds a webhook with a secret shown once", async ({
+	page,
+}) => {
+	await page.goto("/instellingen?tab=connections");
+	for (const kind of ["Issues", "Code", "Fouten", "Callbacks"]) {
+		await expect(
+			page.getByRole("heading", { level: 2, name: kind, exact: true }),
+		).toBeVisible();
+	}
+	await page.getByRole("button", { name: "+ Verbinding" }).click();
+	await page.getByRole("button", { name: /Callbacks/ }).click();
+	await page.getByLabel("Naam van de ontvanger").fill("Mijn agent");
+	await page.getByLabel("Webhook-adres").fill("https://example.com/hook");
+	await page.getByRole("button", { name: "Toevoegen" }).click();
+	await expect(page.getByText(/^whsec_/)).toBeVisible();
+	await page.getByRole("button", { name: "Ik heb het bewaard" }).click();
+	await expect(page.getByText("Mijn agent")).toBeVisible();
+});
+
+test("a new account sees onboarding instead of an empty Nu", async ({
+	page,
+}) => {
+	await page.goto("/?seed=empty");
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Welkom bij Helm" }),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Verbind" }).click();
+	await page
+		.getByRole("dialog")
+		.getByRole("button", { name: "Verbind" })
+		.first()
+		.click();
+	await expect(page.getByText(/Linear \(AppElent\) verbonden/)).toBeVisible();
+});
+
+test("the keyboard moves through Nu and opens an item", async ({ page }) => {
+	test.skip(isPhone(page), "keyboard shortcuts are for desktop");
+	await page.goto("/");
+	await expect(
+		page.getByRole("link", { name: "Gather naar de App Store" }),
+	).toBeVisible();
+	await page.keyboard.press("j");
+	await page.keyboard.press("Enter");
+	await expect(page).toHaveURL(/\/i\/app-10/);
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Gather naar de App Store" }),
+	).toBeVisible();
+	await page.keyboard.press("j");
+	await expect(page).toHaveURL(/\/i\/app-19/);
+	await page.keyboard.press("/");
+	await expect(page.locator("#inbox-search")).toBeFocused();
+});

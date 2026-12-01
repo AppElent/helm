@@ -1,0 +1,896 @@
+import type {
+	Answer,
+	Connection,
+	Device,
+	Item,
+	McpAgent,
+	PrStatus,
+	Ref,
+	Route,
+	SectionKey,
+	Settings,
+	TriageIssue,
+} from "@helm/core/view";
+
+/**
+ * Demo data for the in-memory fake (until APP-1048 lands), shaped like the
+ * approved canvas so every state can be seen. Item text is Dutch, as an
+ * agent writes it for a Dutch user; Helm never translates it.
+ */
+export type HelmState = {
+	items: Item[];
+	issues: TriageIssue[];
+	/** Live issues that match a section but have no item yet. */
+	unasked: (TriageIssue & { section: SectionKey })[];
+	prStatus: Record<string, PrStatus>;
+	answers: Answer[];
+	dismissedFailures: string[];
+	connections: Connection[];
+	agents: McpAgent[];
+	routes: Route[];
+	settings: Settings;
+	devices: Device[];
+	issuesReachable: boolean;
+};
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+const issue = (id: string, state = "In Review"): Ref => ({
+	kind: "issue",
+	provider: "linear",
+	externalId: id,
+	url: `https://linear.app/appelent/issue/${id}`,
+	state,
+});
+const pr = (repo: string, n: number, headSha: string): Ref => ({
+	kind: "pr",
+	provider: "github",
+	externalId: String(n),
+	url: `https://github.com/AppElent/${repo}/pull/${n}`,
+	repo: `AppElent/${repo}`,
+	headSha,
+});
+const thread: Ref = {
+	kind: "thread",
+	provider: "t3",
+	externalId: "thread",
+	url: "https://t3.appelent.nl",
+	note: "wacht op jou",
+};
+
+const T3 = { type: "mcp", client: "T3 Code" } as const;
+const HOE = { type: "mcp", client: "OpenBot · Head of Engineering" } as const;
+
+function mergeItem(
+	now: number,
+	id: string,
+	title: string,
+	n: number,
+	sha: string,
+	hoursAgo: number,
+	extra: Partial<Item> = {},
+): Item {
+	return {
+		id,
+		origin: T3,
+		section: "merge",
+		kind: "merge",
+		title,
+		app: "Gather",
+		why: "Na een merge gaat dit door tot productie. Dat doet de fabriek alleen na jouw ja.",
+		question: `PR #${n} mergen op \`${sha}\`?`,
+		summary: "Alle checks zijn groen na de rebase op main.",
+		details: `- ${10 + (n % 7)} checks groen\n- ${3 + (n % 5)} bestanden\n- geen migratie`,
+		options: [
+			{
+				id: "merge",
+				label: "Mergen",
+				consequence: `Squash-merge #${n} op ${sha}, door tot productie.`,
+			},
+			{
+				id: "later",
+				label: "Niet nu",
+				consequence: "De PR blijft open. Zet in je notitie wat eerst moet.",
+			},
+		],
+		recommended: "merge",
+		links: [{ label: "Preview", url: `https://gather-pr-${n}.appelent.dev` }],
+		refs: [issue(id.toUpperCase()), pr("gather", n, sha), thread],
+		hasCallback: true,
+		blocksWork: false,
+		status: "open",
+		createdAt: now - hoursAgo * HOUR,
+		...extra,
+	};
+}
+
+export function demoState(now: number): HelmState {
+	const items: Item[] = [
+		{
+			id: "app-10",
+			origin: HOE,
+			section: "release",
+			kind: "release",
+			title: "Gather naar de App Store",
+			app: "Gather",
+			why: "Een release naar de App Store is voor iedereen zichtbaar en niet terug te draaien.",
+			question: "Mag Gather nu naar productie en de App Store?",
+			summary: "Build 1.4.0 (212) staat in TestFlight en is door de checks.",
+			options: [
+				{
+					id: "release",
+					label: "Uitrollen",
+					consequence: "Productie-deploy en inzending bij Apple.",
+				},
+				{ id: "later", label: "Later", consequence: "Blijft in TestFlight." },
+				{
+					id: "no",
+					label: "Niet doen",
+					consequence: "De agent stopt deze release.",
+				},
+			],
+			recommended: "release",
+			links: [],
+			refs: [issue("APP-10", "In Progress")],
+			hasCallback: false,
+			blocksWork: false,
+			status: "open",
+			createdAt: now - 10 * DAY - 3 * HOUR,
+		},
+		{
+			id: "app-19",
+			origin: HOE,
+			section: "hands",
+			kind: "hands",
+			title: "App Store Connect en Apple-sleutels klaarzetten",
+			app: "Gather",
+			why: "Alleen jij kunt inloggen bij Apple; dit kan niet via MCP.",
+			question: "Kan nu al, zonder dat Gather naar de store gaat.",
+			summary: "Nodig voor elke volgende iOS-release.",
+			details:
+				"1. Open App Store Connect › Gebruikers en toegang › Sleutels.\n2. Maak een sleutel met de rol App Manager.\n3. Zet hem in Infisical: `infisical secrets set ASC_API_KEY --path /gather`\n4. Antwoord hier met Gedaan.",
+			options: [
+				{ id: "done", label: "Gedaan" },
+				{ id: "t3", label: "Laat T3 het doen" },
+				{ id: "problem", label: "Probleem" },
+				{ id: "later", label: "Later" },
+			],
+			recommended: "done",
+			links: [
+				{
+					label: "App Store Connect",
+					url: "https://appstoreconnect.apple.com",
+				},
+			],
+			refs: [issue("APP-19", "Todo")],
+			hasCallback: false,
+			blocksWork: true,
+			estimateMinutes: 25,
+			status: "open",
+			createdAt: now - 10 * DAY - HOUR,
+		},
+		{
+			id: "app-14",
+			origin: HOE,
+			section: "release",
+			kind: "release",
+			title: "Fairway naar de App Store",
+			app: "Fairway",
+			why: "Een release naar de App Store is voor iedereen zichtbaar.",
+			question: "Mag Fairway nu naar de App Store?",
+			options: [
+				{ id: "release", label: "Uitrollen" },
+				{ id: "later", label: "Later" },
+				{ id: "no", label: "Niet doen" },
+			],
+			recommended: "release",
+			links: [],
+			refs: [issue("APP-14", "In Progress")],
+			hasCallback: false,
+			blocksWork: false,
+			status: "open",
+			createdAt: now - 9 * DAY - 5 * HOUR,
+		},
+		{
+			id: "app-505",
+			origin: T3,
+			section: "test",
+			kind: "test",
+			title: "Fairway web: inloggen met testaccount",
+			app: "Fairway",
+			why: "De Clerk-testmodus werkt niet in de preview; dit moet met een echt toestel.",
+			question: "Gebouwd en klaar om op je toestel te testen.",
+			options: [
+				{
+					id: "works",
+					label: "Werkt",
+					consequence: "De agent maakt de PR klaar voor review.",
+				},
+				{
+					id: "problem",
+					label: "Probleem",
+					consequence: "Zet in je notitie wat er misgaat.",
+				},
+				{ id: "later", label: "Later" },
+			],
+			recommended: "works",
+			links: [{ label: "Preview", url: "https://fairway-pr-88.appelent.dev" }],
+			refs: [issue("APP-505", "In Review"), thread],
+			hasCallback: true,
+			blocksWork: false,
+			estimateMinutes: 5,
+			status: "open",
+			createdAt: now - 9 * DAY - 2 * HOUR,
+		},
+		{
+			id: "app-54",
+			origin: HOE,
+			section: "release",
+			kind: "release",
+			title: "Foundry 1.0 naar de App Store",
+			app: "Foundry",
+			why: "Een release naar de App Store is voor iedereen zichtbaar.",
+			question: "Mag Foundry 1.0 nu naar de App Store?",
+			options: [
+				{ id: "release", label: "Uitrollen" },
+				{ id: "later", label: "Later" },
+				{ id: "no", label: "Niet doen" },
+			],
+			recommended: "release",
+			links: [],
+			refs: [issue("APP-54", "In Progress")],
+			hasCallback: false,
+			blocksWork: false,
+			status: "open",
+			createdAt: now - 9 * DAY - HOUR,
+		},
+		{
+			id: "app-736",
+			origin: T3,
+			section: "choice",
+			kind: "choice",
+			title: "Foundry web: toestemming bij aanmelden",
+			app: "Foundry",
+			why: "Juridische tekst; de agent kiest dit niet zelf.",
+			question:
+				"Nu toestemming vragen voor voorwaarden en privacy, of pas bij de eerste export?",
+			options: [
+				{
+					id: "now",
+					label: "Bij aanmelden",
+					consequence: "Eén extra vinkje in de aanmelding.",
+				},
+				{
+					id: "export",
+					label: "Bij eerste export",
+					consequence: "Aanmelden blijft kort; export vraagt het later.",
+				},
+			],
+			links: [],
+			refs: [issue("APP-736", "Todo"), thread],
+			hasCallback: true,
+			blocksWork: false,
+			status: "open",
+			createdAt: now - 6 * DAY - 4 * HOUR,
+		},
+		{
+			id: "app-642",
+			origin: T3,
+			section: "hands",
+			kind: "hands",
+			title: "Client secret van Gather TV dev opnieuw maken",
+			app: "Gather",
+			why: "Het geheim staat in een sessielog; alleen jij kunt het in de Clerk-console vervangen.",
+			question: "De oude waarde staat in een sessielog.",
+			details:
+				"1. Open de Clerk-console van de dev-instantie.\n2. Maak een nieuw client secret voor Gather TV.\n3. `infisical secrets set CLERK_TV_SECRET --path /gather`",
+			options: [
+				{ id: "done", label: "Gedaan" },
+				{ id: "t3", label: "Laat T3 het doen" },
+				{ id: "problem", label: "Probleem" },
+				{ id: "later", label: "Later" },
+			],
+			recommended: "done",
+			links: [],
+			refs: [issue("APP-642", "Todo")],
+			hasCallback: false,
+			blocksWork: false,
+			estimateMinutes: 2,
+			status: "open",
+			createdAt: now - 6 * DAY - 2 * HOUR,
+		},
+		{
+			id: "app-219",
+			origin: T3,
+			section: "choice",
+			kind: "choice",
+			title: "Foundry: waar komt RPE bij een set?",
+			app: "Foundry",
+			why: "Een ontwerpkeuze die je elke training ziet.",
+			question: 'Nu achter "Meer". Advies: vaste kolom naast reps.',
+			options: [
+				{
+					id: "column",
+					label: "Vaste kolom",
+					consequence: "Altijd zichtbaar; de rij wordt iets breder.",
+				},
+				{ id: "more", label: "Achter Meer", consequence: "Blijft zoals nu." },
+			],
+			recommended: "column",
+			links: [],
+			refs: [issue("APP-219", "Todo")],
+			hasCallback: false,
+			blocksWork: false,
+			status: "open",
+			createdAt: now - 3 * DAY - 5 * HOUR,
+		},
+		{
+			id: "fb-41",
+			origin: { type: "pull", provider: "sentry" },
+			section: "feedback",
+			kind: "feedback",
+			title: "Export naar CSV mist de datum",
+			app: "Foundry",
+			why: "Gebruikersfeedback; jij beslist of het werk wordt.",
+			question: '"Bij export staat de datum er niet bij, alleen de oefening."',
+			options: [
+				{ id: "do", label: "Doen", consequence: "Wordt een issue in Foundry." },
+				{
+					id: "no",
+					label: "Niet doen",
+					consequence: "Feedback wordt genegeerd in Sentry.",
+				},
+				{ id: "later", label: "Later" },
+			],
+			recommended: "do",
+			links: [],
+			refs: [
+				{
+					kind: "error",
+					provider: "sentry",
+					externalId: "FOUNDRY-3K",
+					url: "https://appelent.sentry.io/feedback",
+				},
+			],
+			hasCallback: false,
+			blocksWork: false,
+			status: "open",
+			createdAt: now - 3 * DAY - 2 * HOUR,
+		},
+		{
+			id: "app-761",
+			origin: T3,
+			section: "design",
+			kind: "datamodel",
+			title: "Notities: index op vastgezette notities",
+			app: "Gather",
+			tier: "low",
+			why: "Een wijziging in het schema van productie vraagt jouw akkoord.",
+			question:
+				"Mag de nieuwe index `by_group_and_pinned_and_deletedAt_and_updatedAt` op `notes` gebouwd worden?",
+			summary:
+				"Bestaande data: verandert niet. Convex bouwt de index bij de volgende deploy; er is geen migratie.\nVastgezette notities worden nu per groep met een filter opgezocht. Met de index laadt de lijst direct, ook bij honderden notities.",
+			options: [
+				{
+					id: "build",
+					label: "Bouwen",
+					consequence:
+						"De index komt in het schema en gaat mee met de volgende deploy.",
+				},
+				{
+					id: "later",
+					label: "Niet nu",
+					consequence:
+						"De lijst blijft werken zoals nu, trager bij veel notities.",
+				},
+			],
+			recommended: "build",
+			links: [],
+			refs: [
+				{
+					kind: "design",
+					provider: "github",
+					externalId: "datamodel",
+					url: "https://github.com/AppElent/gather",
+				},
+				pr("gather", 702, "51d0c3e"),
+				issue("APP-761", "In Review"),
+				thread,
+			],
+			hasCallback: true,
+			blocksWork: true,
+			status: "open",
+			createdAt: now - 25 * HOUR,
+		},
+		mergeItem(
+			now,
+			"app-333",
+			"Herinneringen bij afspraken",
+			711,
+			"eba57b54",
+			26,
+			{
+				blocksWork: true,
+				question: "PR #711 opnieuw mergen op `eba57b54`?",
+				summary:
+					"Afspraken krijgen een herinnering 15 minuten en 1 uur van tevoren. Na de rebase op main zijn alle checks weer groen.",
+			},
+		),
+		mergeItem(
+			now,
+			"app-343",
+			"Agenda toont maaltijden en taken",
+			707,
+			"3f2a1c9",
+			26,
+		),
+		mergeItem(now, "app-356", "Groep verlaten", 715, "a07c4d1", 22),
+		mergeItem(now, "app-361", "Gedeelde kosten", 718, "c88e210", 20),
+		{
+			...mergeItem(
+				now,
+				"app-740",
+				"Foundry: sets dupliceren",
+				233,
+				"77ab02e",
+				5,
+			),
+			app: "Foundry",
+			refs: [issue("APP-740"), pr("foundry", 233, "77ab02e")],
+			hasCallback: false,
+		},
+	];
+
+	const issues: TriageIssue[] = [
+		{
+			id: "t-832",
+			provider: "linear",
+			externalId: "APP-832",
+			url: "https://linear.app/appelent/issue/APP-832",
+			title: "Arcade 2FA sign-in: live check met een echt toestel",
+			reason: "Gaat pas door na jouw ja op de PR",
+			scope: "triaged",
+			app: "Arcade Club",
+			priority: "low",
+			risk: "high",
+			type: "improvement",
+			unsure: "riskVsPriority",
+			waitsOnUser: false,
+			createdAt: now - 6 * DAY,
+		},
+		{
+			id: "t-1044",
+			provider: "linear",
+			externalId: "APP-1044",
+			url: "https://linear.app/appelent/issue/APP-1044",
+			title: "Convex-fouten in de client komen niet in Sentry",
+			reason: "Triage is niet compleet",
+			scope: "triaged",
+			priority: "medium",
+			risk: "med",
+			type: "improvement",
+			unsure: "noApp",
+			waitsOnUser: false,
+			createdAt: now - 30 * HOUR,
+		},
+		{
+			id: "t-1014",
+			provider: "linear",
+			externalId: "APP-1014",
+			url: "https://linear.app/appelent/issue/APP-1014",
+			title: "Clerk: betaalde functies uitzetten in dev en staging",
+			reason: "Een agent stopte hier en wacht op jouw besluit",
+			scope: "triaged",
+			app: "Developer Home",
+			priority: "high",
+			risk: "med",
+			unsure: "waitsOnYou",
+			waitsOnUser: true,
+			createdAt: now - 4 * DAY,
+		},
+		{
+			id: "t-1047",
+			provider: "linear",
+			externalId: "APP-1047",
+			url: "https://linear.app/appelent/issue/APP-1047",
+			title: "Helm 0: scaffold AppElent/helm",
+			reason: "Wacht op jouw besluit; app ontbreekt",
+			scope: "triaged",
+			priority: "urgent",
+			risk: "med",
+			type: "feature",
+			unsure: "noApp",
+			waitsOnUser: true,
+			createdAt: now - 10 * HOUR,
+		},
+		...[
+			[
+				"APP-1031",
+				"Gather: boodschappenlijst sorteren op winkel",
+				"Gather",
+				"medium",
+				"low",
+				"feature",
+			],
+			[
+				"APP-1025",
+				"Foundry: grafiek voor 1RM per oefening",
+				"Foundry",
+				"low",
+				"low",
+				"feature",
+			],
+			[
+				"APP-1019",
+				"Fairway: scorekaart offline bewaren",
+				"Fairway",
+				"high",
+				"med",
+				"bug",
+			],
+			[
+				"APP-1012",
+				"Developer Home: runbook voor Helm",
+				"Developer Home",
+				"low",
+				"low",
+				"chore",
+			],
+		].map(
+			([id, title, app, priority, risk, type], index): TriageIssue => ({
+				id: `t-${id}`,
+				provider: "linear",
+				externalId: id as string,
+				url: `https://linear.app/appelent/issue/${id}`,
+				title: title as string,
+				reason: "Getrieerd door de agent",
+				scope: "triaged",
+				app,
+				priority: priority as TriageIssue["priority"],
+				risk: risk as TriageIssue["risk"],
+				type: type as TriageIssue["type"],
+				waitsOnUser: false,
+				createdAt: now - (2 + index * 3) * DAY,
+			}),
+		),
+		{
+			id: "t-g12",
+			provider: "github",
+			externalId: "GATHER-12",
+			url: "https://github.com/AppElent/gather/issues/12",
+			title: "Pushmeldingen komen dubbel binnen",
+			reason: "Geen label dat bij een app past",
+			scope: "new",
+			waitsOnUser: false,
+			createdAt: now - 7 * HOUR,
+		},
+	];
+
+	const failedAt = now - 2 * HOUR;
+	const answers: Answer[] = [
+		{
+			id: "ans-350",
+			itemId: "app-350",
+			item: {
+				title: "Notities: regels naar boodschappen",
+				section: "merge",
+				app: "Gather",
+				refs: [issue("APP-350", "Done")],
+				options: [{ id: "merge", label: "Mergen" }],
+			},
+			choice: "Mergen",
+			at: now - 40 * 60_000,
+			deliveries: [
+				{
+					id: "d1",
+					action: "issue.comment",
+					provider: "linear",
+					target: "Linear",
+					state: "done",
+					at: now - 39 * 60_000,
+					result: "Opmerking op APP-350",
+				},
+				{
+					id: "d2",
+					action: "callback.notify",
+					provider: "webhook",
+					target: "OpenBot",
+					state: "done",
+					at: now - 39 * 60_000,
+					result: "200 OK",
+				},
+			],
+			pulledViaMcpAt: now - 38 * 60_000,
+		},
+		{
+			id: "ans-g8",
+			itemId: "gather-8",
+			item: {
+				title: "Add household chores module",
+				section: "choice",
+				app: "Gather",
+				refs: [
+					{
+						kind: "issue",
+						provider: "github",
+						externalId: "GATHER-8",
+						url: "https://github.com/AppElent/gather/issues/8",
+					},
+				],
+				options: [{ id: "later", label: "Later" }],
+			},
+			choice: "Later",
+			at: now - 62 * 60_000,
+			deliveries: [
+				{
+					id: "d3",
+					action: "issue.comment",
+					provider: "github",
+					target: "GitHub",
+					state: "pending",
+					at: now - 62 * 60_000,
+				},
+			],
+		},
+		{
+			id: "ans-343",
+			itemId: "app-343",
+			item: {
+				title: "Agenda toont maaltijden en taken",
+				section: "merge",
+				app: "Gather",
+				refs: [issue("APP-343")],
+				options: [{ id: "merge", label: "Mergen" }],
+			},
+			choice: "Mergen",
+			headSha: "3f2a1c9",
+			at: failedAt,
+			deliveries: [
+				{
+					id: "d4",
+					action: "issue.comment",
+					provider: "linear",
+					target: "Linear",
+					state: "done",
+					at: failedAt,
+					result: "Opmerking op APP-343",
+				},
+				{
+					id: "d5",
+					action: "callback.notify",
+					provider: "webhook",
+					target: "OpenBot",
+					state: "failed",
+					at: failedAt + 15 * 60_000,
+					lastError:
+						"GitHub weigerde de merge: de PR veranderde na je ja (nu 9c1e0a2).",
+				},
+			],
+		},
+		{
+			id: "ans-298",
+			itemId: "app-298",
+			item: {
+				title: "Foundry: kilo's of ponden als standaard",
+				section: "choice",
+				app: "Foundry",
+				refs: [issue("APP-298", "Done")],
+				options: [{ id: "kg", label: "Kilo's" }],
+			},
+			choice: "Kilo's",
+			note: "Ponden alleen als instelling.",
+			at: now - 27 * HOUR,
+			deliveries: [],
+			pulledViaMcpAt: now - 26 * HOUR,
+		},
+	];
+
+	return {
+		items,
+		issues,
+		unasked: [
+			{
+				id: "t-1046",
+				provider: "linear",
+				externalId: "APP-1046",
+				url: "https://linear.app/appelent/issue/APP-1046",
+				title: "Helm design: inbox, 9 secties, item, instellingen",
+				reason: "needs-design · Designer werkt eraan",
+				scope: "triaged",
+				app: "Developer Home",
+				waitsOnUser: false,
+				createdAt: now - 2 * HOUR,
+				section: "design",
+			},
+		],
+		prStatus: {
+			"app-333": { ci: "passing", mergeable: true, head: "eba57b54" },
+			"app-343": { ci: "passing", mergeable: true, head: "9c1e0a2" },
+			"app-356": { ci: "running", mergeable: true, head: "a07c4d1" },
+			"app-361": { ci: "passing", mergeable: true, head: "c88e210" },
+			"app-740": { ci: "failing", mergeable: false, head: "77ab02e" },
+			"app-761": { ci: "passing", mergeable: true, head: "51d0c3e" },
+		},
+		answers,
+		dismissedFailures: [],
+		connections: [
+			{
+				id: "c-linear",
+				kind: "issues",
+				provider: "linear",
+				account: "AppElent",
+				status: "active",
+				lastSyncAt: now - 9 * 60_000,
+				sources: [
+					{ id: "s1", section: "new", filter: "label needs-triage" },
+					{ id: "s2", section: "triaged", filter: "afgelopen 3 weken" },
+				],
+			},
+			{
+				id: "c-gh-issues",
+				kind: "issues",
+				provider: "github",
+				account: "AppElent",
+				status: "active",
+				viaSharedGrant: true,
+				scopeCount: 6,
+				sources: [],
+			},
+			{
+				id: "c-gh-code",
+				kind: "code",
+				provider: "github",
+				account: "AppElent",
+				status: "active",
+				sources: [],
+			},
+			{
+				id: "c-sentry",
+				kind: "errors",
+				provider: "sentry",
+				account: "appelent",
+				status: "revoked",
+				revokedAt: now - 14 * HOUR,
+				lastSyncFailed: true,
+				sources: [
+					{ id: "s3", section: "feedback", filter: "gebruikersfeedback" },
+				],
+			},
+			{
+				id: "c-openbot",
+				kind: "callback",
+				provider: "webhook",
+				account: "OpenBot",
+				status: "active",
+				secretLast4: "a91f",
+				lastDeliveryAt: now - 50 * 60_000,
+				sources: [],
+			},
+		],
+		agents: [
+			{
+				id: "ag-t3",
+				client: "T3 Code",
+				itemCount: 31,
+				lastPostedAt: now - 2 * HOUR,
+			},
+			{
+				id: "ag-hoe",
+				client: "OpenBot · Head of Engineering",
+				itemCount: 9,
+				lastPostedAt: now - 5 * HOUR,
+			},
+		],
+		routes: demoRoutes(),
+		settings: {
+			notifications: { release: Date.UTC(2026, 10, 30, 9) },
+			liveActivity: true,
+			quietHours: { enabled: true, from: "22:00", to: "07:30" },
+			hiddenSections: [],
+		},
+		devices: [{ id: "dev-1", name: "iPhone", lastSeenAt: now - 12 * 60_000 }],
+		issuesReachable: true,
+	};
+}
+
+const COMMENT = {
+	nl: "[Helm] {naam}: {keuze}. {notitie}",
+	en: "[Helm] {name}: {choice}. {note}",
+};
+
+function demoRoutes(): Route[] {
+	const comment = (id: string, provider: "linear" | "github" = "linear") => ({
+		id,
+		type: "issue.comment" as const,
+		provider,
+		template: { ...COMMENT },
+	});
+	const callback = (id: string) => ({
+		id,
+		type: "callback.notify" as const,
+		provider: "webhook" as const,
+		target: "OpenBot",
+	});
+	return [
+		{
+			section: "design",
+			actions: [
+				comment("r1"),
+				{
+					id: "r2",
+					type: "issue.label",
+					provider: "linear",
+					target: "ready-for-agent",
+				},
+			],
+			delivered7d: 6,
+			failed7d: 0,
+		},
+		{
+			section: "merge",
+			actions: [comment("r3"), callback("r4")],
+			delivered7d: 23,
+			failed7d: 1,
+		},
+		{
+			section: "release",
+			actions: [comment("r5"), callback("r6")],
+			delivered7d: 4,
+			failed7d: 0,
+		},
+		{
+			section: "choice",
+			actions: [comment("r7")],
+			delivered7d: 9,
+			failed7d: 0,
+		},
+		{
+			section: "feedback",
+			actions: [
+				{ id: "r8", type: "error.status", provider: "sentry" },
+				{ id: "r9", type: "issue.create", provider: "linear" },
+			],
+			delivered7d: 3,
+			failed7d: 0,
+		},
+		{
+			section: "test",
+			actions: [
+				comment("r10"),
+				{ id: "r11", type: "issue.state", provider: "linear", target: "Todo" },
+			],
+			delivered7d: 5,
+			failed7d: 0,
+		},
+		{
+			section: "hands",
+			actions: [comment("r12"), callback("r13")],
+			delivered7d: 7,
+			failed7d: 0,
+		},
+	];
+}
+
+/** A new account: nothing posted yet, so Nu shows onboarding. */
+export function emptyState(): HelmState {
+	return {
+		items: [],
+		issues: [],
+		unasked: [],
+		prStatus: {},
+		answers: [],
+		dismissedFailures: [],
+		connections: [],
+		agents: [],
+		routes: [],
+		settings: {
+			notifications: {},
+			liveActivity: false,
+			quietHours: { enabled: false, from: "22:00", to: "07:30" },
+			hiddenSections: [],
+		},
+		devices: [],
+		issuesReachable: true,
+	};
+}

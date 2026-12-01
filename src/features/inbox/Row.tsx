@@ -1,0 +1,367 @@
+import { fmt } from "@helm/core/i18n";
+import { type InboxRow, oneTapOptions, type RowStack } from "@helm/core/inbox";
+import { displayId, type Item, type TriageIssue } from "@helm/core/view";
+import { Link } from "@tanstack/react-router";
+import { ChevronDown, ExternalLink } from "lucide-react";
+import { useState } from "react";
+import {
+	AppDot,
+	Button,
+	buttonClass,
+	Chip,
+	cx,
+	Icon,
+	SECTION_ICONS,
+	SectionTile,
+} from "../../components/ui";
+import { formatWait } from "../../lib/format";
+import type { HelmSnapshot } from "../../lib/helm";
+import { useMessages } from "../../lib/i18n";
+import { safeExternalUrl } from "../../lib/url";
+import { type Choice, useAnswerQueue } from "../answering/answer-queue";
+import type { ListSource } from "./rows";
+
+/**
+ * One row of Nu or a section (designs/helm_final.md "Row anatomy"): the
+ * section tile, the title, a meta line (ID · app · wait), and on the right
+ * one tap with the recommendation or "Bekijk". The whole row opens the item;
+ * the buttons sit above that link.
+ */
+const rowBase =
+	"relative flex gap-3 border-b border-line px-4 py-3.5 sm:px-5 hover:bg-surface-2/60 has-[a[data-row-link]:focus-visible]:bg-surface-2";
+
+export function Row({
+	row,
+	snapshot,
+	from,
+	now,
+	selectedId,
+}: {
+	row: InboxRow;
+	snapshot: HelmSnapshot;
+	from: ListSource;
+	now: number;
+	selectedId?: string;
+}) {
+	return row.type === "item" ? (
+		<ItemRow
+			item={row.item}
+			snapshot={snapshot}
+			from={from}
+			now={now}
+			selected={selectedId === row.id}
+		/>
+	) : (
+		<IssueRow issue={row.issue} now={now} />
+	);
+}
+
+function Meta({
+	id,
+	app,
+	createdAt,
+	now,
+	children,
+}: {
+	id: string;
+	app?: string;
+	createdAt: number;
+	now: number;
+	children?: React.ReactNode;
+}) {
+	const { row } = useMessages();
+	const wait = formatWait(createdAt, now, row);
+	return (
+		<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-ink-3">
+			<span className="font-mono text-[12px]">{id}</span>
+			{app ? (
+				<>
+					<span aria-hidden="true">·</span>
+					<AppDot app={app} />
+				</>
+			) : null}
+			<span aria-hidden="true">·</span>
+			<span
+				className={cx(
+					"tabular-nums",
+					wait.overdue && "font-medium text-danger",
+				)}
+			>
+				{wait.text}
+			</span>
+			{children}
+		</div>
+	);
+}
+
+export function ItemRow({
+	item,
+	snapshot,
+	from,
+	now,
+	selected,
+}: {
+	item: Item;
+	snapshot: HelmSnapshot;
+	from: ListSource;
+	now: number;
+	selected: boolean;
+}) {
+	const { row } = useMessages();
+	const queue = useAnswerQueue();
+	const taps = oneTapOptions(item, snapshot.prStatus[item.id]);
+	const id = displayId(item);
+	const choose = (optionId: string, label: string) => {
+		const choice: Choice = {
+			kind: "item",
+			itemId: item.id,
+			optionId,
+			label,
+			displayId: id,
+			section: item.section,
+		};
+		queue.choose(choice);
+	};
+	return (
+		<li className={cx(rowBase, selected && "bg-selected")}>
+			<SectionTile
+				icon={
+					SECTION_ICONS[item.kind === "datamodel" ? "datamodel" : item.section]
+				}
+				accent={item.blocksWork}
+			/>
+			<div className="grid min-w-0 flex-1 gap-1">
+				<Link
+					to="/i/$itemId"
+					params={{ itemId: item.id }}
+					search={{ from }}
+					data-row-link
+					aria-current={selected ? "page" : undefined}
+					className="text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0"
+				>
+					{item.title}
+				</Link>
+				<Meta id={id} app={item.app} createdAt={item.createdAt} now={now}>
+					{item.blocksWork ? <Chip tone="accent">{row.blocksWork}</Chip> : null}
+					{item.estimateMinutes ? (
+						<span>{fmt(row.minutes, { minutes: item.estimateMinutes })}</span>
+					) : null}
+				</Meta>
+			</div>
+			<div className="relative z-10 flex shrink-0 items-start gap-1.5 self-center">
+				{taps ? (
+					<>
+						{taps.secondary ? (
+							<Button
+								size="sm"
+								variant="secondary"
+								onClick={() =>
+									taps.secondary &&
+									choose(taps.secondary.id, taps.secondary.label)
+								}
+							>
+								{taps.secondary.label}
+							</Button>
+						) : null}
+						<Button
+							size="sm"
+							variant="primary"
+							onClick={() => choose(taps.primary.id, taps.primary.label)}
+						>
+							{taps.primary.label}
+						</Button>
+					</>
+				) : (
+					<Link
+						to="/i/$itemId"
+						params={{ itemId: item.id }}
+						search={{ from }}
+						tabIndex={-1}
+						className={buttonClass("secondary", "sm")}
+					>
+						{row.view}
+					</Link>
+				)}
+			</div>
+		</li>
+	);
+}
+
+export function IssueRow({ issue, now }: { issue: TriageIssue; now: number }) {
+	const { row, triage } = useMessages();
+	const queue = useAnswerQueue();
+	const action = issue.waitsOnUser ? "goAhead" : "confirm";
+	const label = issue.waitsOnUser ? row.goAhead : row.looksRight;
+	return (
+		<li className={rowBase}>
+			<SectionTile
+				icon={SECTION_ICONS[issue.unsure ? "unsure" : issue.scope]}
+			/>
+			<div className="grid min-w-0 flex-1 gap-1">
+				<a
+					href={safeExternalUrl(issue.url)}
+					target="_blank"
+					rel="noreferrer"
+					data-row-link={safeExternalUrl(issue.url) ? true : undefined}
+					className="text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0"
+				>
+					{issue.title}
+				</a>
+				<Meta
+					id={issue.externalId}
+					app={issue.app}
+					createdAt={issue.createdAt}
+					now={now}
+				>
+					{issue.unsure ? (
+						<Chip tone="accent">{triage.reasons[issue.unsure]}</Chip>
+					) : null}
+				</Meta>
+				<p className="m-0 text-[13px] leading-5 text-ink-2">{issue.reason}</p>
+			</div>
+			<div className="relative z-10 flex shrink-0 items-start gap-1.5 self-center">
+				<Link
+					to="/sectie/$section"
+					params={{ section: issue.scope }}
+					className={cx(buttonClass("secondary", "sm"), "max-sm:hidden")}
+				>
+					{row.adjust}
+				</Link>
+				<Button
+					size="sm"
+					variant="primary"
+					onClick={() =>
+						queue.choose({
+							kind: "issue",
+							itemId: issue.id,
+							action,
+							label,
+							displayId: issue.externalId,
+							section: issue.scope,
+						})
+					}
+				>
+					{label}
+				</Button>
+			</div>
+		</li>
+	);
+}
+
+/** Two or more items of one section and app in a wait group, folded together. */
+export function StackRow({
+	stack,
+	snapshot,
+	from,
+	now,
+	selectedId,
+}: {
+	stack: RowStack;
+	snapshot: HelmSnapshot;
+	from: ListSource;
+	now: number;
+	selectedId?: string;
+}) {
+	const messages = useMessages();
+	const { row } = messages;
+	const [open, setOpen] = useState(() =>
+		stack.rows.some((member) => member.id === selectedId),
+	);
+	const count = stack.rows.length;
+	const title =
+		stack.section === "merge"
+			? fmt(row.stackTitleMerge, { count, app: stack.app })
+			: fmt(row.stackTitle, {
+					count,
+					section: messages.sections[stack.section],
+					app: stack.app,
+				});
+	const range = { min: stack.minHours, max: stack.maxHours };
+	return (
+		<li className="border-b border-line">
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-label={`${title}. ${row.openStack}`}
+				onClick={() => setOpen((value) => !value)}
+				className="flex w-full gap-3 px-4 py-3.5 text-left hover:bg-surface-2/60 sm:px-5"
+			>
+				<span className="relative">
+					<SectionTile
+						icon={SECTION_ICONS[stack.section]}
+						accent={stack.blocking > 0}
+					/>
+					<span
+						aria-hidden="true"
+						className="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-ink text-[10px] font-bold text-bg"
+					>
+						{count}
+					</span>
+				</span>
+				<span className="grid min-w-0 flex-1 gap-1">
+					<span className="text-[14.5px] leading-5 font-medium text-ink">
+						{title}
+					</span>
+					<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-ink-3">
+						<AppDot app={stack.app} />
+						<span aria-hidden="true">·</span>
+						<span>
+							{stack.recommendedLabel
+								? fmt(row.stackSummary, {
+										label: stack.recommendedLabel,
+										...range,
+									})
+								: fmt(row.stackSummaryNoAdvice, range)}
+						</span>
+						{stack.blocking ? (
+							<Chip tone="accent">
+								{fmt(row.stackBlocking, { count: stack.blocking })}
+							</Chip>
+						) : null}
+					</span>
+				</span>
+				<Icon
+					icon={ChevronDown}
+					className={cx(
+						"mt-1.5 shrink-0 text-ink-3 transition-transform",
+						open && "rotate-180",
+					)}
+				/>
+			</button>
+			{open ? (
+				<ul className="m-0 list-none border-t border-line bg-bg/40 p-0 pl-6">
+					{stack.rows.map((member) => (
+						<Row
+							key={member.id}
+							row={member}
+							snapshot={snapshot}
+							from={from}
+							now={now}
+							selectedId={selectedId}
+						/>
+					))}
+				</ul>
+			) : null}
+		</li>
+	);
+}
+
+/** A live issue that matches a section but has no question yet (link out only). */
+export function UnaskedRow({ issue }: { issue: TriageIssue }) {
+	return (
+		<li className="border-b border-line">
+			<a
+				href={safeExternalUrl(issue.url)}
+				target="_blank"
+				rel="noreferrer"
+				className="flex items-center gap-3 px-4 py-3 text-[13.5px] text-ink-2 no-underline hover:bg-surface-2/60 hover:text-ink sm:px-5"
+			>
+				<span className="font-mono text-[12px] text-ink-3">
+					{issue.externalId}
+				</span>
+				<span className="min-w-0 flex-1 truncate">{issue.title}</span>
+				<Icon icon={ExternalLink} size={14} className="shrink-0 text-ink-3" />
+			</a>
+		</li>
+	);
+}

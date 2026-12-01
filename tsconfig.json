@@ -4,6 +4,7 @@
 		"src/**/*.tsx",
 		"*.ts",
 		"test/**/*.ts",
+		"e2e/**/*.ts",
 		"convex/**/*.test.ts",
 		"packages/core/src/**/*.test.ts"
 	],
