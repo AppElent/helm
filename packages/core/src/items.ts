@@ -85,6 +85,8 @@ export type Item = {
 	status: ItemStatus;
 	/** Item creation, or the source's creation time for pulled items. */
 	createdAt: number;
+	/** The server's `updatedAt`: an answer names the version it saw (`itemChanged`). */
+	version: number;
 	origin: ItemOrigin;
 	/** Code-connection state for the `pr` ref, when there is one. */
 	pr?: { status?: PrStatus; currentHeadSha?: string; number?: number };
@@ -129,7 +131,10 @@ export type Answer = {
 /** What the client sends; the server adds owner, time and deliveries. */
 export type AnswerInput = {
 	itemId: string;
-	choice: string;
+	/** Index into the item's `options`, as Convex stores it. */
+	choiceIndex: number;
+	/** The item's `version` when the user chose. */
+	itemVersion: number;
 	note?: string;
 	/** For merge items: the head the user saw. */
 	headSha?: string;
@@ -140,6 +145,6 @@ export type AnswerInput = {
 export type SignedConfirmation = {
 	installationId: string;
 	signedAt: number;
-	/** Base64 DER ECDSA P-256 SHA-256 signature over `confirmationMessage`. */
+	/** Base64 DER ECDSA P-256 SHA-256 signature over `deviceAnswerMessage`. */
 	signature: string;
 };

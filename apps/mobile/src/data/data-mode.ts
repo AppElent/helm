@@ -3,13 +3,10 @@ const convexUrl = process.env.EXPO_PUBLIC_CONVEX_URL;
 const clerkKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY;
 
 /**
- * A development build without backend config runs on the typed fake
- * (fake-helm-data.ts): no Clerk, no Convex, sample items. It exists for the
- * simulator while APP-1048 builds the Convex functions. A release build never
- * takes this path; without config it fails loudly at startup instead.
+ * The backend config every build needs: the app always runs on Convex behind
+ * Clerk. The typed fake (fake-helm-data.ts) is for tests only. Without config
+ * the app fails loudly at startup.
  */
-export const SAMPLE_DATA = __DEV__ && (!convexUrl || !clerkKey);
-
 export function requireConfig(): { convexUrl: string; clerkKey: string } {
 	if (!convexUrl || !clerkKey) {
 		throw new Error(

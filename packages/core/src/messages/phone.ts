@@ -16,15 +16,6 @@ const en = {
 		account: {
 			title: "Account",
 		},
-		sampleData: {
-			title: "Sample data",
-			hint: "This development build has no backend, so it shows sample items.",
-			scenarios: {
-				default: "Items",
-				empty: "Empty",
-				providerDown: "Provider down",
-			},
-		},
 	},
 	sections: {
 		design: "Design & data model",
@@ -325,15 +316,6 @@ const nl = {
 		},
 		account: {
 			title: "Account",
-		},
-		sampleData: {
-			title: "Voorbeelddata",
-			hint: "Deze ontwikkelbuild heeft geen backend en toont daarom voorbeelditems.",
-			scenarios: {
-				default: "Items",
-				empty: "Leeg",
-				providerDown: "Provider onbereikbaar",
-			},
 		},
 	},
 	sections: {

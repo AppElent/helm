@@ -2,33 +2,53 @@ import { webcrypto } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
 	CONFIRMATION_WINDOW_MS,
-	confirmationMessage,
 	derToRawSignature,
+	deviceAnswerMessage,
 	isConfirmationRecent,
+	spkiFromX962,
 } from "./devices.ts";
 
 const subject = {
-	installationId: "inst-1",
 	itemId: "item-1",
-	choice: "Mergen",
+	choiceIndex: 0,
 	headSha: "9f3c2a1",
+	itemVersion: 1_779_999_000_000,
 	signedAt: 1_780_000_000_000,
 };
 
-describe("confirmationMessage", () => {
-	it("is a fixed, line-based layout", () => {
-		expect(confirmationMessage(subject)).toBe(
-			"helm-confirm/v1\ninst-1\nitem-1\nMergen\n9f3c2a1\n1780000000000",
+const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+
+describe("deviceAnswerMessage", () => {
+	it("is the layout items.answer verifies", () => {
+		expect(deviceAnswerMessage(subject)).toBe(
+			"helm-answer:v2:item-1:0:9f3c2a1:1779999000000:1780000000000",
 		);
-		expect(
-			confirmationMessage({ ...subject, headSha: undefined }).split("\n")[4],
-		).toBe("");
+		expect(deviceAnswerMessage({ ...subject, headSha: undefined })).toBe(
+			"helm-answer:v2:item-1:0::1779999000000:1780000000000",
+		);
+	});
+});
+
+describe("spkiFromX962", () => {
+	it("turns the iOS key export into the 91-byte SPKI WebCrypto imports", async () => {
+		const keys = await webcrypto.subtle.generateKey(
+			{ name: "ECDSA", namedCurve: "P-256" },
+			true,
+			["sign", "verify"],
+		);
+		const point = new Uint8Array(
+			await webcrypto.subtle.exportKey("raw", keys.publicKey),
+		);
+		const spki = Buffer.from(spkiFromX962(base64(point)), "base64");
+		expect(spki.length).toBe(91);
+		expect(spki).toEqual(
+			Buffer.from(await webcrypto.subtle.exportKey("spki", keys.publicKey)),
+		);
 	});
 
-	it("rejects a field that could smuggle another line", () => {
-		expect(() =>
-			confirmationMessage({ ...subject, choice: "Mergen\nitem-2" }),
-		).toThrow();
+	it("refuses anything but an uncompressed point", () => {
+		expect(() => spkiFromX962(base64(new Uint8Array(65)))).toThrow();
+		expect(() => spkiFromX962(base64(Uint8Array.of(4, 1, 2)))).toThrow();
 	});
 });
 
@@ -65,7 +85,7 @@ describe("derToRawSignature", () => {
 			true,
 			["sign", "verify"],
 		);
-		const message = new TextEncoder().encode(confirmationMessage(subject));
+		const message = new TextEncoder().encode(deviceAnswerMessage(subject));
 		const algorithm = { name: "ECDSA", hash: "SHA-256" };
 		for (let run = 0; run < 20; run++) {
 			const raw = new Uint8Array(

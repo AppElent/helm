@@ -12,6 +12,8 @@ import Security
 /// same access control, so the flow can be tested end to end.
 public class HelmDeviceKeyModule: Module {
   private static let tag = "com.appelent.helm.device-key".data(using: .utf8)!
+  /// The context of the last Face ID, while JavaScript may reuse it.
+  private static var confirmed: LAContext?
 
   public func definition() -> ModuleDefinition {
     Name("HelmDeviceKey")
@@ -34,8 +36,18 @@ public class HelmDeviceKeyModule: Module {
       return data.base64EncodedString()
     }
 
-    /// Asks for Face ID with `reason`, then signs `message` (UTF-8). Returns base64 DER.
-    AsyncFunction("sign") { (message: String, reason: String, promise: Promise) in
+    /// Signs `message` (UTF-8) with the device key. Returns base64 DER.
+    ///
+    /// With `reuse`, an earlier Face ID of this session signs again without a
+    /// prompt: the JavaScript side passes it only while the server's Face ID
+    /// window, which started at the last signature it accepted, still runs.
+    /// Otherwise, or when there is no earlier Face ID, it asks with `reason`.
+    AsyncFunction("sign") { (message: String, reason: String, reuse: Bool, promise: Promise) in
+      if reuse, let context = Self.confirmed {
+        Self.sign(message, context: context, promise: promise)
+        return
+      }
+      Self.confirmed = nil
       let context = LAContext()
       context.localizedFallbackTitle = nil
       guard let access = Self.accessControl() else {
@@ -52,32 +64,47 @@ public class HelmDeviceKeyModule: Module {
           }
           return
         }
-        do {
-          guard let key = try Self.loadKey(context: context) else {
-            promise.reject(DeviceKeyException("No device key. Register this iPhone again."))
-            return
-          }
-          var signError: Unmanaged<CFError>?
-          guard let signature = SecKeyCreateSignature(
-            key,
-            .ecdsaSignatureMessageX962SHA256,
-            Data(message.utf8) as CFData,
-            &signError
-          ) as Data? else {
-            let reason = signError?.takeRetainedValue().localizedDescription ?? "Signing failed."
-            promise.reject(DeviceKeyException(reason))
-            return
-          }
-          promise.resolve(signature.base64EncodedString())
-        } catch {
-          promise.reject(DeviceKeyException(error.localizedDescription))
-        }
+        Self.confirmed = context
+        Self.sign(message, context: context, promise: promise)
       }
+    }
+
+    /// Forgets the earlier Face ID, so the next `sign` asks again.
+    Function("forgetConfirmation") {
+      Self.confirmed?.invalidate()
+      Self.confirmed = nil
     }
 
     /// Removes the key, for sign-out; the next registration makes a new one.
     AsyncFunction("deleteKey") { () -> Void in
+      Self.confirmed?.invalidate()
+      Self.confirmed = nil
       SecItemDelete(Self.keyQuery(context: nil) as CFDictionary)
+    }
+  }
+
+  private static func sign(_ message: String, context: LAContext, promise: Promise) {
+    do {
+      guard let key = try loadKey(context: context) else {
+        promise.reject(DeviceKeyException("No device key. Register this iPhone again."))
+        return
+      }
+      var signError: Unmanaged<CFError>?
+      guard let signature = SecKeyCreateSignature(
+        key,
+        .ecdsaSignatureMessageX962SHA256,
+        Data(message.utf8) as CFData,
+        &signError
+      ) as Data? else {
+        // A reused context can expire; the caller then signs with a new Face ID.
+        confirmed = nil
+        let reason = signError?.takeRetainedValue().localizedDescription ?? "Signing failed."
+        promise.reject(DeviceKeyException(reason))
+        return
+      }
+      promise.resolve(signature.base64EncodedString())
+    } catch {
+      promise.reject(DeviceKeyException(error.localizedDescription))
     }
   }
 

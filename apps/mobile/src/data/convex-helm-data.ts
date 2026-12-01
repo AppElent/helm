@@ -1,64 +1,220 @@
-import type { ConnectionsOverview, Route } from "@helm/core/connections";
-import type { DeviceSummary } from "@helm/core/devices";
-import type { Answer, Item } from "@helm/core/items";
+import { useAuth } from "@clerk/expo";
+import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
+import { useAction, useMutation } from "convex/react";
+import * as SecureStore from "expo-secure-store";
+import { useEffect, useMemo, useState } from "react";
+import { api, type Id } from "../convex/api";
+import { useQuery } from "../convex/query-cache";
+import { getInstallationId } from "../features/devices/identity/device-identity";
 import {
-	DEFAULT_NOTIFICATION_SETTINGS,
-	type NotificationSettings,
-} from "@helm/core/notification-settings";
-import { useMutation } from "convex/react";
-import { useMemo } from "react";
-import { api } from "../convex/api";
+	type ServerItem,
+	settingsUpdates,
+	toAnswers,
+	toConnections,
+	toDevices,
+	toItem,
+	toRoutes,
+	toSettings,
+	unreachableProvider,
+} from "./convex-mapping";
 import type { HelmActions, HelmData } from "./helm-data";
 
 /**
- * The signed-in source. Only `profiles` exists in Convex today; the items,
- * answers, settings and devices functions arrive with APP-1048 and replace
- * the empty reads and the not-yet-available writes below, one hook at a time.
+ * The phone's data over Convex (the APP-1048 functions), behind the same
+ * `HelmData` the fake implements for tests. Not on the server yet, and
+ * refused with `actionUnavailable` like on the web: writing triage fields to
+ * an issue and test deliveries of a route (APP-1051).
  */
-const NO_ITEMS: Item[] = [];
-const NO_ANSWERS: Answer[] = [];
-const NO_DEVICES: DeviceSummary[] = [];
-const NO_ROUTES: Route[] = [];
-const NO_CONNECTIONS: ConnectionsOverview = {
-	connections: [],
-	agents: [],
-	perItemCallbacks: 0,
-	mcpUrl: "https://helm.appelent.nl/mcp",
-};
-const SETTINGS: NotificationSettings = DEFAULT_NOTIFICATION_SETTINGS;
 
-const notYet = async () => {
-	throw new Error("Not available until APP-1048 lands.");
-};
+const MCP_URL = "https://helm.appelent.nl/mcp";
+
+/** The device key the server has for this install, so it is sent only when it changed. */
+const REGISTERED_KEY = "helm.deviceKey.registered";
+
+const NO_ARGS = {};
+
+function unavailable(): never {
+	throw Object.assign(new Error("actionUnavailable"), {
+		data: { code: "actionUnavailable" },
+	});
+}
+
+function useOpenItems(): ServerItem[] | undefined {
+	return useQuery(api.items.listOpen, NO_ARGS);
+}
+
+function useInstallationId(): string | null {
+	const [id, setId] = useState<string | null>(null);
+	useEffect(() => {
+		let cancelled = false;
+		getInstallationId()
+			.then((value) => {
+				if (!cancelled) setId(value);
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	}, []);
+	return id;
+}
 
 function useActions(): HelmActions {
+	const { getToken, userId } = useAuth();
+	const settings = useQuery(api.settings.get, NO_ARGS);
+	const answered = useQuery(api.items.listAnswered, NO_ARGS);
+	const devices = useQuery(api.devices.list, NO_ARGS);
+	const answer = useMutation(api.items.answer);
+	const reopen = useMutation(api.items.reopen);
+	const retry = useMutation(api.deliveries.retry);
+	const updateSettings = useMutation(api.settings.update);
+	const register = useMutation(api.devices.register);
+	const setDeviceKey = useAction(api.devices.setDeviceKey);
+	const removeDevice = useMutation(api.devices.remove);
 	const setLocale = useMutation(api.profiles.setLocale);
-	return useMemo(
-		() => ({
-			answer: notYet,
-			reopen: notYet,
-			resend: notYet,
-			updateTriage: notYet,
-			saveSettings: notYet,
-			registerDevice: async () => {},
+
+	return useMemo<HelmActions>(() => {
+		const answerRow = (answerId: string) => {
+			const row = answered?.find((r) => r.answer?.id === answerId);
+			if (!row) throw new Error(`No answer ${answerId}.`);
+			return row;
+		};
+
+		/**
+		 * Stores the Secure Enclave key once per key. The server takes it only
+		 * within five minutes of a sign-in (a fresh Clerk session token), so a
+		 * stolen session cannot plant its own; later attempts wait for the next
+		 * sign-in.
+		 */
+		const storeKey = async (registration: DeviceRegistration) => {
+			const { publicKey, installationId } = registration;
+			if (!publicKey) return;
+			const registered = `${userId}:${publicKey}`;
+			if (SecureStore.getItem(REGISTERED_KEY) === registered) return;
+			const sessionToken = await getToken({ skipCache: true });
+			if (!sessionToken) return;
+			await setDeviceKey({
+				installationId,
+				publicKey: spkiFromX962(publicKey),
+				sessionToken,
+			});
+			SecureStore.setItem(REGISTERED_KEY, registered);
+		};
+
+		return {
+			async answer(input) {
+				await answer({
+					itemId: input.itemId as Id<"items">,
+					choiceIndex: input.choiceIndex,
+					itemVersion: input.itemVersion,
+					comment: input.note,
+					headSha: input.headSha,
+					device: input.confirmation,
+				});
+			},
+			async reopen(answerId) {
+				await reopen({ itemId: answerRow(answerId).item.id });
+			},
+			async resend(answerId) {
+				for (const delivery of answerRow(answerId).deliveries)
+					if (delivery.state === "failed")
+						await retry({ deliveryId: delivery.id });
+			},
+			updateTriage: async () => unavailable(),
+			async saveSettings(patch) {
+				if (!settings) throw new Error("Settings are not loaded yet.");
+				for (const update of settingsUpdates(toSettings(settings), patch))
+					await updateSettings(update);
+			},
+			async registerDevice(registration) {
+				await register({
+					installationId: registration.installationId,
+					name: registration.name,
+					pushToken: registration.pushToken ?? undefined,
+					liveActivityToken: registration.liveActivityStartToken ?? undefined,
+				});
+				await storeKey(registration);
+			},
+			// The server starts and updates the Live Activity with the
+			// push-to-start token from `registerDevice`; it keeps no
+			// per-activity tokens yet.
 			setLiveActivityToken: async () => {},
-			removeDevice: notYet,
-			saveLocale: async (locale) => {
+			async removeDevice(installationId) {
+				const device = devices?.find(
+					(d) => d.installationId === installationId,
+				);
+				if (!device) throw new Error(`No device ${installationId}.`);
+				await removeDevice({ deviceId: device.id });
+			},
+			async saveLocale(locale) {
 				await setLocale({ locale });
 			},
-			tryRoute: notYet,
-		}),
-		[setLocale],
-	);
+			tryRoute: async () => unavailable(),
+		};
+	}, [
+		answered,
+		devices,
+		settings,
+		getToken,
+		userId,
+		answer,
+		reopen,
+		retry,
+		updateSettings,
+		register,
+		setDeviceKey,
+		removeDevice,
+		setLocale,
+	]);
 }
 
 export const convexHelmData: HelmData = {
-	useItems: () => NO_ITEMS,
-	useAnswers: () => NO_ANSWERS,
-	useSettings: () => SETTINGS,
-	useDevices: () => NO_DEVICES,
-	useConnections: () => NO_CONNECTIONS,
-	useRoutes: () => NO_ROUTES,
-	useUnreachableProvider: () => null,
+	useItems() {
+		const open = useOpenItems();
+		return useMemo(() => open?.map(toItem), [open]);
+	},
+	useAnswers() {
+		const rows = useQuery(api.items.listAnswered, NO_ARGS);
+		const connections = useQuery(api.connections.list, NO_ARGS);
+		return useMemo(
+			() =>
+				rows && connections
+					? toAnswers(rows, connections.connections)
+					: undefined,
+			[rows, connections],
+		);
+	},
+	useSettings() {
+		const settings = useQuery(api.settings.get, NO_ARGS);
+		return useMemo(() => settings && toSettings(settings), [settings]);
+	},
+	useDevices() {
+		const devices = useQuery(api.devices.list, NO_ARGS);
+		const installationId = useInstallationId();
+		return useMemo(
+			() => devices && toDevices(devices, installationId),
+			[devices, installationId],
+		);
+	},
+	useConnections() {
+		const connections = useQuery(api.connections.list, NO_ARGS);
+		const open = useOpenItems();
+		return useMemo(
+			() => connections && open && toConnections(connections, open, MCP_URL),
+			[connections, open],
+		);
+	},
+	useRoutes() {
+		const routes = useQuery(api.routes.list, NO_ARGS);
+		const connections = useQuery(api.connections.list, NO_ARGS);
+		return useMemo(
+			() => routes && connections && toRoutes(routes, connections.connections),
+			[routes, connections],
+		);
+	},
+	useUnreachableProvider() {
+		const connections = useQuery(api.connections.list, NO_ARGS);
+		return connections ? unreachableProvider(connections) : null;
+	},
 	useActions,
 };

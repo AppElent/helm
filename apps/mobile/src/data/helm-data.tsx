@@ -11,8 +11,8 @@ import { createContext, type ReactNode, useContext } from "react";
 
 /**
  * The phone's one door to Helm's data. Screens read and write only through
- * `useHelmData()`; which source sits behind it (the typed fake today, the
- * Convex API of APP-1048 next) is chosen once in `data-source.ts`.
+ * `useHelmData()`; the Convex source (`convex-helm-data.ts`) in the app, the typed fake in
+ * tests, is chosen in `app/(app)/_layout.tsx`.
  *
  * Read hooks return `undefined` while loading, like Convex `useQuery`.
  */

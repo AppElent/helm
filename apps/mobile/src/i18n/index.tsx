@@ -4,7 +4,10 @@ import {
 	resolveLocale,
 	SUPPORTED_LOCALES,
 } from "@helm/core/i18n";
-import { PHONE_MESSAGES as MESSAGES, type PhoneCatalog as Messages } from "@helm/core/messages";
+import {
+	PHONE_MESSAGES as MESSAGES,
+	type PhoneCatalog as Messages,
+} from "@helm/core/messages";
 import { getLocales } from "expo-localization";
 import * as SecureStore from "expo-secure-store";
 import { createNativeI18n } from "./runtime";

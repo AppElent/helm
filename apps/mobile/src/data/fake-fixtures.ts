@@ -79,6 +79,7 @@ function items(now: number): Item[] {
 			blocksWork: true,
 			status: "open",
 			createdAt: now - 26 * HOUR,
+			version: 1,
 			origin: { type: "mcp", client: "OpenBot" },
 			pr: { status: "passing", currentHeadSha: "9f3c2a1", number: 212 },
 			routeActions: ["issue.comment", "callback.notify"],
@@ -107,6 +108,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 20 * HOUR,
+			version: 1,
 			origin: { type: "mcp", client: "T3 Code" },
 			pr: { status: "passing", currentHeadSha: "4d81be0", number: 215 },
 			routeActions: ["issue.comment", "callback.notify"],
@@ -135,6 +137,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 3 * DAY,
+			version: 1,
 			origin: { type: "mcp", client: "T3 Code" },
 			pr: { status: "running", currentHeadSha: "e4f5a6b", number: 88 },
 		},
@@ -170,6 +173,7 @@ function items(now: number): Item[] {
 			blocksWork: true,
 			status: "open",
 			createdAt: now - 4 * DAY,
+			version: 1,
 			origin: { type: "mcp", client: "OpenBot" },
 		},
 		{
@@ -195,6 +199,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 9 * DAY,
+			version: 1,
 			origin: { type: "mcp", client: "OpenBot" },
 		},
 		{
@@ -223,6 +228,7 @@ function items(now: number): Item[] {
 			estimateMinutes: 10,
 			status: "open",
 			createdAt: now - 5 * HOUR,
+			version: 1,
 			origin: { type: "mcp", client: "T3 Code" },
 		},
 		{
@@ -245,6 +251,7 @@ function items(now: number): Item[] {
 			estimateMinutes: 15,
 			status: "open",
 			createdAt: now - 12 * HOUR,
+			version: 1,
 			origin: { type: "mcp", client: "OpenBot" },
 		},
 		{
@@ -271,6 +278,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 2 * HOUR,
+			version: 1,
 			origin: { type: "mcp", client: "OpenBot" },
 		},
 		{
@@ -303,6 +311,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 4 * DAY - 2 * HOUR,
+			version: 1,
 			origin: { type: "pull", provider: "Sentry" },
 		},
 		{
@@ -319,6 +328,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 6 * HOUR,
+			version: 1,
 			origin: { type: "pull", provider: "Linear" },
 			triage: { priority: "Medium", type: "Chore" },
 		},
@@ -337,6 +347,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 30 * HOUR,
+			version: 1,
 			origin: { type: "pull", provider: "Linear" },
 			triage: { priority: "Low", risk: "high", type: "Feature" },
 		},
@@ -353,6 +364,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 2 * DAY,
+			version: 1,
 			origin: { type: "pull", provider: "Linear" },
 			triage: { priority: "Low", risk: "low", type: "Feature" },
 		},
@@ -369,6 +381,7 @@ function items(now: number): Item[] {
 			blocksWork: false,
 			status: "open",
 			createdAt: now - 5 * DAY,
+			version: 1,
 			origin: { type: "pull", provider: "Linear" },
 			triage: { priority: "High", risk: "med", type: "Bug" },
 		},
@@ -661,6 +674,7 @@ function answeredItem(answer: Answer): Item {
 		blocksWork: false,
 		status: "answered",
 		createdAt: answer.at - DAY,
+		version: 1,
 		origin: { type: "mcp", client: "OpenBot" },
 	};
 }

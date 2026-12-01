@@ -26,7 +26,8 @@ describe("fake Helm data", () => {
 
 		await actions.answer({
 			itemId: item.id,
-			choice: item.options[0]?.label ?? "",
+			choiceIndex: 0,
+			itemVersion: item.version,
 		});
 
 		const after = data.getState();
@@ -57,9 +58,17 @@ describe("fake Helm data", () => {
 			.getState()
 			.items.find((candidate) => candidate.status === "open");
 		if (!item) throw new Error("fixture has no open item");
-		await actions.answer({ itemId: item.id, choice: "Ja" });
+		await actions.answer({
+			itemId: item.id,
+			choiceIndex: 0,
+			itemVersion: item.version,
+		});
 		await expect(
-			actions.answer({ itemId: item.id, choice: "Ja" }),
+			actions.answer({
+				itemId: item.id,
+				choiceIndex: 0,
+				itemVersion: item.version,
+			}),
 		).rejects.toThrow();
 	});
 

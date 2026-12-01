@@ -2,8 +2,8 @@ import {
 	CONFIRMATION_MAX_SKEW_MS,
 	isConfirmationRecent,
 } from "@helm/core/devices";
-import { askedHeadSha } from "@helm/core/phone-inbox";
 import type { AnswerInput, Item } from "@helm/core/items";
+import { askedHeadSha } from "@helm/core/phone-inbox";
 import { needsConfirmationSection } from "@helm/core/sections";
 
 /** The undo window of the answering flow (helm_final.md, step 4). */
@@ -38,7 +38,8 @@ export function queueAnswer(
 		key,
 		input: {
 			itemId: item.id,
-			choice: option.label,
+			choiceIndex: optionIndex,
+			itemVersion: item.version,
 			note: note?.trim() ? note.trim() : undefined,
 			headSha: askedHeadSha(item),
 			confirmation,
@@ -82,9 +83,11 @@ export function resume(
 }
 
 /**
- * Whether a merge or release answer must be signed again before it goes out:
- * its signature is older than the server's skew, or it went unsigned under a
- * confirmation that has since run out (it waited in undo, offline or failed).
+ * Whether a merge or release answer must be signed again before it goes out.
+ * Every one carries a signature. The server takes it while it is fresh (within
+ * its clock skew), or while the Face ID window that started at the last
+ * signature it accepted still runs (`devices.confirmedAt`); otherwise it
+ * answers `recentSignInRequired`, and the phone signs again.
  */
 export function confirmationStale(
 	entry: QueuedAnswer,
@@ -93,7 +96,11 @@ export function confirmationStale(
 ): boolean {
 	if (!entry.confirms) return false;
 	const signedAt = entry.input.confirmation?.signedAt;
-	if (signedAt === undefined)
-		return !isConfirmationRecent(lastConfirmedAt, now);
-	return now - signedAt > CONFIRMATION_MAX_SKEW_MS;
+	if (signedAt === undefined) return true;
+	if (now - signedAt <= CONFIRMATION_MAX_SKEW_MS) return false;
+	return !(
+		isConfirmationRecent(lastConfirmedAt, now) &&
+		lastConfirmedAt !== null &&
+		signedAt >= lastConfirmedAt - CONFIRMATION_MAX_SKEW_MS
+	);
 }

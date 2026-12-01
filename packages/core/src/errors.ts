@@ -38,6 +38,19 @@ export function isServerErrorCode(value: unknown): value is ServerErrorCode {
 	return typeof value === "string" && CODES.has(value);
 }
 
+/** The server code a caught error carries (a `ConvexError`), if it is a known one. */
+export function serverErrorCode(caught: unknown): ServerErrorCode | undefined {
+	const data =
+		typeof caught === "object" && caught !== null && "data" in caught
+			? (caught as { data: unknown }).data
+			: undefined;
+	const code =
+		typeof data === "object" && data !== null && "code" in data
+			? (data as { code: unknown }).code
+			: undefined;
+	return isServerErrorCode(code) ? code : undefined;
+}
+
 /**
  * The text for a caught error: a known server code shows its message, anything
  * else (network failure, crash) shows the fallback, so raw server text never
@@ -48,13 +61,6 @@ export function errorMessage(
 	caught: unknown,
 	fallback: string,
 ): string {
-	const data =
-		typeof caught === "object" && caught !== null && "data" in caught
-			? (caught as { data: unknown }).data
-			: undefined;
-	const code =
-		typeof data === "object" && data !== null && "code" in data
-			? (data as { code: unknown }).code
-			: undefined;
-	return isServerErrorCode(code) ? messages.serverErrors[code] : fallback;
+	const code = serverErrorCode(caught);
+	return code ? messages.serverErrors[code] : fallback;
 }

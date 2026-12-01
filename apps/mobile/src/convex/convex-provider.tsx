@@ -6,7 +6,7 @@ import { requireConfig } from "../data/data-mode";
 
 let client: ConvexReactClient | null = null;
 
-/** Created on first render, so a sample-data build never needs a URL. */
+/** Created on first render, from the build's config. */
 function convex(): ConvexReactClient {
 	client ??= new ConvexReactClient(requireConfig().convexUrl, {
 		unsavedChangesWarning: false,

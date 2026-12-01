@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
-import { stackWaitRange } from "@helm/core/phone-inbox";
 import type { Item } from "@helm/core/items";
+import { stackWaitRange } from "@helm/core/phone-inbox";
 import type { SectionKey } from "@helm/core/sections";
 import { SymbolView } from "expo-symbols";
 import { useState } from "react";

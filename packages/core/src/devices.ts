@@ -1,16 +1,17 @@
 /**
- * The device contract between the iPhone app and the backend (APP-1048):
- * what a phone registers in `devices`, and how a Face ID confirmation is
- * signed so the server can verify it.
+ * The device contract between the iPhone app and Convex (`convex/devices.ts`,
+ * `items.answer`).
  *
  * Confirmation (data model v2, "Security"): the app holds a P-256 key in the
- * Secure Enclave that only Face ID (or the device passcode) unlocks. After a
- * full sign-in it registers the public key. A merge or release answer then
- * carries a signature over `confirmationMessage(...)`; the server verifies it
- * with the registered key (WebCrypto ECDSA P-256 SHA-256, after
- * `derToRawSignature`), checks `signedAt` is within
- * `CONFIRMATION_MAX_SKEW_MS`, and records the confirmation, which counts as a
- * recent sign-in for `CONFIRMATION_WINDOW_MS`.
+ * Secure Enclave that only Face ID (or the device passcode) unlocks. The
+ * phone registers itself with `devices.register` and, within five minutes of
+ * a sign-in, stores the key with `devices.setDeviceKey` (as SPKI, see
+ * `spkiFromX962`). Every merge or release answer then carries
+ * `device: { installationId, signature, signedAt }`, a signature over
+ * `deviceAnswerMessage(...)`. The server verifies it, and the five-minute
+ * window runs from the newest signature it accepted (`devices.confirmedAt`);
+ * outside it the server answers `recentSignInRequired` and the phone signs
+ * again.
  */
 
 /** A merge or release answer needs a confirmation younger than this. */
@@ -57,33 +58,79 @@ export type DeviceSummary = {
 	current: boolean;
 };
 
-export type ConfirmationSubject = {
-	installationId: string;
+/** What a merge or release answer signs: the answer, the item as seen, and when. */
+export type DeviceAnswer = {
 	itemId: string;
-	choice: string;
+	choiceIndex: number;
 	/** The merge head the user saw; empty for release. */
 	headSha?: string;
+	/** The item's `updatedAt` the user saw: a reopen or edit voids the signature. */
+	itemVersion: number;
 	signedAt: number;
 };
 
+/** The exact text (UTF-8) the phone signs and `items.answer` verifies. */
+export function deviceAnswerMessage(input: DeviceAnswer): string {
+	return `helm-answer:v2:${input.itemId}:${input.choiceIndex}:${input.headSha ?? ""}:${input.itemVersion}:${input.signedAt}`;
+}
+
+/** DER SubjectPublicKeyInfo header of an uncompressed P-256 key (id-ecPublicKey, prime256v1). */
+const P256_SPKI_PREFIX = Uint8Array.from([
+	0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01,
+	0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+]);
+
 /**
- * The exact bytes the phone signs, UTF-8. Line-based so no field can smuggle
- * another: newlines in any value are rejected.
+ * The key format `devices.setDeviceKey` stores: iOS exports the Secure
+ * Enclave key as the 65-byte X9.62 point (0x04 ‖ X ‖ Y); the server takes
+ * the 91-byte SPKI that WebCrypto imports. Base64 in, base64 out.
  */
-export function confirmationMessage(subject: ConfirmationSubject): string {
-	const fields = [
-		subject.installationId,
-		subject.itemId,
-		subject.choice,
-		subject.headSha ?? "",
-		String(subject.signedAt),
-	];
-	for (const field of fields) {
-		if (/[\r\n]/.test(field)) {
-			throw new Error("Confirmation fields cannot contain line breaks.");
+export function spkiFromX962(point: string): string {
+	const raw = fromBase64(point);
+	if (raw.length !== 65 || raw[0] !== 0x04)
+		throw new Error("Not an uncompressed P-256 public key.");
+	const spki = new Uint8Array(P256_SPKI_PREFIX.length + raw.length);
+	spki.set(P256_SPKI_PREFIX);
+	spki.set(raw, P256_SPKI_PREFIX.length);
+	return toBase64(spki);
+}
+
+const BASE64 =
+	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+// Standard base64 by hand: core runs in Hermes, Convex and Node, which do not
+// share one typed base64 API.
+function fromBase64(value: string): Uint8Array {
+	const clean = value.replace(/=+$/, "");
+	if (/[^A-Za-z0-9+/]/.test(clean) || clean.length % 4 === 1)
+		throw new Error("Not base64.");
+	const out = new Uint8Array(Math.floor((clean.length * 3) / 4));
+	let bits = 0;
+	let buffer = 0;
+	let index = 0;
+	for (const char of clean) {
+		buffer = (buffer << 6) | BASE64.indexOf(char);
+		bits += 6;
+		if (bits >= 8) {
+			bits -= 8;
+			out[index++] = (buffer >> bits) & 0xff;
 		}
 	}
-	return ["helm-confirm/v1", ...fields].join("\n");
+	return out;
+}
+
+function toBase64(bytes: Uint8Array): string {
+	let out = "";
+	for (let i = 0; i < bytes.length; i += 3) {
+		const chunk =
+			((bytes[i] ?? 0) << 16) |
+			((bytes[i + 1] ?? 0) << 8) |
+			(bytes[i + 2] ?? 0);
+		const chars = Math.min(4, Math.ceil(((bytes.length - i) * 4) / 3));
+		for (let c = 0; c < 4; c++)
+			out += c < chars ? BASE64[(chunk >> (18 - 6 * c)) & 63] : "=";
+	}
+	return out;
 }
 
 /** Whether a confirmation recorded at `confirmedAt` still covers an answer at `now`. */

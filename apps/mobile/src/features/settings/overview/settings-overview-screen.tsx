@@ -1,11 +1,9 @@
 import { useRouter } from "expo-router";
 import { ScrollView, StyleSheet } from "react-native";
-import { sampleData } from "../../../data/data-source";
 import { useMessages } from "../../../i18n";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
 import { LanguageSetting } from "../language/language-setting";
-import { SampleDataSetting } from "./sample-data-setting";
 
 /** Instellingen (P6): Meldingen, Verbindingen, Routes, Secties, language, Account. */
 export function SettingsOverviewScreen() {
@@ -42,17 +40,13 @@ export function SettingsOverviewScreen() {
 				/>
 			</GroupedSection>
 			<LanguageSetting />
-			{sampleData ? (
-				<SampleDataSetting store={sampleData} />
-			) : (
-				<GroupedSection>
-					<GroupedRow
-						symbol="person.crop.circle"
-						title={t.settings.account.title}
-						onPress={() => router.push("/instellingen/account")}
-					/>
-				</GroupedSection>
-			)}
+			<GroupedSection>
+				<GroupedRow
+					symbol="person.crop.circle"
+					title={t.settings.account.title}
+					onPress={() => router.push("/instellingen/account")}
+				/>
+			</GroupedSection>
 		</ScrollView>
 	);
 }

@@ -1,7 +1,7 @@
 import { fmt, type Locale } from "./i18n.ts";
-import { isInNow, waitLabel } from "./phone-inbox.ts";
 import type { Item } from "./items.ts";
 import { PHONE_MESSAGES } from "./messages.ts";
+import { isInNow, waitLabel } from "./phone-inbox.ts";
 import { SECTION_KEYS, SECTION_SYMBOLS, type SectionKey } from "./sections.ts";
 
 /**

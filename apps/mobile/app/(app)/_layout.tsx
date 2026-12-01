@@ -1,7 +1,5 @@
 import { Stack } from "expo-router";
-import type { ReactNode } from "react";
-import { SAMPLE_DATA } from "../../src/data/data-mode";
-import { helmDataSource } from "../../src/data/data-source";
+import { convexHelmData } from "../../src/data/convex-helm-data";
 import { HelmDataProvider } from "../../src/data/helm-data";
 import { AnswerQueueProvider } from "../../src/features/answer/queue/answer-queue";
 import { AccessGate } from "../../src/features/auth/access/access-gate";
@@ -9,10 +7,6 @@ import { useLiveActivity } from "../../src/features/devices/live-activity/use-li
 import { useDeviceRegistration } from "../../src/features/devices/push/use-device-registration";
 import { stackOptions } from "../../src/ui/stack-options";
 import { useColors } from "../../src/ui/theme";
-
-function Gate({ children }: { children: ReactNode }) {
-	return SAMPLE_DATA ? children : <AccessGate>{children}</AccessGate>;
-}
 
 /** Device registration and the Live Activity run once the data is available. */
 function DeviceEffects() {
@@ -27,8 +21,8 @@ export const unstable_settings = { initialRouteName: "(tabs)" };
 export default function AppLayout() {
 	const colors = useColors();
 	return (
-		<Gate>
-			<HelmDataProvider source={helmDataSource}>
+		<AccessGate>
+			<HelmDataProvider source={convexHelmData}>
 				<AnswerQueueProvider>
 					<DeviceEffects />
 					<Stack screenOptions={stackOptions(colors)}>
@@ -48,6 +42,6 @@ export default function AppLayout() {
 					</Stack>
 				</AnswerQueueProvider>
 			</HelmDataProvider>
-		</Gate>
+		</AccessGate>
 	);
 }

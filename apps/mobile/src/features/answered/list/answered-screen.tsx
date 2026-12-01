@@ -1,6 +1,10 @@
 import { fmt } from "@helm/core/i18n";
-import { answerState, type DayKey, groupAnswersByDay } from "@helm/core/phone-inbox";
 import type { DeliveryState } from "@helm/core/items";
+import {
+	answerState,
+	type DayKey,
+	groupAnswersByDay,
+} from "@helm/core/phone-inbox";
 import { isSectionKey } from "@helm/core/sections";
 import { useRouter } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";

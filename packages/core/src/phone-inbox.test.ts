@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { Answer, Item } from "./items.ts";
 import {
 	answerState,
 	applyFilter,
@@ -9,7 +10,6 @@ import {
 	handsSteps,
 	headMoved,
 	isInNow,
-	needsConfirmation,
 	nowHeader,
 	optionEnabled,
 	orderedRefs,
@@ -18,7 +18,6 @@ import {
 	waitGroup,
 	waitLabel,
 } from "./phone-inbox.ts";
-import type { Answer, Item } from "./items.ts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -37,6 +36,7 @@ function item(overrides: Partial<Item> = {}): Item {
 		blocksWork: false,
 		status: "open",
 		createdAt: NOW - HOUR,
+		version: 1,
 		origin: { type: "mcp", client: "OpenBot" },
 		...overrides,
 	};
@@ -238,15 +238,6 @@ describe("rowAction", () => {
 		expect(rowAction(moved)).toEqual({ type: "open" });
 		expect(optionEnabled(moved, 0)).toBe(true);
 		expect(optionEnabled(moved, 1)).toBe(false);
-	});
-});
-
-describe("needsConfirmation", () => {
-	it("asks for merge and release when the last confirmation is 5 minutes old", () => {
-		expect(needsConfirmation("merge", null, NOW)).toBe(true);
-		expect(needsConfirmation("release", NOW - 4 * 60_000, NOW)).toBe(false);
-		expect(needsConfirmation("release", NOW - 5 * 60_000, NOW)).toBe(true);
-		expect(needsConfirmation("choice", null, NOW)).toBe(false);
 	});
 });
 

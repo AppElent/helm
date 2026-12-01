@@ -1,10 +1,5 @@
 import type { Answer, DeliveryState, Item } from "./items.ts";
-import {
-	allowsOneTap,
-	needsConfirmationSection,
-	SECTION_KEYS,
-	type SectionKey,
-} from "./sections.ts";
+import { allowsOneTap, SECTION_KEYS, type SectionKey } from "./sections.ts";
 
 /**
  * Pure inbox rules from designs/helm_final.md ("Nu", "Row anatomy",
@@ -55,7 +50,7 @@ export function headMoved(item: Item): boolean {
 
 /** The head a merge answer pins to: the one the user saw. */
 export function askedHeadSha(item: Item): string | undefined {
-	return item.refs.find((ref) => ref.kind === "pr")?.headSha;
+	return item.refs.find((ref) => ref.kind === "pr" && ref.headSha)?.headSha;
 }
 
 /** Whether an option can be chosen now (merge is off while the head moved). */
@@ -208,17 +203,6 @@ export function stackWaitRange(items: Item[], now: number): [number, number] {
 		Math.floor(Math.max(0, now - item.createdAt) / HOUR),
 	);
 	return [Math.min(...hours), Math.max(...hours)];
-}
-
-/** Whether answering `section` needs Face ID first (Recent confirmation). */
-export function needsConfirmation(
-	section: SectionKey,
-	lastConfirmedAt: number | null,
-	now: number,
-	windowMs = 5 * 60_000,
-): boolean {
-	if (!needsConfirmationSection(section)) return false;
-	return lastConfirmedAt === null || now - lastConfirmedAt >= windowMs;
 }
 
 /** Beantwoord state: Niet aangekomen if any delivery failed, Bezig while any is pending. */

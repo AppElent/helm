@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
-import { optionEnabled, rowAction, waitLabel } from "@helm/core/phone-inbox";
 import type { Item } from "@helm/core/items";
+import { optionEnabled, rowAction, waitLabel } from "@helm/core/phone-inbox";
 import { showsEstimate } from "@helm/core/sections";
 import * as Clipboard from "expo-clipboard";
 import { Link, useRouter } from "expo-router";

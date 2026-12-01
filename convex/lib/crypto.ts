@@ -185,14 +185,4 @@ function derToRaw(
 	return out;
 }
 
-/** The message a device signs to answer a merge or release item. */
-export function deviceAnswerMessage(input: {
-	itemId: string;
-	choiceIndex: number;
-	headSha?: string;
-	/** The item's `updatedAt` the user saw: a reopen or edit voids the signature. */
-	itemVersion: number;
-	signedAt: number;
-}): string {
-	return `helm-answer:v2:${input.itemId}:${input.choiceIndex}:${input.headSha ?? ""}:${input.itemVersion}:${input.signedAt}`;
-}
+export { deviceAnswerMessage } from "@helm/core/devices";

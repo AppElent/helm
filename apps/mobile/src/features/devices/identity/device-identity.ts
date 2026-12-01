@@ -1,7 +1,4 @@
-import {
-	type ConfirmationSubject,
-	confirmationMessage,
-} from "@helm/core/devices";
+import { type DeviceAnswer, deviceAnswerMessage } from "@helm/core/devices";
 import type { SignedConfirmation } from "@helm/core/items";
 import { getIosIdForVendorAsync } from "expo-application";
 import { CANCELLED, HelmDeviceKey } from "../../../../modules/helm-device-key";
@@ -32,26 +29,25 @@ export type ConfirmResult =
 	| { type: "unavailable" };
 
 /**
- * The recent confirmation (S7, F2): Face ID (or the passcode) unlocks the
- * Secure Enclave key, which signs exactly this answer. The server verifies
- * the signature against the registered public key, so a stolen session token
- * alone cannot merge or release.
+ * The recent confirmation (S7, F2): the Secure Enclave key signs exactly this
+ * answer (`deviceAnswerMessage`), and the server verifies the signature
+ * against the registered public key, so a stolen session token alone cannot
+ * merge or release. Face ID (or the passcode) unlocks the key; with `reuse`,
+ * while the server's window from the last accepted signature runs, the
+ * earlier Face ID signs without a prompt.
  */
 export async function confirmAnswer(
-	subject: Omit<ConfirmationSubject, "installationId" | "signedAt">,
+	answer: Omit<DeviceAnswer, "signedAt">,
 	reason: string,
+	reuse: boolean,
 	now: number = Date.now(),
 ): Promise<ConfirmResult> {
 	if (!HelmDeviceKey?.isSupported()) return { type: "unavailable" };
 	const id = await getInstallationId();
 	const signedAt = now;
-	const message = confirmationMessage({
-		...subject,
-		installationId: id,
-		signedAt,
-	});
+	const message = deviceAnswerMessage({ ...answer, signedAt });
 	try {
-		const signature = await HelmDeviceKey.sign(message, reason);
+		const signature = await HelmDeviceKey.sign(message, reason, reuse);
 		return {
 			type: "signed",
 			confirmation: { installationId: id, signedAt, signature },
@@ -61,4 +57,9 @@ export async function confirmAnswer(
 			return { type: "cancelled" };
 		throw error;
 	}
+}
+
+/** The next confirmation asks for Face ID again (the server refused the window). */
+export function forgetConfirmation(): void {
+	HelmDeviceKey?.forgetConfirmation();
 }

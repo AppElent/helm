@@ -17,6 +17,7 @@ function item(id: string, overrides: Partial<Item>): Item {
 		blocksWork: false,
 		status: "open",
 		createdAt: NOW - HOUR,
+		version: 1,
 		origin: { type: "mcp", client: "OpenBot" },
 		...overrides,
 	};
@@ -79,9 +80,7 @@ describe("liveActivityProps", () => {
 		];
 		const props = liveActivityProps(items, NOW, "nl", ["test"]);
 		expect(props?.url).toBe("helm://item/b");
-		expect(
-			liveActivityProps(items, NOW, "nl", ["test", "choice"]),
-		).toBeNull();
+		expect(liveActivityProps(items, NOW, "nl", ["test", "choice"])).toBeNull();
 	});
 
 	it("speaks English", () => {

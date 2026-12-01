@@ -36,6 +36,7 @@ const item: Item = {
 	blocksWork: false,
 	status: "open",
 	createdAt: 0,
+	version: 42,
 	origin: { type: "mcp", client: "T3" },
 };
 
@@ -50,10 +51,22 @@ describe("answer queue", () => {
 		expect(confirmationStale(signed, 2 * 60_000 + 1, null)).toBe(true);
 	});
 
-	it("signs an unsigned merge once the confirmation it relied on ran out", () => {
+	it("keeps an older signature while the window from the accepted one runs", () => {
+		const signed = queueAnswer(item, 0, undefined, 0, "k", {
+			installationId: "i",
+			signedAt: 60_000,
+			signature: "s",
+		});
+		// The server accepted a signature at 1:00; this one, also from 1:00, waited offline.
+		expect(confirmationStale(signed, 5 * 60_000, 60_000)).toBe(false);
+		expect(confirmationStale(signed, 6 * 60_000, 60_000)).toBe(true);
+		// Signed well before the accepted one: the server would refuse it.
+		expect(confirmationStale(signed, 5 * 60_000, 4 * 60_000)).toBe(true);
+	});
+
+	it("always signs a merge or release answer", () => {
 		const unsigned = queueAnswer(item, 0, undefined, 0, "k");
-		expect(confirmationStale(unsigned, 4 * 60_000, 0)).toBe(false);
-		expect(confirmationStale(unsigned, 5 * 60_000, 0)).toBe(true);
+		expect(confirmationStale(unsigned, 0, 0)).toBe(true);
 		const choice = queueAnswer(
 			{ ...item, section: "choice" },
 			0,
@@ -68,7 +81,8 @@ describe("answer queue", () => {
 		const entry = queueAnswer(item, 0, "  ok  ", 1_000, "k");
 		expect(entry.input).toEqual({
 			itemId: "it_1",
-			choice: "Mergen",
+			choiceIndex: 0,
+			itemVersion: 42,
 			note: "ok",
 			headSha: "abc1234",
 			confirmation: undefined,

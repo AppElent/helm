@@ -82,7 +82,7 @@ export function createFakeHelmData(
 					section: item.section,
 					app: item.app,
 				},
-				choice: input.choice,
+				choice: item.options[input.choiceIndex]?.label ?? "",
 				note: input.note,
 				headSha: input.headSha,
 				at,

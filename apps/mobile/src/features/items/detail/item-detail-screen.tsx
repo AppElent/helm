@@ -1,4 +1,5 @@
 import { fmt } from "@helm/core/i18n";
+import type { Item, ItemRef } from "@helm/core/items";
 import {
 	handsSteps,
 	headMoved,
@@ -6,7 +7,6 @@ import {
 	orderedRefs,
 	waitLabel,
 } from "@helm/core/phone-inbox";
-import type { Item, ItemRef } from "@helm/core/items";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
@@ -284,7 +284,7 @@ function ItemDetail({ item }: { item: Item }) {
 									label={option.label}
 									disabled={!enabled}
 									busy={
-										pending?.input.choice === option.label &&
+										pending?.input.choiceIndex === index &&
 										pending.phase === "sending"
 									}
 									onPress={() => void answer(index)}
@@ -323,13 +323,13 @@ function ItemDetail({ item }: { item: Item }) {
 							<SmallButton
 								filled={recommended}
 								label={
-									pending?.input.choice === option.label
+									pending?.input.choiceIndex === index
 										? t.item.sending
 										: option.label
 								}
 								disabled={!enabled}
 								busy={
-									pending?.input.choice === option.label &&
+									pending?.input.choiceIndex === index &&
 									pending.phase === "sending"
 								}
 								onPress={() => void answer(index)}

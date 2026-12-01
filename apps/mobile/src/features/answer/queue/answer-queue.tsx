@@ -1,6 +1,9 @@
+import { isConfirmationRecent } from "@helm/core/devices";
+import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
-import { askedHeadSha, needsConfirmation } from "@helm/core/phone-inbox";
 import type { Item } from "@helm/core/items";
+import { askedHeadSha } from "@helm/core/phone-inbox";
+import { needsConfirmationSection } from "@helm/core/sections";
 import * as Haptics from "expo-haptics";
 import { useNetworkState } from "expo-network";
 import {
@@ -16,7 +19,10 @@ import {
 import { Alert } from "react-native";
 import { useHelmActions } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
-import { confirmAnswer } from "../../devices/identity/device-identity";
+import {
+	confirmAnswer,
+	forgetConfirmation,
+} from "../../devices/identity/device-identity";
 import {
 	confirmationStale,
 	isDue,
@@ -76,15 +82,21 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		[],
 	);
 
-	/** Face ID for merge and release. Null when cancelled or unavailable. */
+	/**
+	 * Signs a merge or release answer. Inside the server's Face ID window
+	 * (from the last signature it accepted) the earlier Face ID signs again;
+	 * otherwise iOS asks. Null when cancelled or unavailable.
+	 */
 	const sign = useCallback(
-		async (
-			input: { itemId: string; choice: string; headSha?: string },
-			displayId: string,
-		) => {
+		async (entry: Pick<QueuedAnswer, "input" | "choice" | "displayId">) => {
+			const { itemId, choiceIndex, headSha, itemVersion } = entry.input;
 			const result = await confirmAnswer(
-				input,
-				fmt(t.answer.confirmReason, { option: input.choice, id: displayId }),
+				{ itemId, choiceIndex, headSha, itemVersion },
+				fmt(t.answer.confirmReason, {
+					option: entry.choice,
+					id: entry.displayId,
+				}),
+				isConfirmationRecent(lastConfirmedAt.current, Date.now()),
 			).catch(() => ({ type: "unavailable" as const }));
 			if (result.type === "cancelled") return null;
 			if (result.type === "unavailable") {
@@ -97,8 +109,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	);
 
 	const send = useCallback(
-		async (entry: QueuedAnswer) => {
-			const fail = () => {
+		async (first: QueuedAnswer) => {
+			const fail = (entry: QueuedAnswer) => {
 				update(entry.key, (current) => ({ ...current, phase: "failed" }));
 				if (entry.input.note) {
 					setDrafts((current) => ({
@@ -108,27 +120,55 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				}
 			};
 			// The server would refuse it without a fresh Face ID: let Opnieuw sign again.
-			if (confirmationStale(entry, Date.now(), lastConfirmedAt.current)) {
-				fail();
+			if (confirmationStale(first, Date.now(), lastConfirmedAt.current)) {
+				fail(first);
 				return;
 			}
-			update(entry.key, (current) => ({ ...current, phase: "sending" }));
-			try {
-				await actions.answer(entry.input);
-				update(entry.key, () => null);
-				setDrafts(({ [entry.input.itemId]: _, ...rest }) => rest);
-				// The server recorded this confirmation; only now does it cover the next one.
-				if (entry.input.confirmation) {
-					lastConfirmedAt.current = entry.input.confirmation.signedAt;
+			update(first.key, (current) => ({ ...current, phase: "sending" }));
+			let entry = first;
+			for (let attempt = 0; ; attempt++) {
+				try {
+					await actions.answer(entry.input);
+					break;
+				} catch (error) {
+					// The server's window ran out (or it never saw this phone's
+					// signature): sign again with Face ID and send once more.
+					if (
+						attempt > 0 ||
+						!entry.confirms ||
+						serverErrorCode(error) !== "recentSignInRequired"
+					) {
+						fail(entry);
+						return;
+					}
+					lastConfirmedAt.current = null;
+					forgetConfirmation();
+					const signed = await sign(entry);
+					if (!signed) {
+						fail(entry);
+						return;
+					}
+					const next = {
+						...entry,
+						input: { ...entry.input, confirmation: signed },
+					};
+					entry = next;
+					update(next.key, () => next);
 				}
-				void Haptics.notificationAsync(
-					Haptics.NotificationFeedbackType.Success,
-				);
-			} catch {
-				fail();
 			}
+			update(entry.key, () => null);
+			setDrafts(({ [entry.input.itemId]: _, ...rest }) => rest);
+			// The server accepted this signature; its window now runs from here.
+			const signedAt = entry.input.confirmation?.signedAt;
+			if (signedAt !== undefined) {
+				lastConfirmedAt.current = Math.max(
+					lastConfirmedAt.current ?? 0,
+					signedAt,
+				);
+			}
+			void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 		},
-		[actions, update],
+		[actions, sign, update],
 	);
 
 	// Commit what is due: once a second, and right away when back online.
@@ -158,17 +198,17 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			busy.current.add(item.id);
 			try {
 				let confirmation: QueuedAnswer["input"]["confirmation"];
-				if (
-					needsConfirmation(item.section, lastConfirmedAt.current, Date.now())
-				) {
-					const signed = await sign(
-						{
+				if (needsConfirmationSection(item.section)) {
+					const signed = await sign({
+						input: {
 							itemId: item.id,
-							choice: option.label,
+							choiceIndex: optionIndex,
+							itemVersion: item.version,
 							headSha: askedHeadSha(item),
 						},
-						item.displayId,
-					);
+						choice: option.label,
+						displayId: item.displayId,
+					});
 					if (!signed) return false;
 					confirmation = signed;
 				}
@@ -222,7 +262,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		try {
 			let entry = current;
 			if (confirmationStale(entry, Date.now(), lastConfirmedAt.current)) {
-				const signed = await sign(entry.input, entry.displayId);
+				const signed = await sign(entry);
 				if (!signed) return;
 				entry = { ...entry, input: { ...entry.input, confirmation: signed } };
 				const next = entry;
