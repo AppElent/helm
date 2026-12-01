@@ -13,6 +13,7 @@ import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import {
+	Linking,
 	Pressable,
 	ScrollView,
 	StyleSheet,
@@ -29,6 +30,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import { openRef } from "./open-ref";
 
 const REF_SYMBOLS: Record<ItemRef["kind"], SymbolViewProps["name"]> = {
 	issue: "smallcircle.filled.circle",
@@ -348,7 +350,12 @@ function ItemDetail({ item }: { item: Item }) {
 							title={refLabel(ref)}
 							subtitle={refExtra(ref)}
 							accessory={ref === prRef ? prChip : undefined}
-							onPress={() => void WebBrowser.openBrowserAsync(ref.url)}
+							onPress={() =>
+								openRef(ref, {
+									openApp: (url) => Linking.openURL(url),
+									openWeb: (url) => WebBrowser.openBrowserAsync(url),
+								})
+							}
 						/>
 					))}
 					{(item.links ?? []).map((link) => (

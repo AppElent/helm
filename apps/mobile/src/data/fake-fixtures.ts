@@ -44,7 +44,7 @@ const thread = {
 	kind: "thread" as const,
 	provider: "T3",
 	externalId: "thread",
-	url: "https://t3.appelent.nl",
+	url: "t3-thread://v2/local/thread",
 };
 
 function items(now: number): Item[] {

@@ -102,6 +102,70 @@ describe("items.post", () => {
 		).rejects.toMatchObject({ data: { code: "invalidInput" } });
 	});
 
+	it("keeps a T3 thread link on a T3 thread ref and refuses it elsewhere", async () => {
+		const t = setup();
+		const thread =
+			"t3-thread://v2/0c0eb609-de32-4bb4-9af2-7ae149502aa0/thread:project:8405914c:a841d4e0";
+		const { item } = await postAs(t, WRITE, {
+			dedupeKey: "t3-ref",
+			refs: [
+				{ kind: "thread", provider: "T3", externalId: "a841d4e0", url: thread },
+			],
+		});
+		const read = await t.withIdentity(READ).query(api.items.get, {
+			itemId: item.id,
+		});
+		expect(read.item.refs[0]).toMatchObject({ provider: "t3", url: thread });
+		const updated = await t.withIdentity(WRITE).mutation(api.items.update, {
+			itemId: item.id,
+			patch: {
+				refs: [
+					{
+						kind: "thread",
+						provider: "t3",
+						externalId: "b",
+						url: "t3-thread://v2/env/b",
+					},
+				],
+			},
+		});
+		expect(updated.refs[0]?.url).toBe("t3-thread://v2/env/b");
+
+		const refused = [
+			{ kind: "issue", provider: "t3", url: thread },
+			{ kind: "thread", provider: "claude", url: thread },
+			{ kind: "thread", provider: "t3", url: "t3-thread://v1/env/b" },
+			{ kind: "thread", provider: "t3", url: "t3-thread://v2/env/b?x=1" },
+			{ kind: "thread", provider: "t3", url: "javascript:alert(1)" },
+			{ kind: "thread", provider: "t3", url: "data:text/html,x" },
+			{ kind: "thread", provider: "t3", url: "file:///etc/passwd" },
+		] as const;
+		for (const [index, ref] of refused.entries()) {
+			await expect(
+				postAs(t, WRITE, {
+					dedupeKey: `t3-bad-${index}`,
+					refs: [{ ...ref, externalId: "x" }],
+				}),
+			).rejects.toMatchObject({ data: { code: "invalidInput" } });
+		}
+		await expect(
+			t.withIdentity(WRITE).mutation(api.items.update, {
+				itemId: item.id,
+				patch: {
+					refs: [
+						{ kind: "pr", provider: "github", externalId: "x", url: thread },
+					],
+				},
+			}),
+		).rejects.toMatchObject({ data: { code: "invalidInput" } });
+		await expect(
+			postAs(t, WRITE, {
+				dedupeKey: "t3-link",
+				links: [{ label: "thread", url: thread }],
+			}),
+		).rejects.toMatchObject({ data: { code: "invalidInput" } });
+	});
+
 	it("stores a callback URL encrypted and shows only its host", async () => {
 		const t = setup();
 		const url = "https://hooks.example.com/t3/abc?token=s3cret";

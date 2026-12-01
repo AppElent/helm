@@ -55,7 +55,7 @@ const thread: Ref = {
 	kind: "thread",
 	provider: "t3",
 	externalId: "thread",
-	url: "https://t3.appelent.nl",
+	url: "t3-thread://v2/local/thread",
 	note: "wacht op jou",
 };
 

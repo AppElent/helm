@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ItemCardResult, ViewItem } from "../types";
 import { type ViewText, viewText } from "./i18n";
 import { Mark } from "./Mark";
-import { callTool, openWeb, ToolCallError } from "./ViewRoot";
+import { callTool, openRef, openWeb, ToolCallError } from "./ViewRoot";
 
 /** How long a pick waits for "Undo" before it is sent (approved choice 3). */
 export const UNDO_SECONDS = 5;
@@ -282,7 +282,7 @@ export function ItemCard({
 										key={`${ref.kind}-${ref.externalId}`}
 										type="button"
 										className="chip link"
-										onClick={() => openWeb(app, ref.url as string)}
+										onClick={() => openRef(app, ref)}
 									>
 										{ref.kind} · {ref.externalId}
 									</button>,
