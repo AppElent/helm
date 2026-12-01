@@ -1,0 +1,132 @@
+# Helm MCP server
+
+What Helm's MCP endpoint offers, who may use what, and how to connect and check
+it. The rules every AppElent MCP server follows are in
+[docs/standards/mcp.md](../standards/mcp.md); the views' design is
+[designs/helm_final.md](../../designs/helm_final.md) "MCP views" (boards M1–M6).
+
+- Endpoint: `https://<helm host>/mcp` (Streamable HTTP, stateless). Code:
+  `src/lib/mcp/`.
+- Sign-in: Clerk OAuth. A token needs `helm:read`, `helm:write` or both.
+  Convex decides what each call may do (`convex/lib/auth.ts`); the MCP layer
+  only hides what a token's scopes cannot use.
+
+## Tools
+
+| Tool | Scope | Model sees it | What it does |
+| --- | --- | --- | --- |
+| `get_current_user` | read | yes | Name, email, locale, time zone, granted scopes |
+| `get_profile` | read | yes | Locale, name and time zone only |
+| `list_open_items` | read | yes | Open items, oldest wait first, per section |
+| `get_item` | read | yes | One item with its answer and delivery states |
+| `list_answers` | read | yes | Answers; with write, marks them fetched |
+| `show_item` | read | yes | The decision card view (M1–M3) |
+| `show_inbox` | read | yes | The inbox view (M4, M5) |
+| `show_connections` | read | yes | Connection status view (M6) |
+| `post_item`, `update_item`, `resolve_item` | write | yes | Post and manage the agent's own items |
+| `ack_answer` | write | yes | Report back on an answer |
+| `ask_item` | write | yes | Ask an item's question as a form (elicitation) |
+| `answer_item` | write | no (`visibility: ["app"]`) | The card's answer button |
+
+Agents never answer items. `answer_item` and `ask_item` store the user's own
+pick, through the same `items.answer` mutation as the app, so the app's rules
+hold: one answer per item, a stale card (`itemVersion`) is refused, and merge,
+release, design and datamodel answers are refused for every connected app
+(`openInHelm`).
+
+## Views
+
+`show_item`, `show_inbox` and `show_connections` return a view
+(`ui://helm/item|inbox|connections`) plus the same content as text for hosts
+without views.
+
+- The UI is `src/lib/mcp/views/ui/`, bundled into one HTML document at build
+  time by `src/lib/mcp/views/vitePlugin.ts`. It loads nothing from elsewhere,
+  so it needs no CSP allowances.
+- The views speak the user's Helm language (`profiles.locale`), not the
+  host's, and use the host's style variables with Helm's tokens as fallback.
+- A pick on the card waits 5 seconds with "Undo", then calls `answer_item`
+  and sends `updateModelContext` ("Eric answered APP-12: Merge.").
+- The inbox opens a card by calling `show_item` itself; the model is not
+  involved.
+- "Open in Helm" opens `<helm host>/i/<itemId>` through the host's
+  `openLink`.
+- Claude serves the views from `<sha256(endpoint URL)[0:32]>.claudemcpcontent.com`;
+  the resource sets that `domain`.
+
+## Elicitation
+
+`ask_item` asks the item's question as a form where the client declares
+`elicitation.form` (MCP 2026-07-28, `input_required`). On accept it answers
+once; on decline or cancel it answers nothing. It does not ask a client
+without form elicitation, nor about a closed or app-only item, and says why
+(`asked: false`, `reason`).
+
+## Skills
+
+Served through the skills extension (`skills/list`, `skill://…`). A skill
+about writes is listed and readable only with `helm:write`.
+
+| Skill | Scope |
+| --- | --- |
+| `whats-open` | read |
+| `process-answers` | read |
+| `post-a-decision` | write |
+| `wait-for-an-answer` | write |
+| `set-up-a-callback` | write |
+| `triage-feedback` | write |
+
+Files: `src/lib/mcp/skills/<name>/SKILL.md`. Bump `metadata.version` when a
+skill changes. A test checks every backticked tool name a skill uses exists.
+
+## Prompts and completions
+
+| Prompt | NL title | EN title | Arguments |
+| --- | --- | --- | --- |
+| `whats-open` | Wat staat er voor me open | What is open for me | none |
+| `summarize-item` | Vat dit item samen | Summarise this item | `itemId` (completes) |
+| `propose-decision` | Stel een besluit voor | Propose a decision | `app` (optional, completes) |
+
+Titles and text follow `profiles.locale`. Completions come from the user's
+open items: item ids by id or title, apps by name, and section keys.
+
+## Resources
+
+| URI | What |
+| --- | --- |
+| `helm://inbox` | Every open item, as JSON |
+| `helm://item/{id}` | One item with its answer and deliveries; lists open items |
+| `helm://section/{key}` | The open items in one section; lists the nine sections |
+
+Someone else's item reads as not found. Resources are **not subscribable**:
+the endpoint is a stateless Worker with no stream to push
+`notifications/resources/updated` on. Agents that wait use an item callback
+(`set-up-a-callback`).
+
+## Connect a client
+
+- Claude Code: `claude mcp add --transport http helm https://<helm host>/mcp`,
+  then `/mcp` to sign in. Ask "Wat staat er voor me open?" or call
+  `show_inbox`.
+- Claude.ai: Settings → Connectors → Add custom connector with the same URL.
+  It signs in through its own client, so test it separately.
+- MCP Inspector against a local dev server: `pnpm dev`, then connect to
+  `http://127.0.0.1:3047/mcp`.
+
+## Check it
+
+1. `pnpm vitest run --project web src/lib/mcp` covers every tool per scope and
+   locale, the views, elicitation, resources, prompts and completions.
+2. On a dev deployment: list tools with a read-only and a read-write token,
+   open `show_item` in Claude (a card renders, the pick sends after 5 s, and
+   the item shows answered in Helm), and `show_inbox` → tap an item → card.
+3. `ask_item` in a client with form elicitation (Claude Code) shows the
+   question as a form and the answer appears in Helm with "via elicitation".
+
+## Known limits
+
+- `answer_item` is hidden from the model by the host. The visibility flag is
+  advice to hosts, so a write token could still call it directly; Convex then
+  applies the same rules as for the app, and refuses app-only kinds.
+- No resource subscriptions (see Resources).
+- Views follow the user's Helm language even when the host's differs.

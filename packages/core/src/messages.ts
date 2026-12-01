@@ -1,6 +1,7 @@
 import type { Locale } from "./i18n.ts";
 import { inbox } from "./messages/inbox.ts";
 import { item } from "./messages/item.ts";
+import { mcp } from "./messages/mcp.ts";
 import { settings as prefs } from "./messages/settings.ts";
 
 /**
@@ -120,7 +121,9 @@ const en = {
 export type Messages = typeof en & HelmAreas;
 
 /** Areas of the signed-in app, composed from `messages/` (one file per area). */
-type HelmAreas = typeof inbox.en & typeof item.en & { prefs: typeof prefs.en };
+type HelmAreas = typeof inbox.en &
+	typeof item.en &
+	typeof mcp.en & { prefs: typeof prefs.en };
 
 const nl = {
 	app: {
@@ -236,6 +239,6 @@ const nl = {
 } satisfies typeof en;
 
 export const MESSAGES: Record<Locale, Messages> = {
-	en: { ...en, ...inbox.en, ...item.en, prefs: prefs.en },
-	nl: { ...nl, ...inbox.nl, ...item.nl, prefs: prefs.nl },
+	en: { ...en, ...inbox.en, ...item.en, ...mcp.en, prefs: prefs.en },
+	nl: { ...nl, ...inbox.nl, ...item.nl, ...mcp.nl, prefs: prefs.nl },
 };

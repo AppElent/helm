@@ -1,0 +1,474 @@
+/*
+ * Host style variables (MCP Apps) first; the fallbacks are Helm's tokens
+ * (src/styles.css), light and dark through color-scheme, which the host theme
+ * sets. The accent stays Helm amber (designs/helm_final.md "MCP views").
+ */
+:root {
+	color-scheme: light dark;
+	--surface: var(--color-background-primary, light-dark(#ffffff, #171a1f));
+	--surface-2: var(--color-background-secondary, light-dark(#f1f3f6, #1f232a));
+	--text: var(--color-text-primary, light-dark(#14171c, #eceef1));
+	--muted: var(--color-text-secondary, light-dark(#57606c, #a3acb8));
+	--line: var(--color-border-primary, light-dark(#d6dbe1, #30363f));
+	--danger: var(--color-text-danger, light-dark(#b3352a, #f0705f));
+	--ok: var(--color-text-success, light-dark(#17804b, #46c083));
+	--accent-text: light-dark(#9a5800, #f5b851);
+	--accent: #f2a93b;
+	--on-accent: #1c1406;
+	--accent-soft: light-dark(rgba(242, 169, 59, 0.14), rgba(242, 169, 59, 0.11));
+	--ring: var(--color-ring-primary, var(--accent-text));
+	--radius: 14px;
+	--radius-sm: var(--border-radius-sm, 8px);
+	font-family: var(
+		--font-sans,
+		system-ui,
+		-apple-system,
+		"Segoe UI",
+		sans-serif
+	);
+	font-size: var(--font-text-sm-size, 14px);
+	line-height: var(--font-text-sm-line-height, 1.45);
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: transparent;
+	color: var(--text);
+}
+
+.view {
+	padding: 4px;
+	min-width: 0;
+	max-width: 720px;
+}
+
+.view.fullscreen {
+	margin: 0 auto;
+	padding: 20px;
+}
+
+.card {
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	padding: 12px;
+	background: var(--surface);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+h2 {
+	margin: 0;
+	font-size: var(--font-heading-sm-size, 16px);
+	font-weight: var(--font-weight-semibold, 600);
+	line-height: 1.3;
+	text-wrap: balance;
+}
+
+h3,
+p {
+	margin: 0;
+}
+
+.muted {
+	color: var(--muted);
+}
+
+.small {
+	font-size: var(--font-text-xs-size, 12px);
+}
+
+.mono {
+	font-family: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+}
+
+.visually-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
+button,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	cursor: pointer;
+	border: 1px solid var(--line);
+	background: var(--surface);
+	border-radius: var(--radius-sm);
+	min-height: 32px;
+	padding: 4px 12px;
+}
+
+button[aria-disabled="true"] {
+	opacity: 0.55;
+	cursor: default;
+}
+
+button:focus-visible,
+textarea:focus-visible {
+	outline: 2px solid var(--ring);
+	outline-offset: 2px;
+}
+
+.eyebrow-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.eyebrow {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--accent-text);
+	font-size: var(--font-text-xs-size, 12px);
+	font-weight: var(--font-weight-semibold, 600);
+}
+
+.chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	border-radius: 999px;
+	padding: 1px 8px;
+	min-height: 22px;
+	font-size: var(--font-text-xs-size, 12px);
+	background: var(--surface-2);
+	color: var(--muted);
+	border: 0;
+	white-space: nowrap;
+}
+
+.chip.accent {
+	background: var(--accent-soft);
+	color: var(--accent-text);
+	font-weight: var(--font-weight-semibold, 600);
+}
+
+.chip.warn {
+	color: var(--danger);
+}
+
+.chip.ok {
+	color: var(--ok);
+}
+
+.chip.link {
+	color: var(--accent-text);
+	min-height: 24px;
+}
+
+.question {
+	font-weight: var(--font-weight-medium, 500);
+}
+
+.why .label {
+	color: var(--muted);
+	font-weight: var(--font-weight-semibold, 600);
+}
+
+.note textarea {
+	width: 100%;
+	resize: vertical;
+	border: 1px solid var(--line);
+	border-radius: var(--radius-sm);
+	background: var(--surface);
+	padding: 6px 8px;
+}
+
+.options {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.option {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	padding: 8px 10px;
+}
+
+.option[data-chosen] {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.options.quiet .option {
+	opacity: 0.7;
+}
+
+.option-body {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	flex: 1;
+	min-width: 0;
+}
+
+.option-label {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	font-weight: var(--font-weight-medium, 500);
+}
+
+.pick {
+	flex-shrink: 0;
+	background: var(--accent);
+	color: var(--on-accent);
+	border-color: transparent;
+	font-weight: var(--font-weight-semibold, 600);
+	min-width: 56px;
+}
+
+/* Below 420 px the button drops under the label and consequence. */
+@media (max-width: 419px) {
+	.option {
+		flex-wrap: wrap;
+	}
+	.pick {
+		width: 100%;
+	}
+}
+
+.notice {
+	border-radius: 10px;
+	padding: 8px 10px;
+	color: var(--muted);
+}
+
+.notice.dashed {
+	border: 1px dashed var(--line);
+}
+
+.primary {
+	background: var(--accent);
+	color: var(--on-accent);
+	border-color: transparent;
+	font-weight: var(--font-weight-semibold, 600);
+}
+
+.wide {
+	width: 100%;
+	min-height: 40px;
+}
+
+.link-button {
+	border: 0;
+	background: none;
+	color: var(--accent-text);
+	padding: 4px 0;
+}
+
+.card-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.card-footer:has(.wide) .muted:empty {
+	display: none;
+}
+
+.card-footer .wide {
+	flex-basis: 100%;
+}
+
+.status {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	border-radius: 10px;
+	padding: 8px 10px;
+	background: var(--surface-2);
+}
+
+.status-body {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+}
+
+.status.danger {
+	color: var(--danger);
+	background: none;
+	border: 1px solid currentColor;
+}
+
+.status.danger .status-body {
+	display: block;
+}
+
+.status.done {
+	background: var(--accent-soft);
+}
+
+.ring {
+	--size: 28px;
+	flex-shrink: 0;
+	width: var(--size);
+	height: var(--size);
+	border-radius: 50%;
+	display: grid;
+	place-items: center;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+	background: conic-gradient(
+		var(--accent) calc(var(--left) * 360deg),
+		var(--line) 0
+	);
+	mask: radial-gradient(circle, transparent 0 9px, #000 10px);
+	position: relative;
+}
+
+.back {
+	align-self: flex-start;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	padding: 0;
+	min-height: 24px;
+}
+
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.empty {
+	color: var(--muted);
+	padding: 8px 0;
+}
+
+.group {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.group-title {
+	font-size: var(--font-text-xs-size, 12px);
+	font-weight: var(--font-weight-semibold, 600);
+	color: var(--muted);
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.sections,
+.rows {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.section-row {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	text-align: left;
+}
+
+.section-name {
+	flex: 1;
+	font-weight: var(--font-weight-medium, 500);
+}
+
+.count {
+	font-variant-numeric: tabular-nums;
+	color: var(--muted);
+}
+
+.rows {
+	padding: 2px 0 4px 8px;
+}
+
+.row {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	text-align: left;
+	border-color: transparent;
+	background: var(--surface-2);
+	gap: 2px;
+	padding: 6px 10px;
+}
+
+.row.static {
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	border-radius: var(--radius-sm);
+}
+
+.row-main {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.row-title {
+	font-weight: var(--font-weight-medium, 500);
+}
+
+.more {
+	padding: 2px 10px;
+}
+
+.skeleton span {
+	display: block;
+	height: 12px;
+	border-radius: 6px;
+	background: var(--surface-2);
+}
+
+.skeleton span:first-child {
+	width: 60%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.skeleton span {
+		animation: pulse 1.2s ease-in-out infinite alternate;
+	}
+}
+
+@keyframes pulse {
+	to {
+		opacity: 0.5;
+	}
+}

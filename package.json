@@ -34,6 +34,8 @@
 		"@clerk/react": "^6.19.4",
 		"@cloudflare/vite-plugin": "^1.70.1",
 		"@helm/core": "workspace:*",
+		"@modelcontextprotocol/core": "2.4.0",
+		"@modelcontextprotocol/ext-apps": "2.1.0",
 		"@modelcontextprotocol/server": "2.4.0",
 		"@tailwindcss/vite": "^4.3.5",
 		"@tanstack/react-router": "^1.170.46",

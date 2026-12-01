@@ -185,6 +185,7 @@ export async function handleHelmMcpRequest(
 			access,
 			endpointUrl: mcpResourceUrl(request),
 			now: options.now ?? (() => new Date()),
+			method: methodOf(parsedBody),
 			userInfo: () =>
 				(options.fetchUserInfo ?? ((a) => fetchUserInfo(issuer, a)))(access),
 		});
@@ -225,6 +226,13 @@ async function readBody(
 	} catch {
 		return { tooLarge: false };
 	}
+}
+
+function methodOf(body: unknown): string | undefined {
+	if (typeof body !== "object" || body === null || Array.isArray(body))
+		return undefined;
+	const method = (body as { method?: unknown }).method;
+	return typeof method === "string" ? method : undefined;
 }
 
 function convexBackend(token: string): HelmBackend {
