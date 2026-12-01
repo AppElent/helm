@@ -10,6 +10,14 @@ it. The rules every AppElent MCP server follows are in
 - Sign-in: Clerk OAuth. A token needs `helm:read`, `helm:write` or both.
   Convex decides what each call may do (`convex/lib/auth.ts`); the MCP layer
   only hides what a token's scopes cannot use.
+- Clerk sign-in methods: email code, password and social logins; **no email
+  link**. A link opened in another browser or app than the one that asked for
+  it fails with "Clientfout: De client komt niet overeen met wat verwacht
+  werd" (`client_mismatch`), both on Helm's `/sign-in` and on the hosted
+  sign-in before MCP consent (APP-1071). Keep `auth_email.sign_in_strategies`
+  at `["email_code"]` on every Clerk instance Helm uses: the development
+  instance `calm-cricket-82` has it since 2026-12-01; check the production
+  instance before Helm goes there.
 
 ## Tools
 
