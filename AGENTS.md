@@ -20,6 +20,9 @@ Helm shows one person only what is waiting for them: decisions and hand-offs fro
 | Adding or changing an environment variable | [env.manifest.ts](env.manifest.ts) and [Environments](docs/standards/environments.md) |
 | Running checks | `pnpm verify` (CI runs it, then `pnpm build`) |
 | Running the phone app | [Mobile run](docs/standards/mobile-run.md) |
+| Merging a change to `convex/`, `packages/core` or the lockfile | Check that the [Convex dev](.github/workflows/convex-dev.yml) run for the merge is green |
+
+CI keeps the shared dev deployment (`patient-shrimp-973`) on `main`: after every merge that changes the backend, the Convex dev workflow pushes `main`'s functions there. A manual push of `main` to shared dev is only the fallback when that run failed; rerun the workflow on `main` first.
 
 A worktree without a Convex project runs on a local anonymous backend:
 

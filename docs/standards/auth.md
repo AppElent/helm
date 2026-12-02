@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing Clerk/Convex authentication, session readiness, or account flows.
-version: 3.6.0
+version: 3.7.0
 applies_to: [web, mobile, backend]
 ---
 
@@ -13,6 +13,11 @@ Clerk owns sessions and navigation; Convex verifies tokens and gates every prote
 ## Rules
 
 - Navigation, provisioning, sign-out cleanup, theming, and credential routing stay app-owned. Never put login credentials in public build variables.
+
+### Clerk plan
+
+- **Required:** use only Clerk features on the free plan (Eric, 27 Nov 2026). Today that means no MFA (authenticator app, backup codes, SMS), no Organizations, no more social connections than the free plan allows (Apple and Microsoft on; Google stays off for now), and no other Pro add-ons. Turning a paid feature on, also on a development instance for a test, needs Eric's yes first.
+- Keep the apps' second-factor and `needs_client_trust` sign-in steps. They also handle Clerk's client-trust check, so this rule does not remove them.
 
 ### Session readiness and protected data
 

@@ -49,7 +49,7 @@ export const ENTRIES = [
 	{
 		key: "convexDeployKey",
 		infisicalKey: "convex-deploy-key",
-		description: "Deploy key: preview kind in Infisical staging, production kind in prod",
+		description: "Deploy key: dev kind in Infisical dev (when dev is listed), preview kind in staging, production kind in prod",
 		secret: true,
 		lands: { workflow: { name: "CONVEX_DEPLOY_KEY", environments: WEB_DEPLOYED } },
 	},
