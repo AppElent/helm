@@ -224,9 +224,7 @@ describe("connections and routes", () => {
 			name: "Old",
 			status: "revoked",
 		});
-		const seen = await t
-			.withIdentity(WRITE)
-			.query(api.connections.status, {});
+		const seen = await t.withIdentity(WRITE).query(api.connections.status, {});
 		expect(seen.connections.map((c) => c.id)).toEqual(
 			expect.arrayContaining([issues, revoked]),
 		);
