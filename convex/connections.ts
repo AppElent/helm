@@ -98,8 +98,8 @@ const AGENT_SCAN = 200;
  *
  * Ids are shown, so an agent can pass a callback's id as
  * `callback.connectionId` on `post_item` without the user copying it. That
- * is safe because `post_item` accepts only the caller's own, active callback
- * connection: an id lets the user's own connected apps ping the user's own
+ * is safe because `post_item` accepts only the caller's own callback
+ * connection that is not revoked, and no other kind: an id lets the user's own connected apps ping the user's own
  * callback, signed, with an item id and no answer. The URL and secret stay
  * here.
  */

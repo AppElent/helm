@@ -13,7 +13,7 @@ metadata:
 2. Pass it in `post_item` as `callback.url`. When the user saved a callback
    connection in Helm (signed with their secret), pass its
    id as `callback.connectionId` instead. Take the id from `show_connections`
-   (a connection of kind callback); do not guess it.
+   (a connection of kind callback, status active); do not guess it.
 3. Once answered, Helm POSTs JSON to it:
    `{"type": "helm.item.answered", "itemId": "…", "answerId": "…", "answeredAt": "…"}`.
    A callback connection signs it with Standard Webhooks headers
