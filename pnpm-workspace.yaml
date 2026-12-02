@@ -22,6 +22,8 @@ allowBuilds:
   dtrace-provider: false # EAS CLI's optional tracing; JS fallback is enough
   protobufjs: false # postinstall only checks version notation
   unrs-resolver: false # optional platform package supplies the binary
+  "@sentry/cli": false # optional platform package supplies sentry-cli
+  "@parcel/watcher": false # optional platform packages supply the watcher (via jest-expo)
 
 # Expo's fingerprint hashes paths under node_modules/.pnpm, whose length
 # defaults to 60 on Windows and 120 elsewhere. Pin it so a local build and the

@@ -1,8 +1,9 @@
 import { enUS, nlNL } from "@clerk/localizations";
 import { ClerkProvider, useAuth } from "@clerk/react";
+import * as Sentry from "@sentry/react";
 import { ConvexReactClient } from "convex/react";
 import { ConvexProviderWithClerk } from "convex/react-clerk";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { clerkPublishableKey, convexUrl } from "../lib/env";
 import { useI18n } from "../lib/i18n";
 
@@ -26,8 +27,18 @@ export function AuthProviders({ children }: { children: ReactNode }) {
 			afterSignOutUrl="/sign-in"
 		>
 			<ConvexProviderWithClerk client={convex} useAuth={useAuth}>
+				<SentryUser />
 				{children}
 			</ConvexProviderWithClerk>
 		</ClerkProvider>
 	);
+}
+
+/** Reports carry the opaque Clerk user id only, cleared on sign-out. */
+function SentryUser() {
+	const { userId } = useAuth();
+	useEffect(() => {
+		Sentry.setUser(userId ? { id: userId } : null);
+	}, [userId]);
+	return null;
 }

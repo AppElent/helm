@@ -8,12 +8,14 @@
 			"developmentClient": true,
 			"distribution": "internal",
 			"channel": "development",
-			"environment": "development"
+			"environment": "development",
+			"env": { "SENTRY_DISABLE_AUTO_UPLOAD": "true" }
 		},
 		"preview": {
 			"autoIncrement": true,
 			"channel": "preview",
-			"environment": "preview"
+			"environment": "preview",
+			"env": { "SENTRY_ALLOW_FAILURE": "true" }
 		},
 		"preview-internal": {
 			"extends": "preview",
@@ -22,7 +24,8 @@
 		"production": {
 			"autoIncrement": true,
 			"channel": "production",
-			"environment": "production"
+			"environment": "production",
+			"env": { "SENTRY_ALLOW_FAILURE": "true" }
 		}
 	}
 }

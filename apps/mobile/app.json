@@ -4,6 +4,12 @@
 		"slug": "helm",
 		"platforms": ["ios"],
 		"version": "0.1.0",
+		"runtimeVersion": {
+			"policy": "fingerprint"
+		},
+		"updates": {
+			"url": "https://u.expo.dev/e40edd0b-59d9-4c96-a149-23e20b5a3971"
+		},
 		"orientation": "portrait",
 		"scheme": "helm",
 		"userInterfaceStyle": "automatic",
@@ -36,16 +42,33 @@
 					"enablePushNotifications": true
 				}
 			],
-			"expo-notifications"
+			"expo-notifications",
+			[
+				"expo-image-picker",
+				{
+					"photosPermission": "Helm uses your photos only when you attach a screenshot to a problem report.",
+					"cameraPermission": false,
+					"microphonePermission": false
+				}
+			],
+			[
+				"@sentry/react-native/expo",
+				{
+					"organization": "appelent",
+					"project": "helm"
+				}
+			]
 		],
 		"locales": {
 			"nl": {
 				"CFBundleDisplayName": "Helm",
-				"NSFaceIDUsageDescription": "Helm gebruikt Face ID om merges en releases te bevestigen."
+				"NSFaceIDUsageDescription": "Helm gebruikt Face ID om merges en releases te bevestigen.",
+				"NSPhotoLibraryUsageDescription": "Helm gebruikt je foto's alleen als je een screenshot aan een probleemmelding toevoegt."
 			},
 			"en": {
 				"CFBundleDisplayName": "Helm",
-				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases."
+				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases.",
+				"NSPhotoLibraryUsageDescription": "Helm uses your photos only when you attach a screenshot to a problem report."
 			}
 		},
 		"experiments": {

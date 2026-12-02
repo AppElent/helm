@@ -206,6 +206,34 @@ export const ENTRIES = [
 		},
 	},
 	{
+		key: "sentryAuthToken",
+		infisicalKey: "sentry-auth-token",
+		description:
+			"Build-only Sentry token for source-map and debug-symbol uploads to the `helm` project (vite.config.ts, the @sentry/react-native build step, the OTA publish wrapper). Never public; check-only builds run without it.",
+		optional: true,
+		secret: true,
+		lands: {
+			"local-tooling": { name: "SENTRY_AUTH_TOKEN", environments: ["local"] },
+			// preview: repository scope (PREVIEW_SENTRY_AUTH_TOKEN), for the CI OTA.
+			workflow: {
+				name: "SENTRY_AUTH_TOKEN",
+				environments: ["preview", ...APP],
+			},
+			"eas-tooling": { name: "SENTRY_AUTH_TOKEN", environments: APP },
+		},
+	},
+	{
+		key: "expoToken",
+		infisicalKey: "expo-token",
+		description:
+			"Expo access token for the CI OTA publish to `preview` (mobile-update.yml) and its fingerprint check",
+		optional: true,
+		secret: true,
+		lands: {
+			workflow: { name: "EXPO_TOKEN", environments: ["preview"] },
+		},
+	},
+	{
 		key: "testUserEmail",
 		infisicalKey: "test-user-email",
 		description: "+clerk_test address on the development instance",

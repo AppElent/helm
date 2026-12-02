@@ -6,13 +6,15 @@
 	"scripts": {
 		"start": "expo start --dev-client",
 		"ios": "expo run:ios",
-		"typecheck": "tsc --noEmit"
+		"typecheck": "tsc --noEmit",
+		"test": "jest"
 	},
 	"dependencies": {
 		"@clerk/expo": "^4.16.1",
 		"@expo/metro-runtime": "58.0.17",
 		"@expo/ui": "~58.0.30",
 		"@helm/core": "workspace:*",
+		"@sentry/react-native": "~8.28.1",
 		"convex": "^1.51.0",
 		"expo": "~58.1.0",
 		"expo-apple-authentication": "~58.0.3",
@@ -23,6 +25,7 @@
 		"expo-crypto": "~58.0.8",
 		"expo-dev-client": "~58.0.17",
 		"expo-haptics": "~58.0.8",
+		"expo-image-picker": "~58.0.10",
 		"expo-linking": "~58.0.15",
 		"expo-localization": "~58.0.5",
 		"expo-network": "~58.0.6",
@@ -31,6 +34,7 @@
 		"expo-secure-store": "~58.0.2",
 		"expo-status-bar": "~58.0.4",
 		"expo-symbols": "~58.0.4",
+		"expo-updates": "~58.0.23",
 		"expo-web-browser": "~58.1.0",
 		"expo-widgets": "~58.0.30",
 		"react": "19.3.0",
@@ -43,9 +47,13 @@
 		"react-native-worklets": "0.13.0"
 	},
 	"devDependencies": {
+		"@testing-library/react-native": "^14.1.0",
+		"@types/jest": "30.0.0",
 		"@types/react": "~19.3.0",
 		"eas-cli": "27.11.0",
 		"expo-device-hub": "^0.19.0",
+		"jest": "~30.5.2",
+		"jest-expo": "~58.0.16",
 		"typescript": "~6.0.3"
 	},
 	"runMobile": {

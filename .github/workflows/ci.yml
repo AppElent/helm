@@ -29,4 +29,8 @@ jobs:
       # Biome, repository checks, typecheck, and tests for every target.
       - run: pnpm verify
       # Catches bundling, plugin, and SSR-compile failures that types and tests miss.
+      # A check build: tagged `ci`, it never reports to Sentry, and without
+      # SENTRY_AUTH_TOKEN it uploads no source maps and creates no release.
       - run: pnpm build
+        env:
+          VITE_SENTRY_ENVIRONMENT: ci

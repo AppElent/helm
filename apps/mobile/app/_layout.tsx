@@ -1,27 +1,52 @@
-import { ClerkProvider } from "@clerk/expo";
+// First: Sentry initializes before anything else runs or renders.
+import "../src/observability/sentry";
+
+import { ClerkProvider, useAuth } from "@clerk/expo";
 import { tokenCache } from "@clerk/expo/token-cache";
+import * as Sentry from "@sentry/react-native";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ConvexProvider } from "../src/convex/convex-provider";
 import { publishableKey } from "../src/features/auth/clerk-config";
-import { i18nConfig, LocaleProvider } from "../src/i18n";
+import { UpdatePrompt } from "../src/features/updates/update-prompt";
+import { i18nConfig, LocaleProvider, useI18n } from "../src/i18n";
+import { configureFeedbackLanguage } from "../src/observability/sentry";
+
+/** Reports carry the opaque Clerk user id only, cleared on sign-out. */
+function SentryUser() {
+	const { userId } = useAuth();
+	useEffect(() => {
+		Sentry.setUser(userId ? { id: userId } : null);
+	}, [userId]);
+	return null;
+}
+
+/** The feedback form follows the app's language. */
+function FeedbackLanguage() {
+	const { locale } = useI18n();
+	useEffect(() => configureFeedbackLanguage(locale), [locale]);
+	return null;
+}
 
 function Backend({ children }: { children: ReactNode }) {
 	return (
 		<ClerkProvider publishableKey={publishableKey()} tokenCache={tokenCache}>
+			<SentryUser />
 			<ConvexProvider>{children}</ConvexProvider>
 		</ClerkProvider>
 	);
 }
 
-export default function RootLayout() {
+function RootLayout() {
 	return (
 		<GestureHandlerRootView style={{ flex: 1 }}>
 			<SafeAreaProvider>
 				<LocaleProvider config={i18nConfig}>
+					<FeedbackLanguage />
+					<UpdatePrompt />
 					<Backend>
 						<StatusBar style="auto" />
 						<Stack screenOptions={{ headerShown: false }} />
@@ -31,3 +56,5 @@ export default function RootLayout() {
 		</GestureHandlerRootView>
 	);
 }
+
+export default Sentry.wrap(RootLayout);

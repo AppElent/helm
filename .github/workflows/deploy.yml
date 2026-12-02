@@ -46,3 +46,13 @@ jobs:
       worker: helm
       url: https://helm.appelent.nl
     secrets: inherit
+
+  # The iPhone app's JavaScript as an OTA update on `preview`, once production
+  # Convex (which preview builds call) has deployed. Skipped when nothing the
+  # app bundles changed, or when no installed build has this fingerprint.
+  mobile-preview:
+    needs: production
+    uses: ./.github/workflows/mobile-update.yml
+    permissions:
+      contents: write
+    secrets: inherit
