@@ -34,3 +34,6 @@ apps/mobile/expo-env.d.ts
 /test-results/
 /playwright-report/
 /e2e/screenshots/
+
+# Agent screenshots; pnpm worktrees moves them to ~/Developer/.screenshots
+.screenshots/
