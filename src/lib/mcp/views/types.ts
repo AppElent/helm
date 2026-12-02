@@ -117,6 +117,8 @@ export type InboxResult = ViewBase & {
 };
 
 export type ViewConnection = {
+	/** Pass a callback's id as `callback.connectionId` on `post_item`. */
+	id: string;
 	kind: ConnectionKind;
 	provider: string;
 	name: string;

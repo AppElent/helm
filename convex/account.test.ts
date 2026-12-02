@@ -151,8 +151,10 @@ describe("connections and routes", () => {
 				status: "active",
 			}),
 		]);
-		// No id, secret, URL or error text, whatever the row holds.
+		// The id, but no secret, URL or error text, whatever the row holds.
+		expect(read.connections[0]?.id).toEqual(expect.any(String));
 		const allowed = [
+			"id",
 			"kind",
 			"provider",
 			"name",
@@ -171,6 +173,75 @@ describe("connections and routes", () => {
 		await expect(
 			t.withIdentity(STRANGER).query(api.connections.status, {}),
 		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+	});
+
+	it("gives a connected app a callback id that post_item accepts", async () => {
+		const t = setup();
+		await t.withIdentity(ERIC).action(api.connections.createCallback, {
+			name: "T3",
+			url: "https://t3.example.com/hook",
+		});
+		const { connections } = await t
+			.withIdentity(WRITE)
+			.query(api.connections.status, {});
+		const callback = connections.find((c) => c.kind === "callback");
+		if (!callback) throw new Error("no callback connection");
+		const { item } = await t.withIdentity(WRITE).action(api.items.post, {
+			dedupeKey: "with-connection",
+			kind: "choice",
+			title: "Pick",
+			callback: { connectionId: callback.id },
+		} as never);
+		const row = await t.run((ctx) => ctx.db.get(item.id));
+		expect(row?.callback).toEqual({ connectionId: callback.id });
+		// The id of another kind, or of a revoked callback, is refused.
+		const insert = (row: {
+			kind: "issues" | "callback";
+			provider: string;
+			auth: "oauth" | "signingSecret";
+			name: string;
+			status: "active" | "revoked";
+		}) =>
+			t.run((ctx) =>
+				ctx.db.insert("connections", {
+					owner: "user_eric",
+					...row,
+					createdAt: 0,
+					updatedAt: 0,
+				}),
+			);
+		const issues = await insert({
+			kind: "issues",
+			provider: "linear",
+			auth: "oauth",
+			name: "Linear",
+			status: "active",
+		});
+		const revoked = await insert({
+			kind: "callback",
+			provider: "webhook",
+			auth: "signingSecret",
+			name: "Old",
+			status: "revoked",
+		});
+		const seen = await t.withIdentity(WRITE).query(api.connections.status, {});
+		expect(seen.connections.map((c) => c.id)).toEqual(
+			expect.arrayContaining([issues, revoked]),
+		);
+		for (const connectionId of [issues, revoked])
+			await expect(
+				t.withIdentity(WRITE).action(api.items.post, {
+					dedupeKey: `refused-${connectionId}`,
+					kind: "choice",
+					title: "Pick",
+					callback: { connectionId },
+				} as never),
+			).rejects.toMatchObject({ data: { code: "callbackInvalid" } });
+		// Another user's app reads none of Eric's ids.
+		const anna = await t
+			.withIdentity(agent("helm:read", "user_anna"))
+			.query(api.connections.status, {});
+		expect(anna.connections).toEqual([]);
 	});
 
 	it("keeps names unique per kind, rotates secrets, and guards removal", async () => {

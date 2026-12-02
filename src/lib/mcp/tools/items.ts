@@ -218,7 +218,7 @@ export const itemTools = [
 						.string()
 						.optional()
 						.describe(
-							"One of the user's callback connections, instead of url.",
+							"The id of one of the user's callback connections, instead of url. Take it from show_connections; never guess it.",
 						),
 				})
 				.optional()

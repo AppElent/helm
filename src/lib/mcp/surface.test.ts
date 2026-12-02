@@ -30,6 +30,7 @@ const CONNECTIONS = {
 	"connections:status": () => ({
 		connections: [
 			{
+				id: "conn_linear",
 				kind: "issues",
 				provider: "linear",
 				name: "Linear",
@@ -38,6 +39,7 @@ const CONNECTIONS = {
 				lastUsedAt: Date.parse("2026-11-30T11:00:00Z"),
 			},
 			{
+				id: "conn_github",
 				kind: "code",
 				provider: "github",
 				name: "GitHub",
@@ -343,7 +345,46 @@ describe("MCP views", () => {
 			needsAttention: 1,
 			agents: [{ name: "T3" }],
 		});
-		expect(out.content[0]?.text).toContain("- Code: GitHub (github) — Error");
+		expect(out.content[0]?.text).toContain(
+			"- Code: GitHub (github) — Error · id: conn_github",
+		);
+		expect(out.structuredContent).toMatchObject({
+			connections: [{ id: "conn_linear" }, { id: "conn_github" }],
+		});
+	});
+
+	it("posts with a callback connection id read from show_connections", async () => {
+		const backend = fakeBackend({
+			"connections:status": () => ({
+				connections: [
+					{
+						id: "conn_t3",
+						kind: "callback",
+						provider: "webhook",
+						name: "T3",
+						status: "active",
+					},
+				],
+				agents: [],
+			}),
+		});
+		const shown = await callTool(backend, "show_connections", {});
+		const { connections } = shown.structuredContent as {
+			connections: { id: string; kind: string }[];
+		};
+		const id = connections.find((c) => c.kind === "callback")?.id;
+		expect(shown.content[0]?.text).toContain("id: conn_t3");
+		const out = await callTool(backend, "post_item", {
+			dedupeKey: "choice:name",
+			kind: "choice",
+			title: "Pick a name",
+			callback: { connectionId: id },
+		});
+		expect(out.isError).toBeUndefined();
+		expect(backend.calls.at(-1)).toMatchObject({
+			name: "items:post",
+			args: { callback: { connectionId: "conn_t3" } },
+		});
 	});
 
 	it("returns the user's profile", async () => {
