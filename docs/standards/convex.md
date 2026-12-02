@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when writing or reviewing Convex functions, schema changes, migrations, seeds, tests, or account deletion and export.
-version: 2.4.0
+version: 2.5.0
 applies_to: [backend]
 ---
 
@@ -52,6 +52,7 @@ Every public function authenticates and validates its caller, fails with a keyed
 ### Development deployments
 
 - Worktrees share the dev deployment unless prepared with their own backend ([workspaces](workspaces.md)). A schema push to the shared deployment changes every worktree's backend, so push there only schema every open branch can run against; a schema change that breaks other branches gets its own backend.
+- CI keeps the shared dev deployment on `main`: every merge that changes the backend pushes it there ([deployments](deployments.md)). A manual push of `main` to shared dev is only the fallback for a failed or missing run. A failed run can mean a branch left data on shared dev that `main`'s schema rejects; fix that data or that branch, not `main`.
 
 ### Local agent deployments
 

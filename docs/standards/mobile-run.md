@@ -52,7 +52,7 @@ $R signin --email E --password P       # another user (throwaway users for destr
 $R ad snapshot -i                      # accessibility tree with @refs
 $R ad press 'label="Settings"' --settle
 $R ad wait text "Saved" 20000          # assert; exit 1 on timeout
-$R ss .screenshots/APP-123/ios-home-light.png
+$R ss ~/Developer/.screenshots/APP-123/ios-home-390-light.png
 $R reload | logs 40 | backend | udid | state
 $R release                             # hand the simulator to another tool; the next ad/signin reattaches
 $R down                                # close session, stop our Metro, release the simulator

@@ -9,6 +9,10 @@
  * Convex deployment, from Infisical `prod` (APP-1076). It has no
  * `convex.deployments.staging`, so no Convex variables and no deploy key reach
  * it; only the production deploy changes the backend.
+ *
+ * Dev is the shared dev backend: `.github/workflows/convex-dev.yml` pushes
+ * main's functions to patient-shrimp-973 after each backend merge, with a dev:
+ * deploy key from Infisical `dev` in the `dev` GitHub Environment (APP-1127).
  */
 import type { EnvironmentEntry } from "./scripts/lib/env/types.ts";
 
@@ -29,6 +33,7 @@ export const ENV_CONFIG = {
 
 export const ENVIRONMENTS = [
 	"local",
+	"dev",
 	"preview",
 	"staging",
 	"production",
@@ -70,12 +75,12 @@ export const ENTRIES = [
 		key: "convexDeployKey",
 		infisicalKey: "convex-deploy-key",
 		description:
-			"Deploy key scoping every `convex` command in CI: preview kind in Infisical staging, prod: in prod. Absent from staging by design: a merge to main changes the production backend only through the production job.",
+			"Deploy key scoping every `convex` command in CI: dev: in Infisical dev (the shared dev push, convex-dev.yml), preview kind in staging, prod: in prod. Absent from staging by design: a merge to main changes the production backend only through the production job. Never in local: a deploy key in .env.local blocks the local Convex guard.",
 		secret: true,
 		lands: {
 			workflow: {
 				name: "CONVEX_DEPLOY_KEY",
-				environments: ["preview", "production"],
+				environments: ["dev", "preview", "production"],
 			},
 		},
 	},

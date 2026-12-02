@@ -37,7 +37,7 @@ Read only what the task needs; never preload every standard.
 | Error reporting and source maps | [Sentry monitoring](docs/standards/sentry-monitoring.md) |
 | In-app problem reports | [Issue reporting](docs/standards/issue-reporting.md) |
 | Pull-request previews | [Previews](docs/standards/previews.md) |
-| Staging or production deploys, deploy workflows, or branch rules | [Deployments](docs/standards/deployments.md) |
+| Staging or production deploys, the shared dev backend's push from `main`, deploy workflows, or branch rules | [Deployments](docs/standards/deployments.md) |
 | When a change ships where, release cadence, versioning, tags, or rollback | [Releases](docs/standards/releases.md) |
 | Web manifest, installability, or service worker | [PWA](docs/standards/pwa.md) |
 | Application CLI or browser login for it | [App CLI](docs/standards/app-cli.md) |

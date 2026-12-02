@@ -3,8 +3,8 @@
   "repository": "AppElent/developer-home",
   "scope": "project",
   "ref": "main",
-  "commit": "ff8c73b73d96f39965ef6ae90b6d32f9f6721e97",
-  "manifestHash": "2aff16a52733dde41083d82893762f56c9ca98940695503be9982d179e508434",
+  "commit": "2196b705d6c143fcecbdc4035e8416f1a509ff15",
+  "manifestHash": "17d4fc73ddc3d45758daf084fa0144d7a8c10b74ca7bf6c325f73491acbae1c7",
   "files": {
     "docs/adr/.template.md": {
       "sha256": "f28b286102fb1a00512455a06896e5da3c47d67a14b0ee6c08fa84258af24adf",
@@ -95,8 +95,8 @@
       "sha256": "199f109d13479c8eae08aafa6dfc64dd3a009b09da0cec6bafd54529214f3d5c"
     },
     "docs/standards/auth.md": {
-      "sha256": "45e51accd36eadd25b30ae682022adff5c49d36ad9f3ae1fc76d0708f296622b",
-      "version": "3.6.0"
+      "sha256": "6cd977e116a0a22c91c71979fcce8a19851e019098b05c9a1128991f52c27f3f",
+      "version": "3.7.0"
     },
     "docs/standards/auth/examples/native.ts": {
       "sha256": "3cb78db51701a6eaddb5d07a6e11d65ed911bc2ae556bff54e4025551a50117a"
@@ -195,8 +195,8 @@
       "sha256": "4cb3d7947e1f06f21e35fc76e011c84db45925d83d8f7664e0a5ca2d491c453b"
     },
     "docs/standards/convex.md": {
-      "sha256": "8ea42e8d26063a0b521fcf0a621093792dc9422adc05a13f2a32f9978231f5df",
-      "version": "2.4.0"
+      "sha256": "fced059612bf57ef844fbb3600ed239bb2c069b699551e517ff1a8a87617e7da",
+      "version": "2.5.0"
     },
     "docs/standards/convex/convex-local-guard.mjs": {
       "sha256": "3b63fdb9cdc037a4e08f781cc6517d94281aec6cf017dbe5e5a9bb080d3d8c3f"
@@ -212,8 +212,8 @@
       "sha256": "4fc270d852c23460f53d2c220ccdf6f94ae55482bf952006c285c397f4298297"
     },
     "docs/standards/deployments.md": {
-      "sha256": "e9276f753c1c7fb2341b30c416326f785a6c16a880603523633a1851ba49a9bb",
-      "version": "1.4.1"
+      "sha256": "a43669e5845334017745e0d703b919f5b6b8487f19bebae1759cd0c7f9d07edc",
+      "version": "1.5.0"
     },
     "docs/standards/deployments/templates/deploy.yml": {
       "sha256": "a7e7f489853041842f352b388d89503164ef2b99b4d5520dcad39e6ec8d7ffd2"
@@ -234,14 +234,14 @@
       "version": "1.3.0"
     },
     "docs/standards/environments.md": {
-      "sha256": "d1601fcec185a1b7ac2469ca5c7df18a3e63b8b25c183227f34a4a646d8e9209",
-      "version": "4.2.0"
+      "sha256": "8150773ff6062b89de5dff2dd7fe742b83d75e4cf9f9e59ce17f7d64975a6035",
+      "version": "4.2.1"
     },
     "docs/standards/environments/env-guard.mjs": {
       "sha256": "7ec341d0a14e62d41d1604d927463b2c442697c6a03ffcbd9f2989e2998aa77c"
     },
     "docs/standards/environments/examples/env.manifest.ts": {
-      "sha256": "d3d0dec4caa63413f4029734624632b4586e7b68751d543a7b4ccca50c0ab8ac"
+      "sha256": "86502205acd88a6c01cfe83393a047a6d07bf912a5c4f8cbe12ddd5f609679c9"
     },
     "docs/standards/general-coding.md": {
       "sha256": "2744ad32dcf6ba4b3ed947233f262e62df13cda08c4c2a1a437b0921e7b6d97e",
@@ -331,7 +331,7 @@
       "version": "2.8.0"
     },
     "docs/standards/mobile-run.md": {
-      "sha256": "2abf8051fa73a10da42a41953330fc25f7e6d144539ea61b7bd7a0017ceebcfb",
+      "sha256": "0978bd31951ed3eb1abb542ec12ed910b93cccd35a231c8819be746f6a51ca68",
       "version": "2.4.0"
     },
     "docs/standards/mobile-structure.md": {
@@ -554,12 +554,15 @@
     },
     "scripts/workspace.mjs": {
       "sha256": "4a913d63a48fdebb952f1939d4719cc1b3096534bddcea966771440caeeca587"
+    },
+    "docs/standards/deployments/templates/convex-dev.yml": {
+      "sha256": "884830675ffd534cf380ccf9ac8aff967d8ce2705e5a57192bec0f1b6a813592"
     }
   },
   "blocks": {
     "AGENTS.md": "5dd11c522805ab3041f27582a641d667534c3594f06ab023a435219f3894dcea",
     "CLAUDE.md": "05ec656f72dec6d13b6d836753684ba24107ef1a96e0ee4e980a4df1ad8141a5",
-    "CODING_STANDARDS.md": "8b50c71e0b8e21a8d4a046d2b2ffc810be4796ceb03f53f873d0a3c29e0ac34c",
+    "CODING_STANDARDS.md": "e06690df747fc2fc886e29452bf3ee464812b7d830c5940279a41b005dac5220",
     "DESIGN_SYSTEM.md": "31dbf9585857225ca1e3e2123036d938f569d1fb429233452a169c870ebf7a09"
   }
 }
