@@ -10,6 +10,7 @@ export function SmallButton({
 	busy = false,
 	disabled = false,
 	grow = false,
+	wrap = false,
 }: {
 	label: string;
 	onPress: () => void;
@@ -17,6 +18,8 @@ export function SmallButton({
 	busy?: boolean;
 	disabled?: boolean;
 	grow?: boolean;
+	/** Lets a long label wrap onto a second line instead of truncating. */
+	wrap?: boolean;
 }) {
 	const colors = useColors();
 	return (
@@ -29,6 +32,7 @@ export function SmallButton({
 			style={({ pressed }) => [
 				styles.button,
 				grow && styles.grow,
+				wrap && styles.wrap,
 				filled
 					? { backgroundColor: colors.accent, borderColor: colors.accent }
 					: { borderColor: colors.line2, backgroundColor: colors.surface },
@@ -40,9 +44,10 @@ export function SmallButton({
 			) : (
 				<AppText
 					variant="subheadline"
-					numberOfLines={1}
+					numberOfLines={wrap ? 2 : 1}
 					style={[
 						styles.label,
+						wrap && styles.wrapLabel,
 						{ color: filled ? colors.onAccent : colors.text },
 					]}
 				>
@@ -63,5 +68,9 @@ const styles = StyleSheet.create({
 		justifyContent: "center",
 	},
 	grow: { flex: 1, minHeight: 44 },
+	// In a wrapping flex row the button may narrow to the row's width, so
+	// the label wraps; the extra padding keeps two lines clear of the edge.
+	wrap: { flexShrink: 1, maxWidth: "100%", paddingVertical: 6 },
+	wrapLabel: { textAlign: "center" },
 	label: { fontWeight: "600" },
 });
