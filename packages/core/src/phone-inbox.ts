@@ -1,3 +1,4 @@
+import { fmt } from "./i18n.ts";
 import type { Answer, DeliveryState, Item } from "./items.ts";
 import { allowsOneTap, SECTION_KEYS, type SectionKey } from "./sections.ts";
 
@@ -197,12 +198,42 @@ export function applyFilter(items: Item[], filter: NowFilter): Item[] {
 	}
 }
 
-/** Hours range of a stack's subline: "{min}–{max}u". */
+/** Hours range of a stack's subline; `stackWaitText` writes it out. */
 export function stackWaitRange(items: Item[], now: number): [number, number] {
 	const hours = items.map((item) =>
 		Math.floor(Math.max(0, now - item.createdAt) / HOUR),
 	);
 	return [Math.min(...hours), Math.max(...hours)];
+}
+
+/**
+ * A stack's wait as text: "4u" when every item waited as long, else "2–9u".
+ * `messages` holds the two templates of the caller's catalog.
+ */
+export function stackWaitText(
+	[min, max]: [number, number],
+	messages: { stackWaitRange: string; stackWaitOne: string },
+): string {
+	return min === max
+		? fmt(messages.stackWaitOne, { n: min })
+		: fmt(messages.stackWaitRange, { min, max });
+}
+
+/**
+ * The row title without a leading copy of the item's own ID, so
+ * "APP-1096: Welke regel…" reads "Welke regel…"; the ID stays in the meta
+ * line. A title that is only the ID stays as it is.
+ */
+export function rowTitle(title: string, displayId: string): string {
+	if (!displayId) return title;
+	const id = displayId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+	// "APP-1: x", "APP-1 — x", "[APP-1] x" or "[APP-1]: x".
+	const prefix = new RegExp(
+		`^\\s*(?:\\[${id}\\]\\s*[:\\-–—]?|${id}\\s*[:\\-–—])\\s*`,
+		"i",
+	);
+	const rest = title.replace(prefix, "");
+	return rest.trim() ? rest : title;
 }
 
 /** Beantwoord state: Niet aangekomen if any delivery failed, Bezig while any is pending. */

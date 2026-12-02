@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item } from "@helm/core/items";
-import { stackWaitRange } from "@helm/core/phone-inbox";
+import { stackWaitRange, stackWaitText } from "@helm/core/phone-inbox";
 import type { SectionKey } from "@helm/core/sections";
 import { SymbolView } from "expo-symbols";
 import { useState } from "react";
@@ -29,7 +29,7 @@ export function StackRow({
 	const t = useMessages();
 	const colors = useColors();
 	const [open, setOpen] = useState(false);
-	const [min, max] = stackWaitRange(items, now);
+	const wait = stackWaitText(stackWaitRange(items, now), t.inbox);
 	const first = items[0];
 	const recommended =
 		first?.recommended !== undefined
@@ -82,12 +82,9 @@ export function StackRow({
 						{title}
 					</AppText>
 					<AppText variant="subheadline" tone="text2" numberOfLines={2}>
-						{fmt(t.inbox.stackSubline, {
-							summary,
-							label: recommended ?? "—",
-							min,
-							max,
-						})}
+						{recommended
+							? fmt(t.inbox.stackSubline, { summary, label: recommended, wait })
+							: fmt(t.inbox.stackSublineNoAdvice, { summary, wait })}
 					</AppText>
 				</View>
 				<SymbolView
