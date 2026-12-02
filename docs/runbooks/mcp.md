@@ -31,7 +31,7 @@ it. The rules every AppElent MCP server follows are in
 | `list_answers` | read | yes | Answers; with write, marks them fetched |
 | `show_item` | read | yes | The decision card view (M1–M3) |
 | `show_inbox` | read | yes | The inbox view (M4, M5) |
-| `show_connections` | read | yes | Connection status view (M6) |
+| `show_connections` | read | yes | Connection status view (M6), with each connection's id for `callback.connectionId` |
 | `post_item`, `update_item`, `resolve_item` | write | yes | Post and manage the agent's own items |
 | `ack_answer` | write | yes | Report back on an answer |
 | `ask_item` | write | yes | Ask an item's question as a form (elicitation) |

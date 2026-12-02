@@ -2,7 +2,7 @@
 name: post-a-decision
 description: Use when you need the user to decide, approve, test or hand something back, and they are not answering you in chat. Covers writing a good Helm item and posting it with post_item.
 metadata:
-  version: "3"
+  version: "4"
   access: write
 ---
 
@@ -36,8 +36,9 @@ metadata:
    - On a `merge` item, set `merges: true` on exactly the one option that
      merges, such as "Mergen". Other kinds never set it.
    - `tier`, `blocksWork`, `estimateMinutes` where you know them.
-   - `callback.url`: an https URL that wakes you, when you have one (the
-     set-up-a-callback skill).
+   - `callback.url`: an https URL that wakes you, when you have one, or
+     `callback.connectionId`: the id of the user's callback connection,
+     taken from `show_connections` (the set-up-a-callback skill).
 4. When the user is here, show it with `show_item` so they can answer on the
    card. Otherwise stop and wait (the wait-for-an-answer skill). Do not ask
    the same question in chat too.

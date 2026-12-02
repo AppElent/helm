@@ -2,7 +2,7 @@
 name: set-up-a-callback
 description: Use when you post a Helm item and want to be woken when it is answered, instead of polling. Covers callback URLs, what Helm sends, and checking deliveries.
 metadata:
-  version: "1"
+  version: "2"
   access: write
 ---
 
@@ -12,7 +12,8 @@ metadata:
    webhook. Helm refuses http, localhost and private addresses.
 2. Pass it in `post_item` as `callback.url`. When the user saved a callback
    connection in Helm (signed with their secret), pass its
-   `callback.connectionId` instead; ask the user for it, do not guess.
+   id as `callback.connectionId` instead. Take the id from `show_connections`
+   (a connection of kind callback); do not guess it.
 3. Once answered, Helm POSTs JSON to it:
    `{"type": "helm.item.answered", "itemId": "…", "answerId": "…", "answeredAt": "…"}`.
    A callback connection signs it with Standard Webhooks headers

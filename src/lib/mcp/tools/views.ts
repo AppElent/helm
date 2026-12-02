@@ -240,7 +240,7 @@ export const viewTools = [
 		name: "show_connections",
 		title: "Show connections",
 		description:
-			"Show whether the user's Helm connections work (issues, code, errors, callbacks) and which agents post through MCP. Status only: fixing a connection happens in Helm.",
+			"Show whether the user's Helm connections work (issues, code, errors, callbacks) and which agents post through MCP, with each connection's id. Take a callback connection's id from here for callback.connectionId on post_item. Status only: adding or fixing a connection happens in Helm.",
 		access: "read",
 		view: "connections",
 		input: {},
@@ -260,7 +260,7 @@ export const viewTools = [
 				head,
 				...result.connections.map(
 					(c) =>
-						`- ${v.kinds[c.kind]}: ${c.name} (${c.provider}) — ${status[c.status]}`,
+						`- ${v.kinds[c.kind]}: ${c.name} (${c.provider}) — ${status[c.status]} · id: ${c.id}`,
 				),
 				...result.agents.map((a) => `- ${m.agents}: ${a.name}`),
 			].join("\n");

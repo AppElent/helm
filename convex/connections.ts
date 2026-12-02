@@ -95,12 +95,20 @@ const AGENT_SCAN = 200;
  * connected and whether it works. Connected apps may read it with
  * `helm:read`; no secret, URL or provider error text leaves, and changing a
  * connection stays in the Helm app (`list` and the rest are app only).
+ *
+ * Ids are shown, so an agent can pass a callback's id as
+ * `callback.connectionId` on `post_item` without the user copying it. That
+ * is safe because `post_item` accepts only the caller's own, active callback
+ * connection: an id lets the user's own connected apps ping the user's own
+ * callback, signed, with an item id and no answer. The URL and secret stay
+ * here.
  */
 export const status = query({
 	args: {},
 	returns: v.object({
 		connections: v.array(
 			v.object({
+				id: v.id("connections"),
 				kind: connectionKindValidator,
 				provider: v.string(),
 				name: v.string(),
@@ -133,9 +141,8 @@ export const status = query({
 			agents.set(name, Math.max(agents.get(name) ?? 0, item.createdAt));
 		}
 		return {
-			// No ids: a connected app must not learn a callback's id it was
-			// never given (it could attach that callback to its own items).
 			connections: rows.map((row) => ({
+				id: row._id,
 				kind: row.kind,
 				provider: row.provider,
 				name: row.name,
