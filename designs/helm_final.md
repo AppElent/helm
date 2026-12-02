@@ -51,23 +51,23 @@ Web layout: three columns at 1280 and wider (sidebar 228 · list 492 · detail).
 - **Header:** "Nu", then "**{n} wachten op jou** · oudste {age}". When any item has `blocksWork`, iOS adds " · {k} blokkeren werk" in accent.
 - **Sort:** oldest wait first, by `createdAt` of the item, or the source `createdAt` for pulled items.
 - **Groups by wait:** "Langer dan een week" (over 7 days), "Deze week" (2 to 7 days), "Laatste 48 uur". Empty groups are hidden. Each group header shows its count on the right.
-- **Stacking:** two or more open items with the same section and app in the same group collapse into one stack row: "{n} {sectie-meervoud} in {app}", with the subline "{samenvatting}, advies: {label} · {min}–{max}u". The stack is collapsed by default, and expanding it shows each child row with its own buttons. Use the plural label "merges" for Mergen; other sections use "{n} items in {sectie} · {app}".
+- **Stacking:** two or more open items with the same section and app in the same group collapse into one stack row: "{n} {sectie-meervoud} in {app}", with the subline "{samenvatting}, advies: {label} · {min}–{max}u". Without a recommendation the subline leaves "advies" out, and an equal range shows once ("4u"). The stack is collapsed by default, and expanding it shows each child row with its own buttons. Use the plural label "merges" for Mergen; other sections use "{n} items in {sectie} · {app}".
 - **iOS filter chips:** Alles {n} · Blokkeert {k} (only when k > 0) · then each section with count > 0, ordered by count.
 - **Web toolbar:** search ("Zoek op ID of titel", shortcut `/`) and an App menu.
 
 ### Row anatomy
 
 1. **Tile:** the section icon (28 px web, 30 px iOS). The tile is accent-tinted when `blocksWork`.
-2. **Title:** the item title, one line, with an ellipsis.
+2. **Title:** the item title, one line, with an ellipsis. A leading copy of the item's own ID ("APP-1096: …") is left out; the ID stays in the meta line.
 3. **Question line:** `question`, or `summary` when there is no question, one line.
-4. **Meta line:**
+4. **Meta line:** one line on iOS. When it does not fit, the app name truncates and the estimate drops first; the chip, ID and wait keep their width.
    - The "blokkeert werk" chip, when `blocksWork`.
    - An app dot and the app name.
    - The ID, in mono.
    - The wait time: `{h}u` under 48 h, otherwise `{d}d`. Red when over 7 days.
    - `~{estimateMinutes} min`, for Met de hand and Testen only.
-5. **Trailing action:** one of these, depending on the section:
-   - The recommended option as a filled button. A second option may appear as an outlined button when it is short: "Niet nu", "Probleem", "Pas aan".
+5. **Action:** one of these, depending on the section:
+   - The recommended option as a filled button. A second option may appear as an outlined button when it is short: "Niet nu", "Probleem", "Pas aan". These one-tap buttons sit below the text, on their own line, right-aligned (web and iOS, Eric, 2 Dec 2026), so the title and question line keep the full text width.
    - "Bekijk" (web) or a chevron (iOS), for sections without one-tap (Design & datamodel, Uitrollen), for Met de hand, and for items without a recommendation.
 
 Row tap opens the item (detail pane on web, push on iOS).

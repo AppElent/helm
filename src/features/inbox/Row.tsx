@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import { type InboxRow, oneTapOptions, type RowStack } from "@helm/core/inbox";
+import { rowTitle, stackWaitText } from "@helm/core/phone-inbox";
 import {
 	displayId,
 	type Item,
@@ -146,7 +147,7 @@ export function ItemRow({
 					aria-current={selected ? "page" : undefined}
 					className="text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0"
 				>
-					{item.title}
+					{rowTitle(item.title, id)}
 				</Link>
 				<Meta id={id} app={item.app} createdAt={item.createdAt} now={now}>
 					{item.blocksWork ? <Chip tone="accent">{row.blocksWork}</Chip> : null}
@@ -154,10 +155,8 @@ export function ItemRow({
 						<span>{fmt(row.minutes, { minutes: item.estimateMinutes })}</span>
 					) : null}
 				</Meta>
-			</div>
-			<div className="relative z-10 flex shrink-0 items-start gap-1.5 self-center">
 				{taps ? (
-					<>
+					<div className="relative z-10 flex flex-wrap justify-end gap-1.5 pt-1">
 						{taps.secondary ? (
 							<Button
 								size="sm"
@@ -177,8 +176,11 @@ export function ItemRow({
 						>
 							{taps.primary.label}
 						</Button>
-					</>
-				) : (
+					</div>
+				) : null}
+			</div>
+			{taps ? null : (
+				<div className="relative z-10 flex shrink-0 items-start gap-1.5 self-center">
 					<Link
 						to="/i/$itemId"
 						params={{ itemId: item.id }}
@@ -188,8 +190,8 @@ export function ItemRow({
 					>
 						{row.view}
 					</Link>
-				)}
-			</div>
+				</div>
+			)}
 		</li>
 	);
 }
@@ -283,7 +285,7 @@ export function StackRow({
 					section: messages.sections[stack.section],
 					app: stack.app,
 				});
-	const range = { min: stack.minHours, max: stack.maxHours };
+	const wait = stackWaitText([stack.minHours, stack.maxHours], row);
 	return (
 		<li className="border-b border-line">
 			<button
@@ -316,9 +318,9 @@ export function StackRow({
 							{stack.recommendedLabel
 								? fmt(row.stackSummary, {
 										label: stack.recommendedLabel,
-										...range,
+										wait,
 									})
-								: fmt(row.stackSummaryNoAdvice, range)}
+								: fmt(row.stackSummaryNoAdvice, { wait })}
 						</span>
 						{stack.blocking ? (
 							<Chip tone="accent">

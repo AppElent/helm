@@ -15,7 +15,9 @@ import {
 	optionEnabled,
 	orderedRefs,
 	rowAction,
+	rowTitle,
 	stackWaitRange,
+	stackWaitText,
 	waitGroup,
 	waitLabel,
 } from "./phone-inbox.ts";
@@ -405,5 +407,28 @@ describe("details helpers", () => {
 				NOW,
 			),
 		).toEqual([2, 9]);
+	});
+
+	it("writes an equal wait once and a spread as a range", () => {
+		const nl = { stackWaitRange: "{min}–{max}u", stackWaitOne: "{n}u" };
+		const en = { stackWaitRange: "{min}–{max}h", stackWaitOne: "{n}h" };
+		expect(stackWaitText([4, 4], nl)).toBe("4u");
+		expect(stackWaitText([4, 4], en)).toBe("4h");
+		expect(stackWaitText([2, 9], nl)).toBe("2–9u");
+	});
+
+	it("drops the item's own ID from the front of a row title", () => {
+		expect(rowTitle("APP-1096: Welke regel geldt?", "APP-1096")).toBe(
+			"Welke regel geldt?",
+		);
+		expect(rowTitle("[APP-1096] — Welke regel?", "APP-1096")).toBe(
+			"Welke regel?",
+		);
+		expect(rowTitle("Fix APP-1096: later", "APP-1096")).toBe(
+			"Fix APP-1096: later",
+		);
+		expect(rowTitle("APP-10961: other", "APP-1096")).toBe("APP-10961: other");
+		expect(rowTitle("APP-1096:", "APP-1096")).toBe("APP-1096:");
+		expect(rowTitle("APP-1096: x", "")).toBe("APP-1096: x");
 	});
 });

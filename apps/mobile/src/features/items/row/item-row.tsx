@@ -1,6 +1,11 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item } from "@helm/core/items";
-import { optionEnabled, rowAction, waitLabel } from "@helm/core/phone-inbox";
+import {
+	optionEnabled,
+	rowAction,
+	rowTitle,
+	waitLabel,
+} from "@helm/core/phone-inbox";
 import { showsEstimate } from "@helm/core/sections";
 import * as Clipboard from "expo-clipboard";
 import { Link, useRouter } from "expo-router";
@@ -22,7 +27,7 @@ import { setLater } from "./later-store";
 
 /**
  * One item in Nu or a section (Row anatomy): tile, title, question, meta,
- * trailing action. Leading swipe reveals the recommendation without sending;
+ * and a chevron, or the one-tap buttons on their own line below the text. Leading swipe reveals the recommendation without sending;
  * trailing swipe reveals Later and Open; long press lists every option.
  */
 export function ItemRow({
@@ -113,6 +118,7 @@ export function ItemRow({
 			renderRightActions={trailing}
 		>
 			<View
+				testID="item-row"
 				style={[
 					styles.row,
 					stacked && styles.stacked,
@@ -130,16 +136,18 @@ export function ItemRow({
 							<SectionTile section={item.section} accent={item.blocksWork} />
 							<View style={styles.body}>
 								<AppText variant="headline" numberOfLines={1}>
-									{item.title}
+									{rowTitle(item.title, item.displayId)}
 								</AppText>
 								{item.question || item.summary ? (
 									<AppText variant="subheadline" tone="text2" numberOfLines={1}>
 										{item.question ?? item.summary}
 									</AppText>
 								) : null}
-								<View style={styles.meta}>
+								<View testID="row-meta" style={styles.meta}>
 									{item.blocksWork ? (
-										<Chip label={t.inbox.blocksWork} tone="accent" />
+										<View style={styles.fixed}>
+											<Chip label={t.inbox.blocksWork} tone="accent" />
+										</View>
 									) : null}
 									{item.app ? (
 										<View style={styles.app}>
@@ -150,17 +158,26 @@ export function ItemRow({
 												variant="footnote"
 												tone="text2"
 												numberOfLines={1}
+												style={styles.shrink}
 											>
 												{item.app}
 											</AppText>
 										</View>
 									) : null}
-									<AppText variant="footnote" tone="text3" mono>
+									<AppText
+										variant="footnote"
+										tone="text3"
+										mono
+										numberOfLines={1}
+										style={styles.fixed}
+									>
 										{item.displayId}
 									</AppText>
 									<AppText
 										variant="footnote"
 										tone={wait.overdue ? "danger" : "text3"}
+										numberOfLines={1}
+										style={styles.fixed}
 									>
 										{fmt(
 											wait.unit === "h" ? t.inbox.waitHours : t.inbox.waitDays,
@@ -168,7 +185,12 @@ export function ItemRow({
 										)}
 									</AppText>
 									{item.estimateMinutes && showsEstimate(item.section) ? (
-										<AppText variant="footnote" tone="text3">
+										<AppText
+											variant="footnote"
+											tone="text3"
+											numberOfLines={1}
+											style={styles.shrink}
+										>
 											{fmt(t.inbox.estimate, { n: item.estimateMinutes })}
 										</AppText>
 									) : null}
@@ -214,7 +236,10 @@ export function ItemRow({
 					</Link.Menu>
 				</Link>
 				{action.type === "oneTap" ? (
-					<View style={[styles.actions, pending && styles.dimmed]}>
+					<View
+						testID="row-actions"
+						style={[styles.actions, pending && styles.dimmed]}
+					>
 						{action.secondary !== undefined ? (
 							<SmallButton
 								label={item.options[action.secondary]?.label ?? ""}
@@ -238,9 +263,7 @@ export function ItemRow({
 
 const styles = StyleSheet.create({
 	row: {
-		flexDirection: "row",
-		alignItems: "center",
-		gap: 12,
+		gap: 8,
 		paddingHorizontal: 16,
 		paddingVertical: 12,
 		borderRadius: 0,
@@ -249,17 +272,34 @@ const styles = StyleSheet.create({
 	dimmed: { opacity: 0.5 },
 	press: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },
 	body: { flex: 1, gap: 2 },
+	// One line: the app name truncates and the estimate drops first; the
+	// chip, ID and wait keep their width.
 	meta: {
 		flexDirection: "row",
 		alignItems: "center",
-		flexWrap: "wrap",
 		columnGap: 8,
-		rowGap: 4,
 		marginTop: 2,
+		overflow: "hidden",
 	},
-	app: { flexDirection: "row", alignItems: "center", gap: 4, maxWidth: 120 },
-	dot: { width: 6, height: 6, borderRadius: 3 },
-	actions: { flexDirection: "row", gap: 6 },
+	fixed: { flexShrink: 0 },
+	shrink: { flexShrink: 1, minWidth: 0 },
+	app: {
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 4,
+		maxWidth: 120,
+		flexShrink: 1,
+		minWidth: 0,
+	},
+	dot: { width: 6, height: 6, borderRadius: 3, flexShrink: 0 },
+	// Below the text on their own line, right-aligned, with the row's full
+	// width; long labels wrap onto a second line instead of truncating.
+	actions: {
+		flexDirection: "row",
+		flexWrap: "wrap",
+		justifyContent: "flex-end",
+		gap: 6,
+	},
 	swipeAction: { justifyContent: "center" },
 	swipeButton: {
 		flex: 1,
