@@ -243,6 +243,7 @@ export function ItemRow({
 					>
 						{action.secondary !== undefined ? (
 							<SmallButton
+								wrap
 								label={item.options[action.secondary]?.label ?? ""}
 								disabled={Boolean(pending)}
 								onPress={() => answer(action.secondary ?? 0)}
@@ -250,6 +251,7 @@ export function ItemRow({
 						) : null}
 						<SmallButton
 							filled
+							wrap
 							label={item.options[action.primary]?.label ?? ""}
 							busy={pending?.phase === "sending"}
 							disabled={Boolean(pending)}

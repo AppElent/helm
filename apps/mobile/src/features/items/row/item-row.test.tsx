@@ -116,3 +116,22 @@ it("writes a stack header with advice and a wait range", async () => {
 		screen.getByText("Merge, recommended: Voorstel zo bouwen · 4–9h"),
 	).toBeTruthy();
 });
+
+it("lets a long one-tap label in a stacked row wrap onto two lines", async () => {
+	const long = "Klusjes in Taken vindbaar maken";
+	await wrap(
+		<ItemRow
+			item={item({ options: [{ label: long }, { label: "Later" }] })}
+			now={NOW}
+			stacked
+		/>,
+	);
+	const label = screen.getByText(long);
+	expect(label.props.numberOfLines).toBe(2);
+	// The button may narrow to the row's width, so the label wraps.
+	const button = screen.getByRole("button", { name: long });
+	expect(StyleSheet.flatten(button.props.style).flexShrink).toBe(1);
+	// The stack-child indent stays.
+	const row = screen.getByTestId("item-row");
+	expect(StyleSheet.flatten(row.props.style).paddingLeft).toBe(32);
+});
