@@ -32,6 +32,8 @@ concurrency:
 jobs:
   push-dev:
     runs-on: ubuntu-latest
+    # A hung push would hold deploy-dev, and every later merge, for hours.
+    timeout-minutes: 15
     environment: dev
     permissions: { contents: read }
     env:
@@ -65,13 +67,18 @@ jobs:
 
       # Lists the functions now on dev in the run summary, so the run shows that
       # dev matches main without anyone reading the deployment by hand.
+      # `shell: bash` adds pipefail, and the count runs on its own line, so bad
+      # function-spec output fails the step instead of leaving an empty summary.
       - name: Function spec
+        shell: bash
         run: |
           spec="$RUNNER_TEMP/function-spec.json"
           pnpm exec convex function-spec > "$spec"
+          count=$(jq -e '.functions | length' "$spec")
+          names=$(jq -er '.functions[].identifier' "$spec" | sort)
           {
-            echo "### Functions on dev: $(jq '.functions | length' "$spec")"
+            echo "### Functions on dev: $count"
             echo '```'
-            jq -r '.functions[].identifier' "$spec" | sort
+            echo "$names"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
