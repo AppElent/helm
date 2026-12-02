@@ -27,8 +27,9 @@ import { setLater } from "./later-store";
 
 /**
  * One item in Nu or a section (Row anatomy): tile, title, question, meta,
- * and a chevron, or the one-tap buttons on their own line below the text. Leading swipe reveals the recommendation without sending;
- * trailing swipe reveals Later and Open; long press lists every option.
+ * and a chevron, or the one-tap buttons on their own line below the text.
+ * Leading swipe reveals the recommendation without sending; trailing swipe
+ * reveals Later and Open; long press lists every option.
  */
 export function ItemRow({
 	item,

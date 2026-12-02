@@ -1,5 +1,10 @@
 import type { Item } from "@helm/core/items";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import {
+	fireEvent,
+	render,
+	screen,
+	within,
+} from "@testing-library/react-native";
 import type { ReactNode } from "react";
 import { StyleSheet } from "react-native";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
@@ -74,7 +79,9 @@ it("puts two one-tap buttons on their own line below the full-width text", async
 	expect(StyleSheet.flatten(actions.props.style).justifyContent).toBe(
 		"flex-end",
 	);
-	expect(row.children.at(-1)).toBe(actions);
+	// The buttons are part of the row, outside the text column's press area.
+	expect(within(row).getByTestId("row-actions")).toBe(actions);
+	expect(within(actions).queryByTestId("row-meta")).toBeNull();
 
 	await fireEvent.press(screen.getByText("Voorstel zo bouwen"));
 	expect(mockSubmit).toHaveBeenCalledWith(item(), 0);

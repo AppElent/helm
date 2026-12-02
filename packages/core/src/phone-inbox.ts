@@ -227,7 +227,11 @@ export function stackWaitText(
 export function rowTitle(title: string, displayId: string): string {
 	if (!displayId) return title;
 	const id = displayId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-	const prefix = new RegExp(`^\\s*\\[?${id}\\]?\\s*[:\\-–—]\\s*`, "i");
+	// "APP-1: x", "APP-1 — x", "[APP-1] x" or "[APP-1]: x".
+	const prefix = new RegExp(
+		`^\\s*(?:\\[${id}\\]\\s*[:\\-–—]?|${id}\\s*[:\\-–—])\\s*`,
+		"i",
+	);
 	const rest = title.replace(prefix, "");
 	return rest.trim() ? rest : title;
 }

@@ -424,6 +424,12 @@ describe("details helpers", () => {
 		expect(rowTitle("[APP-1096] — Welke regel?", "APP-1096")).toBe(
 			"Welke regel?",
 		);
+		expect(rowTitle("[APP-1096] Welke regel?", "APP-1096")).toBe(
+			"Welke regel?",
+		);
+		expect(rowTitle("APP-1096 Welke regel?", "APP-1096")).toBe(
+			"APP-1096 Welke regel?",
+		);
 		expect(rowTitle("Fix APP-1096: later", "APP-1096")).toBe(
 			"Fix APP-1096: later",
 		);
