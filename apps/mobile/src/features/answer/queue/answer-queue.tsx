@@ -147,7 +147,9 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					if (
 						attempt > 0 ||
 						!entry.confirms ||
-						code !== "recentSignInRequired"
+						code !== "recentSignInRequired" ||
+						// Face ID cannot show in the background: Opnieuw signs on return.
+						AppState.currentState !== "active"
 					) {
 						// The server has no key for this phone: only a new sign-in stores one.
 						if (code === "deviceUnknown")
@@ -268,13 +270,9 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				);
 				// Only the newest toast shows: an earlier answer in its window commits now.
 				setQueue((current) => [
-					...current
-						.filter((queued) => queued.input.itemId !== item.id)
-						.map((queued) =>
-							queued.phase === "undo"
-								? { ...queued, deadline: 0, paused: false }
-								: queued,
-						),
+					...commitAll(
+						current.filter((queued) => queued.input.itemId !== item.id),
+					),
 					entry,
 				]);
 				void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
