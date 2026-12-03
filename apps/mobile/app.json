@@ -11,10 +11,16 @@
 			"url": "https://u.expo.dev/e40edd0b-59d9-4c96-a149-23e20b5a3971"
 		},
 		"orientation": "portrait",
+		"icon": "./assets/images/icon.png",
 		"scheme": "helm",
 		"userInterfaceStyle": "automatic",
 		"ios": {
 			"supportsTablet": false,
+			"icon": {
+				"light": "./assets/images/icon.png",
+				"dark": "./assets/images/icon-dark.png",
+				"tinted": "./assets/images/icon-tinted.png"
+			},
 			"bundleIdentifier": "com.appelent.helm",
 			"usesAppleSignIn": true,
 			"infoPlist": {
@@ -43,6 +49,19 @@
 				}
 			],
 			"expo-notifications",
+			[
+				"expo-splash-screen",
+				{
+					"image": "./assets/images/splash-icon.png",
+					"imageWidth": 120,
+					"resizeMode": "contain",
+					"backgroundColor": "#F5F6F8",
+					"dark": {
+						"image": "./assets/images/splash-icon.png",
+						"backgroundColor": "#0E1013"
+					}
+				}
+			],
 			[
 				"expo-image-picker",
 				{
