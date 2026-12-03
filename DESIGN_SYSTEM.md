@@ -39,6 +39,7 @@ The approved design (APP-1046, Eric, 30 Nov 2026) is the source for every Helm s
 | Final canvas | [designs/helm_final.html](designs/helm_final.html) · [claude.ai](https://claude.ai/artifact/YJjECvo1ShXGwY42AshXu3) |
 | Helm Design System (tokens, type, icons) | [designs/helm_design_system.html](designs/helm_design_system.html) · [claude.ai](https://claude.ai/artifact/26YqpNWevEZ7gc28joQrxY) |
 | Earlier rounds | [designs/helm_round1.html](designs/helm_round1.html), [designs/helm_round2.html](designs/helm_round2.html) |
+| App icon, favicon and splash (APP-1085, Eric, 3 Dec 2026) | [designs/icon/icon_final.md](designs/icon/icon_final.md) · [designs/icon/icon_final.html](designs/icon/icon_final.html) · round [designs/icon/icon_round1.html](designs/icon/icon_round1.html) |
 
 - **Tokens:** the colour tokens in the companion's "Tokens" section, light and dark, following the system theme. Web: CSS variables in [src/styles.css](src/styles.css). iOS: [apps/mobile/src/ui/theme.ts](apps/mobile/src/ui/theme.ts). Change a token in both places.
 - **Type:** the system font (SF Pro on Apple, Inter elsewhere); iOS uses the system text styles with Dynamic Type.
