@@ -1,4 +1,5 @@
-import { SOURCE_LIMITS, type SourceAge } from "@helm/core/sources";
+import { ageHours, ageParts } from "@helm/core/source-draft";
+import type { SourceAge } from "@helm/core/sources";
 import { SymbolView } from "expo-symbols";
 import { useState } from "react";
 import {
@@ -13,7 +14,7 @@ import { AppText } from "../../../ui/app-text";
 import { GroupedSection } from "../../../ui/grouped-list";
 import { SegmentedControl } from "../../../ui/segmented-control";
 import { type as textStyles, useColors } from "../../../ui/theme";
-import { ageHours, ageParts, DEFAULT_AGE } from "./source-draft";
+import { DEFAULT_AGE } from "./source-draft";
 import { timeSummary } from "./source-picker-options";
 import { useSourceEditor } from "./use-source-editor";
 
@@ -37,7 +38,7 @@ export function SourceTimeScreen() {
 	if (!draft)
 		return <View style={[styles.flex, { backgroundColor: colors.bg }]} />;
 	const form = t.sources.form;
-	const hours = ageHours(text, unit, SOURCE_LIMITS.ageHours);
+	const hours = ageHours(text, unit);
 
 	const setAge = (patch: Partial<SourceAge>) =>
 		editor.setDraft((d) => ({
@@ -53,8 +54,8 @@ export function SourceTimeScreen() {
 	const setAmount = (next: string, nextUnit: Unit) => {
 		setText(next);
 		setUnit(nextUnit);
-		const parsed = ageHours(next, nextUnit, SOURCE_LIMITS.ageHours);
-		if (parsed !== null) setAge({ hours: parsed });
+		const parsed = ageHours(next, nextUnit);
+		if (parsed !== undefined) setAge({ hours: parsed });
 	};
 	const current = age ?? DEFAULT_AGE;
 
@@ -94,10 +95,10 @@ export function SourceTimeScreen() {
 				footer={
 					<AppText
 						variant="footnote"
-						tone={hours === null ? "danger" : "text2"}
+						tone={hours === undefined ? "danger" : "text2"}
 						style={styles.footer}
 					>
-						{hours === null ? form.errors.hours : timeSummary(t, draft)}
+						{hours === undefined ? form.errors.hours : timeSummary(t, draft)}
 					</AppText>
 				}
 			>
@@ -137,7 +138,7 @@ export function SourceTimeScreen() {
 							{
 								color: colors.text,
 								backgroundColor: colors.surface2,
-								borderColor: hours === null ? colors.danger : colors.line,
+								borderColor: hours === undefined ? colors.danger : colors.line,
 							},
 						]}
 					/>
