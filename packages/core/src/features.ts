@@ -146,7 +146,17 @@ export const FEATURES = defineFeatures([
 		kind: "product",
 		status: "parity",
 		platforms: ["web", "mobile"],
-		routes: { mobile: ["(app)/instellingen/verbindingen"] },
+		routes: {
+			web: [
+				"_app/instellingen_.verbindingen.$connectionId.index",
+				"_app/instellingen_.verbindingen.$connectionId.bronnen.nieuw",
+				"_app/instellingen_.verbindingen.$connectionId.bronnen.$sourceId",
+			],
+			mobile: [
+				"(app)/instellingen/verbindingen/**",
+				"(app)/instellingen/bron/**",
+			],
+		},
 	},
 	{
 		id: "answer-routes",

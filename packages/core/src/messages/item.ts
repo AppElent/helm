@@ -127,6 +127,11 @@ const en = {
 			noType: "no type",
 			waitsOnYou: "waiting on you",
 			needsDesign: "needs design",
+			label: "label {name}",
+			noPriority: "no priority",
+			noProject: "no project",
+			unassigned: "unassigned",
+			noEstimate: "no estimate",
 		} satisfies Record<TwijfelReason, string>,
 		priorities: {
 			urgent: "Urgent",
@@ -280,6 +285,11 @@ const nl = {
 			noType: "geen soort",
 			waitsOnYou: "wacht op jou",
 			needsDesign: "ontwerp nodig",
+			label: "label {name}",
+			noPriority: "geen prioriteit",
+			noProject: "geen project",
+			unassigned: "niet toegewezen",
+			noEstimate: "geen schatting",
 		},
 		priorities: {
 			urgent: "Urgent",

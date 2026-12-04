@@ -1,9 +1,10 @@
 import { fmt } from "@helm/core/i18n";
 import { isInNow } from "@helm/core/phone-inbox";
 import type { SectionKey } from "@helm/core/sections";
+import { SOURCE_SECTIONS, sectionHasSource } from "@helm/core/sources";
 import { useRouter } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { useAnswers, useItems } from "../../../data/helm-data";
+import { useAnswers, useItems, useSources } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { SmallButton } from "../../../ui/small-button";
@@ -11,6 +12,7 @@ import { radius, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { ItemRow } from "../../items/row/item-row";
 import { TriagedList } from "../triaged/triaged-list";
+import { SectionNoSource } from "./section-no-source";
 
 /** One section: its open items, oldest first, then the answered link. */
 export function SectionScreen({ section }: { section: SectionKey }) {
@@ -29,6 +31,14 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 				(section === "triaged" ? item.status === "open" : isInNow(item)),
 		)
 		.sort((a, b) => a.createdAt - b.createdAt);
+	// W9h: Nieuw and Triaged stay empty until a source fills them (as on web).
+	const sources = useSources();
+	const sourceSection = SOURCE_SECTIONS.find((key) => key === section);
+	const noSource =
+		sourceSection !== undefined &&
+		sources !== undefined &&
+		open.length === 0 &&
+		!sectionHasSource(sources, sourceSection);
 
 	return (
 		<ScrollView
@@ -39,7 +49,9 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 			<AppText variant="subheadline" tone="text2" style={styles.inset}>
 				{t.sectionSubtitles[section]}
 			</AppText>
-			{section === "triaged" ? (
+			{sourceSection && noSource ? (
+				<SectionNoSource section={sourceSection} />
+			) : section === "triaged" ? (
 				<TriagedList items={open} now={now} />
 			) : open.length === 0 ? (
 				<AppText tone="text2" style={styles.inset}>

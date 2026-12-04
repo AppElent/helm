@@ -1,23 +1,27 @@
 import { CONNECTION_KINDS, type Connection } from "@helm/core/connections";
 import { fmt } from "@helm/core/i18n";
 import * as Clipboard from "expo-clipboard";
-import * as WebBrowser from "expo-web-browser";
+import { useRouter } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
-import { useConnections } from "../../../data/helm-data";
+import { useConnections, useSources } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
+import { openConnectionsOnWeb } from "../components/connections-web";
 
-const WEB_CONNECTIONS = "https://helm.appelent.nl/instellingen?tab=connections";
-
-/** Verbindingen (V1): by kind; adding or reconnecting opens Helm on the web. */
+/**
+ * Verbindingen (V1): by kind; adding or reconnecting opens Helm on the web.
+ * An issues connection opens its page with its sources (V4).
+ */
 export function ConnectionsScreen() {
 	const { messages: t, locale } = useI18n();
 	const colors = useColors();
+	const router = useRouter();
 	const overview = useConnections();
+	const sources = useSources() ?? [];
 	if (!overview)
 		return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 	const date = (at: number) =>
@@ -27,7 +31,7 @@ export function ConnectionsScreen() {
 			hour: "2-digit",
 			minute: "2-digit",
 		});
-	const openWeb = () => void WebBrowser.openBrowserAsync(WEB_CONNECTIONS);
+	const openWeb = openConnectionsOnWeb;
 
 	const status = (connection: Connection) =>
 		connection.status === "revoked" ? (
@@ -62,6 +66,16 @@ export function ConnectionsScreen() {
 					time: date(connection.lastDeliveryAt),
 				}),
 			);
+		if (connection.kind === "issues")
+			for (const source of sources)
+				if (source.connectionId === connection.id && source.enabled)
+					lines.push(
+						fmt(t.connections.fetches, {
+							section: t.sections[source.section],
+							filter: source.name,
+						}),
+					);
+		// Error connections still describe their pull as text.
 		for (const source of connection.sources ?? [])
 			lines.push(
 				fmt(t.connections.fetches, {
@@ -104,6 +118,15 @@ export function ConnectionsScreen() {
 								title={`${connection.provider} · ${connection.account}`}
 								subtitle={subtitle(connection) || undefined}
 								accessory={status(connection)}
+								onPress={
+									connection.kind === "issues"
+										? () =>
+												router.push({
+													pathname: "/instellingen/verbindingen/[connectionId]",
+													params: { connectionId: connection.id },
+												})
+										: undefined
+								}
 							/>
 						))}
 					</GroupedSection>

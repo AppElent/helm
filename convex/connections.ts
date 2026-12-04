@@ -21,6 +21,7 @@ import {
 	signState,
 	verifyState,
 } from "./lib/oauth";
+import { closeSourceItems } from "./lib/sources";
 import {
 	connectionAuthValidator,
 	connectionKindValidator,
@@ -344,6 +345,12 @@ export const remove = mutation({
 			.query("sources")
 			.withIndex("by_connection", (q) => q.eq("connectionId", connectionId))
 			.collect();
+		// Its sources' issues leave Helm with them; Linear does not change.
+		await closeSourceItems(
+			ctx,
+			caller.userId,
+			sources.map((source) => source._id),
+		);
 		for (const source of sources) await ctx.db.delete(source._id);
 		await ctx.db.delete(connectionId);
 		return null;

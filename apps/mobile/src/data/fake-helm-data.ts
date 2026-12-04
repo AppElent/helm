@@ -1,6 +1,14 @@
+import type { ServerErrorCode } from "@helm/core/errors";
 import type { Answer, Item } from "@helm/core/items";
+import { SOURCE_MAX_ISSUES, type SourceView } from "@helm/core/sources";
 import { useSyncExternalStore } from "react";
-import { type FakeScenario, type FakeState, fakeState } from "./fake-fixtures";
+import {
+	FAKE_CATALOG,
+	type FakeScenario,
+	type FakeState,
+	fakeState,
+	fakeTestRows,
+} from "./fake-fixtures";
 import type { HelmActions, HelmData } from "./helm-data";
 
 /**
@@ -9,6 +17,19 @@ import type { HelmActions, HelmData } from "./helm-data";
  * an answer closes its item and its deliveries settle a moment later.
  */
 const SETTLE_MS = 1_500;
+
+/** A failure shaped like a Convex `ConvexError({ code })`. */
+function fakeError(code: ServerErrorCode): Error {
+	return Object.assign(new Error(code), { data: { code } });
+}
+
+/** A filter with no field set: every open issue, more than Helm shows. */
+function matchesEverything(filter: SourceView["filter"]): boolean {
+	return Object.values(filter).every(
+		(value) =>
+			value === undefined || (Array.isArray(value) && value.length === 0),
+	);
+}
 
 export type FakeHelmData = HelmData & {
 	getState(): FakeState;
@@ -27,6 +48,7 @@ export function createFakeHelmData(
 	let state = fakeState(clock(), scenario);
 	const listeners = new Set<() => void>();
 	let answerSeq = 0;
+	let sourceSeq = 0;
 
 	const set = (next: (current: FakeState) => FakeState) => {
 		state = next(state);
@@ -51,6 +73,24 @@ export function createFakeHelmData(
 				answer.id === id ? patch(answer) : answer,
 			),
 		}));
+
+	/** The issues connection a source call targets, as the server checks it. */
+	const issuesConnection = (connectionId: string) => {
+		const connection = state.connections.connections.find(
+			(candidate) =>
+				candidate.id === connectionId && candidate.kind === "issues",
+		);
+		if (!connection) throw fakeError("notFound");
+		return connection;
+	};
+	/** Talking to the provider: revoked or unreachable fail like Convex does. */
+	const provider = (connectionId: string) => {
+		const connection = issuesConnection(connectionId);
+		if (connection.status === "revoked") throw fakeError("providerRevoked");
+		if (state.unreachableProvider === connection.provider)
+			throw fakeError("providerUnreachable");
+		return connection;
+	};
 
 	const settle = (answerId: string) => {
 		void wait(SETTLE_MS).then(() =>
@@ -164,6 +204,102 @@ export function createFakeHelmData(
 		async tryRoute() {
 			await wait(SETTLE_MS / 2);
 		},
+		async saveSource({ sourceId, connectionId, ...draft }) {
+			issuesConnection(connectionId);
+			const name = draft.name.trim();
+			if (!name) throw fakeError("invalidInput");
+			const rule = {
+				...draft,
+				name,
+				unsure: draft.section === "triaged" ? draft.unsure : undefined,
+			};
+			if (sourceId) {
+				const current = state.sources.find((source) => source.id === sourceId);
+				if (!current) throw fakeError("notFound");
+				set((s) => ({
+					...s,
+					sources: s.sources.map((source) =>
+						source.id === sourceId
+							? {
+									...source,
+									...rule,
+									openCount: rule.enabled ? source.openCount : 0,
+								}
+							: source,
+					),
+				}));
+				return sourceId;
+			}
+			sourceSeq += 1;
+			const id = `src_fake_${sourceSeq}`;
+			set((s) => ({
+				...s,
+				sources: [
+					...s.sources,
+					{ ...rule, id, connectionId, openCount: 0, createdAt: clock() },
+				],
+			}));
+			return id;
+		},
+		async removeSource(sourceId) {
+			if (!state.sources.some((source) => source.id === sourceId))
+				throw fakeError("notFound");
+			set((s) => ({
+				...s,
+				sources: s.sources.filter((source) => source.id !== sourceId),
+			}));
+		},
+		async testSource({ connectionId, section, filter, unsure }) {
+			provider(connectionId);
+			// A label nobody uses: the "Geen issues passen" state.
+			if (filter.labels?.includes("lbl_blocked"))
+				return { total: 0, unsure: 0, rows: [] };
+			const hasUnsure =
+				section === "triaged" &&
+				Boolean(unsure?.labels?.length || unsure?.missing?.length);
+			const rows = fakeTestRows(clock(), hasUnsure);
+			const total = matchesEverything(filter) ? SOURCE_MAX_ISSUES + 140 : 31;
+			return { total, unsure: hasUnsure ? 2 : 0, rows };
+		},
+		async sourceOptions(connectionId) {
+			provider(connectionId);
+			return FAKE_CATALOG;
+		},
+		async syncNow() {
+			// A sync fails again while the provider is down or access is revoked.
+			const reachable = (connectionId: string) => {
+				try {
+					provider(connectionId);
+					return true;
+				} catch {
+					return false;
+				}
+			};
+			set((s) => ({
+				...s,
+				sources: s.sources.map((source) =>
+					source.enabled && reachable(source.connectionId)
+						? { ...source, lastSyncAt: clock(), lastError: undefined }
+						: source,
+				),
+			}));
+		},
+		async removeConnection(connectionId) {
+			if (!state.connections.connections.some((c) => c.id === connectionId))
+				throw fakeError("notFound");
+			set((s) => ({
+				...s,
+				connections: {
+					...s.connections,
+					connections: s.connections.connections.filter(
+						(connection) => connection.id !== connectionId,
+					),
+				},
+				sources: s.sources.filter(
+					(source) => source.connectionId !== connectionId,
+				),
+			}));
+		},
 	};
 
 	return {
@@ -176,6 +312,7 @@ export function createFakeHelmData(
 		useDevices: () => use((s) => s.devices),
 		useConnections: () => use((s) => s.connections),
 		useRoutes: () => use((s) => s.routes),
+		useSources: () => use((s) => s.sources),
 		useUnreachableProvider: () => use((s) => s.unreachableProvider),
 		useActions: () => actions,
 	};

@@ -302,9 +302,17 @@ describe("connections and routes", () => {
 			t.withIdentity(ERIC).mutation(api.routes.save, {
 				name: "Feedback",
 				match: { section: "feedback" },
-				actions: [{ type: "issue.comment", connectionId: connection.id }],
+				actions: [{ type: "error.status", connectionId: connection.id }],
 			}),
 		).rejects.toMatchObject({ data: { code: "actionUnavailable" } });
+		// A deliverable issue action still needs an issues connection.
+		await expect(
+			t.withIdentity(ERIC).mutation(api.routes.save, {
+				name: "Feedback",
+				match: { section: "feedback" },
+				actions: [{ type: "issue.comment", connectionId: connection.id }],
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
 		await expect(
 			t.withIdentity(ANNA).mutation(api.routes.save, {
 				name: "Steal",

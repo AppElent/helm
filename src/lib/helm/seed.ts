@@ -723,8 +723,38 @@ export function demoState(now: number): HelmState {
 				status: "active",
 				lastSyncAt: now - 9 * 60_000,
 				sources: [
-					{ id: "s1", section: "new", filter: "label needs-triage" },
-					{ id: "s2", section: "triaged", filter: "afgelopen 3 weken" },
+					{
+						id: "s1",
+						connectionId: "c-linear",
+						name: "Nog niet getriaged",
+						enabled: true,
+						section: "new",
+						filter: {
+							states: ["type:triage"],
+							age: { field: "created", op: "olderThan", hours: 1 },
+						},
+						lastSyncAt: now - 9 * 60_000,
+						lastCount: 3,
+						openCount: 3,
+						createdAt: now - 30 * DAY,
+					},
+					{
+						id: "s2",
+						connectionId: "c-linear",
+						name: "Onlangs getriaged",
+						enabled: true,
+						section: "triaged",
+						filter: {
+							states: ["type:unstarted", "type:started"],
+							age: { field: "updated", op: "within", hours: 21 * 24 },
+						},
+						unsure: { missing: ["priority"] },
+						lastSyncAt: now - 9 * 60_000,
+						lastCount: 6,
+						lastUnsureCount: 2,
+						openCount: 6,
+						createdAt: now - 29 * DAY,
+					},
 				],
 			},
 			{
@@ -753,9 +783,7 @@ export function demoState(now: number): HelmState {
 				status: "revoked",
 				revokedAt: now - 14 * HOUR,
 				lastSyncFailed: true,
-				sources: [
-					{ id: "s3", section: "feedback", filter: "gebruikersfeedback" },
-				],
+				sources: [],
 			},
 			{
 				id: "c-openbot",
@@ -890,4 +918,77 @@ export function emptyState(): HelmState {
 		devices: [],
 		issuesReachable: true,
 	};
+}
+
+/**
+ * The demo with an issue-source state to look at (APP-1096), for
+ * `?seed=<name>` in the Playwright build: `no-source` (Linear connected,
+ * nothing pulled yet: W7b, W9h), `source-failed` (a failing and a disabled
+ * source: W7, W9e, W9i) and `linear-revoked` (Test says revoked: W9d).
+ */
+export function sourceScenario(
+	name: string,
+	now: number,
+): HelmState | undefined {
+	const demo = demoState(now);
+	const linear = (change: (c: Connection) => Connection) =>
+		demo.connections.map((c) => (c.id === "c-linear" ? change(c) : c));
+	if (name === "no-source")
+		return {
+			...demo,
+			issues: [],
+			unasked: [],
+			connections: linear((c) => ({ ...c, sources: [] })),
+		};
+	if (name === "source-failed")
+		return {
+			...demo,
+			connections: linear((c) => ({
+				...c,
+				sources: [
+					...c.sources,
+					{
+						id: "s3",
+						connectionId: "c-linear",
+						name: "Klantmeldingen",
+						enabled: true,
+						section: "new",
+						filter: {
+							project: "p-support",
+							labels: ["l-bug"],
+							assignee: "none",
+						},
+						lastSyncAt: now - 14 * 60_000,
+						lastError: "invalidRule",
+						lastCount: 7,
+						openCount: 7,
+						createdAt: now - 12 * DAY,
+					},
+					{
+						id: "s4",
+						connectionId: "c-linear",
+						name: "Oude bugs",
+						enabled: false,
+						section: "triaged",
+						filter: {
+							labels: ["l-bug"],
+							age: { field: "created", op: "olderThan", hours: 30 * 24 },
+						},
+						lastCount: 0,
+						openCount: 0,
+						createdAt: now - 10 * DAY,
+					},
+				],
+			})),
+		};
+	if (name === "linear-revoked")
+		return {
+			...demo,
+			connections: linear((c) => ({
+				...c,
+				status: "revoked",
+				revokedAt: now - 2 * HOUR,
+			})),
+		};
+	return undefined;
 }

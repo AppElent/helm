@@ -1,5 +1,11 @@
 import type { Locale } from "@helm/core/i18n";
 import type {
+	SourceCatalog,
+	SourceDraft,
+	SourceTest,
+	SourceView,
+} from "@helm/core/sources";
+import type {
 	Answer,
 	Connection,
 	ConnectionKind,
@@ -27,8 +33,13 @@ export type HelmSnapshot = {
 	items: Item[];
 	/** Every item, so an answered one still opens from Beantwoord. */
 	allItems: Item[];
-	/** Live issues for Nieuw and Triaged; `undefined` while the provider is unreachable. */
+	/**
+	 * Issues for Nieuw and Triaged. `undefined` only while nothing can be
+	 * shown; a failed source keeps its rows and shows in `sources` instead.
+	 */
 	issues: TriageIssue[] | undefined;
+	/** Every issue source, in creation order (also on each connection). */
+	sources: SourceView[];
 	/** Live issues matching a section without an item yet. */
 	unasked: (TriageIssue & { section: SectionKey })[];
 	/** The provider behind the issues connection, for "Ook in {provider}". */
@@ -77,7 +88,23 @@ export type HelmApi = {
 		field: TriageField;
 		value: string;
 	}): Promise<void>;
+	/** Fetch every source again now. */
 	retryIssues(): Promise<void>;
+
+	/** Creates a source, or changes one with `sourceId`; resolves with its id. */
+	saveSource(
+		args: SourceDraft & { connectionId: string; sourceId?: string },
+	): Promise<string>;
+	/** Deletes the source and closes the rows it put in. */
+	removeSource(sourceId: string): Promise<void>;
+	/** Runs the form as it is now against the provider; stores nothing. */
+	testSource(
+		args: Omit<SourceDraft, "name" | "enabled"> & { connectionId: string },
+	): Promise<SourceTest>;
+	/** Teams, projects, labels, states and people for the form's pickers. */
+	sourceOptions(connectionId: string): Promise<SourceCatalog>;
+	/** Removes a connection with its sources and their rows. */
+	removeConnection(connectionId: string): Promise<void>;
 
 	reopen(answerId: string): Promise<void>;
 	resend(answerId: string): Promise<void>;

@@ -1,7 +1,11 @@
+import { MESSAGES } from "@helm/core/messages";
 import { isDeliverableAction, LIMITS } from "@helm/core/model";
+import type { FunctionReturnType } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import {
+	type ActionCtx,
 	internalAction,
 	internalMutation,
 	mutation,
@@ -11,6 +15,33 @@ import { decryptSecret, standardWebhookHeaders } from "./lib/crypto";
 import { MAX_ATTEMPTS, RETRY_DELAYS_MS } from "./lib/deliveries";
 import { appError } from "./lib/errors";
 import { audit, publicDelivery, publicDeliveryValidator } from "./lib/items";
+import { addLabelToIssue, commentOnIssue, ProviderError } from "./lib/linear";
+import { issuesToken } from "./lib/tokens";
+
+/**
+ * The issue an issue action writes to: the provider id of a pulled issue,
+ * else the key on the item's first issue ref (Linear accepts both).
+ */
+function issueIdOf(item: Doc<"items">): string | undefined {
+	if (item.origin.type === "pull") return item.origin.externalId;
+	return item.refs.find((ref) => ref.kind === "issue")?.externalId;
+}
+
+/** `{name}`, `{choice}` and `{note}` in a route's comment template. */
+export function renderComment(
+	template: string,
+	values: { name: string; choice: string; note?: string },
+): string {
+	return (
+		template
+			// Function replacers: user text with `$&` or `$$` stays as typed.
+			.replace(/\{name\}/g, () => values.name)
+			.replace(/\{choice\}/g, () => values.choice)
+			.replace(/\{note\}/g, () => values.note ?? "")
+			.replace(/[ \t]+$/gm, "")
+			.trim()
+	);
+}
 
 /** How long one callback may take before it counts as failed. */
 const TIMEOUT_MS = 10_000;
@@ -42,11 +73,33 @@ export const claim = internalMutation({
 		const connection = delivery.connectionId
 			? await ctx.db.get(delivery.connectionId)
 			: null;
+		const route = delivery.routeId ? await ctx.db.get(delivery.routeId) : null;
+		const routeAction = route?.actions.find(
+			(a) =>
+				a.type === delivery.action && a.connectionId === delivery.connectionId,
+		);
+		const profile = await ctx.db
+			.query("profiles")
+			.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", delivery.owner))
+			.unique();
 		return {
 			claimId,
 			delivery,
-			answer: { id: answer._id, at: answer.at },
-			item: { id: item._id, callback: item.callback },
+			answer: {
+				id: answer._id,
+				at: answer.at,
+				choice: answer.choice,
+				comment: answer.comment,
+			},
+			item: {
+				id: item._id,
+				callback: item.callback,
+				issueId: issueIdOf(item),
+			},
+			routeAction: routeAction
+				? { template: routeAction.template, value: routeAction.value }
+				: null,
+			profile: { name: profile?.name, locale: profile?.locale ?? "nl" },
 			connection:
 				connection && connection.owner === delivery.owner
 					? {
@@ -177,6 +230,22 @@ export const run = internalAction({
 			});
 		if (!isDeliverableAction(delivery.action)) {
 			await fail("Helm cannot deliver this action yet.", true);
+			return null;
+		}
+		if (
+			delivery.action === "issue.comment" ||
+			delivery.action === "issue.label"
+		) {
+			const outcome = await deliverIssueAction(ctx, loaded);
+			if (outcome.ok)
+				await ctx.runMutation(internal.deliveries.record, {
+					deliveryId,
+					attempt,
+					claimId,
+					ok: true,
+					result: outcome.result,
+				});
+			else await fail(outcome.error, outcome.final);
 			return null;
 		}
 		let url: string | undefined;
@@ -331,3 +400,87 @@ export const sweep = internalMutation({
 		return scheduled;
 	},
 });
+
+type Claimed = NonNullable<
+	FunctionReturnType<typeof internal.deliveries.claim>
+>;
+
+/**
+ * Writes an answer to the issue behind the item: a comment from the route's
+ * template in the user's language, or a label by name. Linear only for now.
+ */
+async function deliverIssueAction(
+	ctx: ActionCtx,
+	{ delivery, connection, item, answer, routeAction, profile }: Claimed,
+): Promise<
+	{ ok: true; result: string } | { ok: false; error: string; final: boolean }
+> {
+	if (!delivery.connectionId || connection?.kind !== "issues")
+		return { ok: false, error: "The issues connection is gone.", final: true };
+	if (connection.status === "revoked")
+		return {
+			ok: false,
+			error: "Access to the issue tracker was revoked.",
+			final: true,
+		};
+	if (!item.issueId)
+		return {
+			ok: false,
+			error: "This item has no issue to write to.",
+			final: true,
+		};
+	try {
+		const { provider, token } = await issuesToken(
+			ctx,
+			delivery.owner,
+			delivery.connectionId,
+		);
+		if (provider !== "linear")
+			return {
+				ok: false,
+				error: `Helm cannot write to ${provider} issues yet.`,
+				final: true,
+			};
+		if (delivery.action === "issue.label") {
+			const label = routeAction?.value?.trim();
+			if (!label)
+				return { ok: false, error: "The route names no label.", final: true };
+			const added = await addLabelToIssue(token, item.issueId, label);
+			return added === "added"
+				? { ok: true, result: `Label ${label}` }
+				: {
+						ok: false,
+						error: `Label "${label}" does not exist in Linear.`,
+						final: true,
+					};
+		}
+		const template =
+			routeAction?.template?.[profile.locale] ||
+			routeAction?.template?.nl ||
+			routeAction?.template?.en ||
+			MESSAGES[profile.locale].sources.comment.template;
+		const body = renderComment(template, {
+			name: profile.name || MESSAGES[profile.locale].sources.comment.anonymous,
+			choice: answer.choice,
+			note: answer.comment,
+		});
+		const id = await commentOnIssue(token, item.issueId, body);
+		return { ok: true, result: `Comment ${id}` };
+	} catch (error) {
+		if (error instanceof ProviderError) {
+			if (error.failure === "revoked")
+				return {
+					ok: false,
+					error: "Access to the issue tracker was revoked.",
+					final: true,
+				};
+			if (error.failure === "invalidRule")
+				return { ok: false, error: "The issue was not found.", final: true };
+		}
+		return {
+			ok: false,
+			error: "The issue tracker could not be reached.",
+			final: false,
+		};
+	}
+}

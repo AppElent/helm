@@ -1,0 +1,479 @@
+/**
+ * The issue pull (APP-1096): every five minutes, each user's enabled
+ * `issueQuery` sources run against their connection, and the matches become
+ * `items` rows in Nieuw and Triaged. Internal only; `sources.ts` holds what
+ * the app calls.
+ *
+ * One run per user, so the rules that span sources hold: one row per issue
+ * (`dedupeKey` `{provider}:{issue id}`), Nieuw wins over Triaged when two
+ * sources match, and an issue no source matches any more closes its row. A
+ * source that fails keeps its rows and records `lastError`.
+ */
+import { MESSAGES } from "@helm/core/messages";
+import { SOURCE_ERRORS, type SourceError } from "@helm/core/sources";
+import { type Infer, v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import {
+	internalAction,
+	internalMutation,
+	internalQuery,
+} from "./_generated/server";
+import { audit } from "./lib/items";
+import { ProviderError, searchIssues } from "./lib/linear";
+import { pulledRow } from "./lib/pull";
+import { closePulled, nextVersion, openPulledItems } from "./lib/sources";
+import { issuesToken } from "./lib/tokens";
+import { itemIssueValidator, tierValidator } from "./lib/validators";
+
+/** The stored secret of an owner's issues connection, for `lib/tokens.ts`. */
+export const connectionSecret = internalQuery({
+	args: { owner: v.string(), connectionId: v.id("connections") },
+	handler: async (ctx, { owner, connectionId }) => {
+		const row = await ctx.db.get(connectionId);
+		if (!row || row.owner !== owner || row.kind !== "issues") return null;
+		return {
+			provider: row.provider,
+			status: row.status,
+			secretCipher: row.secretCipher,
+			refreshCipher: row.refreshCipher,
+			tokenExpiresAt: row.tokenExpiresAt,
+		};
+	},
+});
+
+/**
+ * Stores a refreshed token pair, unless another run already stored a newer
+ * one (the refresh token it used is no longer the stored one).
+ */
+export const storeToken = internalMutation({
+	args: {
+		connectionId: v.id("connections"),
+		usedRefreshCipher: v.string(),
+		secretCipher: v.string(),
+		refreshCipher: v.string(),
+		tokenExpiresAt: v.optional(v.number()),
+	},
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		const row = await ctx.db.get(args.connectionId);
+		if (!row || row.refreshCipher !== args.usedRefreshCipher) return null;
+		await ctx.db.patch(row._id, {
+			secretCipher: args.secretCipher,
+			refreshCipher: args.refreshCipher,
+			tokenExpiresAt: args.tokenExpiresAt,
+			status: "active",
+			lastError: undefined,
+			updatedAt: Date.now(),
+		});
+		return null;
+	},
+});
+
+/** The grant is gone: "Toegang ingetrokken" until the user connects again. */
+export const markRevoked = internalMutation({
+	args: {
+		connectionId: v.id("connections"),
+		/** The refresh token the caller was refused with, when it refreshed. */
+		usedRefreshCipher: v.optional(v.string()),
+	},
+	returns: v.null(),
+	handler: async (ctx, { connectionId, usedRefreshCipher }) => {
+		const row = await ctx.db.get(connectionId);
+		if (!row || row.status === "revoked") return null;
+		// A concurrent run already refreshed: its new token stands.
+		if (
+			usedRefreshCipher !== undefined &&
+			row.refreshCipher !== usedRefreshCipher
+		)
+			return null;
+		await ctx.db.patch(row._id, {
+			status: "revoked",
+			lastError: "revoked",
+			updatedAt: Date.now(),
+		});
+		return null;
+	},
+});
+
+class SourceSyncFailed extends Error {
+	constructor(failures: string[]) {
+		super(`Issue source sync failed: ${failures.join(", ")}`);
+		this.name = "SourceSyncFailed";
+	}
+}
+
+/** The cron: one run per user with an enabled source. */
+export const tick = internalMutation({
+	args: {},
+	returns: v.number(),
+	handler: async (ctx) => {
+		const owners = new Set<string>();
+		for await (const source of ctx.db.query("sources"))
+			if (source.enabled) owners.add(source.owner);
+		for (const owner of owners)
+			await ctx.scheduler.runAfter(0, internal.sync.runOwner, { owner });
+		return owners.size;
+	},
+});
+
+/** The user's enabled sources, with what a run needs of each. */
+export const enabledSources = internalQuery({
+	args: { owner: v.string() },
+	handler: async (ctx, { owner }) => {
+		const sources = await ctx.db
+			.query("sources")
+			.withIndex("by_owner_enabled", (q) =>
+				q.eq("owner", owner).eq("enabled", true),
+			)
+			.collect();
+		return sources.map((source) => ({
+			id: source._id,
+			connectionId: source.connectionId,
+			kind: source.kind,
+			section: source.section,
+			filter: source.filter,
+			unsure: source.unsure,
+			fields: source.fields,
+		}));
+	},
+});
+
+const pulledRowValidator = v.object({
+	externalId: v.string(),
+	key: v.string(),
+	url: v.string(),
+	title: v.string(),
+	app: v.optional(v.string()),
+	tier: v.optional(tierValidator),
+	uncertainty: v.optional(v.string()),
+	issue: itemIssueValidator,
+	sourceCreatedAt: v.number(),
+});
+
+const resultValidator = v.object({
+	sourceId: v.id("sources"),
+	provider: v.string(),
+	/** Absent on success; a `SOURCE_ERRORS` code on failure. */
+	error: v.optional(v.string()),
+	total: v.optional(v.number()),
+	rows: v.array(pulledRowValidator),
+});
+type Result = Infer<typeof resultValidator>;
+
+function failure(error: unknown): SourceError {
+	return error instanceof ProviderError ? error.failure : "unreachable";
+}
+
+/** Runs the user's enabled sources and applies the result. */
+export const runOwner = internalAction({
+	args: { owner: v.string() },
+	returns: v.null(),
+	handler: async (ctx, { owner }) => {
+		const sources = await ctx.runQuery(internal.sync.enabledSources, {
+			owner,
+		});
+		if (sources.length === 0) {
+			await ctx.runMutation(internal.sync.apply, { owner, results: [] });
+			return null;
+		}
+		const tokens = new Map<
+			Id<"connections">,
+			Promise<{ provider: string; token: string }>
+		>();
+		const tokenFor = (connectionId: Id<"connections">) => {
+			let token = tokens.get(connectionId);
+			if (!token) {
+				token = issuesToken(ctx, owner, connectionId);
+				// Read by every source of the connection; failures surface there.
+				token.catch(() => undefined);
+				tokens.set(connectionId, token);
+			}
+			return token;
+		};
+		const now = Date.now();
+		const results: Result[] = await Promise.all(
+			sources.map(async (source): Promise<Result> => {
+				let provider = "linear";
+				try {
+					const connection = await tokenFor(source.connectionId);
+					provider = connection.provider;
+					if (source.kind !== "issueQuery" || provider !== "linear")
+						return {
+							sourceId: source.id,
+							provider,
+							error: "unsupported",
+							rows: [],
+						};
+					const { issues, total } = await searchIssues(
+						connection.token,
+						source.filter,
+						now,
+					);
+					return {
+						sourceId: source.id,
+						provider,
+						total,
+						rows: issues.map((issue) => pulledRow(issue, source)),
+					};
+				} catch (error) {
+					return {
+						sourceId: source.id,
+						provider,
+						error: failure(error),
+						rows: [],
+					};
+				}
+			}),
+		);
+		const revoked = new Set(
+			sources
+				.filter((_, i) => results[i]?.error === "revoked")
+				.map((source) => source.connectionId),
+		);
+		for (const connectionId of revoked)
+			await ctx.runMutation(internal.sync.markRevoked, { connectionId });
+		const { newFailures } = await ctx.runMutation(internal.sync.apply, {
+			owner,
+			results,
+		});
+		// The rows and lastError are saved; failing the job reports it to
+		// Sentry through jobFailures (function name and error class only),
+		// once per source when it starts failing, not every 5 minutes.
+		if (newFailures.length) throw new SourceSyncFailed(newFailures);
+		return null;
+	},
+});
+
+const SECTION_RANK: Record<string, number> = { new: 0, triaged: 1 };
+
+type Wanted = {
+	source: Doc<"sources">;
+	provider: string;
+	row: Result["rows"][number];
+};
+
+function sameRow(item: Doc<"items">, wanted: Wanted): boolean {
+	const ref = item.refs[0];
+	return (
+		item.origin.type === "pull" &&
+		item.origin.sourceId === wanted.source._id &&
+		item.section === wanted.source.section &&
+		item.title === wanted.row.title &&
+		item.app === wanted.row.app &&
+		item.tier === wanted.row.tier &&
+		item.uncertainty === wanted.row.uncertainty &&
+		item.sourceCreatedAt === wanted.row.sourceCreatedAt &&
+		ref?.externalId === wanted.row.key &&
+		ref?.url === wanted.row.url &&
+		JSON.stringify(item.issue ?? {}) === JSON.stringify(wanted.row.issue)
+	);
+}
+
+/**
+ * Applies one run: upserts a row per matching issue, moves rows between
+ * sections, closes rows nothing matches, and records each source's result.
+ */
+export const apply = internalMutation({
+	args: { owner: v.string(), results: v.array(resultValidator) },
+	returns: v.object({
+		inserted: v.number(),
+		updated: v.number(),
+		closed: v.number(),
+		/** Sources that started failing this run, other than a lost grant. */
+		newFailures: v.array(v.string()),
+	}),
+	handler: async (ctx, { owner, results }) => {
+		const now = Date.now();
+		const sources = new Map<string, Doc<"sources">>();
+		for (const source of await ctx.db
+			.query("sources")
+			.withIndex("by_owner", (q) => q.eq("owner", owner))
+			.collect())
+			sources.set(source._id, source);
+		const failed = new Set<string>();
+		const newFailures: string[] = [];
+		const ran = new Set<string>();
+		const wanted = new Map<string, Wanted>();
+		// Creation order decides between two sources of the same section.
+		const ordered = results
+			.map((result) => ({ result, source: sources.get(result.sourceId) }))
+			.filter(
+				(entry): entry is { result: Result; source: Doc<"sources"> } =>
+					entry.source?.enabled === true,
+			)
+			.sort((a, b) => a.source.createdAt - b.source.createdAt);
+		for (const { result, source } of ordered) {
+			ran.add(source._id);
+			if (result.error) {
+				failed.add(source._id);
+				const error = (SOURCE_ERRORS as readonly string[]).includes(
+					result.error,
+				)
+					? result.error
+					: "unreachable";
+				if (source.lastError === undefined && error !== "revoked")
+					newFailures.push(error);
+				await ctx.db.patch(source._id, { lastError: error });
+				continue;
+			}
+			const unsure = result.rows.filter((row) => row.uncertainty).length;
+			await ctx.db.patch(source._id, {
+				lastSyncAt: now,
+				lastError: undefined,
+				lastCount: result.total ?? result.rows.length,
+				lastUnsureCount: source.section === "triaged" ? unsure : 0,
+			});
+			for (const row of result.rows) {
+				const key = `${result.provider}:${row.externalId}`;
+				const current = wanted.get(key);
+				if (
+					!current ||
+					(SECTION_RANK[source.section] ?? 9) <
+						(SECTION_RANK[current.source.section] ?? 9)
+				)
+					wanted.set(key, { source, provider: result.provider, row });
+			}
+		}
+
+		const profile = await ctx.db
+			.query("profiles")
+			.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", owner))
+			.unique();
+		const confirm = MESSAGES[profile?.locale ?? "nl"].row.looksRight;
+		let inserted = 0;
+		let updated = 0;
+		let closed = 0;
+
+		for (const [dedupeKey, want] of wanted) {
+			const { source, row, provider } = want;
+			const fields = {
+				origin: {
+					type: "pull" as const,
+					sourceId: source._id,
+					externalId: row.externalId,
+				},
+				section: source.section,
+				title: row.title,
+				app: row.app,
+				appKey: row.app?.trim().toLowerCase() || undefined,
+				tier: row.tier,
+				uncertainty: row.uncertainty,
+				refs: [
+					{
+						kind: "issue" as const,
+						provider,
+						externalId: row.key,
+						url: row.url,
+					},
+				],
+				issue: row.issue,
+				sourceCreatedAt: row.sourceCreatedAt,
+			};
+			const existing = await ctx.db
+				.query("items")
+				.withIndex("by_owner_dedupeKey", (q) =>
+					q.eq("owner", owner).eq("dedupeKey", dedupeKey),
+				)
+				.unique();
+			if (!existing) {
+				const id = await ctx.db.insert("items", {
+					owner,
+					...fields,
+					kind: "triage",
+					options: [{ label: confirm }],
+					recommended: 0,
+					links: [],
+					blocksWork: false,
+					dedupeKey,
+					postHash: "pull",
+					status: "open",
+					createdAt: now,
+					updatedAt: now,
+				});
+				await audit(ctx, {
+					owner,
+					actor: "helm",
+					action: "posted",
+					itemId: id,
+				});
+				inserted++;
+				continue;
+			}
+			// Only pulled rows are the sync's to change.
+			if (existing.origin.type !== "pull") continue;
+			if (existing.status === "open") {
+				if (sameRow(existing, want)) continue;
+				// A failing source's rows stay as shown, also when another
+				// source now matches the issue.
+				if (failed.has(existing.origin.sourceId)) continue;
+				await ctx.db.patch(existing._id, {
+					...fields,
+					updatedAt: nextVersion(existing),
+				});
+				updated++;
+				continue;
+			}
+			// A row the sync closed opens again. An answered one stays answered
+			// unless the issue now belongs in another section: an answer in
+			// Nieuw that labels the issue triaged moves it to Triaged. Its
+			// deliveries already reached Linear (that is why it moved); the
+			// earlier answer stops counting.
+			const moved = existing.section !== source.section;
+			const reopen =
+				(existing.status === "resolved" &&
+					(existing.outcome?.type === "obsolete" || moved)) ||
+				(existing.status === "answered" && moved);
+			if (reopen) {
+				const answers = await ctx.db
+					.query("answers")
+					.withIndex("by_item", (q) => q.eq("itemId", existing._id))
+					.collect();
+				const current = answers.filter((a) => a.supersededAt === undefined);
+				// An answer still on its way to Linear (or that did not arrive)
+				// keeps its row until its deliveries settle.
+				let unsettled = false;
+				for (const answer of current)
+					for (const delivery of await ctx.db
+						.query("deliveries")
+						.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
+						.collect())
+						if (delivery.state !== "done") unsettled = true;
+				if (unsettled) continue;
+				for (const answer of current)
+					await ctx.db.patch(answer._id, {
+						supersededAt: now,
+						waiting: false,
+					});
+				if (current.length)
+					await audit(ctx, {
+						owner,
+						actor: "helm",
+						action: "reopened",
+						itemId: existing._id,
+					});
+				await ctx.db.patch(existing._id, {
+					...fields,
+					status: "open",
+					answeredAt: undefined,
+					closedAt: undefined,
+					outcome: undefined,
+					updatedAt: nextVersion(existing),
+				});
+				updated++;
+			}
+		}
+
+		for (const item of await openPulledItems(ctx, owner)) {
+			if (item.origin.type !== "pull" || wanted.has(item.dedupeKey)) continue;
+			// A failed source keeps the rows already shown.
+			if (failed.has(item.origin.sourceId)) continue;
+			// A source this run did not cover but that still runs keeps its rows.
+			const source = sources.get(item.origin.sourceId);
+			if (source?.enabled && !ran.has(source._id)) continue;
+			await closePulled(ctx, item);
+			closed++;
+		}
+		return { inserted, updated, closed, newFailures };
+	},
+});

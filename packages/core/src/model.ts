@@ -198,12 +198,14 @@ export const ROUTE_ACTION_CONNECTION_KIND: Record<
 };
 
 /**
- * Route actions Helm can deliver in this version. The issue and error
- * adapters arrive with APP-1051; until then a route cannot hold them, so no
- * answer waits on a delivery that cannot happen.
+ * Route actions Helm can deliver in this version: callbacks, and a comment
+ * or label on a Linear issue (APP-1096). The rest cannot be held by a route
+ * yet, so no answer waits on a delivery that cannot happen.
  */
 export const DELIVERABLE_ROUTE_ACTIONS = [
 	"callback.notify",
+	"issue.comment",
+	"issue.label",
 ] as const satisfies readonly RouteActionType[];
 
 export function isDeliverableAction(type: RouteActionType): boolean {

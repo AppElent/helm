@@ -1,7 +1,16 @@
 import { fmt, plural } from "@helm/core/i18n";
 import type { Connection, ConnectionKind, McpAgent } from "@helm/core/view";
+import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
-import { Button, Chip, CopyField, Modal, Panel } from "../../components/ui";
+import {
+	Button,
+	buttonClass,
+	Chip,
+	CopyField,
+	cx,
+	Modal,
+	Panel,
+} from "../../components/ui";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { type HelmSnapshot, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
@@ -168,21 +177,49 @@ function ConnectionRow({ connection }: { connection: Connection }) {
 					</Button>
 				) : null}
 			</div>
-			{connection.kind === "issues" || connection.kind === "errors" ? (
-				<ul className="m-0 grid list-none gap-1 p-0 text-[12.5px] text-ink-2">
-					{connection.sources.length === 0 ? (
-						<li className="text-ink-3">{copy.noSource}</li>
-					) : (
-						connection.sources.map((source) => (
-							<li key={source.id}>
-								{fmt(copy.fetches, {
-									section: messages.sections[source.section],
-									filter: source.filter,
-								})}
-							</li>
-						))
-					)}
-				</ul>
+			{connection.kind === "issues" ? (
+				<div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+					<ul className="m-0 grid min-w-0 flex-1 list-none gap-1 p-0 text-[12.5px] text-ink-2">
+						{connection.sources.length === 0 ? (
+							<li className="text-ink-3">{copy.noSource}</li>
+						) : (
+							connection.sources.map((source) => (
+								<li
+									key={source.id}
+									className={cx(
+										"truncate",
+										source.lastError
+											? "text-danger"
+											: !source.enabled && "text-ink-3",
+									)}
+								>
+									{fmt(copy.fetches, {
+										section: messages.sections[source.section],
+										filter: source.name,
+									})}
+								</li>
+							))
+						)}
+					</ul>
+					<div className="flex gap-2">
+						<Link
+							to="/instellingen/verbindingen/$connectionId/bronnen/nieuw"
+							params={{ connectionId: connection.id }}
+							className={buttonClass("ghost", "sm")}
+						>
+							{copy.addSource}
+						</Link>
+						<Link
+							to="/instellingen/verbindingen/$connectionId"
+							params={{ connectionId: connection.id }}
+							className={buttonClass("secondary", "sm")}
+						>
+							{copy.manage}
+						</Link>
+					</div>
+				</div>
+			) : connection.kind === "errors" ? (
+				<p className="m-0 text-[12.5px] text-ink-3">{copy.noSource}</p>
 			) : null}
 		</div>
 	);

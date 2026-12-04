@@ -75,6 +75,7 @@ describe("every cron", () => {
 		);
 		expect(all.map(([cron]) => cron)).toEqual([
 			"deliveries safety net",
+			"pull issue sources",
 			REPORT,
 		]);
 		for (const [cron, job] of all) {

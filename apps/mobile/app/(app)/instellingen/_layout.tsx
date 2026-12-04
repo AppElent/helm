@@ -4,6 +4,9 @@ import { useShakeToReportBlocker } from "../../../src/observability/shake-to-rep
 import { stackOptions } from "../../../src/ui/stack-options";
 import { useColors } from "../../../src/ui/theme";
 
+/** A link straight to a connection (the W9i banner) keeps Instellingen underneath. */
+export const unstable_settings = { initialRouteName: "index" };
+
 export default function SettingsStack() {
 	const t = useMessages();
 	// Instellingen is a modal; the feedback form cannot present over it.
@@ -16,8 +19,13 @@ export default function SettingsStack() {
 				options={{ title: t.notifications.title }}
 			/>
 			<Stack.Screen
-				name="verbindingen"
+				name="verbindingen/index"
 				options={{ title: t.connections.title }}
+			/>
+			<Stack.Screen name="verbindingen/[connectionId]" />
+			<Stack.Screen
+				name="bron"
+				options={{ headerShown: false, presentation: "modal" }}
 			/>
 			<Stack.Screen name="routes/index" options={{ title: t.routes.title }} />
 			<Stack.Screen

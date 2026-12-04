@@ -6,6 +6,7 @@ import {
 	type Item,
 	prHead,
 	type TriageIssue,
+	unsureText,
 } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ExternalLink } from "lucide-react";
@@ -223,7 +224,7 @@ export function IssueRow({ issue, now }: { issue: TriageIssue; now: number }) {
 					now={now}
 				>
 					{issue.unsure ? (
-						<Chip tone="accent">{triage.reasons[issue.unsure]}</Chip>
+						<Chip tone="accent">{unsureText(triage.reasons, issue)}</Chip>
 					) : null}
 				</Meta>
 				<p className="m-0 text-[13px] leading-5 text-ink-2">{issue.reason}</p>

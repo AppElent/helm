@@ -7,6 +7,7 @@ import {
 	connectionKindValidator,
 	connectionStatusValidator,
 	deliveryStateValidator,
+	itemIssueValidator,
 	itemKindValidator,
 	itemStatusValidator,
 	linkValidator,
@@ -19,7 +20,10 @@ import {
 	routeActionValidator,
 	routeMatchValidator,
 	sectionValidator,
+	sourceFieldsValidator,
+	sourceFilterValidator,
 	sourceKindValidator,
+	sourceUnsureValidator,
 	storedCallbackValidator,
 	tierValidator,
 } from "./lib/validators";
@@ -73,26 +77,37 @@ export default defineSchema({
 		.index("by_owner", ["owner"])
 		.index("by_owner_kind", ["owner", "kind"]),
 
-	/** What Helm pulls in by itself (APP-1051 builds the adapters). */
+	/**
+	 * What Helm pulls in by itself: an issue query per connection, run every
+	 * five minutes (APP-1096, data model approved 4 Dec 2026).
+	 */
 	sources: defineTable({
 		owner: v.string(),
 		connectionId: v.id("connections"),
 		kind: sourceKindValidator,
-		/** Provider-neutral: project or repo, labels, states, assignee. */
-		filter: v.object({
-			project: v.optional(v.string()),
-			labels: v.optional(v.array(v.string())),
-			states: v.optional(v.array(v.string())),
-			assignee: v.optional(v.string()),
-		}),
+		/** What the user calls it ("Nog niet getriaged"). */
+		name: v.string(),
+		enabled: v.boolean(),
+		/** Provider-neutral rule: provider ids, every set field must match. */
+		filter: sourceFilterValidator,
 		section: sectionValidator,
+		/** Section `triaged` only: when an issue also shows in Nu. */
+		unsure: v.optional(sourceUnsureValidator),
+		/** How the row's App, Soort and Risico are read. */
+		fields: v.optional(sourceFieldsValidator),
 		cursor: v.optional(v.string()),
 		lastSyncAt: v.optional(v.number()),
+		/** A code from `SOURCE_ERRORS`; cleared by the next good sync. */
 		lastError: v.optional(v.string()),
+		/** Issues that matched at the last good sync, before the 200 cap. */
+		lastCount: v.optional(v.number()),
+		lastUnsureCount: v.optional(v.number()),
 		createdAt: v.number(),
+		updatedAt: v.number(),
 	})
 		.index("by_owner", ["owner"])
-		.index("by_connection", ["connectionId"]),
+		.index("by_connection", ["connectionId"])
+		.index("by_owner_enabled", ["owner", "enabled"]),
 
 	/** Where an answer goes: generic actions, each bound to a connection. */
 	routes: defineTable({
@@ -141,6 +156,8 @@ export default defineSchema({
 		/** SHA-256 of the posted fields: the same key with other input fails. */
 		postHash: v.string(),
 		status: itemStatusValidator,
+		/** A pulled issue's provider fields (APP-1096). */
+		issue: v.optional(itemIssueValidator),
 		/** When the source made it, for pulled items; sorting uses it. */
 		sourceCreatedAt: v.optional(v.number()),
 		createdAt: v.number(),

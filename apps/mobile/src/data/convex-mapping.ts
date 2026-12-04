@@ -5,11 +5,18 @@ import type {
 	Route,
 } from "@helm/core/connections";
 import type { DeviceSummary } from "@helm/core/devices";
-import type { Answer, Delivery, Item, ItemOrigin } from "@helm/core/items";
+import type {
+	Answer,
+	Delivery,
+	Item,
+	ItemOrigin,
+	TriageFields,
+} from "@helm/core/items";
 import type {
 	NotificationSettings,
 	NotifyKey,
 } from "@helm/core/notification-settings";
+import { type SourceView, sourceErrorOf } from "@helm/core/sources";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/api";
 
@@ -29,6 +36,19 @@ export type ServerConnections = FunctionReturnType<typeof api.connections.list>;
 type ServerConnection = ServerConnections["connections"][number];
 export type ServerRoute = FunctionReturnType<typeof api.routes.list>[number];
 export type SettingsUpdate = FunctionArgs<typeof api.settings.update>;
+export type ServerSource = FunctionReturnType<typeof api.sources.list>[number];
+
+/** Providers as people write them; the server stores them lower case. */
+const PROVIDER_NAMES: Record<string, string> = {
+	linear: "Linear",
+	github: "GitHub",
+	sentry: "Sentry",
+	webhook: "Webhook",
+};
+
+export function providerName(provider: string): string {
+	return PROVIDER_NAMES[provider.toLowerCase()] ?? provider;
+}
 
 /** What rows show in mono: the issue key when there is one, else a short id. */
 function displayId(item: ServerItem): string {
@@ -44,10 +64,27 @@ function origin(item: ServerItem): ItemOrigin {
 				client: item.origin.agent ?? item.origin.clientId,
 			};
 		case "pull":
-			return { type: "pull", provider: item.refs[0]?.provider ?? "Linear" };
+			return {
+				type: "pull",
+				provider: providerName(item.refs[0]?.provider ?? "Linear"),
+			};
 		default:
 			return { type: "mcp", client: "Helm" };
 	}
+}
+
+/**
+ * A pulled issue's row fields (W3, T1): priority and Soort from the issue,
+ * Risico from the item's tier. Agents' items have none.
+ */
+function triage(item: ServerItem): TriageFields | undefined {
+	if (item.origin.type !== "pull") return undefined;
+	const fields: TriageFields = {
+		priority: item.issue?.priority,
+		risk: item.tier,
+		type: item.issue?.type,
+	};
+	return Object.values(fields).some(Boolean) ? fields : undefined;
 }
 
 export function toItem(item: ServerItem): Item {
@@ -89,6 +126,7 @@ export function toItem(item: ServerItem): Item {
 		createdAt: item.waitingSince,
 		version: item.updatedAt,
 		origin: origin(item),
+		triage: triage(item),
 	};
 }
 
@@ -201,7 +239,7 @@ function toConnection(row: ServerConnection): Connection {
 	return {
 		id: row.id,
 		kind: row.kind,
-		provider: row.provider,
+		provider: providerName(row.provider),
 		account: row.account ?? row.name,
 		status: row.status,
 		revokedAt: row.status === "revoked" ? row.updatedAt : undefined,
@@ -278,8 +316,29 @@ export function toRoutes(
 
 /** The issue provider to name in the "unreachable" banner, if one is failing. */
 export function unreachableProvider(server: ServerConnections): string | null {
-	return (
-		server.connections.find((c) => c.kind === "issues" && c.status === "error")
-			?.provider ?? null
+	const failing = server.connections.find(
+		(c) => c.kind === "issues" && c.status === "error",
 	);
+	return failing ? providerName(failing.provider) : null;
+}
+
+/** Sources as the connection page and the form read them. */
+export function toSources(rows: readonly ServerSource[]): SourceView[] {
+	return rows.map((row) => ({
+		id: row.id,
+		connectionId: row.connectionId,
+		name: row.name,
+		enabled: row.enabled,
+		section: row.section,
+		filter: row.filter,
+		unsure: row.unsure,
+		fields: row.fields,
+		lastSyncAt: row.lastSyncAt,
+		// An unknown code still means the last sync failed.
+		lastError: sourceErrorOf(row.lastError),
+		lastCount: row.lastCount,
+		lastUnsureCount: row.lastUnsureCount,
+		openCount: row.openCount,
+		createdAt: row.createdAt,
+	}));
 }

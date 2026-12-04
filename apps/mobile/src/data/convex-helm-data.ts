@@ -15,6 +15,7 @@ import {
 	toItem,
 	toRoutes,
 	toSettings,
+	toSources,
 	unreachableProvider,
 } from "./convex-mapping";
 import type { HelmActions, HelmData } from "./helm-data";
@@ -72,6 +73,12 @@ function useActions(): HelmActions {
 	const setDeviceKey = useAction(api.devices.setDeviceKey);
 	const removeDevice = useMutation(api.devices.remove);
 	const setLocale = useMutation(api.profiles.setLocale);
+	const saveSource = useMutation(api.sources.save);
+	const removeSource = useMutation(api.sources.remove);
+	const syncNow = useMutation(api.sources.syncNow);
+	const testSource = useAction(api.sources.test);
+	const sourceOptions = useAction(api.sources.options);
+	const removeConnection = useMutation(api.connections.remove);
 	// Read at call time, so `actions` stays the same object while these
 	// queries change: the device registration effect re-runs on `actions`, and
 	// each registration changes `devices.list`.
@@ -163,6 +170,35 @@ function useActions(): HelmActions {
 				await setLocale({ locale });
 			},
 			tryRoute: async () => unavailable(),
+			async saveSource({ sourceId, connectionId, ...draft }) {
+				return await saveSource({
+					sourceId: sourceId as Id<"sources"> | undefined,
+					connectionId: connectionId as Id<"connections">,
+					...draft,
+				});
+			},
+			async removeSource(sourceId) {
+				await removeSource({ sourceId: sourceId as Id<"sources"> });
+			},
+			async testSource({ connectionId, ...rule }) {
+				return await testSource({
+					connectionId: connectionId as Id<"connections">,
+					...rule,
+				});
+			},
+			async sourceOptions(connectionId) {
+				return await sourceOptions({
+					connectionId: connectionId as Id<"connections">,
+				});
+			},
+			async syncNow() {
+				await syncNow({});
+			},
+			async removeConnection(connectionId) {
+				await removeConnection({
+					connectionId: connectionId as Id<"connections">,
+				});
+			},
 		};
 	}, [
 		getToken,
@@ -175,6 +211,12 @@ function useActions(): HelmActions {
 		setDeviceKey,
 		removeDevice,
 		setLocale,
+		saveSource,
+		removeSource,
+		syncNow,
+		testSource,
+		sourceOptions,
+		removeConnection,
 	]);
 }
 
@@ -221,6 +263,10 @@ export const convexHelmData: HelmData = {
 			() => routes && connections && toRoutes(routes, connections.connections),
 			[routes, connections],
 		);
+	},
+	useSources() {
+		const rows = useQuery(api.sources.list, NO_ARGS);
+		return useMemo(() => rows && toSources(rows), [rows]);
 	},
 	useUnreachableProvider() {
 		const connections = useQuery(api.connections.list, NO_ARGS);

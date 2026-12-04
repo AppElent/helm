@@ -7,7 +7,25 @@ import type {
 import type { Locale } from "@helm/core/i18n";
 import type { Answer, AnswerInput, Item, TriageFields } from "@helm/core/items";
 import type { NotificationSettings } from "@helm/core/notification-settings";
+import type {
+	SourceCatalog,
+	SourceDraft,
+	SourceTest,
+	SourceView,
+} from "@helm/core/sources";
 import { createContext, type ReactNode, useContext } from "react";
+
+/** What "Bewaar" sends: the draft, for a new source or `sourceId`. */
+export type SourceSaveInput = SourceDraft & {
+	sourceId?: string;
+	connectionId: string;
+};
+
+/** What "Test" runs: the unsaved rule, nothing is stored. */
+export type SourceTestInput = Pick<
+	SourceDraft,
+	"section" | "filter" | "unsure" | "fields"
+> & { connectionId: string };
 
 /**
  * The phone's one door to Helm's data. Screens read and write only through
@@ -35,6 +53,20 @@ export type HelmActions = {
 	saveLocale(locale: Locale): Promise<void>;
 	/** Routes › "Probeer met laatste antwoord": a delivery with `test: true`. */
 	tryRoute(section: Route["section"]): Promise<void>;
+	/**
+	 * Sources (APP-1096). Failures carry a server code in `data.code`
+	 * (`providerUnreachable`, `providerRevoked`, `invalidInput`, `notFound`,
+	 * `actionUnavailable`); read it with `serverErrorCode`.
+	 */
+	saveSource(input: SourceSaveInput): Promise<string>;
+	removeSource(sourceId: string): Promise<void>;
+	testSource(input: SourceTestInput): Promise<SourceTest>;
+	/** The pickers' catalog: teams, projects, labels, states and people. */
+	sourceOptions(connectionId: string): Promise<SourceCatalog>;
+	/** Pulls every source now. */
+	syncNow(): Promise<void>;
+	/** Removes the connection with its sources and their items. */
+	removeConnection(connectionId: string): Promise<void>;
 };
 
 export type HelmData = {
@@ -44,6 +76,8 @@ export type HelmData = {
 	useDevices(): DeviceSummary[] | undefined;
 	useConnections(): ConnectionsOverview | undefined;
 	useRoutes(): Route[] | undefined;
+	/** Every issue source, in creation order. */
+	useSources(): SourceView[] | undefined;
 	useActions(): HelmActions;
 	/** Name of the issue provider for banners ("Linear"), when one is unreachable. */
 	useUnreachableProvider(): string | null;
@@ -102,6 +136,10 @@ export function useConnections() {
 
 export function useRoutes() {
 	return useHelmData().useRoutes();
+}
+
+export function useSources() {
+	return useHelmData().useSources();
 }
 
 export function useUnreachableProvider() {

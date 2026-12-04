@@ -8,6 +8,7 @@ import {
 	rowCreatedAt,
 	waitParts,
 } from "@helm/core/inbox";
+import { sectionHasSource } from "@helm/core/sources";
 import { displayId, type SectionKey } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";
@@ -24,6 +25,7 @@ import { formatTime, useNow } from "../../lib/format";
 import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { useAnswerQueue } from "../answering/answer-queue";
+import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
 import { Row, StackRow, UnaskedRow } from "./Row";
 import { appsIn, type ListSource, rowsFor } from "./rows";
 
@@ -287,6 +289,8 @@ function Banners({
 						</Button>
 					}
 				/>
+			) : issueList ? (
+				<SourceFailureBanner snapshot={snapshot} />
 			) : null}
 			{failed.map((answer) => {
 				const delivery = answer.deliveries.find((d) => d.state === "failed");
@@ -335,6 +339,16 @@ function EmptyList({
 	snapshot: HelmSnapshot;
 }) {
 	const { messages, locale } = useI18n();
+	if (
+		(source === "new" || source === "triaged") &&
+		!sectionHasSource(snapshot.sources, source)
+	) {
+		return (
+			<div className="px-4 sm:px-5">
+				<SectionNoSource section={source} snapshot={snapshot} />
+			</div>
+		);
+	}
 	if (source !== "now") {
 		return (
 			<p className="m-0 px-5 py-10 text-center text-sm text-ink-2">
