@@ -16,6 +16,7 @@ import { MAX_ATTEMPTS, RETRY_DELAYS_MS } from "./lib/deliveries";
 import { appError } from "./lib/errors";
 import { audit, publicDelivery, publicDeliveryValidator } from "./lib/items";
 import { addLabelToIssue, commentOnIssue, ProviderError } from "./lib/linear";
+import { deliveryCommentId } from "./lib/stableId";
 import { issuesToken } from "./lib/tokens";
 
 /**
@@ -464,7 +465,12 @@ async function deliverIssueAction(
 			choice: answer.choice,
 			note: answer.comment,
 		});
-		const id = await commentOnIssue(token, item.issueId, body);
+		const id = await commentOnIssue(
+			token,
+			item.issueId,
+			body,
+			await deliveryCommentId(delivery._id),
+		);
 		return { ok: true, result: `Comment ${id}` };
 	} catch (error) {
 		if (error instanceof ProviderError) {

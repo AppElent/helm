@@ -8,8 +8,20 @@ import {
 	setupEnv,
 	type T,
 } from "../test/helm";
+import {
+	clearLinearEnv,
+	connectLinear,
+	issue,
+	type Linear,
+	NOW,
+	openRows,
+	setupLinearEnv,
+	stubLinear,
+} from "../test/linear";
 import { api, internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import { fromBase64, toBase64 } from "./lib/crypto";
+import { deliveryCommentId } from "./lib/stableId";
 
 const WRITE = agent("helm:read helm:write");
 
@@ -342,5 +354,137 @@ describe("delivery claims", () => {
 			).rejects.toMatchObject({
 				data: { code: "callbackInvalid" },
 			});
+	});
+});
+
+describe("issue comments", () => {
+	beforeEach(() => {
+		setupLinearEnv();
+		vi.setSystemTime(NOW);
+	});
+	afterEach(clearLinearEnv);
+
+	/** Syncs issue ENG-1 into Nieuw and answers it through these actions. */
+	async function answerIssueRow(
+		t: T,
+		linear: Linear,
+		actions: (connectionId: Id<"connections">) => Doc<"routes">["actions"],
+	) {
+		const connectionId = await connectLinear(t);
+		await t.withIdentity(ERIC).mutation(api.routes.save, {
+			name: "Nieuw",
+			match: { section: "new" },
+			actions: actions(connectionId),
+		});
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Nog niet getriaged",
+			section: "new",
+			filter: { states: ["type:triage"] },
+		});
+		await settle(t);
+		const [row] = await openRows(t);
+		if (!row) throw new Error("no row");
+		linear.calls.length = 0;
+		return row;
+	}
+
+	function commentCreates(linear: Linear) {
+		return linear.calls
+			.filter((c) => c.query.includes("commentCreate"))
+			.map((c) => (c.variables.input as { id: string }).id);
+	}
+
+	it("posts one comment when the retry follows a timeout after Linear saved it", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const row = await answerIssueRow(t, linear, (connectionId) => [
+			{ type: "issue.comment", connectionId },
+		]);
+		// Linear saves the comment, then neither its answer nor the check
+		// that follows arrives: the first attempt fails and retries.
+		linear.dropAnswers = 2;
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		await settle(t);
+		const [delivery] = await deliveries(t);
+		if (!delivery) throw new Error("no delivery");
+		const id = await deliveryCommentId(delivery._id);
+		expect(commentCreates(linear)).toEqual([id, id]);
+		expect([...linear.comments.keys()]).toEqual([id]);
+		expect(delivery).toMatchObject({
+			state: "done",
+			attempts: 2,
+			result: `Comment ${id}`,
+		});
+	});
+
+	it("counts a timed-out comment that Linear saved as posted at once", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const row = await answerIssueRow(t, linear, (connectionId) => [
+			{ type: "issue.comment", connectionId },
+		]);
+		linear.dropAnswers = 1;
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		await settle(t);
+		expect(linear.comments.size).toBe(1);
+		expect(await deliveries(t)).toEqual([
+			expect.objectContaining({ state: "done", attempts: 1 }),
+		]);
+	});
+
+	it("posts one comment per delivery on the same issue", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const row = await answerIssueRow(t, linear, (connectionId) => [
+			{ type: "issue.comment", connectionId },
+			{ type: "issue.comment", connectionId },
+		]);
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		await settle(t);
+		const ids = commentCreates(linear);
+		expect(new Set(ids).size).toBe(2);
+		expect(linear.comments.size).toBe(2);
+		expect((await deliveries(t)).map((d) => d.state)).toEqual(["done", "done"]);
+	});
+
+	it("still fails at once when Linear does not know the issue", async () => {
+		const t = setup();
+		const row = await answerIssueRow(
+			t,
+			stubLinear(() => [issue(1)]),
+			(connectionId) => [{ type: "issue.comment", connectionId }],
+		);
+		// A fresh fake Linear knows no issue, and no comment with the id.
+		const linear = stubLinear();
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		await settle(t);
+		expect(await deliveries(t)).toEqual([
+			expect.objectContaining({
+				state: "failed",
+				attempts: 1,
+				lastError: "The issue was not found.",
+			}),
+		]);
+		expect(linear.calls.map((c) => c.query.includes("CommentById"))).toEqual([
+			false,
+			true,
+		]);
 	});
 });

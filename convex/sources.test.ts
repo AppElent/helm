@@ -8,181 +8,38 @@ import {
 	STRANGER,
 	setup,
 	setupEnv,
-	type T,
 } from "../test/helm";
+import {
+	clearLinearEnv,
+	connectLinear,
+	HOUR,
+	issue,
+	NOW,
+	openRows,
+	settle,
+	setupLinearEnv,
+	stubLinear,
+} from "../test/linear";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import { renderComment } from "./deliveries";
 import { encryptSecret } from "./lib/crypto";
-import {
-	type LinearIssue,
-	linearIssueFilter,
-	QUERY_LIMITS,
-} from "./lib/linear";
+import { linearIssueFilter, QUERY_LIMITS } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
 
 const WRITE = agent("helm:read helm:write");
-const NOW = Date.UTC(2026, 11, 4, 12);
-const HOUR = 3_600_000;
 
 beforeEach(() => {
 	setupEnv();
-	process.env.LINEAR_OAUTH_CLIENT_ID = "client";
-	process.env.LINEAR_OAUTH_CLIENT_SECRET = "secret";
+	setupLinearEnv();
 	vi.useFakeTimers();
 	vi.setSystemTime(NOW);
 });
 afterEach(() => {
 	clearEnv();
-	delete process.env.LINEAR_OAUTH_CLIENT_ID;
-	delete process.env.LINEAR_OAUTH_CLIENT_SECRET;
+	clearLinearEnv();
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
-
-function issue(n: number, overrides: Partial<LinearIssue> = {}): LinearIssue {
-	return {
-		id: `uuid-${n}`,
-		identifier: `ENG-${n}`,
-		title: `Issue ${n}`,
-		url: `https://linear.app/acme/issue/ENG-${n}`,
-		createdAt: new Date(NOW - (100 - n) * HOUR).toISOString(),
-		updatedAt: new Date(NOW - HOUR).toISOString(),
-		priority: 2,
-		estimate: null,
-		state: { name: "Triage", type: "triage" },
-		project: { id: "p1", name: "Gather" },
-		team: { id: "t1", key: "ENG", name: "Engineering" },
-		assignee: null,
-		labels: { nodes: [] },
-		...overrides,
-	};
-}
-
-type Linear = {
-	/** Issues per GraphQL filter, keyed by the filter's JSON. */
-	answer: (filter: unknown) => LinearIssue[] | "fail";
-	status?: number;
-	/** Ids per page of the counting query (Linear's is 250). */
-	pageSize?: number;
-	/** What the token endpoint answers; a fresh pair when unset. */
-	tokenError?: { status: number; error: string };
-	/** Runs before the token endpoint answers: another run's refresh. */
-	beforeToken?: () => Promise<void>;
-	calls: { query: string; variables: Record<string, unknown>; auth: string }[];
-	tokenCalls: URLSearchParams[];
-};
-
-/** A fake Linear: GraphQL issues by filter, comments, labels and the token endpoint. */
-function stubLinear(answer: Linear["answer"] = () => []): Linear {
-	const linear: Linear = { answer, calls: [], tokenCalls: [] };
-	const seen = new Map<string, LinearIssue>();
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async (url: string, init: RequestInit) => {
-			if (String(url) === "https://api.linear.app/oauth/token") {
-				const body = new URLSearchParams(String(init.body));
-				linear.tokenCalls.push(body);
-				await linear.beforeToken?.();
-				if (linear.tokenError)
-					return Response.json(
-						{ error: linear.tokenError.error },
-						{ status: linear.tokenError.status },
-					);
-				return Response.json({
-					access_token: "fresh-token",
-					refresh_token: "fresh-refresh",
-					expires_in: 86_400,
-				});
-			}
-			const { query, variables } = JSON.parse(String(init.body));
-			const headers = init.headers as Record<string, string>;
-			linear.calls.push({
-				query,
-				variables,
-				auth: headers.Authorization ?? "",
-			});
-			if (linear.status) return new Response("no", { status: linear.status });
-			if (query.includes("SourceIds")) {
-				const all = linear.answer(variables.filter);
-				if (all === "fail") return new Response("no", { status: 500 });
-				for (const one of all) seen.set(one.id, one);
-				const start = Number(variables.after ?? 0);
-				const size = linear.pageSize ?? 250;
-				const more = start + size < all.length;
-				return Response.json({
-					data: {
-						issues: {
-							nodes: all
-								.slice(start, start + size)
-								.map(({ id, createdAt }) => ({ id, createdAt })),
-							pageInfo: {
-								hasNextPage: more,
-								endCursor: more ? String(start + size) : null,
-							},
-						},
-					},
-				});
-			}
-			if (query.includes("SourceIssues"))
-				return Response.json({
-					data: {
-						issues: {
-							nodes: (variables.ids as string[]).flatMap((id) => {
-								const one = seen.get(id);
-								return one ? [one] : [];
-							}),
-						},
-					},
-				});
-			if (query.includes("commentCreate"))
-				return Response.json({
-					data: { commentCreate: { success: true, comment: { id: "c1" } } },
-				});
-			if (query.includes("issueLabels(first: 50"))
-				return Response.json({
-					data: {
-						issue: { id: variables.id, team: { id: "t1" } },
-						issueLabels: {
-							nodes: [{ id: "l-ok", isGroup: false, team: null }],
-						},
-					},
-				});
-			if (query.includes("issueAddLabel"))
-				return Response.json({ data: { issueAddLabel: { success: true } } });
-			return Response.json({ errors: [{ message: "unknown" }] });
-		}),
-	);
-	return linear;
-}
-
-async function connectLinear(
-	t: T,
-	owner = ERIC.subject,
-	expiresAt = NOW + 24 * HOUR,
-): Promise<Id<"connections">> {
-	const [connection] = await t.mutation(internal.connections.upsertOAuth, {
-		owner,
-		provider: "linear",
-		kinds: ["issues"],
-		account: "acme",
-		scopes: ["read", "write"],
-		secretCipher: await encryptSecret("stored-token"),
-		refreshCipher: await encryptSecret("stored-refresh"),
-		tokenExpiresAt: expiresAt,
-	});
-	if (!connection) throw new Error("no connection");
-	return connection.id;
-}
-
-async function settle(t: T) {
-	await t.finishAllScheduledFunctions(vi.runAllTimers);
-}
-
-async function openRows(t: T) {
-	const rows = await t.withIdentity(ERIC).query(api.items.listOpen, {});
-	return rows.filter((row) => row.origin.type === "pull");
-}
 
 const RULE = {
 	section: "new" as const,
@@ -794,7 +651,11 @@ describe("answers on issue rows", () => {
 		await settle(t);
 		const comment = linear.calls.find((c) => c.query.includes("commentCreate"));
 		expect(comment?.variables).toEqual({
-			input: { issueId: "uuid-1", body: "[Helm] Eric: Klopt. Pak ik op" },
+			input: {
+				id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+				issueId: "uuid-1",
+				body: "[Helm] Eric: Klopt. Pak ik op",
+			},
 		});
 		const label = linear.calls.find((c) => c.query.includes("issueAddLabel"));
 		expect(label?.variables).toEqual({ id: "uuid-1", labelId: "l-ok" });

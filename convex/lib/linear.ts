@@ -294,24 +294,73 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 	};
 }
 
-/** Route action `issue.comment`: a comment on the issue, by id or key. */
+/**
+ * Route action `issue.comment`: a comment on the issue, by id or key.
+ * `commentId` is a UUID every retry of one delivery repeats. When the create
+ * fails (a timeout after Linear saved it, or Linear refusing the id because
+ * a comment has it already), a comment with that id on this issue means an
+ * earlier attempt got through: that counts as posted, never as a second one.
+ */
 export async function commentOnIssue(
 	token: string,
 	issueId: string,
 	body: string,
+	commentId: string,
 ): Promise<string> {
-	const data = await linearRequest<{
+	let data: {
 		commentCreate: { success: boolean; comment: { id: string } | null };
-	}>(
-		token,
-		`mutation Comment($input: CommentCreateInput!) {
-			commentCreate(input: $input) { success comment { id } }
-		}`,
-		{ input: { issueId, body } },
-	);
+	};
+	try {
+		data = await linearRequest(
+			token,
+			`mutation Comment($input: CommentCreateInput!) {
+				commentCreate(input: $input) { success comment { id } }
+			}`,
+			{ input: { id: commentId, issueId, body } },
+		);
+	} catch (error) {
+		if (
+			error instanceof ProviderError &&
+			error.failure !== "revoked" &&
+			(await commentExists(token, commentId, issueId))
+		)
+			return commentId;
+		throw error;
+	}
 	if (!data.commentCreate.success || !data.commentCreate.comment)
 		throw new ProviderError("unreachable");
 	return data.commentCreate.comment.id;
+}
+
+/** Whether the comment with this id exists on this issue (by id or key). */
+async function commentExists(
+	token: string,
+	commentId: string,
+	issueId: string,
+): Promise<boolean> {
+	try {
+		const data = await linearRequest<{
+			comment: {
+				id: string;
+				issue: { id: string; identifier: string } | null;
+			} | null;
+		}>(
+			token,
+			`query CommentById($id: String!) {
+				comment(id: $id) { id issue { id identifier } }
+			}`,
+			{ id: commentId },
+		);
+		const issue = data.comment?.issue;
+		return (
+			!!issue &&
+			(issue.id === issueId ||
+				issue.identifier.toLowerCase() === issueId.toLowerCase())
+		);
+	} catch {
+		// Linear answers an unknown id with an error: no earlier attempt landed.
+		return false;
+	}
 }
 
 /**
