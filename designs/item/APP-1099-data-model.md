@@ -1,6 +1,6 @@
 # Prepare in T3: data model (APP-1099)
 
-Proposed on 4 Dec 2026 for the "Samen afmaken in T3" card ([prepare-in-t3_final.md](prepare-in-t3_final.md)). It extends Helm's data model v2.1 (APP-1045) in [convex/schema.ts](../../convex/schema.ts).
+Approved by Eric on 4 Dec 2026 ("Goedkeuren", in T3), as proposed. Build to this file; a deviation goes back to Eric. Written for the "Samen afmaken in T3" card ([prepare-in-t3_final.md](prepare-in-t3_final.md)). It extends Helm's data model v2.1 (APP-1045) in [convex/schema.ts](../../convex/schema.ts).
 
 ## Summary
 
