@@ -202,6 +202,7 @@ A section page also lists live issues (from the issues connection) that match th
   - "Wat Helm ermee deed · route {sectie}": one row per delivery with its state, time and result or `lastError`, plus "Opgehaald via MCP" when an agent listed the answer.
   - **Failed:** primary "Item heropenen" (returns the question, with a new `headSha` if there is one), secondary "Opnieuw versturen".
 - **A failed delivery also shows as a banner at the top of Nu (S5):** "**Je antwoord op {ID} kwam niet aan.** {lastError in plain words}. Het item staat weer open." The actions are "Bekijk item" and "Verberg".
+  - "Verberg" only hides the banner on this device. The answer stays "Niet aangekomen" in Beantwoord until "Opnieuw versturen" delivers it or "Item heropenen" replaces it.
 
 ## Instellingen
 
