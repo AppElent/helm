@@ -168,6 +168,13 @@ export default defineSchema({
 		issue: v.optional(itemIssueValidator),
 		/** When the source made it, for pulled items; sorting uses it. */
 		sourceCreatedAt: v.optional(v.number()),
+		/**
+		 * A Triaged field edit holds the pulled row until then, so two edits of
+		 * the same issue reach the provider one after the other (APP-1198).
+		 */
+		editClaimedUntil: v.optional(v.number()),
+		/** Which edit holds the claim; only it releases it. */
+		editClaimId: v.optional(v.string()),
 		createdAt: v.number(),
 		updatedAt: v.number(),
 		answeredAt: v.optional(v.number()),

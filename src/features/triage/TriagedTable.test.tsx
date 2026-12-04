@@ -83,3 +83,47 @@ it("keeps App read-only when the source reads it from the team", async () => {
 	expect(await screen.findByLabelText("App APP-832")).toBeDisabled();
 	expect(screen.getByLabelText("Prio APP-832")).toBeEnabled();
 });
+
+it("offers every label in the source's Soort group, also custom ones", async () => {
+	const seed = state();
+	const api = createFakeHelm(
+		{
+			...seed,
+			issues: seed.issues.map((issue) =>
+				issue.id === "t-832" ? { ...issue, sourceId: "s2" } : issue,
+			),
+			connections: seed.connections.map((c) => ({
+				...c,
+				sources: c.sources.map((s) =>
+					s.id === "s2"
+						? { ...s, fields: { type: { labelGroup: "g-type" } } }
+						: s,
+				),
+			})),
+		},
+		{ latencyMs: 0 },
+	);
+	const catalog = await api.sourceOptions("c-linear");
+	renderTable({
+		...api,
+		sourceOptions: async () => ({
+			...catalog,
+			labels: [
+				...catalog.labels,
+				{
+					id: "l-incident",
+					name: "Incident",
+					color: "#eb5757",
+					isGroup: false,
+					parentId: "g-type",
+				},
+			],
+		}),
+	});
+	const type = (await screen.findByLabelText(
+		"Soort APP-832",
+	)) as HTMLSelectElement;
+	await act(async () => {});
+	const options = [...type.options].map((option) => option.value);
+	expect(options).toEqual(["bug", "chore", "Incident", "improvement"]);
+});

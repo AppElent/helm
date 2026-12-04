@@ -226,12 +226,20 @@ export function draftProblem(
 	const app = draft.fields?.app;
 	if (app?.from === "labelPrefix" && !app.prefix?.trim())
 		return { type: "prefix" };
-	// "Labelgroep" without a group would save as "Niet tonen".
-	for (const field of ["type", "risk"] as const) {
-		const group = draft.fields?.[field];
-		if (group && !group.labelGroup.trim()) return { type: "group", field };
-	}
+	const [group] = missingGroups(draft);
+	if (group) return { type: "group", field: group };
 	return null;
+}
+
+/**
+ * Soort and Risico set to "Labelgroep" with no group chosen yet: they would
+ * save as "Niet tonen", so "Bewaar" refuses them on their row.
+ */
+export function missingGroups(draft: SourceDraft): ("type" | "risk")[] {
+	return (["type", "risk"] as const).filter((field) => {
+		const group = draft.fields?.[field];
+		return group !== undefined && !group.labelGroup.trim();
+	});
 }
 
 /** The time rule's amount in the unit people read: whole days, else hours. */

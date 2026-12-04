@@ -379,3 +379,61 @@ describe("editIssue", () => {
 		expect(await row(t, itemId)).toEqual(before);
 	});
 });
+
+describe("overlapping edits of one issue", () => {
+	const PREFIX = { app: { from: "labelPrefix" as const, prefix: "app:" } };
+	const HELD = { editClaimedUntil: NOW + 60_000, editClaimId: "first" };
+
+	it("waits for the edit that holds the row, then swaps from Linear's labels", async () => {
+		const t = setup();
+		const linear = stubLinear([{ id: "l-app-gather", name: "app:gather" }]);
+		const itemId = await pulledRow(t, PREFIX, HELD);
+		const second = edit(t, itemId, "app", "Helm");
+		await vi.advanceTimersByTimeAsync(2_000);
+		expect(linear.requests).toBe(0);
+		await t.run((ctx) =>
+			ctx.db.patch(itemId, {
+				editClaimedUntil: undefined,
+				editClaimId: undefined,
+			}),
+		);
+		await vi.advanceTimersByTimeAsync(500);
+		await second;
+		expect(linear.updates).toEqual([
+			{ addedLabelIds: ["l-app-helm"], removedLabelIds: ["l-app-gather"] },
+		]);
+		const item = await row(t, itemId);
+		expect(item).toMatchObject({ app: "Helm" });
+		expect(item.editClaimedUntil).toBeUndefined();
+	});
+
+	it("gives up on a row another edit keeps holding, and writes nothing", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, PREFIX, HELD);
+		const result = expect(edit(t, itemId, "app", "Helm")).rejects.toMatchObject(
+			{ data: { code: "providerUnreachable" } },
+		);
+		for (let waited = 0; waited <= 16_000; waited += 250)
+			await vi.advanceTimersByTimeAsync(250);
+		await result;
+		expect(linear.requests).toBe(0);
+		expect(await row(t, itemId)).toMatchObject({ app: "Gather", ...HELD });
+	});
+
+	it("takes over a claim whose edit stopped, and frees the row after a failure", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS, {
+			editClaimedUntil: NOW - 1,
+			editClaimId: "crashed",
+		});
+		linear.status = 500;
+		await expect(edit(t, itemId, "priority", "high")).rejects.toMatchObject({
+			data: { code: "providerUnreachable" },
+		});
+		const item = await row(t, itemId);
+		expect(item.editClaimedUntil).toBeUndefined();
+		expect(item.editClaimId).toBeUndefined();
+	});
+});

@@ -27,6 +27,7 @@ import {
 	failureText,
 	type GoneValue,
 	goneValues,
+	missingGroups,
 	withSection,
 } from "./source-draft";
 import { showSourceFlash } from "./source-flash";
@@ -64,6 +65,8 @@ export function SourceFormScreen() {
 	const editor = useSourceEditor();
 	const nameRef = useRef<ComponentRef<typeof TextInput>>(null);
 	const [saving, setSaving] = useState(false);
+	// After a refused "Bewaar", rows without their label group say so.
+	const [checked, setChecked] = useState(false);
 	const { draft, initial, dirty, catalog, connection, source } = editor;
 	const provider = connection?.provider ?? "";
 	const account = connection?.account ?? "";
@@ -90,6 +93,7 @@ export function SourceFormScreen() {
 		if (!draft || saving) return;
 		const problem = draftProblem(draft, catalog);
 		if (problem) {
+			setChecked(true);
 			Alert.alert(
 				problem.type === "name"
 					? t.sources.form.errors.name
@@ -183,9 +187,13 @@ export function SourceFormScreen() {
 	}
 
 	const gone = goneValues(draft, catalog);
-	const goneFor = (field: DraftField) => {
+	const missing = checked ? missingGroups(draft) : [];
+	const problemFor = (field: DraftField) => {
 		const first = gone.find((value) => value.field === field);
-		return first ? goneText(t, first, provider) : undefined;
+		if (first) return goneText(t, first, provider);
+		return (missing as DraftField[]).includes(field)
+			? t.sources.form.errors.group
+			: undefined;
 	};
 	const open = (field: PickerField) =>
 		router.push({ pathname: "/instellingen/bron/kies", params: { field } });
@@ -197,7 +205,7 @@ export function SourceFormScreen() {
 			key={field}
 			label={pickerTitle(t, field)}
 			value={pickerSummary(t, field, draft, catalog)}
-			problem={goneFor(problemField)}
+			problem={problemFor(problemField)}
 			onPress={() => open(field)}
 		/>
 	);

@@ -85,6 +85,33 @@ export function appEditable(fields: SourceFields | undefined): boolean {
 	return (fields?.app?.from ?? "project") !== "team";
 }
 
+/**
+ * The labels in a label group, by name: what a Soort edit can put on the
+ * issue (APP-1198). The edit matches the chosen name against them.
+ */
+export function groupLabelNames(
+	catalog: Pick<SourceCatalog, "labels">,
+	groupId: string,
+): string[] {
+	return catalog.labels
+		.filter((label) => label.parentId === groupId && !label.isGroup)
+		.map((label) => label.name)
+		.sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Soort's choices on a pulled row: the labels in its source's group once
+ * they are loaded, else Helm's own types; the row's value always.
+ */
+export function typeChoices(
+	fixed: readonly string[],
+	current: string | undefined,
+	groupLabels?: readonly string[],
+): string[] {
+	const base = groupLabels?.length ? [...groupLabels] : [...fixed];
+	return current && !base.includes(current) ? [...base, current] : base;
+}
+
 /** Sync failures, stored in `sources.lastError` and shown in plain words. */
 export const SOURCE_ERRORS = [
 	"unreachable",

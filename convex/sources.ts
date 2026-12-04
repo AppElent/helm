@@ -542,18 +542,80 @@ export const editIssue = action({
 		if (!target) throw appError("notFound");
 		const write = editWriter(target.fields, args.field, value);
 		const token = await linearToken(ctx, caller.userId, target.connectionId);
-		let shown: string | null;
-		try {
-			shown = await write(token, target.externalId);
-		} catch (error) {
-			return providerError(error);
+		// A label swap reads the issue's labels, then writes: two overlapping
+		// edits of one issue would both remove the old label and each add their
+		// own. One edit per row at a time; the next waits for it.
+		const claimId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+		const claim = { owner: caller.userId, itemId: args.itemId, claimId };
+		const waitUntil = Date.now() + EDIT_WAIT_MS;
+		while (!(await ctx.runMutation(internal.sources.claimEdit, claim))) {
+			if (Date.now() >= waitUntil) throw appError("providerUnreachable");
+			await new Promise((resolve) => setTimeout(resolve, EDIT_POLL_MS));
 		}
-		if (shown === null) throw appError("invalidInput");
-		await ctx.runMutation(internal.sources.applyEdit, {
-			owner: caller.userId,
-			itemId: args.itemId,
-			field: args.field,
-			value: shown,
+		try {
+			let shown: string | null;
+			try {
+				shown = await write(token, target.externalId);
+			} catch (error) {
+				return providerError(error);
+			}
+			if (shown === null) throw appError("invalidInput");
+			await ctx.runMutation(internal.sources.applyEdit, {
+				owner: caller.userId,
+				itemId: args.itemId,
+				field: args.field,
+				value: shown,
+			});
+			return null;
+		} finally {
+			await ctx.runMutation(internal.sources.releaseEdit, claim);
+		}
+	},
+});
+
+/**
+ * How long an edit holds its row: past its two Linear requests' timeouts,
+ * so a run that crashed frees it.
+ */
+const EDIT_CLAIM_MS = 60_000;
+/** How long a second edit of the same row waits for the first. */
+const EDIT_WAIT_MS = 15_000;
+const EDIT_POLL_MS = 250;
+
+const editClaimArgs = {
+	owner: v.string(),
+	itemId: v.id("items"),
+	claimId: v.string(),
+};
+
+/** Takes the row for one edit; false while another edit holds it. */
+export const claimEdit = internalMutation({
+	args: editClaimArgs,
+	returns: v.boolean(),
+	handler: async (ctx, { owner, itemId, claimId }) => {
+		const item = await ctx.db.get(itemId);
+		if (!item || item.owner !== owner) throw appError("notFound");
+		const now = Date.now();
+		if ((item.editClaimedUntil ?? 0) > now) return false;
+		await ctx.db.patch(item._id, {
+			editClaimedUntil: now + EDIT_CLAIM_MS,
+			editClaimId: claimId,
+		});
+		return true;
+	},
+});
+
+/** Frees the row after an edit, unless another edit took it since. */
+export const releaseEdit = internalMutation({
+	args: editClaimArgs,
+	returns: v.null(),
+	handler: async (ctx, { owner, itemId, claimId }) => {
+		const item = await ctx.db.get(itemId);
+		if (!item || item.owner !== owner || item.editClaimId !== claimId)
+			return null;
+		await ctx.db.patch(item._id, {
+			editClaimedUntil: undefined,
+			editClaimId: undefined,
 		});
 		return null;
 	},

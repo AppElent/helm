@@ -1,10 +1,16 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item, TriageFields } from "@helm/core/items";
-import { appEditable } from "@helm/core/sources";
+import {
+	appEditable,
+	groupLabelNames,
+	type SourceCatalog,
+	type SourceView,
+	typeChoices,
+} from "@helm/core/sources";
 import { TRIAGE_PRIORITIES, TRIAGE_RISKS, TRIAGE_TYPES } from "@helm/core/view";
 import { Link } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 import { useHelmActions, useItems, useSources } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
@@ -20,10 +26,41 @@ import {
 	unsureChip,
 } from "../../items/row/triage-meta";
 
-/** A pulled issue's own type (its Soort label) stays a choice next to the fixed ones. */
-function typeChoices(current: string | undefined): string[] {
-	const fixed: string[] = [...TRIAGE_TYPES];
-	return current && !fixed.includes(current) ? [...fixed, current] : fixed;
+/**
+ * Each source's Soort labels, from its connection's catalog: the edit puts
+ * one of them on the issue, so Soort offers those (APP-1198). Loaded once
+ * per connection; a source whose catalog has not come in is left out.
+ */
+function useTypeLabels(
+	sources: SourceView[] | undefined,
+): Record<string, string[]> {
+	const actions = useHelmActions();
+	const [catalogs, setCatalogs] = useState<Record<string, SourceCatalog>>({});
+	const grouped = (sources ?? []).filter((s) => s.fields?.type?.labelGroup);
+	const connections = [...new Set(grouped.map((s) => s.connectionId))]
+		.sort()
+		.join(" ");
+	useEffect(() => {
+		let live = true;
+		for (const id of connections ? connections.split(" ") : [])
+			actions
+				.sourceOptions(id)
+				.then((catalog) => {
+					if (live) setCatalogs((all) => ({ ...all, [id]: catalog }));
+				})
+				// Soort then offers Helm's types; the edit still checks the name.
+				.catch(() => {});
+		return () => {
+			live = false;
+		};
+	}, [actions, connections]);
+	const labels: Record<string, string[]> = {};
+	for (const source of grouped) {
+		const catalog = catalogs[source.connectionId];
+		const group = source.fields?.type?.labelGroup;
+		if (catalog && group) labels[source.id] = groupLabelNames(catalog, group);
+	}
+	return labels;
 }
 
 /** Triaged (T1, T2): the Twijfel segment first, edits go straight to the issue. */
@@ -40,6 +77,8 @@ export function TriagedList({ items, now }: { items: Item[]; now: number }) {
 				.filter((app): app is string => Boolean(app)),
 		),
 	].sort();
+	const sources = useSources();
+	const typeLabels = useTypeLabels(sources);
 
 	return (
 		<View style={styles.wrap}>
@@ -68,7 +107,13 @@ export function TriagedList({ items, now }: { items: Item[]; now: number }) {
 								style={[styles.separator, { backgroundColor: colors.line }]}
 							/>
 						) : null}
-						<TriagedRow item={item} apps={apps} now={now} />
+						<TriagedRow
+							item={item}
+							apps={apps}
+							sources={sources}
+							typeLabels={typeLabels}
+							now={now}
+						/>
 					</View>
 				))}
 			</View>
@@ -79,9 +124,14 @@ export function TriagedList({ items, now }: { items: Item[]; now: number }) {
 function TriagedRow({
 	item,
 	apps,
+	sources,
+	typeLabels,
 }: {
 	item: Item;
 	apps: string[];
+	sources: SourceView[] | undefined;
+	/** Soort's labels per source, once loaded. */
+	typeLabels: Record<string, string[]>;
 	now: number;
 }) {
 	const t = useMessages();
@@ -101,7 +151,7 @@ function TriagedRow({
 	const chip = unsureChip(t, item.uncertainty);
 	const sourceId =
 		item.origin.type === "pull" ? item.origin.sourceId : undefined;
-	const source = useSources()?.find((s) => s.id === sourceId);
+	const source = sources?.find((s) => s.id === sourceId);
 	// A source that reads App from the team keeps App read-only (APP-1198).
 	const appLocked = source ? !appEditable(source.fields) : false;
 	const provider =
@@ -209,7 +259,11 @@ function TriagedRow({
 						))}
 					</Link.Menu>
 					<Link.Menu title={t.triaged.type} icon="tag">
-						{typeChoices(item.triage?.type).map((value) => (
+						{typeChoices(
+							TRIAGE_TYPES,
+							item.triage?.type,
+							sourceId ? typeLabels[sourceId] : undefined,
+						).map((value) => (
 							<Link.MenuAction
 								key={value}
 								title={typeName(t, value) ?? value}

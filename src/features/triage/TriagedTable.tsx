@@ -1,5 +1,11 @@
 import { fmt } from "@helm/core/i18n";
-import { sectionHasSource } from "@helm/core/sources";
+import {
+	groupLabelNames,
+	type SourceCatalog,
+	type SourceView,
+	sectionHasSource,
+	typeChoices,
+} from "@helm/core/sources";
 import {
 	TRIAGE_PRIORITIES,
 	TRIAGE_RISKS,
@@ -9,7 +15,7 @@ import {
 	unsureText,
 } from "@helm/core/view";
 import { ExternalLink } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	Banner,
 	Button,
@@ -47,6 +53,7 @@ export function TriagedTable({
 	const unsure = triaged.filter((i) => i.unsure);
 	const segmented = scope === "triaged";
 	const shown = segmented && segment === "unsure" ? unsure : triaged;
+	const typeLabels = useTypeLabels(snapshot?.sources);
 
 	return (
 		<div className="mx-auto grid max-w-[1100px] gap-4 px-4 pt-6 pb-24 sm:px-6">
@@ -136,7 +143,14 @@ export function TriagedTable({
 							</div>
 							<ul className="m-0 list-none divide-y divide-line p-0">
 								{shown.map((issue) => (
-									<TriageRow key={issue.id} issue={issue} snapshot={snapshot} />
+									<TriageRow
+										key={issue.id}
+										issue={issue}
+										snapshot={snapshot}
+										typeLabels={
+											issue.sourceId ? typeLabels[issue.sourceId] : undefined
+										}
+									/>
 								))}
 							</ul>
 						</div>
@@ -157,12 +171,52 @@ function appsFor(snapshot: HelmSnapshot): string[] {
 	return [...apps].sort();
 }
 
+/**
+ * Each source's Soort labels, from its connection's catalog: the edit puts
+ * one of them on the issue, so Soort offers those (APP-1198). Loaded once
+ * per connection; a source whose catalog has not come in is left out.
+ */
+function useTypeLabels(
+	sources: SourceView[] | undefined,
+): Record<string, string[]> {
+	const api = useHelmApi();
+	const [catalogs, setCatalogs] = useState<Record<string, SourceCatalog>>({});
+	const grouped = (sources ?? []).filter((s) => s.fields?.type?.labelGroup);
+	const connections = [...new Set(grouped.map((s) => s.connectionId))]
+		.sort()
+		.join(" ");
+	useEffect(() => {
+		let live = true;
+		for (const id of connections ? connections.split(" ") : [])
+			api
+				.sourceOptions(id)
+				.then((catalog) => {
+					if (live) setCatalogs((all) => ({ ...all, [id]: catalog }));
+				})
+				// Soort then offers Helm's types; the edit still checks the name.
+				.catch(() => {});
+		return () => {
+			live = false;
+		};
+	}, [api, connections]);
+	const labels: Record<string, string[]> = {};
+	for (const source of grouped) {
+		const catalog = catalogs[source.connectionId];
+		const group = source.fields?.type?.labelGroup;
+		if (catalog && group) labels[source.id] = groupLabelNames(catalog, group);
+	}
+	return labels;
+}
+
 function TriageRow({
 	issue,
 	snapshot,
+	typeLabels,
 }: {
 	issue: TriageIssue;
 	snapshot: HelmSnapshot;
+	/** The labels in the row's Soort group, once loaded. */
+	typeLabels?: string[];
 }) {
 	const { messages } = useI18n();
 	const { triage } = messages;
@@ -267,7 +321,9 @@ function TriageRow({
 					label={`${triage.columns.type} ${issue.externalId}`}
 					value={value("type")}
 					onChange={(next) => edit("type", next)}
-					options={typeOptions(issue, triage.types)}
+					options={typeChoices(TRIAGE_TYPES, issue.type, typeLabels).map(
+						(type) => [type, typeName(triage.types, type)],
+					)}
 					empty={triage.chooseType}
 				/>
 				<div className="col-span-2 flex justify-end md:col-span-1">
@@ -329,13 +385,12 @@ function FieldSelect({
 	);
 }
 
-/** The fixed types, plus a pulled issue's own label from its Soort group. */
-function typeOptions(
-	issue: TriageIssue,
+/** Helm's own types in the reader's language; a label by its name. */
+function typeName(
 	types: Record<(typeof TRIAGE_TYPES)[number], string>,
-): [string, string][] {
-	const options: [string, string][] = TRIAGE_TYPES.map((t) => [t, types[t]]);
-	if (issue.type && !options.some(([value]) => value === issue.type))
-		options.push([issue.type, issue.type]);
-	return options;
+	type: string,
+): string {
+	return (TRIAGE_TYPES as readonly string[]).includes(type)
+		? types[type as (typeof TRIAGE_TYPES)[number]]
+		: type;
 }

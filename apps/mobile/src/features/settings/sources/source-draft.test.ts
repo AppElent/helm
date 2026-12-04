@@ -19,6 +19,7 @@ import {
 	failureText,
 	goneValues,
 	isDirty,
+	missingGroups,
 	moreCount,
 	saveDraft,
 	sourceDraft,
@@ -164,6 +165,26 @@ describe("source draft", () => {
 				undefined,
 			),
 		).toEqual({ type: "group", field: "risk" });
+	});
+
+	it("names every row still without its label group, for the rows' errors", () => {
+		const draft = sourceDraft(saved);
+		expect(
+			missingGroups({
+				...draft,
+				fields: {
+					...draft.fields,
+					type: { labelGroup: "" },
+					risk: { labelGroup: "" },
+				},
+			}),
+		).toEqual(["type", "risk"]);
+		expect(
+			missingGroups({
+				...draft,
+				fields: { ...draft.fields, type: { labelGroup: "g" }, risk: undefined },
+			}),
+		).toEqual([]);
 	});
 
 	it("reads the time rule in whole days or hours", () => {
