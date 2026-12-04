@@ -58,6 +58,8 @@ export type Linear = {
 	 * one, then the answer never arrives (a timeout).
 	 */
 	dropAnswers?: number;
+	/** Answers to the comment-by-id check still to lose, after `dropAnswers`. */
+	dropLookups?: number;
 	/** Comments Linear holds, by comment id. */
 	comments: Map<string, { issueId: string; body: string }>;
 	calls: { query: string; variables: Record<string, unknown>; auth: string }[];
@@ -205,6 +207,10 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 			const response = graphql(query, variables);
 			if (linear.dropAnswers) {
 				linear.dropAnswers--;
+				throw new DOMException("The operation timed out.", "TimeoutError");
+			}
+			if (linear.dropLookups && query.includes("CommentById")) {
+				linear.dropLookups--;
 				throw new DOMException("The operation timed out.", "TimeoutError");
 			}
 			return response;

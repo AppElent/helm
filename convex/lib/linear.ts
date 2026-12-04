@@ -300,6 +300,8 @@ export async function catalog(token: string): Promise<LinearCatalog> {
  * fails (a timeout after Linear saved it, or Linear refusing the id because
  * a comment has it already), a comment with that id on this issue means an
  * earlier attempt got through: that counts as posted, never as a second one.
+ * A check that gets no answer proves nothing either way, so it fails as
+ * "unreachable" and the delivery retries rather than failing for good.
  */
 export async function commentOnIssue(
 	token: string,
@@ -319,12 +321,9 @@ export async function commentOnIssue(
 			{ input: { id: commentId, issueId, body } },
 		);
 	} catch (error) {
-		if (
-			error instanceof ProviderError &&
-			error.failure !== "revoked" &&
-			(await commentExists(token, commentId, issueId))
-		)
-			return commentId;
+		if (!(error instanceof ProviderError) || error.failure === "revoked")
+			throw error;
+		if (await commentExists(token, commentId, issueId)) return commentId;
 		throw error;
 	}
 	if (!data.commentCreate.success || !data.commentCreate.comment)
@@ -332,35 +331,45 @@ export async function commentOnIssue(
 	return data.commentCreate.comment.id;
 }
 
-/** Whether the comment with this id exists on this issue (by id or key). */
+/**
+ * Whether the comment with this id exists on this issue (by id or key).
+ * Throws a {@link ProviderError} when Linear gives no answer either way:
+ * "revoked" for a dead token, "unreachable" for anything else.
+ */
 async function commentExists(
 	token: string,
 	commentId: string,
 	issueId: string,
 ): Promise<boolean> {
+	let data: {
+		comment: {
+			id: string;
+			issue: { id: string; identifier: string } | null;
+		} | null;
+	};
 	try {
-		const data = await linearRequest<{
-			comment: {
-				id: string;
-				issue: { id: string; identifier: string } | null;
-			} | null;
-		}>(
+		data = await linearRequest<typeof data>(
 			token,
 			`query CommentById($id: String!) {
 				comment(id: $id) { id issue { id identifier } }
 			}`,
 			{ id: commentId },
 		);
-		const issue = data.comment?.issue;
-		return (
-			!!issue &&
-			(issue.id === issueId ||
-				issue.identifier.toLowerCase() === issueId.toLowerCase())
-		);
-	} catch {
-		// Linear answers an unknown id with an error: no earlier attempt landed.
-		return false;
+	} catch (error) {
+		// Linear answers an unknown id with INVALID_INPUT: no earlier attempt
+		// landed. A timeout or outage says nothing, so it stays retryable.
+		if (error instanceof ProviderError && error.failure === "invalidRule")
+			return false;
+		if (error instanceof ProviderError && error.failure === "revoked")
+			throw error;
+		throw new ProviderError("unreachable");
 	}
+	const issue = data.comment?.issue;
+	return (
+		!!issue &&
+		(issue.id === issueId ||
+			issue.identifier.toLowerCase() === issueId.toLowerCase())
+	);
 }
 
 /**

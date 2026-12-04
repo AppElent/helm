@@ -422,6 +422,35 @@ describe("issue comments", () => {
 		});
 	});
 
+	it("retries when Linear refuses the duplicate id and the check times out", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const row = await answerIssueRow(t, linear, (connectionId) => [
+			{ type: "issue.comment", connectionId },
+		]);
+		// Attempt 1: Linear saves the comment, the answer and the check are
+		// lost. Attempt 2: Linear refuses the duplicate id, the check is lost
+		// again. Attempt 3: the check finds the comment.
+		linear.dropAnswers = 1;
+		linear.dropLookups = 2;
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		await settle(t);
+		const [delivery] = await deliveries(t);
+		if (!delivery) throw new Error("no delivery");
+		const id = await deliveryCommentId(delivery._id);
+		expect(commentCreates(linear)).toEqual([id, id, id]);
+		expect([...linear.comments.keys()]).toEqual([id]);
+		expect(delivery).toMatchObject({
+			state: "done",
+			attempts: 3,
+			result: `Comment ${id}`,
+		});
+	});
+
 	it("counts a timed-out comment that Linear saved as posted at once", async () => {
 		const t = setup();
 		const linear = stubLinear(() => [issue(1)]);
