@@ -253,3 +253,72 @@ test("a T3 thread ref links to the thread in T3 (APP-1087)", async ({
 		path: `e2e/screenshots/app-1087-${test.info().project.name}.png`,
 	});
 });
+
+test("Samen afmaken in T3 prepares a thread on a manual item only (APP-1099)", async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await page.goto("/i/app-10");
+	await expect(
+		page.getByRole("heading", { level: 1, name: "Gather naar de App Store" }),
+	).toBeVisible();
+	await expect(page.getByTestId("prepare-in-t3")).toHaveCount(0);
+
+	await page.goto("/i/app-19");
+	const card = page.getByRole("group", { name: "Samen afmaken in T3" });
+	await expect(card).toBeVisible();
+	await card.scrollIntoViewIfNeeded();
+	const shot = (name: string) =>
+		page.screenshot({
+			path: `e2e/screenshots/app-1099-${name}-${test.info().project.name}.png`,
+		});
+	await shot("idle");
+	await card.getByRole("button", { name: /Voorbereiden in T3/ }).click();
+	await expect(
+		card.getByRole("button", { name: "Voorbereiden…" }),
+	).toBeDisabled();
+	await shot("preparing");
+	const ready = page.getByRole("group", { name: "Thread klaar" });
+	await expect(ready).toBeVisible({ timeout: 10_000 });
+	await expect(ready.getByText("klaar", { exact: true })).toBeVisible();
+	await shot("ready");
+	await ready.getByRole("button", { name: "Kopieer prompt" }).click();
+	await expect(ready.getByRole("button", { name: "Gekopieerd" })).toBeVisible();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+		"Help Eric met APP-19",
+	);
+	// The thread also shows in Links, as a T3 link.
+	await expect(
+		page.locator('a[href="t3-thread://v2/local/thr-app-19"]'),
+	).toHaveCount(1);
+	await page.emulateMedia({ colorScheme: "dark" });
+	await ready.scrollIntoViewIfNeeded();
+	await shot("ready-dark");
+});
+
+test("Samen afmaken in T3 without a T3 connection links to Verbindingen (APP-1099)", async ({
+	page,
+}) => {
+	await page.goto("/i/app-19?t3=none");
+	const card = page.getByRole("group", { name: "Samen afmaken in T3" });
+	await expect(card.getByText("Nog geen T3-verbinding.")).toBeVisible();
+	await expect(card.getByRole("button")).toHaveCount(0);
+	await card.scrollIntoViewIfNeeded();
+	await page.screenshot({
+		path: `e2e/screenshots/app-1099-none-${test.info().project.name}.png`,
+	});
+	await card.getByRole("link", { name: "Koppel T3 bij Verbindingen" }).click();
+	await expect(page).toHaveURL(/instellingen/);
+});
+
+test("T prepares in T3 from the keyboard (APP-1099)", async ({ page }) => {
+	test.skip(isPhone(page), "keyboard shortcuts are for desktop");
+	await page.goto("/i/app-19");
+	const card = page.getByRole("group", { name: "Samen afmaken in T3" });
+	await expect(card).toBeVisible();
+	await page.keyboard.press("t");
+	await expect(
+		card.getByRole("button", { name: "Voorbereiden…" }),
+	).toBeDisabled();
+});

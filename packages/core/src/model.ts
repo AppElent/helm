@@ -223,7 +223,9 @@ export type AuditAction =
 	| "resolved"
 	| "delivered"
 	| "deliveryFailed"
-	| "acknowledged";
+	| "acknowledged"
+	| "threadRequested"
+	| "threadAttached";
 
 /** Limits every writer shares; Convex enforces them. */
 export const LIMITS = {
@@ -249,6 +251,8 @@ export const LIMITS = {
 	name: 120,
 	estimateMinutes: 24 * 60,
 	listPage: 100,
+	/** The filled-in prompt a T3 task writes back (APP-1099). */
+	prompt: 20000,
 } as const;
 
 /** Wait buckets in Nu: over a week, 2 to 7 days, the last 48 hours. */

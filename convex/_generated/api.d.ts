@@ -28,12 +28,14 @@ import type * as lib_pull from "../lib/pull.js";
 import type * as lib_recentSignIn from "../lib/recentSignIn.js";
 import type * as lib_sources from "../lib/sources.js";
 import type * as lib_tokens from "../lib/tokens.js";
+import type * as lib_threadStarts from "../lib/threadStarts.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as profiles from "../profiles.js";
 import type * as routes from "../routes.js";
 import type * as settings from "../settings.js";
 import type * as sources from "../sources.js";
 import type * as sync from "../sync.js";
+import type * as threadStarts from "../threadStarts.js";
 
 import type {
   ApiFromModules,
@@ -62,12 +64,14 @@ declare const fullApi: ApiFromModules<{
   "lib/recentSignIn": typeof lib_recentSignIn;
   "lib/sources": typeof lib_sources;
   "lib/tokens": typeof lib_tokens;
+  "lib/threadStarts": typeof lib_threadStarts;
   "lib/validators": typeof lib_validators;
   profiles: typeof profiles;
   routes: typeof routes;
   settings: typeof settings;
   sources: typeof sources;
   sync: typeof sync;
+  threadStarts: typeof threadStarts;
 }>;
 
 /**

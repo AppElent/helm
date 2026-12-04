@@ -28,6 +28,7 @@ const CODE_LIST = {
 	nameTaken: true,
 	answerNotDone: true,
 	encryptionUnavailable: true,
+	t3NotConnected: true,
 	itemChanged: true,
 	mergeOptionInvalid: true,
 	providerUnreachable: true,

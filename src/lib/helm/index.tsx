@@ -25,13 +25,18 @@ export type { HelmApi, HelmSnapshot };
 const HelmContext = createContext<HelmApi | null>(null);
 
 function seedFromUrl(): HelmState {
-	const seed =
+	const params =
 		typeof location === "undefined"
-			? null
-			: new URLSearchParams(location.search).get("seed");
-	if (seed === "empty") return emptyState();
+			? new URLSearchParams()
+			: new URLSearchParams(location.search);
+	const seed = params.get("seed");
 	const now = Date.now();
-	return (seed ? sourceScenario(seed, now) : undefined) ?? demoState(now);
+	const state =
+		seed === "empty"
+			? emptyState()
+			: ((seed ? sourceScenario(seed, now) : undefined) ?? demoState(now));
+	// `?t3=none`: no T3 start connection, for the card's state 7 (APP-1099).
+	return params.get("t3") === "none" ? { ...state, t3Connected: false } : state;
 }
 
 export function HelmDataProvider({

@@ -11,6 +11,7 @@ import {
 	type SourceView,
 	STATE_TYPE_PREFIX,
 } from "@helm/core/sources";
+import type { ThreadStarts } from "./helm-data";
 
 /**
  * Dev-only sample data for the typed fake (fake-helm-data.ts), shaped like
@@ -29,6 +30,7 @@ export type FakeState = {
 	unreachableProvider: string | null;
 	/** Issue sources (APP-1096), in creation order. */
 	sources: SourceView[];
+	threadStarts: ThreadStarts;
 };
 
 const linear = (id: string, state = "In Review") => ({
@@ -858,7 +860,8 @@ export type FakeScenario =
 	| "default"
 	| "empty"
 	| "providerDown"
-	| "sourceRevoked";
+	| "sourceRevoked"
+	| "noT3";
 
 /** The answered item behind each sample answer, so "Item heropenen" has one to reopen. */
 function answeredItem(answer: Answer): Item {
@@ -910,6 +913,7 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 		routes: routes(),
 		unreachableProvider: null,
 		sources: sources(now),
+		threadStarts: { connected: true, starts: {} },
 	};
 	const failing = (error: SourceView["lastError"]) =>
 		base.sources.map((source, index) =>
@@ -936,5 +940,7 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 			},
 			sources: failing("revoked"),
 		};
+	if (scenario === "noT3")
+		return { ...base, threadStarts: { connected: false, starts: {} } };
 	return base;
 }

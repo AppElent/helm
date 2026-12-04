@@ -31,6 +31,7 @@ import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { openRef } from "./open-ref";
+import { PrepareInT3Card } from "./prepare-in-t3-card";
 
 const REF_SYMBOLS: Record<ItemRef["kind"], SymbolViewProps["name"]> = {
 	issue: "smallcircle.filled.circle",
@@ -255,6 +256,8 @@ function ItemDetail({ item }: { item: Item }) {
 					))}
 				</GroupedSection>
 			) : null}
+
+			<PrepareInT3Card item={item} />
 
 			{moved ? (
 				<Banner
