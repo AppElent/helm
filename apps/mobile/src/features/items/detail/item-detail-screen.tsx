@@ -20,7 +20,7 @@ import {
 	TextInput,
 	View,
 } from "react-native";
-import { useItem } from "../../../data/helm-data";
+import { useItem, useThreadStarts } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Banner } from "../../../ui/banner";
@@ -64,6 +64,8 @@ function ItemDetail({ item }: { item: Item }) {
 	const router = useRouter();
 	const now = useNow();
 	const queue = useAnswerQueue();
+	// The thread "Voorbereiden in T3" made, for its title in Links (APP-1099).
+	const startedThread = useThreadStarts()?.starts[item.id]?.thread;
 	const pending = queue.pendingFor(item.id);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
 	const [showDetails, setShowDetails] = useState(false);
@@ -128,7 +130,9 @@ function ItemDetail({ item }: { item: Item }) {
 			ref.provider,
 			ref.kind === "pr"
 				? [ref.repo, ref.headSha].filter(Boolean).join(" ")
-				: ref.state,
+				: ref.kind === "thread" && startedThread?.id === ref.externalId
+					? startedThread.title
+					: ref.state,
 		]
 			.filter(Boolean)
 			.join(" · ");

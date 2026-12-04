@@ -161,7 +161,13 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 			{showFailed ? (
 				<View
 					accessibilityLiveRegion="polite"
-					style={[styles.callout, { borderColor: colors.danger }]}
+					style={[
+						styles.callout,
+						{
+							borderColor: colors.danger,
+							backgroundColor: `${colors.danger}14`,
+						},
+					]}
 				>
 					<AppText variant="subheadline">
 						<AppText variant="subheadline" style={{ color: colors.danger }}>
