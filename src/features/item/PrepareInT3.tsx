@@ -69,18 +69,26 @@ export function PrepareInT3({
 			.finally(() => setAsking(false));
 	};
 
-	const copy = async (prompt: string) => {
-		await navigator.clipboard?.writeText(prompt);
+	/** Copies the prompt; false when the browser refuses the clipboard. */
+	const copy = async (prompt: string): Promise<boolean> => {
+		try {
+			if (!navigator.clipboard) return false;
+			await navigator.clipboard.writeText(prompt);
+		} catch {
+			return false;
+		}
 		setCopied(true);
 		timers.current.push(setTimeout(() => setCopied(false), 2000));
+		return true;
 	};
 
-	const copyAndOpen = (prompt: string, url: string) => {
-		void copy(prompt).finally(() => {
+	const copyAndOpen = async (prompt: string, url: string) => {
+		if (await copy(prompt)) {
 			setToast(true);
 			timers.current.push(setTimeout(() => setToast(false), 4000));
-			window.location.assign(url);
-		});
+		}
+		// The thread opens either way; the prompt stays in the preview.
+		window.location.assign(url);
 	};
 
 	const ready = state === "ready" && start?.thread && start.prompt;
@@ -160,10 +168,15 @@ export function PrepareInT3({
 
 			{ready ? (
 				<>
-					<div className="relative max-h-[60px] overflow-hidden rounded-[var(--radius-control)] bg-surface-2 px-3 py-2">
+					<div className="relative overflow-hidden rounded-[var(--radius-control)] bg-surface-2 px-3 py-2">
 						<p className="m-0 line-clamp-3 font-mono text-[12.5px] leading-5 whitespace-pre-line text-ink-2">
 							{start.prompt}
 						</p>
+						{/* Three lines, then a fade (design state 3). */}
+						<span
+							aria-hidden="true"
+							className="pointer-events-none absolute inset-x-0 bottom-0 h-4 bg-gradient-to-b from-transparent to-surface-2"
+						/>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
 						<Button
@@ -171,7 +184,7 @@ export function PrepareInT3({
 							data-t3-key
 							aria-keyshortcuts="T"
 							onClick={() =>
-								copyAndOpen(start.prompt ?? "", start.thread?.url ?? "")
+								void copyAndOpen(start.prompt ?? "", start.thread?.url ?? "")
 							}
 						>
 							<Icon icon={ExternalLink} size={14} />

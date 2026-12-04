@@ -254,6 +254,26 @@ describe("threadStarts.request", () => {
 		).rejects.toMatchObject({ data: { code: "notFound" } });
 	});
 
+	it("retries at once when Opnieuw comes before the timeout has run", async () => {
+		const calls = stubFetch();
+		const t = setup();
+		await t3Connection(t);
+		const item = await handsItem(t);
+		const eric = t.withIdentity(ERIC);
+		await eric.action(api.threadStarts.request, { itemId: item.id });
+		await runSends(t);
+		// The card shows "failed" from its own clock; the timeout is still due.
+		vi.setSystemTime(Date.now() + 60_000);
+		expect((await rows(t))[0]?.state).toBe("pending");
+		const retried = await eric.action(api.threadStarts.request, {
+			itemId: item.id,
+		});
+		expect(retried).toMatchObject({ state: "pending", attempts: 2 });
+		await runSends(t);
+		expect(calls).toHaveLength(2);
+		expect(calls[1]?.body.requestId).not.toBe(calls[0]?.body.requestId);
+	});
+
 	it("fails at once when the webhook answers an error", async () => {
 		stubFetch(500);
 		const t = setup();

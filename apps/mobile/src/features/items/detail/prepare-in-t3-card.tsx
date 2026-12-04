@@ -1,17 +1,23 @@
+import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import type { Item } from "@helm/core/items";
 import { t3CardState } from "@helm/core/thread-start";
 import * as Clipboard from "expo-clipboard";
 import { useNetworkState } from "expo-network";
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
+import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import {
+	ActivityIndicator,
+	Linking,
+	Pressable,
+	StyleSheet,
+	View,
+} from "react-native";
 import { useHelmActions, useThreadStarts } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
-import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 
@@ -31,10 +37,11 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 	const start = starts?.starts[item.id] ?? null;
 	const now = useNow(start?.state === "pending" ? 1_000 : undefined);
 	const [asking, setAsking] = useState(false);
-	const [failed, setFailed] = useState(false);
+	const [error, setError] = useState<string>();
 	const [copied, setCopied] = useState(false);
-	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-	useEffect(() => () => clearTimeout(timer.current), []);
+	const [opened, setOpened] = useState(false);
+	const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+	useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
 	if (!starts) return null;
 	const state = t3CardState({
@@ -49,23 +56,37 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 	const ready =
 		state === "ready" && start?.thread && start.prompt ? start : null;
 	const preparing = state === "preparing" || asking;
-	const showFailed = state === "failed" || (failed && state === "idle");
+	const showFailed = state === "failed";
+	const title = ready ? copy.readyTitle : copy.title;
 
 	const prepare = () => {
 		if (preparing) return;
 		setAsking(true);
-		setFailed(false);
+		setError(undefined);
 		actions
 			.prepareThread(item.id)
-			.catch(() => setFailed(true))
+			.catch((caught) => {
+				const code = serverErrorCode(caught);
+				setError(code ? t.serverErrors[code] : copy.failedTitle);
+			})
 			.finally(() => setAsking(false));
+	};
+
+	const flash = (set: (on: boolean) => void, ms: number) => {
+		set(true);
+		timers.current.push(setTimeout(() => set(false), ms));
 	};
 
 	const copyPrompt = async (prompt: string) => {
 		await Clipboard.setStringAsync(prompt);
-		setCopied(true);
-		clearTimeout(timer.current);
-		timer.current = setTimeout(() => setCopied(false), 2000);
+		flash(setCopied, 2000);
+	};
+
+	const copyAndOpen = async (prompt: string, url: string) => {
+		await copyPrompt(prompt).catch(() => undefined);
+		flash(setOpened, 4000);
+		// Without T3 on this phone the link has no handler; nothing to report.
+		await Linking.openURL(url).catch(() => undefined);
 	};
 
 	const body = ready
@@ -83,6 +104,8 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 
 	return (
 		<View
+			role="group"
+			aria-label={title}
 			testID="prepare-in-t3"
 			style={[
 				styles.card,
@@ -105,9 +128,7 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 				</View>
 				<View style={styles.headerText}>
 					<View style={styles.titleRow}>
-						<AppText variant="headline">
-							{ready ? copy.readyTitle : copy.title}
-						</AppText>
+						<AppText variant="headline">{title}</AppText>
 						{ready ? <Chip tone="ok" label={copy.readyChip} /> : null}
 					</View>
 					{body ? (
@@ -160,20 +181,21 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 					</View>
 					<View style={styles.row}>
 						<View style={styles.grow}>
-							<SmallButton
-								grow
+							<CardButton
+								accent
+								symbol="arrow.up.right.square"
 								label={copy.copyAndOpen}
 								onPress={() =>
-									void copyPrompt(ready.prompt ?? "").then(() =>
-										Linking.openURL(ready.thread?.url ?? ""),
-									)
+									void copyAndOpen(ready.prompt ?? "", ready.thread?.url ?? "")
 								}
 							/>
 						</View>
 						<Pressable
 							accessibilityRole="button"
 							accessibilityLabel={copied ? copy.copied : copy.copy}
-							onPress={() => void copyPrompt(ready.prompt ?? "")}
+							onPress={() =>
+								void copyPrompt(ready.prompt ?? "").catch(() => undefined)
+							}
 							style={[styles.iconButton, { borderColor: colors.line2 }]}
 						>
 							<SymbolView
@@ -183,7 +205,7 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 							/>
 						</Pressable>
 					</View>
-					{copied ? (
+					{opened ? (
 						<AppText
 							variant="footnote"
 							tone="text2"
@@ -194,16 +216,82 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 					) : null}
 				</>
 			) : state === "noConnection" ? null : (
-				<SmallButton
-					label={
-						preparing ? copy.preparing : showFailed ? copy.retry : copy.prepare
-					}
-					busy={preparing}
-					disabled={state === "offline"}
-					onPress={prepare}
-				/>
+				<View style={styles.block}>
+					<CardButton
+						symbol={showFailed ? "arrow.clockwise" : "apple.terminal"}
+						label={
+							preparing
+								? copy.preparing
+								: showFailed
+									? copy.retry
+									: copy.prepare
+						}
+						busy={preparing}
+						disabled={state === "offline"}
+						onPress={prepare}
+					/>
+					{error ? (
+						<AppText
+							variant="footnote"
+							tone="danger"
+							accessibilityLiveRegion="polite"
+						>
+							{error}
+						</AppText>
+					) : null}
+				</View>
 			)}
 		</View>
+	);
+}
+
+/** The card's button: neutral, or accent-outlined for "Kopieer en open thread". */
+function CardButton({
+	label,
+	symbol,
+	onPress,
+	accent = false,
+	busy = false,
+	disabled = false,
+}: {
+	label: string;
+	symbol: SymbolViewProps["name"];
+	onPress: () => void;
+	accent?: boolean;
+	busy?: boolean;
+	disabled?: boolean;
+}) {
+	const colors = useColors();
+	const tint = accent ? colors.accentText : colors.text;
+	return (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityLabel={label}
+			accessibilityState={{ busy, disabled }}
+			disabled={disabled || busy}
+			onPress={onPress}
+			style={({ pressed }) => [
+				styles.button,
+				{
+					borderColor: accent ? colors.accent : colors.line2,
+					backgroundColor: colors.surface,
+					opacity: disabled ? 0.45 : pressed ? 0.7 : 1,
+				},
+			]}
+		>
+			{busy ? (
+				<ActivityIndicator color={colors.text2} />
+			) : (
+				<SymbolView name={symbol} size={15} tintColor={tint} />
+			)}
+			<AppText
+				variant="subheadline"
+				numberOfLines={1}
+				style={[styles.buttonLabel, { color: tint }]}
+			>
+				{label}
+			</AppText>
+		</Pressable>
 	);
 }
 
@@ -229,6 +317,18 @@ const styles = StyleSheet.create({
 	preview: { borderRadius: 10, padding: 10 },
 	row: { flexDirection: "row", gap: 8, alignItems: "center" },
 	grow: { flex: 1 },
+	block: { gap: 6, alignItems: "flex-start" },
+	button: {
+		minHeight: 44,
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "center",
+		gap: 6,
+		paddingHorizontal: 14,
+		borderRadius: 10,
+		borderWidth: 1,
+	},
+	buttonLabel: { fontWeight: "600" },
 	iconButton: {
 		width: 44,
 		height: 44,

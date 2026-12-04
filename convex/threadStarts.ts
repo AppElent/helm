@@ -114,7 +114,8 @@ function newRequestId(): string {
 /**
  * "Voorbereiden in T3" and "Opnieuw". Idempotent per item: while a request is
  * pending, or once its thread is there, a tap returns the row unchanged and
- * sends nothing. Only a failed request is sent again, with a new request id.
+ * sends nothing. Only a failed request, or a pending one past its minute, is
+ * sent again, with a new request id.
  * An action, so the request id comes from real randomness. App only.
  */
 export const request = action({
@@ -139,11 +140,16 @@ export const begin = internalMutation({
 	handler: async (ctx, { owner, itemId, requestId }) => {
 		const item = await openHandsItem(ctx, owner, itemId);
 		const existing = await threadStartOf(ctx, item._id);
-		if (existing && existing.state !== "failed")
+		const now = Date.now();
+		// A pending request past its minute shows as failed on the card before
+		// the scheduled timeout lands; "Opnieuw" then retries it at once.
+		const stale =
+			existing?.state === "pending" &&
+			existing.requestedAt + THREAD_START_TIMEOUT_MS <= now;
+		if (existing && existing.state !== "failed" && !stale)
 			return publicThreadStart(existing);
 		const connection = await startConnection(ctx, owner);
 		if (!connection) throw appError("t3NotConnected");
-		const now = Date.now();
 		const fields = {
 			connectionId: connection._id,
 			state: "pending" as const,
