@@ -120,6 +120,7 @@ Unsure reason chips (NL / EN): "label {naam}" / "label {name}", "geen prioriteit
 - A Convex cron every 5 minutes runs each enabled `issueQuery` source with the connection's token, refreshing it through `convex/lib/oauth.ts` when expired.
 - Upsert one `items` row per issue, `dedupeKey = "{provider}:{issue id}"`, `origin {type: "pull", sourceId, externalId}`, `section` from the source, `sourceCreatedAt` from the provider, `refs[issue]` with the URL.
 - An issue that no longer matches closes its row. If another source of the same owner matches, the row moves to that source's section instead. When two sources match, Nieuw wins over Triaged.
+- An answered row whose issue now matches another section stays answered in its old section while any delivery of its answer is pending or failed, so "Niet aangekomen" stays visible and a retry is not dropped. Hiding the S5 banner with "Verberg" does not change this. The row moves, open, at the next sync after "Opnieuw versturen" succeeds, or after "Item heropenen".
 - At most 200 issues per source, oldest `createdAt` first.
 - Success sets `lastSyncAt`, `lastCount`, `lastUnsureCount` and clears `lastError`. Failure sets `lastError` and leaves rows in place.
 

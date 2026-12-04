@@ -431,7 +431,8 @@ export const apply = internalMutation({
 					.collect();
 				const current = answers.filter((a) => a.supersededAt === undefined);
 				// An answer still on its way to Linear (or that did not arrive)
-				// keeps its row until its deliveries settle.
+				// keeps its row until its deliveries settle: "Opnieuw versturen"
+				// or "Item heropenen" gets it moving (designs/sources).
 				let unsettled = false;
 				for (const answer of current)
 					for (const delivery of await ctx.db
