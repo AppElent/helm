@@ -1,5 +1,6 @@
 import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
+import { isSourceError, type SourceView, unsureView } from "@helm/core/sources";
 import type {
 	Answer,
 	Connection,
@@ -14,6 +15,7 @@ import type {
 	RouteAction,
 	SectionKey,
 	Settings,
+	TriageIssue,
 } from "@helm/core/view";
 import { prHead } from "@helm/core/view";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
@@ -24,9 +26,10 @@ import type { HelmApi, HelmSnapshot } from "./api";
  * The web app's data over Convex (APP-1048 functions), behind the same
  * `HelmApi` the fake implements. It watches the signed-in user's queries,
  * maps them to the view types the screens use, and turns each action into a
- * Convex call. Not built on the server yet, and refused with
- * `actionUnavailable`: live issues (Nieuw, Triaged), PR status, route tests
- * and revoking an agent (APP-1051).
+ * Convex call. Nieuw and Triaged are the open rows the issue sources pulled
+ * (APP-1096). Not built on the server yet, and refused with
+ * `actionUnavailable`: editing an issue's fields, PR status, route tests and
+ * revoking an agent (APP-1051).
  */
 
 /** What this module needs of `ConvexReactClient`, so tests can pass a stub. */
@@ -57,6 +60,7 @@ type ServerConnections = FunctionReturnType<typeof api.connections.list>;
 type ServerConnection = ServerConnections["connections"][number];
 type ServerRoutes = FunctionReturnType<typeof api.routes.list>;
 type ServerRoute = ServerRoutes[number];
+type ServerSources = FunctionReturnType<typeof api.sources.list>;
 
 /** The raw query results the snapshot is built from. */
 export type ServerState = {
@@ -66,6 +70,7 @@ export type ServerState = {
 	devices: ServerDevices;
 	connections: ServerConnections;
 	routes: ServerRoutes;
+	sources: ServerSources;
 };
 
 /** A failure shaped like a ConvexError, so the UI handles both the same way. */
@@ -200,7 +205,10 @@ function toViewSettings(settings: ServerSettings): Settings {
 	};
 }
 
-function toViewConnection(row: ServerConnection): Connection {
+function toViewConnection(
+	row: ServerConnection,
+	sources: SourceView[],
+): Connection {
 	return {
 		id: row.id,
 		kind: row.kind,
@@ -212,7 +220,7 @@ function toViewConnection(row: ServerConnection): Connection {
 		lastSyncFailed: row.status === "error",
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
-		sources: [],
+		sources: sources.filter((source) => source.connectionId === row.id),
 	};
 }
 
@@ -288,12 +296,71 @@ function toAgents(items: ServerItem[]): McpAgent[] {
 	return [...agents.values()];
 }
 
+const PROVIDER_NAMES: Record<string, string> = {
+	linear: "Linear",
+	github: "GitHub",
+};
+
+/** Open rows the issue sources pulled: they show as issues, not items. */
+export function isPulled(item: ServerItem): boolean {
+	return (
+		item.origin.type === "pull" &&
+		(item.section === "new" || item.section === "triaged")
+	);
+}
+
+/** A pulled row as the Nieuw and Triaged rows show it. */
+export function toTriageIssue(item: ServerItem): TriageIssue {
+	const ref = item.refs.find((r) => r.kind === "issue") ?? item.refs[0];
+	const provider = (ref?.provider ?? "linear") as Provider;
+	const reason = unsureView(item.uncertainty);
+	return {
+		id: item.id,
+		provider,
+		externalId: ref?.externalId ?? item.id,
+		url: ref?.url ?? "",
+		title: item.title,
+		reason: [item.issue?.state, PROVIDER_NAMES[provider] ?? provider]
+			.filter(Boolean)
+			.join(" · "),
+		scope: item.section === "new" ? "new" : "triaged",
+		app: item.app,
+		priority: item.issue?.priority,
+		risk: item.tier,
+		type: item.issue?.type,
+		...(item.section === "triaged" && reason ? reason : {}),
+		waitsOnUser: false,
+		sourceId: item.origin.type === "pull" ? item.origin.sourceId : undefined,
+		createdAt: item.waitingSince,
+	};
+}
+
+export function toViewSource(row: ServerSources[number]): SourceView {
+	return {
+		id: row.id,
+		connectionId: row.connectionId,
+		name: row.name,
+		enabled: row.enabled,
+		section: row.section,
+		filter: row.filter,
+		unsure: row.unsure,
+		fields: row.fields,
+		lastSyncAt: row.lastSyncAt,
+		lastError: isSourceError(row.lastError) ? row.lastError : undefined,
+		lastCount: row.lastCount,
+		lastUnsureCount: row.lastUnsureCount,
+		openCount: row.openCount,
+		createdAt: row.createdAt,
+	};
+}
+
 export function toSnapshot(
 	state: ServerState,
 	dismissedFailures: string[],
 ): HelmSnapshot {
 	const { connections } = state.connections;
-	const items = state.open.map(toViewItem);
+	const sources = state.sources.map(toViewSource);
+	const items = state.open.filter((item) => !isPulled(item)).map(toViewItem);
 	const answered = state.answered.map((row) => toViewItem(row.item));
 	const answers = state.answered
 		.map((row) => toViewAnswer(row, connections))
@@ -301,8 +368,9 @@ export function toSnapshot(
 	return {
 		items,
 		allItems: [...items, ...answered.filter((i) => i.status !== "open")],
-		// Live issues and PR status come with the adapters (APP-1051).
-		issues: [],
+		issues: state.open.filter(isPulled).map(toTriageIssue),
+		sources,
+		// Unasked issues and PR status come with the adapters (APP-1051).
 		unasked: [],
 		issuesProvider: connections.find((c) => c.kind === "issues")?.provider as
 			| Provider
@@ -310,7 +378,7 @@ export function toSnapshot(
 		prStatus: {},
 		answers,
 		dismissedFailures,
-		connections: connections.map(toViewConnection),
+		connections: connections.map((row) => toViewConnection(row, sources)),
 		agents: toAgents([...state.open, ...state.answered.map((r) => r.item)]),
 		routes: toViewRoutes(state.routes, connections),
 		settings: toViewSettings(state.settings),
@@ -353,6 +421,7 @@ export function createConvexHelm(
 		devices: client.watchQuery(api.devices.list, {}),
 		connections: client.watchQuery(api.connections.list, {}),
 		routes: client.watchQuery(api.routes.list, {}),
+		sources: client.watchQuery(api.sources.list, {}),
 	};
 
 	const read = <T>(watch: { localQueryResult(): T | undefined }) => {
@@ -373,6 +442,7 @@ export function createConvexHelm(
 			devices: read(watches.devices),
 			connections: read(watches.connections),
 			routes: read(watches.routes),
+			sources: read(watches.sources),
 		};
 		state = Object.values(next).every((value) => value !== undefined)
 			? (next as ServerState)
@@ -487,9 +557,60 @@ export function createConvexHelm(
 				return answer.id;
 			}),
 
-		answerIssue: () => call(async () => fail("actionUnavailable")),
+		// "Klopt" on a pulled issue answers its only option; the section's
+		// route (a comment or label on the issue) takes it to the provider.
+		answerIssue: ({ issueId }) =>
+			call(async () => {
+				const item = openItem(issueId);
+				if (!item || !isPulled(item)) fail("itemClosed");
+				await client.mutation(api.items.answer, {
+					itemId: item.id,
+					choiceIndex: 0,
+					itemVersion: item.updatedAt,
+				});
+			}),
 		editIssue: () => call(async () => fail("actionUnavailable")),
-		retryIssues: () => call(async () => fail("actionUnavailable")),
+		retryIssues: () =>
+			call(async () => {
+				await client.mutation(api.sources.syncNow, {});
+			}),
+
+		saveSource: ({ connectionId, sourceId, ...draft }) =>
+			call(
+				async () =>
+					await client.mutation(api.sources.save, {
+						...draft,
+						connectionId: connectionId as Id<"connections">,
+						sourceId: sourceId as Id<"sources"> | undefined,
+					}),
+			),
+		removeSource: (sourceId) =>
+			call(async () => {
+				await client.mutation(api.sources.remove, {
+					sourceId: sourceId as Id<"sources">,
+				});
+			}),
+		testSource: ({ connectionId, ...rule }) =>
+			call(
+				async () =>
+					await client.action(api.sources.test, {
+						...rule,
+						connectionId: connectionId as Id<"connections">,
+					}),
+			),
+		sourceOptions: (connectionId) =>
+			call(
+				async () =>
+					await client.action(api.sources.options, {
+						connectionId: connectionId as Id<"connections">,
+					}),
+			),
+		removeConnection: (connectionId) =>
+			call(async () => {
+				await client.mutation(api.connections.remove, {
+					connectionId: connectionId as Id<"connections">,
+				});
+			}),
 
 		reopen: (answerId) =>
 			call(async () => {

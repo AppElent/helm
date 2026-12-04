@@ -4,6 +4,7 @@ import { item } from "./messages/item.ts";
 import { mcp } from "./messages/mcp.ts";
 import { type PhoneMessages, phone } from "./messages/phone.ts";
 import { settings as prefs } from "./messages/settings.ts";
+import { sources } from "./messages/sources.ts";
 
 /**
  * Every piece of UI text in Helm, web and mobile alike, in one catalog.
@@ -156,7 +157,8 @@ export type Messages = typeof en & HelmAreas;
 /** Areas of the signed-in app, composed from `messages/` (one file per area). */
 type HelmAreas = typeof inbox.en &
 	typeof item.en &
-	typeof mcp.en & { prefs: typeof prefs.en };
+	typeof mcp.en &
+	typeof sources.en & { prefs: typeof prefs.en };
 
 const nl = {
 	app: {
@@ -302,8 +304,22 @@ const nl = {
 } satisfies typeof en;
 
 export const MESSAGES: Record<Locale, Messages> = {
-	en: { ...en, ...inbox.en, ...item.en, ...mcp.en, prefs: prefs.en },
-	nl: { ...nl, ...inbox.nl, ...item.nl, ...mcp.nl, prefs: prefs.nl },
+	en: {
+		...en,
+		...inbox.en,
+		...item.en,
+		...mcp.en,
+		...sources.en,
+		prefs: prefs.en,
+	},
+	nl: {
+		...nl,
+		...inbox.nl,
+		...item.nl,
+		...mcp.nl,
+		...sources.nl,
+		prefs: prefs.nl,
+	},
 };
 
 /** The iPhone app's catalog: the shared areas, with the phone's areas on top. */

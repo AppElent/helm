@@ -241,12 +241,100 @@ describe("web data over Convex", () => {
 		for (const call of [
 			() => web.api.testRoute("choice"),
 			() => web.api.revokeAgent("client_t3"),
-			() => web.api.answerIssue({ issueId: "x", action: "confirm" }),
+			() => web.api.editIssue({ issueId: "x", field: "app", value: "Helm" }),
 			() => web.api.connect({ kind: "errors", provider: "sentry" }),
 		])
 			await expect(call()).rejects.toMatchObject({
 				data: { code: "actionUnavailable" },
 			});
+		web.stop();
+	});
+
+	it("shows pulled rows as Nieuw and Triaged issues and answers one", async () => {
+		const t = setup();
+		const web = helm(t);
+		const now = Date.now();
+		const itemId = await t.run(async (ctx) => {
+			const connectionId = await ctx.db.insert("connections", {
+				owner: ERIC.subject,
+				kind: "issues",
+				provider: "linear",
+				auth: "oauth",
+				name: "Linear",
+				status: "active",
+				createdAt: now,
+				updatedAt: now,
+			});
+			const sourceId = await ctx.db.insert("sources", {
+				owner: ERIC.subject,
+				connectionId,
+				kind: "issueQuery",
+				name: "Onlangs getriaged",
+				enabled: true,
+				section: "triaged",
+				filter: {},
+				lastError: "unreachable",
+				createdAt: now,
+				updatedAt: now,
+			});
+			return await ctx.db.insert("items", {
+				owner: ERIC.subject,
+				origin: { type: "pull", sourceId, externalId: "lin-1" },
+				section: "triaged",
+				kind: "triage",
+				title: "Login breaks on iPad",
+				app: "Helm",
+				appKey: "helm",
+				tier: "high",
+				uncertainty: "missing:priority",
+				issue: { type: "bug", state: "Todo" },
+				options: [{ label: "Klopt" }],
+				recommended: 0,
+				links: [],
+				refs: [
+					{
+						kind: "issue",
+						provider: "linear",
+						externalId: "ENG-7",
+						url: "https://linear.app/x/issue/ENG-7",
+					},
+				],
+				blocksWork: false,
+				dedupeKey: "linear:lin-1",
+				postHash: "pull",
+				status: "open",
+				sourceCreatedAt: now - 60_000,
+				createdAt: now,
+				updatedAt: now,
+			});
+		});
+		await web.refresh();
+		const snapshot = web.api.getSnapshot();
+		expect(snapshot?.items).toEqual([]);
+		expect(snapshot?.issues).toEqual([
+			expect.objectContaining({
+				id: itemId,
+				externalId: "ENG-7",
+				scope: "triaged",
+				unsure: "noPriority",
+				app: "Helm",
+				risk: "high",
+				type: "bug",
+				reason: "Todo · Linear",
+				waitsOnUser: false,
+			}),
+		]);
+		expect(snapshot?.sources).toMatchObject([
+			{ name: "Onlangs getriaged", lastError: "unreachable", openCount: 1 },
+		]);
+		expect(snapshot?.connections[0]?.sources).toHaveLength(1);
+
+		await web.api.answerIssue({ issueId: itemId, action: "confirm" });
+		await web.refresh();
+		expect(web.api.getSnapshot()?.issues).toEqual([]);
+		expect(web.api.getSnapshot()?.answers).toMatchObject([
+			{ itemId, choice: "Klopt" },
+		]);
 		web.stop();
 	});
 

@@ -8,6 +8,7 @@ import {
 	ackOutcomeValidator,
 	answerViaValidator,
 	deliveryStateValidator,
+	itemIssueValidator,
 	itemKindValidator,
 	itemStatusValidator,
 	linkValidator,
@@ -82,7 +83,11 @@ export const publicOriginValidator = v.union(
 		agent: v.optional(v.string()),
 	}),
 	v.object({ type: v.literal("app") }),
-	v.object({ type: v.literal("pull"), externalId: v.string() }),
+	v.object({
+		type: v.literal("pull"),
+		externalId: v.string(),
+		sourceId: v.id("sources"),
+	}),
 );
 
 /** What every client sees of an item. Encrypted callbacks never leave. */
@@ -103,6 +108,8 @@ export const publicItemValidator = v.object({
 	links: v.array(linkValidator),
 	refs: v.array(refValidator),
 	tier: v.optional(tierValidator),
+	/** Pulled issues: what the provider says about the issue. */
+	issue: v.optional(itemIssueValidator),
 	blocksWork: v.boolean(),
 	estimateMinutes: v.optional(v.number()),
 	dedupeKey: v.string(),
@@ -130,7 +137,11 @@ export function publicItem(item: Doc<"items">) {
 		id: item._id,
 		origin:
 			item.origin.type === "pull"
-				? { type: "pull" as const, externalId: item.origin.externalId }
+				? {
+						type: "pull" as const,
+						externalId: item.origin.externalId,
+						sourceId: item.origin.sourceId,
+					}
 				: item.origin,
 		section: item.section,
 		kind: item.kind,
@@ -146,6 +157,7 @@ export function publicItem(item: Doc<"items">) {
 		links: item.links,
 		refs: item.refs,
 		tier: item.tier,
+		issue: item.issue,
 		blocksWork: item.blocksWork,
 		estimateMinutes: item.estimateMinutes,
 		dedupeKey: item.dedupeKey,

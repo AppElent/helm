@@ -1,4 +1,5 @@
 import { fmt, plural } from "@helm/core/i18n";
+import { ruleSentence } from "@helm/core/sources";
 import type { Connection, ConnectionKind, McpAgent } from "@helm/core/view";
 import { useId, useState } from "react";
 import { Button, Chip, CopyField, Modal, Panel } from "../../components/ui";
@@ -177,7 +178,11 @@ function ConnectionRow({ connection }: { connection: Connection }) {
 							<li key={source.id}>
 								{fmt(copy.fetches, {
 									section: messages.sections[source.section],
-									filter: source.filter,
+									filter: ruleSentence(
+										source.filter,
+										undefined,
+										messages.sources.rule,
+									),
 								})}
 							</li>
 						))

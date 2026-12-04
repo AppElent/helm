@@ -1,4 +1,11 @@
 import { needsRecentSignIn, RECENT_SIGN_IN_MINUTES } from "@helm/core/inbox";
+import {
+	SOURCE_MAX_ISSUES,
+	type SourceCatalog,
+	type SourceFilter,
+	type SourceView,
+	unsureCode,
+} from "@helm/core/sources";
 import type {
 	Answer,
 	Connection,
@@ -95,6 +102,26 @@ export function createFakeHelm(
 			issues: state.issues.map((i) => (i.id === id ? { ...i, ...patch } : i)),
 		});
 
+	const allSources = () => state.connections.flatMap((c) => c.sources);
+
+	const setSources = (
+		connectionId: string,
+		change: (sources: SourceView[]) => SourceView[],
+	) =>
+		set({
+			...state,
+			connections: state.connections.map((c) =>
+				c.id === connectionId ? { ...c, sources: change(c.sources) } : c,
+			),
+		});
+
+	const issuesConnection = (connectionId: string) => {
+		const connection = state.connections.find((c) => c.id === connectionId);
+		if (!connection || connection.kind !== "issues") fail("notFound");
+		if (connection.status === "revoked") fail("providerRevoked");
+		return connection;
+	};
+
 	const patchSettings = (patch: Partial<Settings>) =>
 		set({ ...state, settings: { ...state.settings, ...patch } });
 
@@ -182,6 +209,96 @@ export function createFakeHelm(
 				patchIssue(issueId, { [field satisfies TriageField]: value });
 			}),
 
+		saveSource: ({ connectionId, sourceId, ...draft }) =>
+			call(() => {
+				issuesConnection(connectionId);
+				if (!draft.name.trim()) fail("invalidInput");
+				const at = now();
+				const existing = allSources().find((x) => x.id === sourceId);
+				const source: SourceView = {
+					...existing,
+					...draft,
+					name: draft.name.trim(),
+					unsure: draft.section === "triaged" ? draft.unsure : undefined,
+					id: existing?.id ?? `s-${at}`,
+					connectionId,
+					lastSyncAt: at,
+					lastError: undefined,
+					lastCount: existing?.lastCount ?? 0,
+					openCount: existing?.openCount ?? 0,
+					createdAt: existing?.createdAt ?? at,
+				};
+				setSources(connectionId, (sources) =>
+					existing
+						? sources.map((x) => (x.id === source.id ? source : x))
+						: [...sources, source],
+				);
+				return source.id;
+			}),
+		removeSource: (sourceId) =>
+			call(() => {
+				const source = allSources().find((x) => x.id === sourceId);
+				if (!source) fail("notFound");
+				setSources(source.connectionId, (sources) =>
+					sources.filter((x) => x.id !== sourceId),
+				);
+				set({
+					...state,
+					issues: state.issues.filter((i) => i.sourceId !== sourceId),
+				});
+			}),
+		testSource: ({ connectionId, section, filter, unsure }) =>
+			call(() => {
+				issuesConnection(connectionId);
+				const matching = state.issues.filter((i) => i.scope === section);
+				const total = isBroad(filter) ? 1240 : matching.length;
+				const rows = matching.slice(0, 5).map((issue) => ({
+					key: issue.externalId,
+					title: issue.title,
+					url: issue.url,
+					app: issue.app,
+					tier: issue.risk,
+					priority: issue.priority,
+					type: issue.type,
+					state: issue.reason.split(" · ")[0],
+					uncertainty:
+						section === "triaged" &&
+						unsure?.missing?.includes("priority") &&
+						!issue.priority
+							? unsureCode({ type: "missing", field: "priority" })
+							: undefined,
+					createdAt: issue.createdAt,
+				}));
+				return {
+					total,
+					unsure: Math.min(
+						rows.filter((r) => r.uncertainty).length,
+						SOURCE_MAX_ISSUES,
+					),
+					rows: rows.sort(
+						(a, b) =>
+							Number(Boolean(b.uncertainty)) - Number(Boolean(a.uncertainty)),
+					),
+				};
+			}),
+		sourceOptions: (connectionId) =>
+			call(() => {
+				issuesConnection(connectionId);
+				return FAKE_CATALOG;
+			}),
+		removeConnection: (connectionId) =>
+			call(() => {
+				const connection = state.connections.find((c) => c.id === connectionId);
+				if (!connection) fail("notFound");
+				const ids = new Set(connection.sources.map((x) => x.id));
+				set({
+					...state,
+					connections: state.connections.filter((c) => c.id !== connectionId),
+					issues: state.issues.filter(
+						(i) => !i.sourceId || !ids.has(i.sourceId),
+					),
+				});
+			}),
 		retryIssues: () =>
 			call(() => {
 				set({ ...state, issuesReachable: true });
@@ -378,6 +495,7 @@ function toSnapshot(state: HelmState): HelmSnapshot {
 		items: state.items.filter((i) => i.status === "open"),
 		allItems: state.items,
 		issues: state.issuesReachable ? state.issues : undefined,
+		sources: state.connections.flatMap((c) => c.sources),
 		unasked: state.issuesReachable ? state.unasked : [],
 		issuesProvider: state.connections.find((c) => c.kind === "issues")
 			?.provider,
@@ -391,6 +509,73 @@ function toSnapshot(state: HelmState): HelmSnapshot {
 		devices: state.devices,
 	};
 }
+
+/** No field set: the fake answers "too broad" (W9c). */
+function isBroad(filter: SourceFilter): boolean {
+	return Object.values(filter).every(
+		(value) => value === undefined || (Array.isArray(value) && !value.length),
+	);
+}
+
+/** A small Linear workspace for the form's pickers. */
+const FAKE_CATALOG: SourceCatalog = {
+	viewerId: "u-eric",
+	teams: [
+		{ id: "t-app", key: "APP", name: "AppElent" },
+		{ id: "t-ops", key: "OPS", name: "Operations" },
+	],
+	projects: [
+		{ id: "p-helm", name: "Helm" },
+		{ id: "p-foundry", name: "Foundry" },
+		{ id: "p-gather", name: "Gather" },
+	],
+	labels: [
+		{ id: "l-bug", name: "Bug", color: "#eb5757", isGroup: false },
+		{ id: "l-feature", name: "Feature", color: "#5e6ad2", isGroup: false },
+		{ id: "l-unsure", name: "twijfel", color: "#f2c94c", isGroup: false },
+		{ id: "g-type", name: "Type", color: "#95a2b3", isGroup: true },
+		{
+			id: "l-type-bug",
+			name: "bug",
+			color: "#eb5757",
+			isGroup: false,
+			parentId: "g-type",
+		},
+		{
+			id: "l-type-chore",
+			name: "chore",
+			color: "#95a2b3",
+			isGroup: false,
+			parentId: "g-type",
+		},
+		{ id: "g-risk", name: "Risk", color: "#95a2b3", isGroup: true },
+		{
+			id: "l-risk-low",
+			name: "risk:low",
+			color: "#4cb782",
+			isGroup: false,
+			parentId: "g-risk",
+		},
+		{
+			id: "l-risk-high",
+			name: "risk:high",
+			color: "#eb5757",
+			isGroup: false,
+			parentId: "g-risk",
+		},
+	],
+	states: [
+		{ id: "st-triage", name: "Triage", type: "triage", teamId: "t-app" },
+		{ id: "st-backlog", name: "Backlog", type: "backlog", teamId: "t-app" },
+		{ id: "st-todo", name: "Todo", type: "unstarted", teamId: "t-app" },
+		{ id: "st-doing", name: "In Progress", type: "started", teamId: "t-app" },
+		{ id: "st-done", name: "Done", type: "completed", teamId: "t-app" },
+	],
+	users: [
+		{ id: "u-eric", name: "Eric Jansen" },
+		{ id: "u-anna", name: "Anna de Vries" },
+	],
+};
 
 function providerName(provider: Provider): string {
 	return {

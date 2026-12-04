@@ -5,6 +5,7 @@ import {
 	TRIAGE_TYPES,
 	type TriageField,
 	type TriageIssue,
+	unsureText,
 } from "@helm/core/view";
 import { ExternalLink } from "lucide-react";
 import { useRef, useState } from "react";
@@ -227,7 +228,7 @@ function TriageRow({
 			<div className="grid grid-cols-2 items-center gap-2 md:contents">
 				<span className="col-span-2 md:col-span-1">
 					{issue.unsure ? (
-						<Chip tone="accent">{triage.reasons[issue.unsure]}</Chip>
+						<Chip tone="accent">{unsureText(triage.reasons, issue)}</Chip>
 					) : null}
 				</span>
 				<FieldSelect
@@ -257,7 +258,7 @@ function TriageRow({
 					label={`${triage.columns.type} ${issue.externalId}`}
 					value={value("type")}
 					onChange={(next) => edit("type", next)}
-					options={TRIAGE_TYPES.map((t) => [t, triage.types[t]])}
+					options={typeOptions(issue, triage.types)}
 					empty={triage.chooseType}
 				/>
 				<div className="col-span-2 flex justify-end md:col-span-1">
@@ -311,4 +312,15 @@ function FieldSelect({
 			))}
 		</select>
 	);
+}
+
+/** The fixed types, plus a pulled issue's own label from its Soort group. */
+function typeOptions(
+	issue: TriageIssue,
+	types: Record<(typeof TRIAGE_TYPES)[number], string>,
+): [string, string][] {
+	const options: [string, string][] = TRIAGE_TYPES.map((t) => [t, types[t]]);
+	if (issue.type && !options.some(([value]) => value === issue.type))
+		options.push([issue.type, issue.type]);
+	return options;
 }

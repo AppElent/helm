@@ -723,8 +723,38 @@ export function demoState(now: number): HelmState {
 				status: "active",
 				lastSyncAt: now - 9 * 60_000,
 				sources: [
-					{ id: "s1", section: "new", filter: "label needs-triage" },
-					{ id: "s2", section: "triaged", filter: "afgelopen 3 weken" },
+					{
+						id: "s1",
+						connectionId: "c-linear",
+						name: "Nog niet getriaged",
+						enabled: true,
+						section: "new",
+						filter: {
+							states: ["type:triage"],
+							age: { field: "created", op: "olderThan", hours: 1 },
+						},
+						lastSyncAt: now - 9 * 60_000,
+						lastCount: 3,
+						openCount: 3,
+						createdAt: now - 30 * DAY,
+					},
+					{
+						id: "s2",
+						connectionId: "c-linear",
+						name: "Onlangs getriaged",
+						enabled: true,
+						section: "triaged",
+						filter: {
+							states: ["type:unstarted", "type:started"],
+							age: { field: "updated", op: "within", hours: 21 * 24 },
+						},
+						unsure: { missing: ["priority"] },
+						lastSyncAt: now - 9 * 60_000,
+						lastCount: 6,
+						lastUnsureCount: 2,
+						openCount: 6,
+						createdAt: now - 29 * DAY,
+					},
 				],
 			},
 			{
@@ -753,9 +783,7 @@ export function demoState(now: number): HelmState {
 				status: "revoked",
 				revokedAt: now - 14 * HOUR,
 				lastSyncFailed: true,
-				sources: [
-					{ id: "s3", section: "feedback", filter: "gebruikersfeedback" },
-				],
+				sources: [],
 			},
 			{
 				id: "c-openbot",

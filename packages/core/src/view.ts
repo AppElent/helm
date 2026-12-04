@@ -1,5 +1,6 @@
 import type { Locale } from "./i18n.ts";
 import { SECTIONS, type Section } from "./model.ts";
+import type { SourceView } from "./sources.ts";
 
 /**
  * What the web app shows, as served by the typed fake in `src/lib/helm`.
@@ -162,9 +163,14 @@ export type TriageIssue = {
 	app?: string;
 	priority?: TriagePriority;
 	risk?: TriageRisk;
-	type?: TriageType;
+	/** A `TriageType`, or a pulled issue's label from the source's Soort group. */
+	type?: string;
 	/** Set when the agent is unsure; Triaged shows these under Twijfel. */
 	unsure?: TwijfelReason;
+	/** With `unsure: "label"`: the label that made the issue unsure. */
+	unsureLabel?: string;
+	/** Pulled issues: the source that put the issue here. */
+	sourceId?: string;
 	/** ready-for-human: the action is "Ga door" instead of "Klopt". */
 	waitsOnUser: boolean;
 	createdAt: number;
@@ -181,7 +187,22 @@ export type TwijfelReason =
 	| "noApp"
 	| "noType"
 	| "waitsOnYou"
-	| "needsDesign";
+	| "needsDesign"
+	// A source's unsure rule (designs/sources/sources_final.md).
+	| "label"
+	| "noPriority"
+	| "noProject"
+	| "unassigned"
+	| "noEstimate";
+
+/** The reason chip's text: `label {name}` names the label. */
+export function unsureText(
+	reasons: Record<TwijfelReason, string>,
+	issue: Pick<TriageIssue, "unsure" | "unsureLabel">,
+): string {
+	if (!issue.unsure) return "";
+	return reasons[issue.unsure].replace("{name}", issue.unsureLabel ?? "");
+}
 
 export type TriageField = "app" | "priority" | "risk" | "type";
 
@@ -208,12 +229,8 @@ export type Connection = {
 	sources: Source[];
 };
 
-export type Source = {
-	id: string;
-	section: SectionKey;
-	/** Provider-neutral filter text, for example "label needs-triage". */
-	filter: string;
-};
+/** An issue source on its connection (APP-1096); see `@helm/core/sources`. */
+export type Source = SourceView;
 
 export type McpAgent = {
 	id: string;

@@ -180,3 +180,205 @@ export const SOURCE_EXAMPLES: readonly SourceExample[] = [
 		},
 	},
 ];
+
+/** A source as the clients show it (Convex `sources.list`). */
+export type SourceView = {
+	id: string;
+	connectionId: string;
+	name: string;
+	enabled: boolean;
+	section: SourceSection;
+	filter: SourceFilter;
+	unsure?: SourceUnsure;
+	fields?: SourceFields;
+	lastSyncAt?: number;
+	/** Set while the last sync failed. */
+	lastError?: SourceError;
+	lastCount?: number;
+	lastUnsureCount?: number;
+	/** Open rows this source has in Helm now. */
+	openCount: number;
+	createdAt: number;
+};
+
+/** What the form saves and tests. */
+export type SourceDraft = {
+	name: string;
+	enabled: boolean;
+	section: SourceSection;
+	filter: SourceFilter;
+	unsure?: SourceUnsure;
+	fields?: SourceFields;
+};
+
+/** One row of a test, as Triaged would show it. */
+export type SourceTestRow = {
+	key: string;
+	title: string;
+	url: string;
+	app?: string;
+	tier?: "low" | "med" | "high";
+	/** An `uncertainty` code; `parseUnsure` reads it. */
+	uncertainty?: string;
+	priority?: IssuePriority;
+	type?: string;
+	state?: string;
+	createdAt: number;
+};
+
+/** "Test": how many match, how many of the first 200 are unsure, the top 5. */
+export type SourceTest = {
+	total: number;
+	unsure: number;
+	rows: SourceTestRow[];
+};
+
+/** The workspace as the token sees it, for the form's pickers. */
+export type SourceCatalog = {
+	viewerId: string;
+	teams: { id: string; key: string; name: string }[];
+	projects: { id: string; name: string }[];
+	labels: {
+		id: string;
+		name: string;
+		color: string;
+		isGroup: boolean;
+		parentId?: string;
+		teamId?: string;
+	}[];
+	states: { id: string; name: string; type: string; teamId: string }[];
+	users: { id: string; name: string }[];
+};
+
+/** Linear's state types, in workflow order, for "Alle teams" status presets. */
+export const STATE_TYPES = [
+	"triage",
+	"backlog",
+	"unstarted",
+	"started",
+	"completed",
+	"canceled",
+] as const;
+export type StateType = (typeof STATE_TYPES)[number];
+
+/** The words `ruleSentence` puts together; `messages.sources.rule`. */
+export type RuleWords = {
+	all: string;
+	team: string;
+	project: string;
+	labels: string;
+	excludeLabels: string;
+	states: string;
+	assigneeMe: string;
+	assigneeNone: string;
+	assignee: string;
+	createdWithin: string;
+	createdOlder: string;
+	updatedWithin: string;
+	updatedOlder: string;
+	hours: string;
+	days: string;
+	stateTypes: Record<StateType, string>;
+	unknown: string;
+	separator: string;
+};
+
+function fill(template: string, params: Record<string, string | number>) {
+	return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+		key in params ? String(params[key]) : match,
+	);
+}
+
+/** An age in words: whole days from 48 hours, else hours. */
+export function ageAmount(
+	hours: number,
+	words: Pick<RuleWords, "hours" | "days">,
+) {
+	return hours >= 48 && hours % 24 === 0
+		? fill(words.days, { n: hours / 24 })
+		: fill(words.hours, { n: hours });
+}
+
+/**
+ * The rule in one line (W7 rows, V4 subs): every set field, names from the
+ * catalog. Without a catalog (still loading, or the provider is down) ids
+ * that cannot be named show as `words.unknown`.
+ */
+export function ruleSentence(
+	filter: SourceFilter,
+	catalog: SourceCatalog | undefined,
+	words: RuleWords,
+): string {
+	const parts: string[] = [];
+	const name = <T extends { id: string; name: string }>(
+		list: T[] | undefined,
+		id: string,
+	) => list?.find((entry) => entry.id === id)?.name ?? words.unknown;
+	const state = (value: string) =>
+		value.startsWith(STATE_TYPE_PREFIX)
+			? (words.stateTypes[value.slice(STATE_TYPE_PREFIX.length) as StateType] ??
+				value.slice(STATE_TYPE_PREFIX.length))
+			: name(catalog?.states, value);
+	if (filter.team)
+		parts.push(fill(words.team, { name: name(catalog?.teams, filter.team) }));
+	if (filter.project)
+		parts.push(
+			fill(words.project, { name: name(catalog?.projects, filter.project) }),
+		);
+	if (filter.labels?.length)
+		parts.push(
+			fill(words.labels, {
+				names: filter.labels.map((id) => name(catalog?.labels, id)).join(", "),
+			}),
+		);
+	if (filter.excludeLabels?.length)
+		parts.push(
+			fill(words.excludeLabels, {
+				names: filter.excludeLabels
+					.map((id) => name(catalog?.labels, id))
+					.join(", "),
+			}),
+		);
+	if (filter.states?.length)
+		parts.push(
+			fill(words.states, { names: filter.states.map(state).join(", ") }),
+		);
+	if (filter.assignee === "me") parts.push(words.assigneeMe);
+	else if (filter.assignee === "none") parts.push(words.assigneeNone);
+	else if (filter.assignee)
+		parts.push(
+			fill(words.assignee, { name: name(catalog?.users, filter.assignee) }),
+		);
+	if (filter.age) {
+		const key =
+			`${filter.age.field}${filter.age.op === "within" ? "Within" : "Older"}` as
+				| "createdWithin"
+				| "createdOlder"
+				| "updatedWithin"
+				| "updatedOlder";
+		parts.push(
+			fill(words[key], { amount: ageAmount(filter.age.hours, words) }),
+		);
+	}
+	return parts.length ? parts.join(words.separator) : words.all;
+}
+
+/** The `TwijfelReason` key a stored unsure code maps to, and its label. */
+export function unsureView(
+	uncertainty: string | undefined,
+):
+	| { unsure: "label"; unsureLabel: string }
+	| { unsure: "noPriority" | "noProject" | "unassigned" | "noEstimate" }
+	| undefined {
+	const reason = parseUnsure(uncertainty);
+	if (!reason) return undefined;
+	if (reason.type === "label")
+		return { unsure: "label", unsureLabel: reason.label };
+	const keys = {
+		priority: "noPriority",
+		project: "noProject",
+		assignee: "unassigned",
+		estimate: "noEstimate",
+	} as const;
+	return { unsure: keys[reason.field] };
+}
