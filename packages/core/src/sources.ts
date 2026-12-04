@@ -276,6 +276,7 @@ export type RuleWords = {
 	createdOlder: string;
 	updatedWithin: string;
 	updatedOlder: string;
+	hour: string;
 	hours: string;
 	days: string;
 	stateTypes: Record<StateType, string>;
@@ -292,8 +293,9 @@ function fill(template: string, params: Record<string, string | number>) {
 /** An age in words: whole days from 48 hours, else hours. */
 export function ageAmount(
 	hours: number,
-	words: Pick<RuleWords, "hours" | "days">,
+	words: Pick<RuleWords, "hour" | "hours" | "days">,
 ) {
+	if (hours === 1) return words.hour;
 	return hours >= 48 && hours % 24 === 0
 		? fill(words.days, { n: hours / 24 })
 		: fill(words.hours, { n: hours });

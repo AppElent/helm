@@ -245,6 +245,7 @@ const en = {
 			createdOlder: "created more than {amount} ago",
 			updatedWithin: "updated in the last {amount}",
 			updatedOlder: "updated more than {amount} ago",
+			hour: "1 hour",
 			hours: "{n} hours",
 			days: "{n} days",
 			stateTypes: {
@@ -504,6 +505,7 @@ const nl = {
 			createdOlder: "langer dan {amount} geleden aangemaakt",
 			updatedWithin: "bijgewerkt in de laatste {amount}",
 			updatedOlder: "langer dan {amount} geleden bijgewerkt",
+			hour: "1 uur",
 			hours: "{n} uur",
 			days: "{n} dagen",
 			stateTypes: {
