@@ -5,6 +5,7 @@ import type {
 	SourceTest,
 	SourceView,
 } from "@helm/core/sources";
+import type { ThreadStart } from "@helm/core/thread-start";
 import type {
 	Answer,
 	Connection,
@@ -53,6 +54,10 @@ export type HelmSnapshot = {
 	routes: Route[];
 	settings: Settings;
 	devices: Device[];
+	/** "Prepare in T3" requests of open manual items, by item id (APP-1099). */
+	threadStarts: Record<string, ThreadStart>;
+	/** The user has a "T3 start" callback connection. */
+	t3Connected: boolean;
 };
 
 export type HelmApi = {
@@ -105,6 +110,11 @@ export type HelmApi = {
 	sourceOptions(connectionId: string): Promise<SourceCatalog>;
 	/** Removes a connection with its sources and their rows. */
 	removeConnection(connectionId: string): Promise<void>;
+	/**
+	 * "Voorbereiden in T3" and "Opnieuw" on a manual item: asks T3 for an
+	 * idle thread with the standard prompt. Idempotent per item.
+	 */
+	prepareThread(itemId: string): Promise<void>;
 
 	reopen(answerId: string): Promise<void>;
 	resend(answerId: string): Promise<void>;

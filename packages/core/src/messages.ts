@@ -149,6 +149,7 @@ const en = {
 			"The issue tracker does not answer. Nothing was saved or changed. Try again soon.",
 		providerRevoked:
 			"Access to the issue tracker was revoked. Connect again; your sources stay saved.",
+		t3NotConnected: "No T3 connection yet. Connect T3 in Connections.",
 	},
 };
 
@@ -300,6 +301,7 @@ const nl = {
 			"Het issuesysteem antwoordt niet. Er is niets bewaard of veranderd. Probeer het zo opnieuw.",
 		providerRevoked:
 			"Toegang tot het issuesysteem is ingetrokken. Verbind opnieuw; je bronnen blijven bewaard.",
+		t3NotConnected: "Nog geen T3-verbinding. Koppel T3 bij Verbindingen.",
 	},
 } satisfies typeof en;
 

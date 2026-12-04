@@ -5,6 +5,7 @@ import {
 	answerViaValidator,
 	connectionAuthValidator,
 	connectionKindValidator,
+	connectionPurposeValidator,
 	connectionStatusValidator,
 	deliveryStateValidator,
 	itemIssueValidator,
@@ -24,7 +25,9 @@ import {
 	sourceFilterValidator,
 	sourceKindValidator,
 	sourceUnsureValidator,
+	startedThreadValidator,
 	storedCallbackValidator,
+	threadStartStateValidator,
 	tierValidator,
 } from "./lib/validators";
 
@@ -71,6 +74,11 @@ export default defineSchema({
 		status: connectionStatusValidator,
 		lastError: v.optional(v.string()),
 		lastUsedAt: v.optional(v.number()),
+		/**
+		 * Set on the one callback that receives "Prepare in T3" start requests
+		 * (APP-1099); at most one per owner. Unset: an ordinary callback.
+		 */
+		purpose: v.optional(connectionPurposeValidator),
 		createdAt: v.number(),
 		updatedAt: v.number(),
 	})
@@ -239,6 +247,40 @@ export default defineSchema({
 		.index("by_answer", ["answerId"])
 		.index("by_owner_created", ["owner", "createdAt"])
 		.index("by_state_next", ["state", "nextAttemptAt"]),
+
+	/**
+	 * "Prepare in T3" (APP-1099, designs/item/APP-1099-data-model.md,
+	 * approved by Eric on 4 Dec 2026): at most one row per `hands` item, the
+	 * request for an idle T3 thread and what came back.
+	 */
+	threadStarts: defineTable({
+		owner: v.string(),
+		itemId: v.id("items"),
+		/** The "T3 start" callback connection the latest request went to. */
+		connectionId: v.id("connections"),
+		state: threadStartStateValidator,
+		/**
+		 * 128 random bits, new per attempt. Sent only in the signed webhook
+		 * body; the write-back must repeat it. Never exported, never shown.
+		 */
+		requestId: v.string(),
+		/** Requests sent: 1 on the first tap, +1 per "Opnieuw". */
+		attempts: v.number(),
+		/** The latest request; it times out 60 s later. */
+		requestedAt: v.number(),
+		/** Short English reason for logs; the UI shows its own copy. */
+		lastError: v.optional(v.string()),
+		thread: v.optional(startedThreadValidator),
+		/** The filled-in prompt as the T3 task wrote it; shown as is. */
+		prompt: v.optional(v.string()),
+		readyAt: v.optional(v.number()),
+		/** The connected app that wrote the thread back, for the audit trail. */
+		clientId: v.optional(v.string()),
+		createdAt: v.number(),
+		updatedAt: v.number(),
+	})
+		.index("by_item", ["itemId"])
+		.index("by_owner", ["owner"]),
 
 	/** Per user; a missing row means every default. */
 	settings: defineTable({

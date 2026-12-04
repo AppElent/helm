@@ -50,6 +50,11 @@ import {
 } from "./lib/items";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import {
+	publicThreadStart,
+	publicThreadStartValidator,
+	threadStartOf,
+} from "./lib/threadStarts";
+import {
 	itemKindValidator,
 	linkValidator,
 	optionValidator,
@@ -833,6 +838,8 @@ export const get = query({
 		item: publicItemValidator,
 		answer: v.union(publicAnswerValidator, v.null()),
 		deliveries: v.array(publicDeliveryValidator),
+		/** On a manual item prepared in T3: the thread request (APP-1099). */
+		threadStart: v.optional(publicThreadStartValidator),
 	}),
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireCaller(ctx);
@@ -844,10 +851,13 @@ export const get = query({
 					.withIndex("by_answer", (q) => q.eq("answerId", current._id))
 					.collect()
 			: [];
+		const start =
+			item.kind === "hands" ? await threadStartOf(ctx, item._id) : null;
 		return {
 			item: publicItem(item),
 			answer: current ? publicAnswer(current) : null,
 			deliveries: deliveries.map(publicDelivery),
+			...(start ? { threadStart: publicThreadStart(start) } : {}),
 		};
 	},
 });

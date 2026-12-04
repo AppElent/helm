@@ -7,7 +7,7 @@ import {
 	SECTIONS,
 	TIERS,
 } from "@helm/core/model";
-import { refUrl } from "@helm/core/ref-url";
+import { refUrl, t3ThreadUrl } from "@helm/core/ref-url";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
@@ -278,6 +278,51 @@ export const itemTools = [
 			return {
 				item: agentShape(
 					await backend.mutation(api.items.resolve, {
+						itemId: itemId as Id<"items">,
+						...rest,
+					}),
+				),
+			};
+		},
+	}),
+	defineTool({
+		name: "attach_thread",
+		title: "Attach thread",
+		description:
+			'For the T3 task that prepares a manual item ("Prepare in T3"): attach the idle T3 thread you created and the filled-in prompt. Pass the requestId from Helm\'s signed helm.item.start_thread webhook; read the item with get_item, never from the webhook body. Changes nothing else on the item. Never send the prompt to the thread: the user starts it.',
+		access: "write",
+		annotations: { idempotentHint: true },
+		input: {
+			itemId,
+			requestId: z
+				.string()
+				.min(1)
+				.max(256)
+				.describe("The requestId from the helm.item.start_thread webhook."),
+			thread: z.object({
+				id: z.string().min(1).max(LIMITS.refExternalId),
+				url: z
+					.string()
+					.max(LIMITS.url)
+					.refine((value) => t3ThreadUrl(value) !== undefined, {
+						message:
+							"url must be a t3-thread://v2/<environment>/<threadId> link.",
+					})
+					.describe(
+						"The thread's t3-thread://v2/<environment>/<threadId> link.",
+					),
+				title: z.string().max(LIMITS.title).optional(),
+			}),
+			prompt: z
+				.string()
+				.min(1)
+				.max(LIMITS.prompt)
+				.describe("The filled-in prompt, as the user will paste it."),
+		},
+		async run({ itemId, ...rest }, { backend }) {
+			return {
+				threadStart: agentShape(
+					await backend.mutation(api.threadStarts.attach, {
 						itemId: itemId as Id<"items">,
 						...rest,
 					}),

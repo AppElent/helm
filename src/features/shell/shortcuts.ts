@@ -3,7 +3,7 @@ import { useEffect } from "react";
 
 /**
  * Keyboard (designs/helm_final.md "Keyboard"): J and K move through the
- * list, Enter opens, 1–4 answer, N writes a note, / searches, Esc goes back.
+ * list, Enter opens, 1–4 answer, T prepares in T3, N writes a note, / searches, Esc goes back.
  * Screens mark their parts with data attributes; this hook only finds them.
  */
 export function useShortcuts() {
@@ -45,6 +45,15 @@ export function useShortcuts() {
 				if (option) {
 					event.preventDefault();
 					option.click();
+				}
+			} else if (key === "t" && onItem) {
+				// "Samen afmaken in T3": the card's main button (APP-1099).
+				const button = document.querySelector<HTMLButtonElement>(
+					"[data-t3-key]:not([disabled])",
+				);
+				if (button) {
+					event.preventDefault();
+					button.click();
 				}
 			} else if (key === "escape" && onItem) {
 				// Only where the list is hidden; from 1280 px both stay open.

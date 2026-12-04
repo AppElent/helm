@@ -19,7 +19,7 @@ import type {
 	TriageIssue,
 } from "@helm/core/view";
 import type { HelmApi, HelmSnapshot } from "./api";
-import type { HelmState } from "./seed";
+import { demoPrompt, type HelmState } from "./seed";
 
 type Options = {
 	/** Simulated round trip, so pending states show. 0 in tests. */
@@ -134,6 +134,68 @@ export function createFakeHelm(
 		setOffline(value) {
 			offline = value;
 		},
+
+		prepareThread: (itemId) =>
+			call(() => {
+				const item = state.items.find((i) => i.id === itemId);
+				if (item?.kind !== "hands") fail("notFound");
+				if (item.status !== "open") fail("itemClosed");
+				const existing = state.threadStarts.find((s) => s.itemId === itemId);
+				if (existing && existing.state !== "failed") return;
+				if (!state.t3Connected) fail("t3NotConnected");
+				const requestedAt = now();
+				const others = state.threadStarts.filter((s) => s.itemId !== itemId);
+				set({
+					...state,
+					threadStarts: [
+						...others,
+						{
+							itemId,
+							state: "pending",
+							attempts: (existing?.attempts ?? 0) + 1,
+							requestedAt,
+						},
+					],
+				});
+				// The T3 task writes the thread back a moment later.
+				setTimeout(() => {
+					const thread = {
+						id: `thr-${itemId}`,
+						url: `t3-thread://v2/local/thr-${itemId}`,
+						title: item.title,
+					};
+					set({
+						...state,
+						threadStarts: state.threadStarts.map((s) =>
+							s.itemId === itemId && s.requestedAt === requestedAt
+								? {
+										...s,
+										state: "ready",
+										thread,
+										prompt: demoPrompt(itemId.toUpperCase(), item.title),
+										readyAt: now(),
+									}
+								: s,
+						),
+						items: state.items.map((i) =>
+							i.id === itemId
+								? {
+										...i,
+										refs: [
+											...i.refs,
+											{
+												kind: "thread",
+												provider: "t3",
+												externalId: thread.id,
+												url: thread.url,
+											},
+										],
+									}
+								: i,
+						),
+					});
+				}, deliveryMs);
+			}),
 
 		answer: ({ itemId, optionId, note, recentSignInAt }) =>
 			call(() => {
@@ -507,6 +569,10 @@ function toSnapshot(state: HelmState): HelmSnapshot {
 		routes: state.routes,
 		settings: state.settings,
 		devices: state.devices,
+		threadStarts: Object.fromEntries(
+			state.threadStarts.map((start) => [start.itemId, start]),
+		),
+		t3Connected: state.t3Connected,
 	};
 }
 

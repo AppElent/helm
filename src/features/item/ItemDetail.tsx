@@ -26,6 +26,7 @@ import { safeExternalUrl } from "../../lib/url";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConfirmCallout } from "../answering/confirm";
 import { type ListSource, rowsFor } from "../inbox/rows";
+import { PrepareInT3 } from "./PrepareInT3";
 import { InlineText, RichText } from "./rich-text";
 
 /**
@@ -267,6 +268,8 @@ function Detail({
 				</section>
 			) : null}
 
+			<PrepareInT3 item={item} snapshot={snapshot} />
+
 			{open ? (
 				<section className="grid gap-3" aria-label={messages.item.answer}>
 					<SectionLabel>{messages.item.answer}</SectionLabel>
@@ -489,7 +492,10 @@ function Links({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
 									repo: ref.repo,
 									sha: ref.headSha ?? "",
 								})
-							: (ref.state ?? ref.note);
+							: ref.kind === "thread" &&
+									snapshot.threadStarts[item.id]?.thread?.id === ref.externalId
+								? snapshot.threadStarts[item.id]?.thread?.title
+								: (ref.state ?? ref.note);
 					// A T3 thread link opens the T3 app, not a new tab (APP-1087).
 					const t3Thread = t3ThreadRefUrl(ref);
 					return (

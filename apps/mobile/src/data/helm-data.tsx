@@ -13,6 +13,7 @@ import type {
 	SourceTest,
 	SourceView,
 } from "@helm/core/sources";
+import type { ThreadStart } from "@helm/core/thread-start";
 import { createContext, type ReactNode, useContext } from "react";
 
 /** What "Bewaar" sends: the draft, for a new source or `sourceId`. */
@@ -67,6 +68,14 @@ export type HelmActions = {
 	syncNow(): Promise<void>;
 	/** Removes the connection with its sources and their items. */
 	removeConnection(connectionId: string): Promise<void>;
+	/** "Voorbereiden in T3": ask the T3 task for an idle thread (APP-1099). */
+	prepareThread(itemId: string): Promise<void>;
+};
+
+/** The open manual items' T3 start requests, and whether T3 is connected. */
+export type ThreadStarts = {
+	connected: boolean;
+	starts: Record<string, ThreadStart>;
 };
 
 export type HelmData = {
@@ -78,6 +87,7 @@ export type HelmData = {
 	useRoutes(): Route[] | undefined;
 	/** Every issue source, in creation order. */
 	useSources(): SourceView[] | undefined;
+	useThreadStarts(): ThreadStarts | undefined;
 	useActions(): HelmActions;
 	/** Name of the issue provider for banners ("Linear"), when one is unreachable. */
 	useUnreachableProvider(): string | null;
@@ -144,6 +154,10 @@ export function useSources() {
 
 export function useUnreachableProvider() {
 	return useHelmData().useUnreachableProvider();
+}
+
+export function useThreadStarts() {
+	return useHelmData().useThreadStarts();
 }
 
 export function useHelmActions(): HelmActions {

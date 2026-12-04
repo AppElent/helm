@@ -119,6 +119,7 @@ describe("Helm MCP endpoint", () => {
 			"ack_answer",
 			"answer_item",
 			"ask_item",
+			"attach_thread",
 			"get_current_user",
 			"get_item",
 			"get_profile",

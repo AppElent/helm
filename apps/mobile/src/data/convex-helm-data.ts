@@ -18,7 +18,7 @@ import {
 	toSources,
 	unreachableProvider,
 } from "./convex-mapping";
-import type { HelmActions, HelmData } from "./helm-data";
+import type { HelmActions, HelmData, ThreadStarts } from "./helm-data";
 
 /**
  * The phone's data over Convex (the APP-1048 functions), behind the same
@@ -79,6 +79,7 @@ function useActions(): HelmActions {
 	const testSource = useAction(api.sources.test);
 	const sourceOptions = useAction(api.sources.options);
 	const removeConnection = useMutation(api.connections.remove);
+	const requestThread = useAction(api.threadStarts.request);
 	// Read at call time, so `actions` stays the same object while these
 	// queries change: the device registration effect re-runs on `actions`, and
 	// each registration changes `devices.list`.
@@ -199,6 +200,9 @@ function useActions(): HelmActions {
 					connectionId: connectionId as Id<"connections">,
 				});
 			},
+			async prepareThread(itemId) {
+				await requestThread({ itemId: itemId as Id<"items"> });
+			},
 		};
 	}, [
 		getToken,
@@ -217,6 +221,7 @@ function useActions(): HelmActions {
 		testSource,
 		sourceOptions,
 		removeConnection,
+		requestThread,
 	]);
 }
 
@@ -267,6 +272,19 @@ export const convexHelmData: HelmData = {
 	useSources() {
 		const rows = useQuery(api.sources.list, NO_ARGS);
 		return useMemo(() => rows && toSources(rows), [rows]);
+	},
+	useThreadStarts() {
+		const list = useQuery(api.threadStarts.list, NO_ARGS);
+		return useMemo<ThreadStarts | undefined>(
+			() =>
+				list && {
+					connected: list.connected,
+					starts: Object.fromEntries(
+						list.starts.map((start) => [start.itemId, start]),
+					),
+				},
+			[list],
+		);
 	},
 	useUnreachableProvider() {
 		const connections = useQuery(api.connections.list, NO_ARGS);

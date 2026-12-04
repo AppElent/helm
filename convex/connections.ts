@@ -25,6 +25,7 @@ import { closeSourceItems } from "./lib/sources";
 import {
 	connectionAuthValidator,
 	connectionKindValidator,
+	connectionPurposeValidator,
 	connectionStatusValidator,
 } from "./lib/validators";
 
@@ -40,6 +41,8 @@ const publicConnectionValidator = v.object({
 	/** The last four characters of the secret; the secret itself never leaves. */
 	secretHint: v.optional(v.string()),
 	lastUsedAt: v.optional(v.number()),
+	/** `threadStart`: the callback "Prepare in T3" sends to (APP-1099). */
+	purpose: v.optional(connectionPurposeValidator),
 	createdAt: v.number(),
 	updatedAt: v.number(),
 });
@@ -56,6 +59,7 @@ function publicConnection(row: Doc<"connections">) {
 		lastError: row.lastError,
 		secretHint: row.secretHint,
 		lastUsedAt: row.lastUsedAt,
+		purpose: row.purpose,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
 	};
@@ -519,5 +523,47 @@ export const providers = query({
 				) as OAuthProvider[],
 			}),
 		);
+	},
+});
+
+/**
+ * Marks a callback connection as the one "Prepare in T3" sends to, or unmarks
+ * it (APP-1099). At most one per owner: marking a second one is refused
+ * until the first is unmarked. Internal for now: run by hand with
+ * `convex run connections:setPurpose` until Verbindingen offers it.
+ */
+export const setPurpose = internalMutation({
+	args: {
+		owner: v.string(),
+		connectionId: v.id("connections"),
+		purpose: v.optional(connectionPurposeValidator),
+	},
+	returns: publicConnectionValidator,
+	handler: async (ctx, { owner, connectionId, purpose }) => {
+		const row = await ctx.db.get(connectionId);
+		if (!row || row.owner !== owner || row.kind !== "callback")
+			throw appError("notFound");
+		if (purpose) {
+			if (row.status === "revoked") throw appError("invalidInput");
+			const callbacks = await ctx.db
+				.query("connections")
+				.withIndex("by_owner_kind", (q) =>
+					q.eq("owner", owner).eq("kind", "callback"),
+				)
+				.collect();
+			if (
+				callbacks.some(
+					(other) =>
+						other._id !== row._id &&
+						other.purpose === purpose &&
+						other.status !== "revoked",
+				)
+			)
+				throw appError("invalidInput");
+		}
+		await ctx.db.patch(row._id, { purpose, updatedAt: Date.now() });
+		const updated = await ctx.db.get(row._id);
+		if (!updated) throw appError("notFound");
+		return publicConnection(updated);
 	},
 });

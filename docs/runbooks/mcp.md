@@ -34,6 +34,7 @@ it. The rules every AppElent MCP server follows are in
 | `show_connections` | read | yes | Connection status view (M6), with each connection's id for `callback.connectionId` |
 | `post_item`, `update_item`, `resolve_item` | write | yes | Post and manage the agent's own items |
 | `ack_answer` | write | yes | Report back on an answer |
+| `attach_thread` | write | yes | The "Prepare in T3" task writes back the idle thread and prompt of a manual item; needs the webhook's `requestId` (APP-1099) |
 | `ask_item` | write | yes | Ask an item's question as a form (elicitation) |
 | `answer_item` | write | no (`visibility: ["app"]`) | The card's answer button |
 

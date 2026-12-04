@@ -61,6 +61,7 @@ type ServerConnection = ServerConnections["connections"][number];
 type ServerRoutes = FunctionReturnType<typeof api.routes.list>;
 type ServerRoute = ServerRoutes[number];
 type ServerSources = FunctionReturnType<typeof api.sources.list>;
+type ServerThreadStarts = FunctionReturnType<typeof api.threadStarts.list>;
 
 /** The raw query results the snapshot is built from. */
 export type ServerState = {
@@ -71,6 +72,7 @@ export type ServerState = {
 	connections: ServerConnections;
 	routes: ServerRoutes;
 	sources: ServerSources;
+	threadStarts: ServerThreadStarts;
 };
 
 /** A failure shaped like a ConvexError, so the UI handles both the same way. */
@@ -390,6 +392,10 @@ export function toSnapshot(
 				lastSeenAt: device.lastSeenAt,
 			}),
 		),
+		threadStarts: Object.fromEntries(
+			state.threadStarts.starts.map((start) => [start.itemId, start]),
+		),
+		t3Connected: state.threadStarts.connected,
 	};
 }
 
@@ -423,6 +429,7 @@ export function createConvexHelm(
 		connections: client.watchQuery(api.connections.list, {}),
 		routes: client.watchQuery(api.routes.list, {}),
 		sources: client.watchQuery(api.sources.list, {}),
+		threadStarts: client.watchQuery(api.threadStarts.list, {}),
 	};
 
 	const read = <T>(watch: { localQueryResult(): T | undefined }) => {
@@ -444,6 +451,7 @@ export function createConvexHelm(
 			connections: read(watches.connections),
 			routes: read(watches.routes),
 			sources: read(watches.sources),
+			threadStarts: read(watches.threadStarts),
 		};
 		state = Object.values(next).every((value) => value !== undefined)
 			? (next as ServerState)
@@ -534,6 +542,13 @@ export function createConvexHelm(
 		setOffline(value) {
 			offline = value;
 		},
+
+		prepareThread: (itemId) =>
+			call(async () => {
+				await client.action(api.threadStarts.request, {
+					itemId: itemId as Id<"items">,
+				});
+			}),
 
 		answer: ({ itemId, optionId, note, sessionToken, itemVersion, headSha }) =>
 			call(async () => {

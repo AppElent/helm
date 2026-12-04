@@ -18,6 +18,7 @@ import {
 	SOURCE_SECTIONS,
 	UNSURE_MISSING,
 } from "@helm/core/sources";
+import { THREAD_START_STATES } from "@helm/core/thread-start";
 import { type Validator, v } from "convex/values";
 
 /** A union of string literals, from one of the shared lists in `@helm/core/model`. */
@@ -46,6 +47,18 @@ export const connectionAuthValidator = literals(CONNECTION_AUTHS);
 export const connectionStatusValidator = literals(CONNECTION_STATUSES);
 export const sourceKindValidator = literals(SOURCE_KINDS);
 export const routeActionTypeValidator = literals(ROUTE_ACTION_TYPES);
+export const threadStartStateValidator = literals(THREAD_START_STATES);
+
+/** What a connection is for, beyond its kind (APP-1099). */
+export const connectionPurposeValidator = v.literal("threadStart");
+
+/** The idle T3 thread a start request produced. */
+export const startedThreadValidator = v.object({
+	id: v.string(),
+	/** Its `t3-thread://v2/<environment>/<threadId>` link. */
+	url: v.string(),
+	title: v.optional(v.string()),
+});
 
 export const refValidator = v.object({
 	kind: refKindValidator,
