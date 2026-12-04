@@ -1,12 +1,15 @@
-import type { SourceCatalog, SourceView } from "@helm/core/sources";
+import {
+	failingSource,
+	failingSourceKey,
+	type SourceCatalog,
+	type SourceView,
+} from "@helm/core/sources";
 import { describe, expect, it } from "vitest";
 import {
 	blankForm,
 	changedFields,
-	failingSource,
 	formFromExample,
 	formFromSource,
-	hideKey,
 	isDirty,
 	stateOptions,
 	toSourceDraft,
@@ -223,8 +226,10 @@ describe("banner and empty section", () => {
 	it("names the first enabled failing source that was not hidden", () => {
 		const off = { ...failing, id: "s0", enabled: false };
 		expect(failingSource([SOURCE, off, failing], [])?.id).toBe("s2");
-		expect(failingSource([failing], [hideKey(failing)])).toBeUndefined();
+		expect(
+			failingSource([failing], [failingSourceKey(failing)]),
+		).toBeUndefined();
 		const other = { ...failing, lastError: "revoked" as const };
-		expect(failingSource([other], [hideKey(failing)])?.id).toBe("s2");
+		expect(failingSource([other], [failingSourceKey(failing)])?.id).toBe("s2");
 	});
 });

@@ -218,6 +218,11 @@ const en = {
 			invalidRule: "{provider} does not accept the rule any more",
 			unsupported: "Helm cannot read this provider yet",
 		} satisfies Record<SourceError, string>,
+		/** The Linear comment an answer posts when its route sets no template. */
+		comment: {
+			template: "[Helm] {name}: {choice}. {note}",
+			anonymous: "Helm",
+		},
 		banner: {
 			title: "New and Triaged cannot load.",
 			body: 'Source "{name}": {error}. Your items in Now are still here.',
@@ -476,6 +481,10 @@ const nl = {
 			revoked: "toegang tot {provider} is ingetrokken",
 			invalidRule: "{provider} accepteert de regel niet meer",
 			unsupported: "Helm kan deze aanbieder nog niet lezen",
+		},
+		comment: {
+			template: "[Helm] {name}: {choice}. {note}",
+			anonymous: "Helm",
 		},
 		banner: {
 			title: "Nieuw en Triaged kunnen niet laden.",

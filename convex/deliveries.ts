@@ -1,3 +1,4 @@
+import { MESSAGES } from "@helm/core/messages";
 import { isDeliverableAction, LIMITS } from "@helm/core/model";
 import type { FunctionReturnType } from "convex/server";
 import { v } from "convex/values";
@@ -29,23 +30,18 @@ function issueIdOf(item: Doc<"items">): string | undefined {
 /** `{name}`, `{choice}` and `{note}` in a route's comment template. */
 export function renderComment(
 	template: string,
-	values: { name?: string; choice: string; note?: string },
+	values: { name: string; choice: string; note?: string },
 ): string {
 	return (
 		template
 			// Function replacers: user text with `$&` or `$$` stays as typed.
-			.replace(/\{name\}/g, () => values.name ?? "Helm")
+			.replace(/\{name\}/g, () => values.name)
 			.replace(/\{choice\}/g, () => values.choice)
 			.replace(/\{note\}/g, () => values.note ?? "")
 			.replace(/[ \t]+$/gm, "")
 			.trim()
 	);
 }
-
-const DEFAULT_COMMENT = {
-	nl: "[Helm] {name}: {choice}. {note}",
-	en: "[Helm] {name}: {choice}. {note}",
-} as const;
 
 /** How long one callback may take before it counts as failed. */
 const TIMEOUT_MS = 10_000;
@@ -462,9 +458,9 @@ async function deliverIssueAction(
 			routeAction?.template?.[profile.locale] ||
 			routeAction?.template?.nl ||
 			routeAction?.template?.en ||
-			DEFAULT_COMMENT[profile.locale];
+			MESSAGES[profile.locale].sources.comment.template;
 		const body = renderComment(template, {
-			name: profile.name,
+			name: profile.name || MESSAGES[profile.locale].sources.comment.anonymous,
 			choice: answer.choice,
 			note: answer.comment,
 		});

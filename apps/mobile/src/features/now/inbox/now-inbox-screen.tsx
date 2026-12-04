@@ -113,14 +113,16 @@ export function NowInboxScreen() {
 					body={fmt(t.sources.banner.body, {
 						name: sourceDown.source.name,
 						error: fmt(t.sources.errors[sourceDown.error], {
-							provider: sourceDown.provider,
+							provider:
+								t.providers[sourceDown.provider as keyof typeof t.providers] ??
+								sourceDown.provider,
 						}),
 					})}
 				>
 					<SmallButton
 						label={t.sources.banner.hide}
 						onPress={() => {
-							hiddenSources.add(failingSourceKey(sourceDown));
+							hiddenSources.add(failingSourceKey(sourceDown.source));
 							setDismissTick((tick) => tick + 1);
 						}}
 					/>

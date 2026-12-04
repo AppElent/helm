@@ -1,7 +1,33 @@
 import { describe, expect, it } from "vitest";
-import { sectionHasSource, sourceErrorOf } from "./sources.ts";
+import {
+	failingSource,
+	failingSourceKey,
+	type SourceView,
+	sectionHasSource,
+	sourceErrorOf,
+} from "./sources.ts";
 
 describe("sources", () => {
+	it("names the first failing source a hidden list or set does not cover", () => {
+		const failing = {
+			id: "s2",
+			enabled: true,
+			lastError: "unreachable",
+		} as SourceView;
+		const off = {
+			id: "s1",
+			enabled: false,
+			lastError: "revoked",
+		} as SourceView;
+		expect(failingSource([off, failing], [])?.id).toBe("s2");
+		expect(failingSourceKey(failing)).toBe("s2:unreachable");
+		expect(
+			failingSource([failing], new Set(["s2:unreachable"])),
+		).toBeUndefined();
+		expect(failingSource([failing], ["s2:revoked"])?.id).toBe("s2");
+		expect(failingSource(undefined, [])).toBeUndefined();
+	});
+
 	it("reads a stored sync error, unknown codes as unreachable", () => {
 		expect(sourceErrorOf(undefined)).toBeUndefined();
 		expect(sourceErrorOf(null)).toBeUndefined();

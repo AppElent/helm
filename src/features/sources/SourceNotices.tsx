@@ -1,5 +1,9 @@
 import { fmt } from "@helm/core/i18n";
-import type { SourceSection } from "@helm/core/sources";
+import {
+	failingSource,
+	failingSourceKey,
+	type SourceSection,
+} from "@helm/core/sources";
 import { Link } from "@tanstack/react-router";
 import { useState, useSyncExternalStore } from "react";
 import {
@@ -12,7 +16,6 @@ import {
 import type { HelmSnapshot } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { ConnectionChooser } from "../settings/ConnectionChooser";
-import { failingSource, hideKey } from "./form";
 import { sourceErrorText } from "./shared";
 
 /** Failures hidden with "Verberg", for this browser session only. */
@@ -70,7 +73,7 @@ export function SourceFailureBanner({ snapshot }: { snapshot: HelmSnapshot }) {
 					<Button
 						size="sm"
 						variant="ghost"
-						onClick={() => hiddenStore.hide(hideKey(source))}
+						onClick={() => hiddenStore.hide(failingSourceKey(source))}
 					>
 						{copy.hide}
 					</Button>

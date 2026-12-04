@@ -350,21 +350,3 @@ export function labelOptions(catalog: SourceCatalog | undefined, team: string) {
 export function labelGroups(catalog: SourceCatalog | undefined) {
 	return catalog ? catalog.labels.filter((l) => l.isGroup) : [];
 }
-
-/**
- * The failing source the sync-failed banner (W9i) names: the first enabled
- * source with a `lastError` that was not hidden this session.
- */
-export function failingSource(
-	sources: readonly SourceView[],
-	hidden: readonly string[],
-): SourceView | undefined {
-	return sources.find(
-		(s) => s.enabled && s.lastError && !hidden.includes(hideKey(s)),
-	);
-}
-
-/** "Verberg" hides this failure; a later, different failure shows again. */
-export function hideKey(source: Pick<SourceView, "id" | "lastError">): string {
-	return `${source.id}:${source.lastError ?? ""}`;
-}

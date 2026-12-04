@@ -402,3 +402,25 @@ export function unsureView(
 	} as const;
 	return { unsure: keys[reason.field] };
 }
+
+/**
+ * The failing source the sync-failed banner (W9i) names: the first enabled
+ * source with a `lastError` whose failure was not hidden.
+ */
+export function failingSource(
+	sources: readonly SourceView[] | undefined,
+	hidden: readonly string[] | ReadonlySet<string>,
+): SourceView | undefined {
+	const isHidden = (key: string) =>
+		"has" in hidden ? hidden.has(key) : hidden.includes(key);
+	return (sources ?? []).find(
+		(s) => s.enabled && s.lastError && !isHidden(failingSourceKey(s)),
+	);
+}
+
+/** "Verberg" hides this failure; a later, different failure shows again. */
+export function failingSourceKey(
+	source: Pick<SourceView, "id" | "lastError">,
+): string {
+	return `${source.id}:${source.lastError ?? ""}`;
+}
