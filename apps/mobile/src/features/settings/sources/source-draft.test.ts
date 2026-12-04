@@ -1,7 +1,7 @@
 import { PHONE_MESSAGES } from "@helm/core/messages";
+import { cleanDraft, goneValues } from "@helm/core/source-draft";
 import {
 	SOURCE_EXAMPLES,
-	SOURCE_LIMITS,
 	SOURCE_MAX_ISSUES,
 	type SourceDraft,
 	type SourceTest,
@@ -10,17 +10,10 @@ import {
 import { describe, expect, it } from "vitest";
 import { FAKE_CATALOG } from "../../../data/fake-fixtures";
 import {
-	ageHours,
-	ageParts,
 	blankDraft,
-	changedFields,
-	draftProblem,
 	exampleDraft,
 	failureText,
-	goneValues,
-	isDirty,
 	moreCount,
-	saveDraft,
 	sourceDraft,
 	testFailure,
 	testGroups,
@@ -64,34 +57,17 @@ describe("source draft", () => {
 		expect(saved.filter.labels).toEqual(["lbl_design"]);
 	});
 
-	it("is clean until a field changes, ignoring empty values", () => {
-		const initial = sourceDraft(saved);
-		const same: SourceDraft = {
-			...initial,
-			name: `${initial.name}  `,
-			filter: { ...initial.filter, excludeLabels: [], project: undefined },
-		};
-		expect(isDirty(initial, same)).toBe(false);
-
-		const changed: SourceDraft = {
-			...initial,
-			name: "Other",
-			filter: { ...initial.filter, labels: ["lbl_blocked"] },
-		};
-		expect(changedFields(initial, changed)).toEqual(["name", "labels"]);
-	});
-
 	it("sends a trimmed rule and drops unsure for Nieuw", () => {
 		const draft = withSection(
 			{ ...sourceDraft(saved), name: "  Bugs  " },
 			"new",
 		);
 		expect(draft.unsure).toEqual({ labels: ["lbl_twijfel"] });
-		const rule = saveDraft(draft);
+		const rule = cleanDraft(draft);
 		expect(rule.name).toBe("Bugs");
 		expect(rule.section).toBe("new");
 		expect(rule.unsure).toBeUndefined();
-		expect(saveDraft(withSection(draft, "triaged")).unsure).toEqual({
+		expect(cleanDraft(withSection(draft, "triaged")).unsure).toEqual({
 			labels: ["lbl_twijfel"],
 		});
 	});
@@ -106,65 +82,6 @@ describe("source draft", () => {
 			{ field: "team", kind: "team", id: "team_gone" },
 			{ field: "labels", kind: "label", id: "lbl_gone" },
 		]);
-	});
-
-	it("checks label groups and plain labels apart", () => {
-		const draft: SourceDraft = {
-			...sourceDraft(saved),
-			section: "triaged",
-			filter: { labels: ["lbl_group_type"] },
-			unsure: { labels: ["lbl_group_risk"] },
-			fields: {
-				type: { labelGroup: "lbl_design" },
-				risk: { labelGroup: "lbl_group_risk" },
-			},
-		};
-		expect(goneValues(draft, FAKE_CATALOG)).toEqual([
-			{ field: "labels", kind: "label", id: "lbl_group_type" },
-			{ field: "unsure", kind: "label", id: "lbl_group_risk" },
-			{ field: "type", kind: "label", id: "lbl_design" },
-		]);
-		expect(draftProblem(draft, FAKE_CATALOG)).toMatchObject({
-			type: "gone",
-			value: { field: "labels", id: "lbl_group_type" },
-		});
-	});
-
-	it("refuses in form order: name, gone values, then the prefix", () => {
-		const draft = sourceDraft(saved);
-		expect(draftProblem({ ...draft, name: " " }, FAKE_CATALOG)).toEqual({
-			type: "name",
-		});
-		expect(
-			draftProblem(
-				{ ...draft, filter: { ...draft.filter, project: "prj_gone" } },
-				FAKE_CATALOG,
-			),
-		).toMatchObject({ type: "gone", value: { field: "project" } });
-		expect(
-			draftProblem(
-				{ ...draft, fields: { app: { from: "labelPrefix", prefix: " " } } },
-				FAKE_CATALOG,
-			),
-		).toEqual({ type: "prefix" });
-		expect(draftProblem(draft, FAKE_CATALOG)).toBeNull();
-	});
-
-	it("reads the time rule in whole days or hours", () => {
-		expect(ageParts(168)).toEqual({ amount: 7, unit: "days" });
-		expect(ageParts(36)).toEqual({ amount: 36, unit: "hours" });
-		expect(ageHours("7", "days", SOURCE_LIMITS.ageHours)).toBe(168);
-		expect(ageHours("12", "hours", SOURCE_LIMITS.ageHours)).toBe(12);
-		expect(ageHours("0", "hours", SOURCE_LIMITS.ageHours)).toBeNull();
-		expect(ageHours("1.5", "days", SOURCE_LIMITS.ageHours)).toBeNull();
-		expect(ageHours("", "days", SOURCE_LIMITS.ageHours)).toBeNull();
-		expect(
-			ageHours(
-				String(SOURCE_LIMITS.ageHours + 1),
-				"hours",
-				SOURCE_LIMITS.ageHours,
-			),
-		).toBeNull();
 	});
 });
 

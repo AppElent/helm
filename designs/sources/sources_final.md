@@ -78,7 +78,7 @@ Field order and controls. Labels NL / EN.
 | Toegewezen aan / Assigned to | menu: Iedereen, Mij, Niemand, then people | push list | Iedereen | `filter.assignee` (`"me"`, `"none"` or a user id) |
 | Tijd / Time | menus [Aangemaakt / Bijgewerkt] [in de laatste / langer dan] number [uur / dagen] + "geleden" for "langer dan" | push screen with the same parts | none | `filter.age` |
 | Twijfel (Triaged only) | checkbox "Het issue heeft label {token}"; checkbox "Een veld is leeg: {tokens}" (Prioriteit, Project, Toegewezen, Schatting) | rows "Label", "Leeg veld" | off | `unsure` |
-| App | menu: Project, Team, Label met voorvoegsel (+ prefix input, example "app:helm → Helm"), Niet tonen | push list | Project | `fields.app` |
+| App | menu: Project, Team, Label met voorvoegsel (+ prefix input, example "app:helm → Helm") | push list | Project | `fields.app` |
 | Prioriteit | text "Uit Linear" | — | — | — |
 | Soort / Type | menu: Labelgroep (+ group menu), Niet tonen | push list | Niet tonen | `fields.type` |
 | Risico / Risk | menu: Labelgroep (+ group menu), Niet tonen | push list | Niet tonen | `fields.risk` |

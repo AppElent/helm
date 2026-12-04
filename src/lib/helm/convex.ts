@@ -1,3 +1,4 @@
+import { providerName } from "@helm/core/connections";
 import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
 import { type SourceView, sourceErrorOf, unsureView } from "@helm/core/sources";
@@ -298,11 +299,6 @@ function toAgents(items: ServerItem[]): McpAgent[] {
 	return [...agents.values()];
 }
 
-const PROVIDER_NAMES: Record<string, string> = {
-	linear: "Linear",
-	github: "GitHub",
-};
-
 /** Open rows the issue sources pulled: they show as issues, not items. */
 export function isPulled(item: ServerItem): boolean {
 	return (
@@ -322,7 +318,7 @@ export function toTriageIssue(item: ServerItem): TriageIssue {
 		externalId: ref?.externalId ?? item.id,
 		url: ref?.url ?? "",
 		title: item.title,
-		reason: [item.issue?.state, PROVIDER_NAMES[provider] ?? provider]
+		reason: [item.issue?.state, providerName(provider)]
 			.filter(Boolean)
 			.join(" · "),
 		scope: item.section === "new" ? "new" : "triaged",
