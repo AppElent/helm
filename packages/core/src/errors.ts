@@ -30,6 +30,8 @@ const CODE_LIST = {
 	encryptionUnavailable: true,
 	itemChanged: true,
 	mergeOptionInvalid: true,
+	providerUnreachable: true,
+	providerRevoked: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));

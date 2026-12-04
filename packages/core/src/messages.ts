@@ -134,7 +134,7 @@ const en = {
 		connectionInUse:
 			"A route still uses this connection. Change the route first.",
 		actionUnavailable:
-			"Helm cannot deliver this action yet. Only callbacks work for now.",
+			"Helm cannot deliver this action yet. Callbacks and issue comments and labels work for now.",
 		nameTaken: "You already have one with this name.",
 		answerNotDone:
 			"Only an answer that is not acknowledged yet can be acknowledged.",
@@ -144,6 +144,10 @@ const en = {
 			"This item changed while you were looking at it. Check it again and answer.",
 		mergeOptionInvalid:
 			"A merge item needs exactly one option with merges: true, and other items none.",
+		providerUnreachable:
+			"The issue tracker does not answer. Nothing was saved or changed. Try again soon.",
+		providerRevoked:
+			"Access to the issue tracker was revoked. Connect again; your sources stay saved.",
 	},
 };
 
@@ -280,7 +284,7 @@ const nl = {
 		connectionInUse:
 			"Een route gebruikt deze verbinding nog. Pas eerst de route aan.",
 		actionUnavailable:
-			"Helm kan deze actie nog niet afleveren. Voorlopig werken alleen callbacks.",
+			"Helm kan deze actie nog niet afleveren. Voorlopig werken callbacks en opmerkingen en labels op issues.",
 		nameTaken: "Je hebt er al een met deze naam.",
 		answerNotDone:
 			"Alleen een antwoord dat nog niet is afgehandeld kan worden afgehandeld.",
@@ -290,6 +294,10 @@ const nl = {
 			"Dit item is veranderd terwijl je keek. Bekijk het opnieuw en antwoord dan.",
 		mergeOptionInvalid:
 			"Een merge-item heeft precies één optie met merges: true nodig, en andere items geen.",
+		providerUnreachable:
+			"Het issuesysteem antwoordt niet. Er is niets bewaard of veranderd. Probeer het zo opnieuw.",
+		providerRevoked:
+			"Toegang tot het issuesysteem is ingetrokken. Verbind opnieuw; je bronnen blijven bewaard.",
 	},
 } satisfies typeof en;
 

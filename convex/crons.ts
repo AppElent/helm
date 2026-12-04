@@ -1,3 +1,4 @@
+import { SOURCE_SYNC_MINUTES } from "@helm/core/sources";
 import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
 import { viaScheduler } from "./jobFailures";
@@ -14,6 +15,15 @@ crons.interval(
 	{ hours: 1 },
 	internal.jobFailures.runCron,
 	viaScheduler(internal.deliveries.sweep, {}),
+);
+
+// Issue sources fill Nieuw and Triaged (APP-1096). Each run replaces the
+// last one's view of the provider, so a skipped or doubled run is harmless.
+crons.interval(
+	"pull issue sources",
+	{ minutes: SOURCE_SYNC_MINUTES },
+	internal.jobFailures.runCron,
+	viaScheduler(internal.sync.tick, {}),
 );
 
 crons.interval(

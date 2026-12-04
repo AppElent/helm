@@ -22,12 +22,18 @@ import type * as lib_crypto from "../lib/crypto.js";
 import type * as lib_deliveries from "../lib/deliveries.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_items from "../lib/items.js";
+import type * as lib_linear from "../lib/linear.js";
 import type * as lib_oauth from "../lib/oauth.js";
+import type * as lib_pull from "../lib/pull.js";
 import type * as lib_recentSignIn from "../lib/recentSignIn.js";
+import type * as lib_sources from "../lib/sources.js";
+import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as profiles from "../profiles.js";
 import type * as routes from "../routes.js";
 import type * as settings from "../settings.js";
+import type * as sources from "../sources.js";
+import type * as sync from "../sync.js";
 
 import type {
   ApiFromModules,
@@ -50,12 +56,18 @@ declare const fullApi: ApiFromModules<{
   "lib/deliveries": typeof lib_deliveries;
   "lib/errors": typeof lib_errors;
   "lib/items": typeof lib_items;
+  "lib/linear": typeof lib_linear;
   "lib/oauth": typeof lib_oauth;
+  "lib/pull": typeof lib_pull;
   "lib/recentSignIn": typeof lib_recentSignIn;
+  "lib/sources": typeof lib_sources;
+  "lib/tokens": typeof lib_tokens;
   "lib/validators": typeof lib_validators;
   profiles: typeof profiles;
   routes: typeof routes;
   settings: typeof settings;
+  sources: typeof sources;
+  sync: typeof sync;
 }>;
 
 /**

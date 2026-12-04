@@ -1,0 +1,564 @@
+// Issue sources and the Linear pull (APP-1096), against a fake Linear API.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	ANNA,
+	agent,
+	clearEnv,
+	ERIC,
+	STRANGER,
+	setup,
+	setupEnv,
+	type T,
+} from "../test/helm";
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { encryptSecret } from "./lib/crypto";
+import { type LinearIssue, linearIssueFilter } from "./lib/linear";
+import { pulledRow } from "./lib/pull";
+
+const WRITE = agent("helm:read helm:write");
+const NOW = Date.UTC(2026, 11, 4, 12);
+const HOUR = 3_600_000;
+
+beforeEach(() => {
+	setupEnv();
+	process.env.LINEAR_OAUTH_CLIENT_ID = "client";
+	process.env.LINEAR_OAUTH_CLIENT_SECRET = "secret";
+	vi.useFakeTimers();
+	vi.setSystemTime(NOW);
+});
+afterEach(() => {
+	clearEnv();
+	delete process.env.LINEAR_OAUTH_CLIENT_ID;
+	delete process.env.LINEAR_OAUTH_CLIENT_SECRET;
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+function issue(n: number, overrides: Partial<LinearIssue> = {}): LinearIssue {
+	return {
+		id: `uuid-${n}`,
+		identifier: `ENG-${n}`,
+		title: `Issue ${n}`,
+		url: `https://linear.app/acme/issue/ENG-${n}`,
+		createdAt: new Date(NOW - (100 - n) * HOUR).toISOString(),
+		updatedAt: new Date(NOW - HOUR).toISOString(),
+		priority: 2,
+		estimate: null,
+		state: { name: "Triage", type: "triage" },
+		project: { id: "p1", name: "Gather" },
+		team: { id: "t1", key: "ENG", name: "Engineering" },
+		assignee: null,
+		labels: { nodes: [] },
+		...overrides,
+	};
+}
+
+type Linear = {
+	/** Issues per GraphQL filter, keyed by the filter's JSON. */
+	answer: (filter: unknown) => LinearIssue[];
+	status?: number;
+	calls: { query: string; variables: Record<string, unknown>; auth: string }[];
+	tokenCalls: URLSearchParams[];
+};
+
+/** A fake Linear: GraphQL issues by filter, comments, labels and the token endpoint. */
+function stubLinear(answer: Linear["answer"] = () => []): Linear {
+	const linear: Linear = { answer, calls: [], tokenCalls: [] };
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (url: string, init: RequestInit) => {
+			if (String(url) === "https://api.linear.app/oauth/token") {
+				const body = new URLSearchParams(String(init.body));
+				linear.tokenCalls.push(body);
+				return Response.json({
+					access_token: "fresh-token",
+					refresh_token: "fresh-refresh",
+					expires_in: 86_400,
+				});
+			}
+			const { query, variables } = JSON.parse(String(init.body));
+			const headers = init.headers as Record<string, string>;
+			linear.calls.push({
+				query,
+				variables,
+				auth: headers.Authorization ?? "",
+			});
+			if (linear.status) return new Response("no", { status: linear.status });
+			if (query.includes("issues(filter"))
+				return Response.json({
+					data: {
+						issues: {
+							nodes: linear.answer(variables.filter),
+							pageInfo: { hasNextPage: false, endCursor: null },
+						},
+					},
+				});
+			if (query.includes("commentCreate"))
+				return Response.json({
+					data: { commentCreate: { success: true, comment: { id: "c1" } } },
+				});
+			if (query.includes("issueLabels(first: 50"))
+				return Response.json({
+					data: {
+						issue: { id: variables.id, team: { id: "t1" } },
+						issueLabels: {
+							nodes: [{ id: "l-ok", isGroup: false, team: null }],
+						},
+					},
+				});
+			if (query.includes("issueAddLabel"))
+				return Response.json({ data: { issueAddLabel: { success: true } } });
+			return Response.json({ errors: [{ message: "unknown" }] });
+		}),
+	);
+	return linear;
+}
+
+async function connectLinear(
+	t: T,
+	owner = ERIC.subject,
+	expiresAt = NOW + 24 * HOUR,
+): Promise<Id<"connections">> {
+	const [connection] = await t.mutation(internal.connections.upsertOAuth, {
+		owner,
+		provider: "linear",
+		kinds: ["issues"],
+		account: "acme",
+		scopes: ["read", "write"],
+		secretCipher: await encryptSecret("stored-token"),
+		refreshCipher: await encryptSecret("stored-refresh"),
+		tokenExpiresAt: expiresAt,
+	});
+	if (!connection) throw new Error("no connection");
+	return connection.id;
+}
+
+async function settle(t: T) {
+	await t.finishAllScheduledFunctions(vi.runAllTimers);
+}
+
+async function openRows(t: T) {
+	const rows = await t.withIdentity(ERIC).query(api.items.listOpen, {});
+	return rows.filter((row) => row.origin.type === "pull");
+}
+
+const RULE = {
+	section: "new" as const,
+	filter: { states: ["type:triage"] },
+};
+const NIEUW = { name: "Nog niet getriaged", ...RULE };
+
+describe("sources access", () => {
+	it("refuses signed-out callers, strangers and connected apps", async () => {
+		const t = setup();
+		stubLinear();
+		const connectionId = await connectLinear(t);
+		await expect(t.query(api.sources.list, {})).rejects.toMatchObject({
+			data: { code: "signInRequired" },
+		});
+		await expect(
+			t.withIdentity(STRANGER).query(api.sources.list, {}),
+		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		await expect(
+			t.withIdentity(WRITE).mutation(api.sources.save, {
+				connectionId,
+				...NIEUW,
+			}),
+		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
+		await expect(
+			t.action(api.sources.test, { connectionId, ...RULE }),
+		).rejects.toMatchObject({ data: { code: "signInRequired" } });
+		await expect(
+			t.withIdentity(STRANGER).action(api.sources.options, { connectionId }),
+		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		await expect(t.mutation(api.sources.syncNow, {})).rejects.toMatchObject({
+			data: { code: "signInRequired" },
+		});
+	});
+
+	it("uses only the owner's own connection", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const erics = await connectLinear(t);
+		await expect(
+			t.withIdentity(ANNA).mutation(api.sources.save, {
+				connectionId: erics,
+				...NIEUW,
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		await expect(
+			t.withIdentity(ANNA).action(api.sources.test, {
+				connectionId: erics,
+				...RULE,
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		expect(linear.calls).toHaveLength(0);
+		const id = await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId: erics, ...NIEUW });
+		await expect(
+			t.withIdentity(ANNA).mutation(api.sources.remove, { sourceId: id }),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		expect(await t.withIdentity(ANNA).query(api.sources.list, {})).toEqual([]);
+	});
+});
+
+describe("sync", () => {
+	it("fills Nieuw within one run, and repeated runs add no duplicates", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(2), issue(1)]);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		let rows = await openRows(t);
+		expect(rows.map((r) => r.refs[0]?.externalId)).toEqual(["ENG-1", "ENG-2"]);
+		expect(rows[0]).toMatchObject({
+			section: "new",
+			kind: "triage",
+			app: "Gather",
+			dedupeKey: "linear:uuid-1",
+			origin: { type: "pull", externalId: "uuid-1" },
+			refs: [
+				{
+					kind: "issue",
+					provider: "linear",
+					externalId: "ENG-1",
+					url: "https://linear.app/acme/issue/ENG-1",
+				},
+			],
+			waitingSince: Date.parse(issue(1).createdAt),
+		});
+		expect(linear.calls[0]?.auth).toBe("Bearer stored-token");
+		expect(linear.calls[0]?.variables.filter).toEqual(
+			linearIssueFilter({ states: ["type:triage"] }, NOW),
+		);
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		rows = await openRows(t);
+		expect(rows).toHaveLength(2);
+		const [source] = await t.withIdentity(ERIC).query(api.sources.list, {});
+		expect(source).toMatchObject({ lastCount: 2, openCount: 2 });
+		expect(source?.lastSyncAt).toBeGreaterThanOrEqual(NOW);
+		expect(source?.lastError).toBeUndefined();
+	});
+
+	it("closes an issue that no longer matches, and opens it again when it does", async () => {
+		const t = setup();
+		let issues = [issue(1), issue(2)];
+		stubLinear(() => issues);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		issues = [issue(2)];
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect((await openRows(t)).map((r) => r.refs[0]?.externalId)).toEqual([
+			"ENG-2",
+		]);
+		issues = [issue(1), issue(2)];
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(2);
+		const all = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(all).toHaveLength(2);
+	});
+
+	it("moves an issue between sections, and Nieuw wins over Triaged", async () => {
+		const t = setup();
+		let nieuw = [issue(1)];
+		stubLinear((filter) =>
+			JSON.stringify(filter).includes("triage") ? nieuw : [issue(1), issue(2)],
+		);
+		const connectionId = await connectLinear(t);
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Onlangs getriaged",
+			section: "triaged",
+			filter: { states: ["type:started"] },
+			unsure: { missing: ["estimate"] },
+		});
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		let rows = await openRows(t);
+		expect(rows.map((r) => [r.refs[0]?.externalId, r.section])).toEqual([
+			["ENG-1", "new"],
+			["ENG-2", "triaged"],
+		]);
+		expect(rows[1]?.uncertainty).toBe("missing:estimate");
+		nieuw = [];
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		rows = await openRows(t);
+		expect(rows.map((r) => [r.refs[0]?.externalId, r.section])).toEqual([
+			["ENG-1", "triaged"],
+			["ENG-2", "triaged"],
+		]);
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(items).toHaveLength(2);
+	});
+
+	it("keeps the rows already shown and records the error when a sync fails", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		linear.status = 500;
+		vi.setSystemTime(NOW + 5 * 60_000);
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(1);
+		const [source] = await t.withIdentity(ERIC).query(api.sources.list, {});
+		expect(source?.lastError).toBe("unreachable");
+		expect(source?.lastSyncAt).toBeLessThan(NOW + 5 * 60_000);
+	});
+
+	it("marks the connection revoked when Linear refuses the token", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		linear.status = 401;
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const [source] = await t.withIdentity(ERIC).query(api.sources.list, {});
+		expect(source?.lastError).toBe("revoked");
+		const { connections } = await t
+			.withIdentity(ERIC)
+			.query(api.connections.list, {});
+		expect(connections[0]?.status).toBe("revoked");
+	});
+
+	it("refreshes an expired token and stores the new pair", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const connectionId = await connectLinear(t, ERIC.subject, NOW - HOUR);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		expect(linear.tokenCalls).toHaveLength(1);
+		expect(linear.tokenCalls[0]?.get("grant_type")).toBe("refresh_token");
+		expect(linear.tokenCalls[0]?.get("refresh_token")).toBe("stored-refresh");
+		expect(linear.calls[0]?.auth).toBe("Bearer fresh-token");
+		const row = await t.run((ctx) => ctx.db.get(connectionId));
+		expect(row?.tokenExpiresAt).toBe(NOW + 86_400_000);
+		expect(JSON.stringify(row)).not.toContain("fresh-token");
+	});
+
+	it("closes a source's rows when it is turned off or deleted", async () => {
+		const t = setup();
+		stubLinear(() => [issue(1)]);
+		const connectionId = await connectLinear(t);
+		const sourceId = await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			sourceId,
+			connectionId,
+			...NIEUW,
+			enabled: false,
+		});
+		expect(await openRows(t)).toHaveLength(0);
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			sourceId,
+			connectionId,
+			...NIEUW,
+			enabled: true,
+		});
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(1);
+		await t.withIdentity(ERIC).mutation(api.sources.remove, { sourceId });
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(0);
+		expect(await t.withIdentity(ERIC).query(api.sources.list, {})).toEqual([]);
+	});
+
+	it("leaves an answered row answered", async () => {
+		const t = setup();
+		stubLinear(() => [issue(1)]);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const [row] = await openRows(t);
+		if (!row) throw new Error("no row");
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(0);
+	});
+});
+
+describe("test and options", () => {
+	it("tests the unsaved form, unsure first, and stores nothing", async () => {
+		const t = setup();
+		stubLinear(() => [issue(1, { priority: 3 }), issue(2, { priority: 0 })]);
+		const connectionId = await connectLinear(t);
+		const result = await t.withIdentity(ERIC).action(api.sources.test, {
+			connectionId,
+			section: "triaged",
+			filter: {},
+			unsure: { missing: ["priority"] },
+		});
+		expect(result.total).toBe(2);
+		expect(result.unsure).toBe(1);
+		expect(result.rows.map((r) => [r.key, r.uncertainty])).toEqual([
+			["ENG-2", "missing:priority"],
+			["ENG-1", undefined],
+		]);
+		expect(await t.run((ctx) => ctx.db.query("items").collect())).toEqual([]);
+		expect(await t.run((ctx) => ctx.db.query("sources").collect())).toEqual([]);
+	});
+
+	it("says when Linear does not answer or access is gone", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const connectionId = await connectLinear(t);
+		linear.status = 503;
+		await expect(
+			t.withIdentity(ERIC).action(api.sources.test, { connectionId, ...RULE }),
+		).rejects.toMatchObject({ data: { code: "providerUnreachable" } });
+		linear.status = 401;
+		await expect(
+			t.withIdentity(ERIC).action(api.sources.options, { connectionId }),
+		).rejects.toMatchObject({ data: { code: "providerRevoked" } });
+	});
+});
+
+describe("answers on issue rows", () => {
+	it("comments on the Linear issue through the section's route", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const connectionId = await connectLinear(t);
+		await t.withIdentity(ERIC).mutation(api.profiles.ensure, {
+			name: "Eric",
+			locale: "nl",
+		});
+		await t.withIdentity(ERIC).mutation(api.routes.save, {
+			name: "Nieuw",
+			match: { section: "new" },
+			actions: [
+				{
+					type: "issue.comment",
+					connectionId,
+					template: { nl: "[Helm] {name}: {choice}. {note}" },
+				},
+				{ type: "issue.label", connectionId, value: "helm-ok" },
+			],
+		});
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const [row] = await openRows(t);
+		if (!row) throw new Error("no row");
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+			comment: "Pak ik op",
+		});
+		await settle(t);
+		const comment = linear.calls.find((c) => c.query.includes("commentCreate"));
+		expect(comment?.variables).toEqual({
+			input: { issueId: "uuid-1", body: "[Helm] Eric: Klopt. Pak ik op" },
+		});
+		const label = linear.calls.find((c) => c.query.includes("issueAddLabel"));
+		expect(label?.variables).toEqual({ id: "uuid-1", labelId: "l-ok" });
+		const deliveries = await t.run((ctx) =>
+			ctx.db.query("deliveries").collect(),
+		);
+		expect(deliveries.map((d) => [d.action, d.state])).toEqual([
+			["issue.comment", "done"],
+			["issue.label", "done"],
+		]);
+	});
+});
+
+describe("pulled rows", () => {
+	it("reads App, Soort, Risico and the unsure label from the source's fields", () => {
+		const row = pulledRow(
+			issue(7, {
+				priority: 1,
+				labels: {
+					nodes: [
+						{ id: "a", name: "app:helm", parent: null },
+						{ id: "b", name: "Bug", parent: { id: "g-type", name: "Type" } },
+						{
+							id: "c",
+							name: "Risk high",
+							parent: { id: "g-risk", name: "Risk" },
+						},
+						{ id: "d", name: "twijfel", parent: null },
+					],
+				},
+			}),
+			{
+				section: "triaged",
+				unsure: { labels: ["d"], missing: ["estimate"] },
+				fields: {
+					app: { from: "labelPrefix", prefix: "app:" },
+					type: { labelGroup: "g-type" },
+					risk: { labelGroup: "g-risk" },
+				},
+			},
+		);
+		expect(row).toMatchObject({
+			app: "Helm",
+			tier: "high",
+			uncertainty: "label:twijfel",
+			issue: { priority: "urgent", type: "Bug", state: "Triage" },
+		});
+	});
+
+	it("puts no unsure reason on Nieuw rows", () => {
+		const row = pulledRow(issue(1, { priority: 0 }), {
+			section: "new",
+			unsure: { missing: ["priority"] },
+		});
+		expect(row.uncertainty).toBeUndefined();
+	});
+
+	it("builds the Linear filter from every set field", () => {
+		expect(
+			linearIssueFilter(
+				{
+					team: "t1",
+					labels: ["l1"],
+					excludeLabels: ["l2"],
+					assignee: "none",
+					age: { field: "created", op: "olderThan", hours: 1 },
+				},
+				NOW,
+			),
+		).toEqual({
+			and: [
+				{ team: { id: { eq: "t1" } } },
+				{ labels: { some: { id: { in: ["l1"] } } } },
+				{ labels: { every: { id: { nin: ["l2"] } } } },
+				{ state: { type: { nin: ["completed", "canceled"] } } },
+				{ assignee: { null: true } },
+				{ createdAt: { lt: new Date(NOW - HOUR).toISOString() } },
+			],
+		});
+	});
+});

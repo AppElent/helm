@@ -92,8 +92,8 @@ async function checkActions(
 
 /**
  * Creates a route, or changes one when `routeId` is given. Actions Helm
- * cannot deliver yet fail with `actionUnavailable` (issue and error actions
- * arrive with APP-1051).
+ * cannot deliver yet fail with `actionUnavailable` (error actions arrive
+ * with APP-1051; issue actions deliver to Linear since APP-1096).
  */
 export const save = mutation({
 	args: {

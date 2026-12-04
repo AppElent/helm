@@ -13,6 +13,11 @@ import {
 	SOURCE_KINDS,
 	TIERS,
 } from "@helm/core/model";
+import {
+	ISSUE_PRIORITIES,
+	SOURCE_SECTIONS,
+	UNSURE_MISSING,
+} from "@helm/core/sources";
 import { type Validator, v } from "convex/values";
 
 /** A union of string literals, from one of the shared lists in `@helm/core/model`. */
@@ -119,3 +124,56 @@ export const answerViaValidator = v.union(
 	v.literal("view"),
 	v.literal("elicitation"),
 );
+
+export const sourceSectionValidator = literals(SOURCE_SECTIONS);
+export const issuePriorityValidator = literals(ISSUE_PRIORITIES);
+
+/** A source's rule (APP-1096): provider ids; every set field must match. */
+export const sourceFilterValidator = v.object({
+	project: v.optional(v.string()),
+	labels: v.optional(v.array(v.string())),
+	states: v.optional(v.array(v.string())),
+	/** `"me"`, `"none"` or a provider user id. */
+	assignee: v.optional(v.string()),
+	/** A provider team id; unused for GitHub. */
+	team: v.optional(v.string()),
+	excludeLabels: v.optional(v.array(v.string())),
+	age: v.optional(
+		v.object({
+			field: v.union(v.literal("created"), v.literal("updated")),
+			op: v.union(v.literal("olderThan"), v.literal("within")),
+			hours: v.number(),
+		}),
+	),
+});
+
+/** Section `triaged` only: when an issue is unsure and also shows in Nu. */
+export const sourceUnsureValidator = v.object({
+	labels: v.optional(v.array(v.string())),
+	missing: v.optional(v.array(literals(UNSURE_MISSING))),
+});
+
+/** How a row's App, Soort and Risico are read from the issue. */
+export const sourceFieldsValidator = v.object({
+	app: v.optional(
+		v.object({
+			from: v.union(
+				v.literal("project"),
+				v.literal("team"),
+				v.literal("labelPrefix"),
+			),
+			prefix: v.optional(v.string()),
+		}),
+	),
+	type: v.optional(v.object({ labelGroup: v.string() })),
+	/** Label names map to low | med | high, else hidden. */
+	risk: v.optional(v.object({ labelGroup: v.string() })),
+});
+
+/** A pulled issue's provider fields on its item (`items.issue`). */
+export const itemIssueValidator = v.object({
+	priority: v.optional(issuePriorityValidator),
+	/** A label name, free text. */
+	type: v.optional(v.string()),
+	state: v.optional(v.string()),
+});

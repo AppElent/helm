@@ -229,3 +229,54 @@ async function accountName(
 		return undefined;
 	}
 }
+
+/**
+ * Renews an expired access token with its refresh token (Linear's tokens
+ * last a day). Linear returns a new refresh token too, and repeats the same
+ * pair for a retry with the old one within 30 minutes, so two runs that
+ * refresh at once both get valid tokens. Null when the grant is gone (the
+ * user revoked access): reconnecting is the only way back.
+ */
+export async function refreshGrant(
+	provider: OAuthProvider,
+	refreshToken: string,
+): Promise<Omit<Grant, "account" | "scopes"> | null> {
+	const { clientId, clientSecret } = clientCredentials(provider);
+	let response: Response;
+	try {
+		response = await fetch(CONFIG[provider].token, {
+			method: "POST",
+			headers: {
+				Accept: "application/json",
+				"Content-Type": "application/x-www-form-urlencoded",
+			},
+			body: new URLSearchParams({
+				grant_type: "refresh_token",
+				refresh_token: refreshToken,
+				client_id: clientId,
+				client_secret: clientSecret,
+			}),
+			signal: AbortSignal.timeout(15_000),
+		});
+	} catch {
+		throw appError("providerUnreachable");
+	}
+	const body = (await response.json().catch(() => ({}))) as {
+		access_token?: string;
+		refresh_token?: string;
+		expires_in?: number;
+		error?: string;
+	};
+	if (response.status === 400 || response.status === 401) return null;
+	if (!response.ok || typeof body.access_token !== "string")
+		throw appError("providerUnreachable");
+	return {
+		accessToken: body.access_token,
+		refreshToken:
+			typeof body.refresh_token === "string" ? body.refresh_token : undefined,
+		expiresAt:
+			typeof body.expires_in === "number"
+				? Date.now() + body.expires_in * 1000
+				: undefined,
+	};
+}
