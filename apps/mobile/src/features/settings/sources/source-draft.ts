@@ -209,6 +209,7 @@ export function goneValues(
 export type DraftProblem =
 	| { type: "name" }
 	| { type: "prefix" }
+	| { type: "group"; field: "type" | "risk" }
 	| { type: "gone"; value: GoneValue };
 
 /** The first thing "Bewaar" refuses, in form order, or null. */
@@ -225,6 +226,11 @@ export function draftProblem(
 	const app = draft.fields?.app;
 	if (app?.from === "labelPrefix" && !app.prefix?.trim())
 		return { type: "prefix" };
+	// "Labelgroep" without a group would save as "Niet tonen".
+	for (const field of ["type", "risk"] as const) {
+		const group = draft.fields?.[field];
+		if (group && !group.labelGroup.trim()) return { type: "group", field };
+	}
 	return null;
 }
 

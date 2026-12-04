@@ -76,6 +76,15 @@ export type SourceFields = {
 	risk?: { labelGroup: string };
 };
 
+/**
+ * Whether Triaged may change a row's App (APP-1198). A source that reads App
+ * from the team keeps it read-only: moving teams changes the issue's key
+ * and states.
+ */
+export function appEditable(fields: SourceFields | undefined): boolean {
+	return (fields?.app?.from ?? "project") !== "team";
+}
+
 /** Sync failures, stored in `sources.lastError` and shown in plain words. */
 export const SOURCE_ERRORS = [
 	"unreachable",

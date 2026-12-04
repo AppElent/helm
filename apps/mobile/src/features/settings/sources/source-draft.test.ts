@@ -150,6 +150,22 @@ describe("source draft", () => {
 		expect(draftProblem(draft, FAKE_CATALOG)).toBeNull();
 	});
 
+	it("asks for a label group when Soort or Risico has none chosen", () => {
+		const draft = sourceDraft(saved);
+		expect(
+			draftProblem(
+				{ ...draft, fields: { ...draft.fields, type: { labelGroup: "" } } },
+				FAKE_CATALOG,
+			),
+		).toEqual({ type: "group", field: "type" });
+		expect(
+			draftProblem(
+				{ ...draft, fields: { ...draft.fields, risk: { labelGroup: " " } } },
+				undefined,
+			),
+		).toEqual({ type: "group", field: "risk" });
+	});
+
 	it("reads the time rule in whole days or hours", () => {
 		expect(ageParts(168)).toEqual({ amount: 7, unit: "days" });
 		expect(ageParts(36)).toEqual({ amount: 36, unit: "hours" });

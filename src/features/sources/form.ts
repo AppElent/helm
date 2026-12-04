@@ -42,7 +42,10 @@ export type SourceForm = {
 	unsureMissing: UnsureMissing[];
 	appFrom: "project" | "team" | "labelPrefix";
 	appPrefix: string;
-	/** Label group ids; "" is "Niet tonen". */
+	/** Soort and Risico read a label group ("Labelgroep"), or are not shown. */
+	typeOn: boolean;
+	riskOn: boolean;
+	/** Label group ids; "" is none chosen yet. */
 	typeGroup: string;
 	riskGroup: string;
 };
@@ -88,6 +91,8 @@ export function blankForm(): SourceForm {
 		unsureMissing: [],
 		appFrom: "project",
 		appPrefix: "",
+		typeOn: false,
+		riskOn: false,
 		typeGroup: "",
 		riskGroup: "",
 	};
@@ -122,6 +127,8 @@ export function formFromDraft(
 		unsureMissing: [...(unsure?.missing ?? [])],
 		appFrom: fields?.app?.from ?? "project",
 		appPrefix: fields?.app?.prefix ?? "",
+		typeOn: Boolean(fields?.type?.labelGroup),
+		riskOn: Boolean(fields?.risk?.labelGroup),
 		typeGroup: fields?.type?.labelGroup ?? "",
 		riskGroup: fields?.risk?.labelGroup ?? "",
 	};
@@ -191,8 +198,14 @@ export function toSourceDraft(form: SourceForm): SourceDraft {
 				form.appFrom === "labelPrefix"
 					? { from: "labelPrefix", prefix: form.appPrefix.trim() }
 					: { from: form.appFrom },
-			type: form.typeGroup ? { labelGroup: form.typeGroup } : undefined,
-			risk: form.riskGroup ? { labelGroup: form.riskGroup } : undefined,
+			type:
+				form.typeOn && form.typeGroup
+					? { labelGroup: form.typeGroup }
+					: undefined,
+			risk:
+				form.riskOn && form.riskGroup
+					? { labelGroup: form.riskGroup }
+					: undefined,
 		},
 	};
 }
@@ -228,8 +241,8 @@ function fieldValues(form: SourceForm): Record<FormField, string> {
 			form.appFrom === "labelPrefix"
 				? `labelPrefix|${form.appPrefix.trim()}`
 				: form.appFrom,
-		type: form.typeGroup,
-		risk: form.riskGroup,
+		type: form.typeOn ? `group|${form.typeGroup}` : "",
+		risk: form.riskOn ? `group|${form.riskGroup}` : "",
 	};
 }
 
@@ -249,7 +262,7 @@ export function isDirty(initial: SourceForm, current: SourceForm): boolean {
 
 /** What is wrong with the form on save (W9e). */
 export type FormProblem =
-	| { field: FormField; kind: "name" | "prefix" | "hours" }
+	| { field: FormField; kind: "name" | "prefix" | "hours" | "group" }
 	| {
 			field: FormField;
 			kind: "gone";
@@ -300,13 +313,18 @@ export function validate(
 			gone("assignee", "user", [form.assignee], has(catalog.users));
 		if (form.section === "triaged" && form.unsureLabelOn)
 			gone("unsureLabels", "label", form.unsureLabels, label);
-		gone("type", "label", [form.typeGroup], group);
-		gone("risk", "label", [form.riskGroup], group);
+		if (form.typeOn) gone("type", "label", [form.typeGroup], group);
+		if (form.riskOn) gone("risk", "label", [form.riskGroup], group);
 	}
 	if (form.ageField && ageHours(form) === undefined)
 		problems.push({ field: "time", kind: "hours" });
 	if (form.appFrom === "labelPrefix" && !form.appPrefix.trim())
 		problems.push({ field: "app", kind: "prefix" });
+	// "Labelgroep" without a group would save as "Niet tonen".
+	if (form.typeOn && !form.typeGroup)
+		problems.push({ field: "type", kind: "group" });
+	if (form.riskOn && !form.riskGroup)
+		problems.push({ field: "risk", kind: "group" });
 	const order = (field: FormField) => FORM_FIELDS.indexOf(field);
 	return problems.sort((a, b) => order(a.field) - order(b.field));
 }

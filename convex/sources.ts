@@ -1,15 +1,23 @@
 /**
  * Issue sources in Instellingen › Verbindingen › {provider} › Bronnen
  * (APP-1096, designs/sources/sources_final.md): list, save, delete, test and
- * the pickers' catalog. App only; `sync.ts` runs them every five minutes.
+ * the pickers' catalog, and Triaged's field edits on the rows they pull
+ * (APP-1198). App only; `sync.ts` runs them every five minutes.
  */
-import { SOURCE_LIMITS } from "@helm/core/sources";
+import { LIMITS, TIERS, type Tier } from "@helm/core/model";
+import {
+	ISSUE_PRIORITIES,
+	type IssuePriority,
+	SOURCE_LIMITS,
+} from "@helm/core/sources";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
 	type ActionCtx,
 	action,
+	internalMutation,
+	internalQuery,
 	mutation,
 	type QueryCtx,
 	query,
@@ -17,9 +25,22 @@ import {
 import { requireAppCaller } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
-import { catalog, ProviderError, searchIssues } from "./lib/linear";
-import { pulledRow } from "./lib/pull";
-import { closeSourceItems } from "./lib/sources";
+import {
+	catalog,
+	ProviderError,
+	searchIssues,
+	setGroupLabel,
+	setIssuePriority,
+	setIssueProject,
+	setPrefixLabel,
+} from "./lib/linear";
+import {
+	PRIORITY_NUMBERS,
+	prefixLabelApp,
+	pulledRow,
+	riskTier,
+} from "./lib/pull";
+import { closeSourceItems, nextVersion } from "./lib/sources";
 import { issuesToken } from "./lib/tokens";
 import {
 	issuePriorityValidator,
@@ -419,3 +440,188 @@ export const options = action({
 		}
 	},
 });
+
+const editFieldValidator = v.union(
+	v.literal("app"),
+	v.literal("priority"),
+	v.literal("risk"),
+	v.literal("type"),
+);
+type EditField = Infer<typeof editFieldValidator>;
+
+/** The open pulled row an edit writes to, with its source's rule. */
+export const editTarget = internalQuery({
+	args: { owner: v.string(), itemId: v.id("items") },
+	returns: v.union(
+		v.null(),
+		v.object({
+			externalId: v.string(),
+			connectionId: v.id("connections"),
+			fields: v.optional(sourceFieldsValidator),
+		}),
+	),
+	handler: async (ctx, { owner, itemId }) => {
+		const item = await ctx.db.get(itemId);
+		if (
+			!item ||
+			item.owner !== owner ||
+			item.status !== "open" ||
+			item.origin.type !== "pull"
+		)
+			return null;
+		const source = await ctx.db.get(item.origin.sourceId);
+		if (!source || source.owner !== owner) return null;
+		return {
+			externalId: item.origin.externalId,
+			connectionId: source.connectionId,
+			fields: source.fields,
+		};
+	},
+});
+
+/**
+ * Shows an edit Linear took on the row right away; the next sync confirms
+ * or corrects it. A row closed meanwhile stays closed.
+ */
+export const applyEdit = internalMutation({
+	args: {
+		owner: v.string(),
+		itemId: v.id("items"),
+		field: editFieldValidator,
+		value: v.string(),
+	},
+	returns: v.null(),
+	handler: async (ctx, { owner, itemId, field, value }) => {
+		const item = await ctx.db.get(itemId);
+		if (!item || item.owner !== owner || item.status !== "open") return null;
+		const patch: Partial<
+			Pick<Doc<"items">, "app" | "appKey" | "tier" | "issue">
+		> =
+			field === "app"
+				? { app: value, appKey: value.trim().toLowerCase() }
+				: field === "risk"
+					? { tier: value as Tier }
+					: {
+							issue: {
+								...item.issue,
+								...(field === "priority"
+									? { priority: value as IssuePriority }
+									: { type: value }),
+							},
+						};
+		await ctx.db.patch(item._id, { ...patch, updatedAt: nextVersion(item) });
+		return null;
+	},
+});
+
+/**
+ * Triaged "edit fields" (W3, T1): writes one field of a pulled issue to
+ * Linear with the item's connection, then to the row. Priority sets
+ * Linear's priority; Soort and Risico put the chosen label of the source's
+ * label group on the issue; App follows how the source reads it (project
+ * or label prefix; a team is not editable). Another user's row or a closed
+ * one is `notFound`; a field the source does not read is
+ * `actionUnavailable`; a value Linear has no project or label for is
+ * `invalidInput`. A provider failure leaves the row as it was.
+ */
+export const editIssue = action({
+	args: {
+		itemId: v.id("items"),
+		field: editFieldValidator,
+		value: v.string(),
+	},
+	returns: v.null(),
+	handler: async (ctx, args): Promise<null> => {
+		const caller = await requireAppCaller(ctx);
+		const value = text(args.value, LIMITS.name);
+		if (!value) throw appError("invalidInput");
+		const target = await ctx.runQuery(internal.sources.editTarget, {
+			owner: caller.userId,
+			itemId: args.itemId,
+		});
+		if (!target) throw appError("notFound");
+		const write = editWriter(target.fields, args.field, value);
+		const token = await linearToken(ctx, caller.userId, target.connectionId);
+		let shown: string | null;
+		try {
+			shown = await write(token, target.externalId);
+		} catch (error) {
+			return providerError(error);
+		}
+		if (shown === null) throw appError("invalidInput");
+		await ctx.runMutation(internal.sources.applyEdit, {
+			owner: caller.userId,
+			itemId: args.itemId,
+			field: args.field,
+			value: shown,
+		});
+		return null;
+	},
+});
+
+type Writer = (token: string, issueId: string) => Promise<string | null>;
+
+/**
+ * How one field reaches Linear, checked before any request: resolves with
+ * what the row shows afterwards, or null when Linear has no such value.
+ */
+function editWriter(
+	fields: Fields | undefined,
+	field: EditField,
+	value: string,
+): Writer {
+	const same = (name: string) =>
+		name.trim().toLowerCase() === value.toLowerCase();
+	switch (field) {
+		case "priority": {
+			if (!(ISSUE_PRIORITIES as readonly string[]).includes(value))
+				throw appError("invalidInput");
+			const priority = value as IssuePriority;
+			return async (token, id) => {
+				await setIssuePriority(token, id, PRIORITY_NUMBERS[priority]);
+				return priority;
+			};
+		}
+		case "risk": {
+			if (!(TIERS as readonly string[]).includes(value))
+				throw appError("invalidInput");
+			const group = fields?.risk?.labelGroup;
+			if (!group) throw appError("actionUnavailable");
+			return async (token, id) =>
+				(await setGroupLabel(
+					token,
+					id,
+					group,
+					(name) => riskTier(name) === value,
+				))
+					? value
+					: null;
+		}
+		case "type": {
+			const group = fields?.type?.labelGroup;
+			if (!group) throw appError("actionUnavailable");
+			return async (token, id) => {
+				const name = await setGroupLabel(token, id, group, same);
+				return name ? name.slice(0, LIMITS.name) : null;
+			};
+		}
+		case "app": {
+			const app = fields?.app;
+			const from = app?.from ?? "project";
+			// Moving teams changes the issue's key and states: not an edit.
+			if (from === "team") throw appError("actionUnavailable");
+			if (from === "project")
+				return async (token, id) =>
+					(await setIssueProject(token, id, value))?.slice(0, LIMITS.app) ??
+					null;
+			const prefix = app?.prefix?.trim();
+			if (!prefix) throw appError("actionUnavailable");
+			return async (token, id) => {
+				const name = await setPrefixLabel(token, id, prefix, same);
+				return name
+					? (prefixLabelApp(name, prefix)?.slice(0, LIMITS.app) ?? null)
+					: null;
+			};
+		}
+	}
+}

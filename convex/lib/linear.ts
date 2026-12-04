@@ -1,6 +1,6 @@
 /**
  * Linear's GraphQL API for issue sources and issue route actions
- * (APP-1096). Actions only: every call is a network request with the
+ * (APP-1096), and Triaged's field edits (APP-1198). Actions only: every call is a network request with the
  * connection's OAuth token. Nothing here knows a team, label or workflow;
  * the rule comes from the user's source.
  */
@@ -353,4 +353,166 @@ export async function addLabelToIssue(
 	);
 	if (!data.issueAddLabel.success) throw new ProviderError("unreachable");
 	return "added";
+}
+
+/**
+ * Triaged "edit fields" (APP-1198): one `issueUpdate`. Labels change with
+ * `addedLabelIds`/`removedLabelIds`, so the issue's other labels stay.
+ */
+async function updateIssue(
+	token: string,
+	id: string,
+	input: Record<string, unknown>,
+): Promise<void> {
+	const data = await linearRequest<{ issueUpdate: { success: boolean } }>(
+		token,
+		`mutation IssueUpdate($id: String!, $input: IssueUpdateInput!) {
+			issueUpdate(id: $id, input: $input) { success }
+		}`,
+		{ id, input },
+	);
+	if (!data.issueUpdate.success) throw new ProviderError("unreachable");
+}
+
+/** Sets Linear's priority: 1 urgent, 2 high, 3 medium, 4 low. */
+export async function setIssuePriority(
+	token: string,
+	issueId: string,
+	priority: number,
+): Promise<void> {
+	await updateIssue(token, issueId, { priority });
+}
+
+/** Labels read per issue for an edit: more than a sync reads, so none is missed. */
+const EDIT_LABELS = 50;
+
+/** Labels added and removed; nothing to remove sends no empty list. */
+function labelChange(add: string, remove: string[]) {
+	return remove.length
+		? { addedLabelIds: [add], removedLabelIds: remove }
+		: { addedLabelIds: [add] };
+}
+
+/**
+ * Soort or Risico: puts the first label of `groupId` that `pick` accepts on
+ * the issue and takes off its other labels in that group. Resolves with the
+ * label's name, or null when the group has no such label.
+ */
+export async function setGroupLabel(
+	token: string,
+	issueId: string,
+	groupId: string,
+	pick: (name: string) => boolean,
+): Promise<string | null> {
+	const found = await linearRequest<{
+		issue: {
+			id: string;
+			labels: { nodes: { id: string; parent: { id: string } | null }[] };
+		} | null;
+		issueLabel: { children: { nodes: { id: string; name: string }[] } } | null;
+	}>(
+		token,
+		`query GroupLabels($id: String!, $group: String!) {
+			issue(id: $id) { id labels(first: ${EDIT_LABELS}) { nodes { id parent { id } } } }
+			issueLabel(id: $group) { children(first: 100) { nodes { id name } } }
+		}`,
+		{ id: issueId, group: groupId },
+	);
+	if (!found.issue || !found.issueLabel) throw new ProviderError("invalidRule");
+	const label = found.issueLabel.children.nodes.find((l) => pick(l.name));
+	if (!label) return null;
+	const others = found.issue.labels.nodes
+		.filter((l) => l.parent?.id === groupId && l.id !== label.id)
+		.map((l) => l.id);
+	await updateIssue(token, found.issue.id, labelChange(label.id, others));
+	return label.name;
+}
+
+/**
+ * App from a label prefix: puts the label `{prefix}{app}` (`pick` gets what
+ * follows the prefix) on the issue and takes off its other prefix labels.
+ * Resolves with the label's name, or null when no such label exists.
+ */
+export async function setPrefixLabel(
+	token: string,
+	issueId: string,
+	prefix: string,
+	pick: (rest: string) => boolean,
+): Promise<string | null> {
+	const lower = prefix.trim().toLowerCase();
+	const found = await linearRequest<{
+		issue: {
+			id: string;
+			team: { id: string } | null;
+			labels: { nodes: { id: string; name: string }[] };
+		} | null;
+		issueLabels: {
+			nodes: {
+				id: string;
+				name: string;
+				isGroup: boolean;
+				team: { id: string } | null;
+			}[];
+		};
+	}>(
+		token,
+		`query PrefixLabels($id: String!, $prefix: String!) {
+			issue(id: $id) { id team { id } labels(first: ${EDIT_LABELS}) { nodes { id name } } }
+			issueLabels(first: 100, filter: { name: { startsWithIgnoreCase: $prefix } }) {
+				nodes { id name isGroup team { id } }
+			}
+		}`,
+		{ id: issueId, prefix: lower },
+	);
+	if (!found.issue) throw new ProviderError("invalidRule");
+	const teamId = found.issue.team?.id;
+	const rest = (name: string) => name.slice(lower.length).trim();
+	const label = found.issueLabels.nodes.find(
+		(l) =>
+			!l.isGroup &&
+			(!l.team || l.team.id === teamId) &&
+			l.name.toLowerCase().startsWith(lower) &&
+			pick(rest(l.name)),
+	);
+	if (!label) return null;
+	const others = found.issue.labels.nodes
+		.filter((l) => l.name.toLowerCase().startsWith(lower) && l.id !== label.id)
+		.map((l) => l.id);
+	await updateIssue(token, found.issue.id, labelChange(label.id, others));
+	return label.name;
+}
+
+/**
+ * App from the project: moves the issue to the project with this name
+ * (without case) that the issue's team works in. Resolves with the
+ * project's name, or null when the team has no such project.
+ */
+export async function setIssueProject(
+	token: string,
+	issueId: string,
+	name: string,
+): Promise<string | null> {
+	const found = await linearRequest<{
+		issue: { id: string; team: { id: string } | null } | null;
+		projects: {
+			nodes: { id: string; name: string; teams: { nodes: { id: string }[] } }[];
+		};
+	}>(
+		token,
+		`query Projects($id: String!, $name: String!) {
+			issue(id: $id) { id team { id } }
+			projects(first: 20, filter: { name: { eqIgnoreCase: $name } }) {
+				nodes { id name teams(first: 20) { nodes { id } } }
+			}
+		}`,
+		{ id: issueId, name },
+	);
+	if (!found.issue) throw new ProviderError("invalidRule");
+	const teamId = found.issue.team?.id;
+	const project = found.projects.nodes.find((p) =>
+		p.teams.nodes.some((team) => team.id === teamId),
+	);
+	if (!project) return null;
+	await updateIssue(token, found.issue.id, { projectId: project.id });
+	return project.name;
 }

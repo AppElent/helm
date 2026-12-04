@@ -1,11 +1,12 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item, TriageFields } from "@helm/core/items";
+import { appEditable } from "@helm/core/sources";
 import { TRIAGE_PRIORITIES, TRIAGE_RISKS, TRIAGE_TYPES } from "@helm/core/view";
 import { Link } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
-import { useHelmActions, useItems } from "../../../data/helm-data";
+import { useHelmActions, useItems, useSources } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
@@ -98,45 +99,59 @@ function TriagedRow({
 	);
 
 	const chip = unsureChip(t, item.uncertainty);
-	const edit = (fields: TriageFields & { app?: string }, field: string) =>
-		actions
-			.updateTriage(item.id, fields)
-			.catch(() =>
-				Alert.alert(
-					fmt(t.triaged.editFailed, { field, provider: issue?.provider ?? "" }),
-				),
-			);
+	const sourceId =
+		item.origin.type === "pull" ? item.origin.sourceId : undefined;
+	const source = useSources()?.find((s) => s.id === sourceId);
+	// A source that reads App from the team keeps App read-only (APP-1198).
+	const appLocked = source ? !appEditable(source.fields) : false;
+	const provider =
+		t.providers[issue?.provider as keyof typeof t.providers] ??
+		issue?.provider ??
+		"";
+	// The row keeps its value until the provider took the edit; a failure
+	// offers the same edit again.
+	const edit = (
+		fields: TriageFields & { app?: string },
+		field: string,
+	): Promise<void> =>
+		actions.updateTriage(item.id, fields).catch(() =>
+			Alert.alert(fmt(t.triaged.editFailed, { field, provider }), undefined, [
+				{ text: t.answer.noteCancel, style: "cancel" },
+				{ text: t.answer.retry, onPress: () => void edit(fields, field) },
+			]),
+		);
 	const answer = (index: number, note?: string) =>
 		void queue.submit(item, index, note);
 
-	const primary = !item.app ? (
-		<SmallButton
-			label={t.triaged.chooseApp}
-			onPress={() =>
-				Alert.alert(t.triaged.chooseApp, undefined, [
-					...apps.map((app) => ({
-						text: app,
-						onPress: () => void edit({ app }, t.triaged.app),
-					})),
-					{ text: t.answer.noteCancel, style: "cancel" as const },
-				])
-			}
-		/>
-	) : (item.uncertainty || goAhead < 0) && looksRight >= 0 ? (
-		<SmallButton
-			filled
-			label={t.triaged.looksRight}
-			disabled={Boolean(pending)}
-			onPress={() => answer(looksRight)}
-		/>
-	) : goAhead >= 0 ? (
-		<SmallButton
-			filled
-			label={t.triaged.goAhead}
-			disabled={Boolean(pending)}
-			onPress={() => answer(goAhead)}
-		/>
-	) : null; // No option with that text (another language): the row opens the item.
+	const primary =
+		!item.app && !appLocked ? (
+			<SmallButton
+				label={t.triaged.chooseApp}
+				onPress={() =>
+					Alert.alert(t.triaged.chooseApp, undefined, [
+						...apps.map((app) => ({
+							text: app,
+							onPress: () => void edit({ app }, t.triaged.app),
+						})),
+						{ text: t.answer.noteCancel, style: "cancel" as const },
+					])
+				}
+			/>
+		) : (item.uncertainty || goAhead < 0) && looksRight >= 0 ? (
+			<SmallButton
+				filled
+				label={t.triaged.looksRight}
+				disabled={Boolean(pending)}
+				onPress={() => answer(looksRight)}
+			/>
+		) : goAhead >= 0 ? (
+			<SmallButton
+				filled
+				label={t.triaged.goAhead}
+				disabled={Boolean(pending)}
+				onPress={() => answer(goAhead)}
+			/>
+		) : null; // No option with that text (another language): the row opens the item.
 
 	return (
 		<View style={[styles.row, { backgroundColor: colors.surface }]}>
@@ -204,14 +219,17 @@ function TriagedRow({
 						))}
 					</Link.Menu>
 					<Link.Menu title={t.triaged.app} icon="square.grid.2x2">
-						{apps.map((value) => (
-							<Link.MenuAction
-								key={value}
-								title={value}
-								isOn={item.app === value}
-								onPress={() => void edit({ app: value }, t.triaged.app)}
-							/>
-						))}
+						{(appLocked ? apps.filter((app) => app === item.app) : apps).map(
+							(value) => (
+								<Link.MenuAction
+									key={value}
+									title={value}
+									isOn={item.app === value}
+									disabled={appLocked}
+									onPress={() => void edit({ app: value }, t.triaged.app)}
+								/>
+							),
+						)}
 					</Link.Menu>
 					{goAhead >= 0 ? (
 						<Link.MenuAction

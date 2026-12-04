@@ -165,6 +165,7 @@ describe("validate", () => {
 			labels: ["l-bug", "l-gone"],
 			states: ["type:started", "st-gone"],
 			assignee: "u-gone",
+			typeOn: true,
 			typeGroup: "l-bug",
 		};
 		expect(validate(form, CATALOG)).toEqual([
@@ -193,6 +194,32 @@ describe("validate", () => {
 
 	it("passes a valid form", () => {
 		expect(validate(formFromSource(SOURCE), CATALOG)).toEqual([]);
+	});
+
+	it("asks for a label group when Soort or Risico is Labelgroep without one", () => {
+		const form = {
+			...formFromSource(SOURCE),
+			typeOn: true,
+			typeGroup: "",
+			riskOn: true,
+			riskGroup: "",
+		};
+		expect(validate(form, undefined)).toEqual([
+			{ field: "type", kind: "group" },
+			{ field: "risk", kind: "group" },
+		]);
+		expect(changedFields(formFromSource(SOURCE), form)).toEqual(
+			expect.arrayContaining(["type", "risk"]),
+		);
+	});
+
+	it("saves Niet tonen when Labelgroep is switched off, and keeps no group", () => {
+		const form = { ...blankForm(), name: "x", typeOn: false, typeGroup: "g" };
+		expect(validate(form, CATALOG)).toEqual([]);
+		expect(toSourceDraft(form).fields?.type).toBeUndefined();
+		expect(toSourceDraft({ ...form, typeOn: true }).fields?.type).toEqual({
+			labelGroup: "g",
+		});
 	});
 });
 

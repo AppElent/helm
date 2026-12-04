@@ -607,6 +607,7 @@ function Editor({
 					</FieldRow>
 					{(["type", "risk"] as const).map((field) => {
 						const key = field === "type" ? "typeGroup" : "riskGroup";
+						const on = field === "type" ? "typeOn" : "riskOn";
 						const value = form[key];
 						return (
 							<FieldRow
@@ -616,6 +617,8 @@ function Editor({
 							>
 								<GroupPicker
 									id={fieldId(field)}
+									on={form[on]}
+									onToggle={(next) => set(on, next)}
 									value={value}
 									groups={groups}
 									invalid={invalid(field)}
@@ -789,6 +792,8 @@ function Select({
 /** Soort or Risico: read from a label group, or not shown. */
 function GroupPicker({
 	id,
+	on,
+	onToggle,
 	value,
 	groups,
 	invalid,
@@ -797,6 +802,9 @@ function GroupPicker({
 	catalogLoaded,
 }: {
 	id: string;
+	/** "Labelgroep" is chosen; the group may still be empty. */
+	on: boolean;
+	onToggle: (on: boolean) => void;
 	value: string;
 	groups: { id: string; name: string }[];
 	invalid: boolean;
@@ -805,24 +813,18 @@ function GroupPicker({
 	catalogLoaded: boolean;
 }) {
 	const copy = useI18n().messages.sources.form;
-	const [mode, setMode] = useState<"group" | "hidden">(
-		value ? "group" : "hidden",
-	);
 	const unknown = value && !groups.some((g) => g.id === value);
 	return (
 		<div className="flex flex-wrap items-center gap-1.5">
 			<Select
 				id={id}
-				value={mode}
-				onChange={(next) => {
-					setMode(next as "group" | "hidden");
-					if (next === "hidden") onChange("");
-				}}
+				value={on ? "group" : "hidden"}
+				onChange={(next) => onToggle(next === "group")}
 			>
 				<option value="group">{copy.labelGroup}</option>
 				<option value="hidden">{copy.hide}</option>
 			</Select>
-			{mode === "group" ? (
+			{on ? (
 				<Select
 					id={`${id}-group`}
 					value={value}

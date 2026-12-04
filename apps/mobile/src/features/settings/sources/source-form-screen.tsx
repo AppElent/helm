@@ -95,7 +95,9 @@ export function SourceFormScreen() {
 					? t.sources.form.errors.name
 					: problem.type === "prefix"
 						? t.sources.form.errors.prefix
-						: goneText(t, problem.value, provider),
+						: problem.type === "group"
+							? t.sources.form.errors.group
+							: goneText(t, problem.value, provider),
 				undefined,
 				[
 					{

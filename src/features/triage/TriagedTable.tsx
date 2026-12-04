@@ -176,6 +176,8 @@ function TriageRow({
 	const provider = messages.providers[issue.provider];
 	const value = (field: TriageField) => overrides[field] ?? issue[field] ?? "";
 
+	// The choice shows at once; a failure puts the row back as it was and
+	// offers the same edit again.
 	const edit = (field: TriageField, next: string) => {
 		setOverrides((all) => ({ ...all, [field]: next }));
 		api
@@ -183,13 +185,14 @@ function TriageRow({
 			.catch(() => {
 				queue.notify(
 					fmt(triage.editFailed, { field: triage.fieldNames[field], provider }),
+					{ label: messages.answering.retry, run: () => edit(field, next) },
 				);
 			})
 			.finally(() => setOverrides(({ [field]: _done, ...rest }) => rest));
 	};
 
 	const action = (() => {
-		if (issue.unsure === "noApp" && !value("app")) {
+		if (issue.unsure === "noApp" && !value("app") && !issue.appLocked) {
 			return { label: triage.chooseApp, run: () => appRef.current?.focus() };
 		}
 		if (issue.unsure === "noType" && !value("type")) {
@@ -243,6 +246,7 @@ function TriageRow({
 					onChange={(next) => edit("app", next)}
 					options={appsFor(snapshot).map((app) => [app, app])}
 					empty={triage.chooseApp}
+					disabled={issue.appLocked}
 				/>
 				<FieldSelect
 					label={`${triage.columns.priority} ${issue.externalId}`}
@@ -287,6 +291,7 @@ function FieldSelect({
 	options,
 	empty,
 	warn = false,
+	disabled = false,
 	ref,
 }: {
 	label: string;
@@ -295,6 +300,8 @@ function FieldSelect({
 	options: [string, string][];
 	empty?: string;
 	warn?: boolean;
+	/** Read-only: the source reads this field from something Helm cannot move. */
+	disabled?: boolean;
 	ref?: React.Ref<HTMLSelectElement>;
 }) {
 	return (
@@ -302,14 +309,17 @@ function FieldSelect({
 			ref={ref}
 			aria-label={label}
 			value={value}
+			disabled={disabled}
 			onChange={(event) => onChange(event.target.value)}
 			className={cx(
 				"min-h-8 w-full min-w-0 rounded-[var(--radius-control)] border bg-surface px-2 text-[13px] text-ink",
 				warn ? "border-accent" : "border-line",
 				!value && "text-ink-3",
+				disabled && "cursor-not-allowed bg-transparent text-ink-2",
 			)}
 		>
 			{!value ? <option value="">{empty ?? "—"}</option> : null}
+
 			{options.map(([key, text]) => (
 				<option key={key} value={key}>
 					{text}
