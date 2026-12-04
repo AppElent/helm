@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+	appChoices,
 	failingSource,
 	failingSourceKey,
 	groupLabelNames,
+	issueTeamId,
+	prefixLabelApp,
 	type SourceView,
 	sectionHasSource,
 	sourceErrorOf,
@@ -70,5 +73,71 @@ describe("Soort choices (APP-1198)", () => {
 		]);
 		expect(typeChoices(FIXED, undefined, [])).toEqual(FIXED);
 		expect(typeChoices(FIXED, "Oud", ["Bug"])).toEqual(["Bug", "Oud"]);
+	});
+});
+
+describe("App choices on a pulled row", () => {
+	const catalog = {
+		teams: [
+			{ id: "t-eng", key: "ENG", name: "Engineering" },
+			{ id: "t-ops", key: "OPS", name: "Operations" },
+		],
+		projects: [
+			{ id: "p1", name: "Helm", teamIds: ["t-eng"] },
+			{ id: "p2", name: "Foundry", teamIds: ["t-ops"] },
+			{ id: "p3", name: "Gather", teamIds: ["t-eng", "t-ops"] },
+		],
+		labels: [
+			{ id: "g", name: "app:group", color: "", isGroup: true },
+			{ id: "l1", name: "app:helm", color: "", isGroup: false },
+			{
+				id: "l2",
+				name: "App: gather",
+				color: "",
+				isGroup: false,
+				teamId: "t-eng",
+			},
+			{
+				id: "l3",
+				name: "app:foundry",
+				color: "",
+				isGroup: false,
+				teamId: "t-ops",
+			},
+			{ id: "l4", name: "Bug", color: "", isGroup: false },
+		],
+	};
+
+	it("reads the issue's team from its key", () => {
+		expect(issueTeamId(catalog, "ENG-12")).toBe("t-eng");
+		expect(issueTeamId(catalog, "MY-TEAM-3")).toBeUndefined();
+		expect(issueTeamId(catalog, "12")).toBeUndefined();
+	});
+
+	it("offers the projects of the issue's team", () => {
+		expect(appChoices(catalog, undefined, "ENG-1", undefined)).toEqual([
+			"Gather",
+			"Helm",
+		]);
+		// Unknown team: every project; the edit checks the team.
+		expect(
+			appChoices(catalog, { app: { from: "project" } }, "X-1", "Oud"),
+		).toEqual(["Foundry", "Gather", "Helm", "Oud"]);
+	});
+
+	it("offers the prefix labels the issue can carry, by the App they name", () => {
+		const fields = { app: { from: "labelPrefix" as const, prefix: "app:" } };
+		expect(appChoices(catalog, fields, "ENG-1", undefined)).toEqual([
+			"Gather",
+			"Helm",
+		]);
+		expect(prefixLabelApp("App: gather", "app:")).toBe("Gather");
+		expect(prefixLabelApp("Bug", "app:")).toBeUndefined();
+	});
+
+	it("offers only the row's value when App comes from the team", () => {
+		expect(
+			appChoices(catalog, { app: { from: "team" } }, "ENG-1", "Engineering"),
+		).toEqual(["Engineering"]);
 	});
 });

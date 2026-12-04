@@ -225,7 +225,8 @@ export const QUERY_LIMITS = { ID_PAGE, DETAIL_PAGE, ISSUE_LABELS } as const;
 export type LinearCatalog = {
 	viewerId: string;
 	teams: { id: string; key: string; name: string }[];
-	projects: { id: string; name: string }[];
+	/** The teams the project works in: Triaged's App edit offers a team's own. */
+	projects: { id: string; name: string; teamIds: string[] }[];
 	labels: {
 		id: string;
 		name: string;
@@ -238,12 +239,18 @@ export type LinearCatalog = {
 	users: { id: string; name: string }[];
 };
 
+/**
+ * Teams read per project in the catalog: 250 projects × 10 × 1.1 ≈ 2,750
+ * points, which keeps the catalog near half of Linear's limit.
+ */
+const PROJECT_TEAMS = 10;
+
 export async function catalog(token: string): Promise<LinearCatalog> {
 	type Node<T> = { nodes: T[] };
 	const data = await linearRequest<{
 		viewer: { id: string };
 		teams: Node<{ id: string; key: string; name: string }>;
-		projects: Node<{ id: string; name: string }>;
+		projects: Node<{ id: string; name: string; teams: Node<{ id: string }> }>;
 		issueLabels: Node<{
 			id: string;
 			name: string;
@@ -264,7 +271,7 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 		`query Catalog {
 			viewer { id }
 			teams(first: 100) { nodes { id key name } }
-			projects(first: 250) { nodes { id name } }
+			projects(first: 250) { nodes { id name teams(first: ${PROJECT_TEAMS}) { nodes { id } } } }
 			issueLabels(first: 250) { nodes { id name color isGroup parent { id } team { id } } }
 			workflowStates(first: 250) { nodes { id name type team { id } } }
 			users(first: 250) { nodes { id name active } }
@@ -273,7 +280,11 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 	return {
 		viewerId: data.viewer.id,
 		teams: data.teams.nodes,
-		projects: data.projects.nodes,
+		projects: data.projects.nodes.map((project) => ({
+			id: project.id,
+			name: project.name,
+			teamIds: project.teams.nodes.map((team) => team.id),
+		})),
 		labels: data.issueLabels.nodes.map((label) => ({
 			id: label.id,
 			name: label.name,
@@ -395,8 +406,10 @@ function labelChange(add: string, remove: string[]) {
 
 /**
  * Soort or Risico: puts the first label of `groupId` that `pick` accepts on
- * the issue and takes off its other labels in that group. Resolves with the
- * label's name, or null when the group has no such label.
+ * the issue and takes off every other label of that group, also ones the
+ * issue does not carry yet. Two edits that overlap then still leave one
+ * label of the group: the one Linear took last. Resolves with the label's
+ * name, or null when the group has no such label.
  */
 export async function setGroupLabel(
 	token: string,
@@ -421,17 +434,23 @@ export async function setGroupLabel(
 	if (!found.issue || !found.issueLabel) throw new ProviderError("invalidRule");
 	const label = found.issueLabel.children.nodes.find((l) => pick(l.name));
 	if (!label) return null;
-	const others = found.issue.labels.nodes
-		.filter((l) => l.parent?.id === groupId && l.id !== label.id)
-		.map((l) => l.id);
-	await updateIssue(token, found.issue.id, labelChange(label.id, others));
+	const others = new Set([
+		...found.issueLabel.children.nodes.map((l) => l.id),
+		...found.issue.labels.nodes
+			.filter((l) => l.parent?.id === groupId)
+			.map((l) => l.id),
+	]);
+	others.delete(label.id);
+	await updateIssue(token, found.issue.id, labelChange(label.id, [...others]));
 	return label.name;
 }
 
 /**
  * App from a label prefix: puts the label `{prefix}{app}` (`pick` gets what
- * follows the prefix) on the issue and takes off its other prefix labels.
- * Resolves with the label's name, or null when no such label exists.
+ * follows the prefix) on the issue and takes off every other prefix label
+ * the issue's team can carry, so overlapping edits leave one, as with
+ * {@link setGroupLabel}. Resolves with the label's name, or null when no
+ * such label exists.
  */
 export async function setPrefixLabel(
 	token: string,
@@ -467,18 +486,22 @@ export async function setPrefixLabel(
 	if (!found.issue) throw new ProviderError("invalidRule");
 	const teamId = found.issue.team?.id;
 	const rest = (name: string) => name.slice(lower.length).trim();
-	const label = found.issueLabels.nodes.find(
+	const usable = found.issueLabels.nodes.filter(
 		(l) =>
 			!l.isGroup &&
 			(!l.team || l.team.id === teamId) &&
-			l.name.toLowerCase().startsWith(lower) &&
-			pick(rest(l.name)),
+			l.name.toLowerCase().startsWith(lower),
 	);
+	const label = usable.find((l) => pick(rest(l.name)));
 	if (!label) return null;
-	const others = found.issue.labels.nodes
-		.filter((l) => l.name.toLowerCase().startsWith(lower) && l.id !== label.id)
-		.map((l) => l.id);
-	await updateIssue(token, found.issue.id, labelChange(label.id, others));
+	const others = new Set([
+		...usable.map((l) => l.id),
+		...found.issue.labels.nodes
+			.filter((l) => l.name.toLowerCase().startsWith(lower))
+			.map((l) => l.id),
+	]);
+	others.delete(label.id);
+	await updateIssue(token, found.issue.id, labelChange(label.id, [...others]));
 	return label.name;
 }
 

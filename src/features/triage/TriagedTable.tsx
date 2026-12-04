@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import {
+	appChoices,
 	groupLabelNames,
 	type SourceCatalog,
 	type SourceView,
@@ -53,7 +54,7 @@ export function TriagedTable({
 	const unsure = triaged.filter((i) => i.unsure);
 	const segmented = scope === "triaged";
 	const shown = segmented && segment === "unsure" ? unsure : triaged;
-	const typeLabels = useTypeLabels(snapshot?.sources);
+	const catalogs = useCatalogs(snapshot?.sources);
 
 	return (
 		<div className="mx-auto grid max-w-[1100px] gap-4 px-4 pt-6 pb-24 sm:px-6">
@@ -146,10 +147,7 @@ export function TriagedTable({
 									<TriageRow
 										key={issue.id}
 										issue={issue}
-										snapshot={snapshot}
-										typeLabels={
-											issue.sourceId ? typeLabels[issue.sourceId] : undefined
-										}
+										choices={rowChoices(issue, snapshot, catalogs)}
 									/>
 								))}
 							</ul>
@@ -172,17 +170,16 @@ function appsFor(snapshot: HelmSnapshot): string[] {
 }
 
 /**
- * Each source's Soort labels, from its connection's catalog: the edit puts
- * one of them on the issue, so Soort offers those (APP-1198). Loaded once
- * per connection; a source whose catalog has not come in is left out.
+ * Each source connection's catalog, loaded once per connection: Soort and
+ * App offer what an edit can put on the issue there (APP-1198). A
+ * connection whose catalog has not come in, or failed, is left out.
  */
-function useTypeLabels(
+function useCatalogs(
 	sources: SourceView[] | undefined,
-): Record<string, string[]> {
+): Record<string, SourceCatalog> {
 	const api = useHelmApi();
 	const [catalogs, setCatalogs] = useState<Record<string, SourceCatalog>>({});
-	const grouped = (sources ?? []).filter((s) => s.fields?.type?.labelGroup);
-	const connections = [...new Set(grouped.map((s) => s.connectionId))]
+	const connections = [...new Set((sources ?? []).map((s) => s.connectionId))]
 		.sort()
 		.join(" ");
 	useEffect(() => {
@@ -193,30 +190,49 @@ function useTypeLabels(
 				.then((catalog) => {
 					if (live) setCatalogs((all) => ({ ...all, [id]: catalog }));
 				})
-				// Soort then offers Helm's types; the edit still checks the name.
+				// Soort then offers Helm's types and App the row's value; the
+				// edit still checks the name.
 				.catch(() => {});
 		return () => {
 			live = false;
 		};
 	}, [api, connections]);
-	const labels: Record<string, string[]> = {};
-	for (const source of grouped) {
-		const catalog = catalogs[source.connectionId];
-		const group = source.fields?.type?.labelGroup;
-		if (catalog && group) labels[source.id] = groupLabelNames(catalog, group);
-	}
-	return labels;
+	return catalogs;
+}
+
+type RowChoices = {
+	/** The labels in the row's Soort group, once loaded. */
+	typeLabels?: string[];
+	/** Where App can move the issue. */
+	apps: string[];
+};
+
+/**
+ * A row's Soort and App choices from its source's connection. A row
+ * without a source (the demo) offers the Apps Helm already shows.
+ */
+function rowChoices(
+	issue: TriageIssue,
+	snapshot: HelmSnapshot,
+	catalogs: Record<string, SourceCatalog>,
+): RowChoices {
+	const source = snapshot.sources?.find((s) => s.id === issue.sourceId);
+	if (!source) return { apps: appsFor(snapshot) };
+	const catalog = catalogs[source.connectionId];
+	if (!catalog) return { apps: issue.app ? [issue.app] : [] };
+	const group = source.fields?.type?.labelGroup;
+	return {
+		typeLabels: group ? groupLabelNames(catalog, group) : undefined,
+		apps: appChoices(catalog, source.fields, issue.externalId, issue.app),
+	};
 }
 
 function TriageRow({
 	issue,
-	snapshot,
-	typeLabels,
+	choices,
 }: {
 	issue: TriageIssue;
-	snapshot: HelmSnapshot;
-	/** The labels in the row's Soort group, once loaded. */
-	typeLabels?: string[];
+	choices: RowChoices;
 }) {
 	const { messages } = useI18n();
 	const { triage } = messages;
@@ -298,7 +314,7 @@ function TriageRow({
 					label={`${triage.columns.app} ${issue.externalId}`}
 					value={value("app")}
 					onChange={(next) => edit("app", next)}
-					options={appsFor(snapshot).map((app) => [app, app])}
+					options={choices.apps.map((app) => [app, app])}
 					empty={triage.chooseApp}
 					disabled={issue.appLocked}
 				/>
@@ -321,9 +337,11 @@ function TriageRow({
 					label={`${triage.columns.type} ${issue.externalId}`}
 					value={value("type")}
 					onChange={(next) => edit("type", next)}
-					options={typeChoices(TRIAGE_TYPES, issue.type, typeLabels).map(
-						(type) => [type, typeName(triage.types, type)],
-					)}
+					options={typeChoices(
+						TRIAGE_TYPES,
+						issue.type,
+						choices.typeLabels,
+					).map((type) => [type, typeName(triage.types, type)])}
 					empty={triage.chooseType}
 				/>
 				<div className="col-span-2 flex justify-end md:col-span-1">

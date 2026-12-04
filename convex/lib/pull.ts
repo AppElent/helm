@@ -6,6 +6,7 @@ import { LIMITS, type Tier } from "@helm/core/model";
 import {
 	type IssuePriority,
 	type PulledIssueFields,
+	prefixLabelApp,
 	type SourceFields,
 	type SourceUnsure,
 	UNSURE_MISSING,
@@ -51,21 +52,6 @@ export function riskTier(name: string): Tier | undefined {
 	if (/\b(med|medium|midden|middel)\b/.test(n)) return "med";
 	if (/\b(high|hoog)\b/.test(n)) return "high";
 	return undefined;
-}
-
-function capitalize(value: string): string {
-	return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
-/** The App a prefix label names: `app:helm` with prefix `app:` is "Helm". */
-export function prefixLabelApp(
-	name: string,
-	prefix: string,
-): string | undefined {
-	const lower = prefix.trim().toLowerCase();
-	if (!lower || !name.toLowerCase().startsWith(lower)) return undefined;
-	const rest = name.slice(lower.length).trim();
-	return rest ? capitalize(rest) : undefined;
 }
 
 function appOf(issue: LinearIssue, fields: SourceFields | undefined) {

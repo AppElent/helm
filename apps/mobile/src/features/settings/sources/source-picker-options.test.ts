@@ -2,8 +2,9 @@ import { PHONE_MESSAGES } from "@helm/core/messages";
 import { type SourceDraft, STATE_TYPE_PREFIX } from "@helm/core/sources";
 import { describe, expect, it } from "vitest";
 import { FAKE_CATALOG } from "../../../data/fake-fixtures";
-import { blankDraft } from "./source-draft";
+import { blankDraft, draftProblem, missingGroups } from "./source-draft";
 import {
+	GROUP_NOT_CHOSEN,
 	isMulti,
 	isPickerField,
 	pickerOptions,
@@ -81,6 +82,27 @@ describe("source pickers", () => {
 		expect(draft.fields?.type).toEqual({ labelGroup: "lbl_group_type" });
 		draft = withPickerValues("type", draft, [""]);
 		expect(draft.fields?.type).toBeUndefined();
+	});
+
+	it("lets Soort and Risico be Labelgroep before a group is chosen", () => {
+		expect(ids(blankDraft(), "risk").slice(0, 2)).toEqual([
+			"",
+			GROUP_NOT_CHOSEN,
+		]);
+		const draft = withPickerValues("risk", blankDraft(), [GROUP_NOT_CHOSEN]);
+		// An empty group: "Bewaar" refuses it with "Kies een labelgroep.".
+		expect(draft.fields?.risk).toEqual({ labelGroup: "" });
+		expect(pickerValues("risk", draft)).toEqual([GROUP_NOT_CHOSEN]);
+		expect(pickerSummary(t, "risk", draft, FAKE_CATALOG)).toBe(
+			`${t.sources.form.labelGroup} …`,
+		);
+		expect(missingGroups(draft)).toEqual(["risk"]);
+		expect(
+			draftProblem({ ...draft, name: "Bron" }, FAKE_CATALOG),
+		).toMatchObject({
+			type: "group",
+			field: "risk",
+		});
 	});
 
 	it("summarises a row with names, or what empty means", () => {

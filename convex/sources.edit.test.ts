@@ -289,7 +289,9 @@ describe("editIssue", () => {
 		const linear = stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
 		await edit(t, itemId, "risk", "high");
-		expect(linear.updates).toEqual([{ addedLabelIds: ["l-high"] }]);
+		expect(linear.updates).toEqual([
+			{ addedLabelIds: ["l-high"], removedLabelIds: ["l-low", "l-med"] },
+		]);
 		expect((await row(t, itemId)).tier).toBe("high");
 	});
 
@@ -381,59 +383,63 @@ describe("editIssue", () => {
 });
 
 describe("overlapping edits of one issue", () => {
-	const PREFIX = { app: { from: "labelPrefix" as const, prefix: "app:" } };
-	const HELD = { editClaimedUntil: NOW + 60_000, editClaimId: "first" };
+	/** Linear's labels after these updates, applied in this order. */
+	function applied(start: string[], updates: Record<string, unknown>[]) {
+		const labels = new Set(start);
+		for (const update of updates) {
+			for (const id of (update.removedLabelIds as string[] | undefined) ?? [])
+				labels.delete(id);
+			for (const id of update.addedLabelIds as string[]) labels.add(id);
+		}
+		return [...labels].sort();
+	}
 
-	it("waits for the edit that holds the row, then swaps from Linear's labels", async () => {
+	it("leaves one Soort label, whichever edit Linear takes last", async () => {
+		const t = setup();
+		// Both edits read the issue before either wrote: it still has Bug.
+		const linear = stubLinear([{ id: "l-bug", name: "Bug", parent: "g-type" }]);
+		const itemId = await pulledRow(t, {
+			type: { labelGroup: "g-type" },
+		});
+		await Promise.all([
+			edit(t, itemId, "type", "Feature"),
+			edit(t, itemId, "type", "Bug"),
+		]);
+		const [first, second] = linear.updates;
+		if (!first || !second) throw new Error("two updates expected");
+		expect(applied(["l-bug"], [first, second])).toHaveLength(1);
+		expect(applied(["l-bug"], [second, first])).toHaveLength(1);
+	});
+
+	it("leaves one App prefix label, whichever edit Linear takes last", async () => {
 		const t = setup();
 		const linear = stubLinear([{ id: "l-app-gather", name: "app:gather" }]);
-		const itemId = await pulledRow(t, PREFIX, HELD);
-		const second = edit(t, itemId, "app", "Helm");
-		await vi.advanceTimersByTimeAsync(2_000);
-		expect(linear.requests).toBe(0);
-		await t.run((ctx) =>
-			ctx.db.patch(itemId, {
-				editClaimedUntil: undefined,
-				editClaimId: undefined,
-			}),
-		);
-		await vi.advanceTimersByTimeAsync(500);
-		await second;
-		expect(linear.updates).toEqual([
-			{ addedLabelIds: ["l-app-helm"], removedLabelIds: ["l-app-gather"] },
+		const itemId = await pulledRow(t, {
+			app: { from: "labelPrefix", prefix: "app:" },
+		});
+		await Promise.all([
+			edit(t, itemId, "app", "Helm"),
+			edit(t, itemId, "app", "Gather"),
 		]);
-		const item = await row(t, itemId);
-		expect(item).toMatchObject({ app: "Helm" });
-		expect(item.editClaimedUntil).toBeUndefined();
+		const [first, second] = linear.updates;
+		if (!first || !second) throw new Error("two updates expected");
+		expect(applied(["l-app-gather"], [first, second])).toHaveLength(1);
+		expect(applied(["l-app-gather"], [second, first])).toHaveLength(1);
 	});
 
-	it("gives up on a row another edit keeps holding, and writes nothing", async () => {
+	it("writes to the source the row has when the edit runs", async () => {
 		const t = setup();
 		const linear = stubLinear();
-		const itemId = await pulledRow(t, PREFIX, HELD);
-		const result = expect(edit(t, itemId, "app", "Helm")).rejects.toMatchObject(
-			{ data: { code: "providerUnreachable" } },
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) =>
+			ctx.db.patch(sourceId, { fields: { app: { from: "team" } } }),
 		);
-		for (let waited = 0; waited <= 16_000; waited += 250)
-			await vi.advanceTimersByTimeAsync(250);
-		await result;
+		await expect(edit(t, itemId, "app", "Helm")).rejects.toMatchObject({
+			data: { code: "actionUnavailable" },
+		});
 		expect(linear.requests).toBe(0);
-		expect(await row(t, itemId)).toMatchObject({ app: "Gather", ...HELD });
-	});
-
-	it("takes over a claim whose edit stopped, and frees the row after a failure", async () => {
-		const t = setup();
-		const linear = stubLinear();
-		const itemId = await pulledRow(t, GROUPS, {
-			editClaimedUntil: NOW - 1,
-			editClaimId: "crashed",
-		});
-		linear.status = 500;
-		await expect(edit(t, itemId, "priority", "high")).rejects.toMatchObject({
-			data: { code: "providerUnreachable" },
-		});
-		const item = await row(t, itemId);
-		expect(item.editClaimedUntil).toBeUndefined();
-		expect(item.editClaimId).toBeUndefined();
 	});
 });

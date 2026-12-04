@@ -127,3 +127,46 @@ it("offers every label in the source's Soort group, also custom ones", async () 
 	const options = [...type.options].map((option) => option.value);
 	expect(options).toEqual(["bug", "chore", "Incident", "improvement"]);
 });
+
+it("offers App's destinations from the source's connection, also when no row has one", async () => {
+	const seed = state();
+	const api = createFakeHelm(
+		{
+			...seed,
+			// One unassigned issue; no other row names an App.
+			items: seed.items.map(({ app: _app, ...item }) => item),
+			issues: seed.issues
+				.filter((issue) => issue.id === "t-1044")
+				.map((issue) => ({ ...issue, sourceId: "s2" })),
+			connections: seed.connections.map((c) => ({
+				...c,
+				sources: c.sources.map((s) =>
+					s.id === "s2" ? { ...s, fields: { app: { from: "project" } } } : s,
+				),
+			})),
+		},
+		{ latencyMs: 0 },
+	);
+	const catalog = await api.sourceOptions("c-linear");
+	renderTable({
+		...api,
+		sourceOptions: async () => ({
+			...catalog,
+			projects: [
+				{ id: "p-helm", name: "Helm", teamIds: ["t-app"] },
+				{ id: "p-foundry", name: "Foundry", teamIds: ["t-ops"] },
+				{ id: "p-gather", name: "Gather", teamIds: ["t-app", "t-ops"] },
+			],
+		}),
+	});
+	const app = (await screen.findByLabelText(
+		"App APP-1044",
+	)) as HTMLSelectElement;
+	await act(async () => {});
+	// Foundry belongs to another team: the issue cannot move there.
+	expect([...app.options].map((option) => option.value)).toEqual([
+		"",
+		"Gather",
+		"Helm",
+	]);
+});
