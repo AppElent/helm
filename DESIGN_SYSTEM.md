@@ -41,6 +41,7 @@ The approved design (APP-1046, Eric, 30 Nov 2026) is the source for every Helm s
 | Earlier rounds | [designs/helm_round1.html](designs/helm_round1.html), [designs/helm_round2.html](designs/helm_round2.html) |
 | App icon, favicon and splash (APP-1085, Eric, 3 Dec 2026) | [designs/icon/icon_final.md](designs/icon/icon_final.md) · [designs/icon/icon_final.html](designs/icon/icon_final.html) · round [designs/icon/icon_round1.html](designs/icon/icon_round1.html) |
 | Issue sources for Nieuw and Triaged (APP-1096, approved 4 Dec 2026) | [designs/sources/sources_final.md](designs/sources/sources_final.md) · [designs/sources/sources_final.html](designs/sources/sources_final.html) · round [designs/sources/sources_round1.html](designs/sources/sources_round1.html) |
+| "Voorbereiden in T3" card on manual items (APP-1099, approved 4 Dec 2026) | [designs/item/prepare-in-t3_final.md](designs/item/prepare-in-t3_final.md) · [designs/item/prepare-in-t3_final.html](designs/item/prepare-in-t3_final.html) · round [designs/item/prepare-in-t3_round1.html](designs/item/prepare-in-t3_round1.html) |
 
 - **Tokens:** the colour tokens in the companion's "Tokens" section, light and dark, following the system theme. Web: CSS variables in [src/styles.css](src/styles.css). iOS: [apps/mobile/src/ui/theme.ts](apps/mobile/src/ui/theme.ts). Change a token in both places.
 - **Type:** the system font (SF Pro on Apple, Inter elsewhere); iOS uses the system text styles with Dynamic Type.
