@@ -8,6 +8,7 @@ import type { RuleWords, SourceError } from "../sources.ts";
 const en = {
 	sources: {
 		title: "Sources",
+		trail: "Breadcrumb",
 		groupNote: "which issues Helm puts in New and Triaged · every 5 minutes",
 		source: "Source",
 		add: "+ Source",
@@ -72,6 +73,7 @@ const en = {
 		form: {
 			newTitle: "New source",
 			editTitle: "Edit source",
+			subtitle: "Source of {provider} · {account}",
 			dirty: "unsaved changes",
 			name: "Name",
 			namePlaceholder: "For example: Not triaged yet",
@@ -162,6 +164,7 @@ const en = {
 				project: "Project",
 				state: "Status",
 				user: "Person",
+				field: "field",
 			},
 		},
 		leave: {
@@ -186,6 +189,8 @@ const en = {
 			matchOne: "1 issue matches",
 			capped: "200 of {n}",
 			testedAt: "tested at {time} · {k} unsure",
+			testedAtPlain: "tested at {time}",
+			idle: "Test runs the rule against {provider} now and saves nothing.",
 			none: "No issues match",
 			noneBody:
 				'Nothing matches right now. That is fine: the source fills as soon as an issue matches. If that seems wrong, check team, status and "With label".',
@@ -261,6 +266,7 @@ type SourcesMessages = typeof en;
 const nl = {
 	sources: {
 		title: "Bronnen",
+		trail: "Kruimelpad",
 		groupNote: "welke issues Helm in Nieuw en Triaged zet · elke 5 minuten",
 		source: "Bron",
 		add: "+ Bron",
@@ -326,6 +332,7 @@ const nl = {
 		form: {
 			newTitle: "Nieuwe bron",
 			editTitle: "Bron bewerken",
+			subtitle: "Bron van {provider} · {account}",
 			dirty: "niet bewaarde wijzigingen",
 			name: "Naam",
 			namePlaceholder: "Bijvoorbeeld: Nog niet getriaged",
@@ -416,6 +423,7 @@ const nl = {
 				project: "Project",
 				state: "Status",
 				user: "Persoon",
+				field: "veld",
 			},
 		},
 		leave: {
@@ -440,6 +448,8 @@ const nl = {
 			matchOne: "1 issue past",
 			capped: "200 van {n}",
 			testedAt: "getest om {time} · {k} twijfel",
+			testedAtPlain: "getest om {time}",
+			idle: "Test draait de regel nu tegen {provider} en bewaart niets.",
 			none: "Geen issues passen",
 			noneBody:
 				'Er past nu niets. Dat mag: de bron vult zich zodra een issue past. Klopt dat niet, kijk dan naar team, status en "Met label".',

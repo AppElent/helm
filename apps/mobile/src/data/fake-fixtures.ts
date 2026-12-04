@@ -5,6 +5,12 @@ import {
 	DEFAULT_NOTIFICATION_SETTINGS,
 	type NotificationSettings,
 } from "@helm/core/notification-settings";
+import {
+	type SourceCatalog,
+	type SourceTestRow,
+	type SourceView,
+	STATE_TYPE_PREFIX,
+} from "@helm/core/sources";
 
 /**
  * Dev-only sample data for the typed fake (fake-helm-data.ts), shaped like
@@ -21,6 +27,8 @@ export type FakeState = {
 	connections: ConnectionsOverview;
 	routes: Route[];
 	unreachableProvider: string | null;
+	/** Issue sources (APP-1096), in creation order. */
+	sources: SourceView[];
 };
 
 const linear = (id: string, state = "In Review") => ({
@@ -320,8 +328,6 @@ function items(now: number): Item[] {
 			section: "new",
 			kind: "triage",
 			title: "Back-ups van de NAS controleren",
-			question: "Triage kon geen app kiezen.",
-			uncertainty: "geen app",
 			options: [{ label: "Klopt" }],
 			recommended: 0,
 			refs: [linear("APP-1051", "Triage")],
@@ -330,7 +336,7 @@ function items(now: number): Item[] {
 			createdAt: now - 6 * HOUR,
 			version: 1,
 			origin: { type: "pull", provider: "Linear" },
-			triage: { priority: "Medium", type: "Chore" },
+			triage: { priority: "medium", type: "Chore" },
 		},
 		{
 			id: "it_triaged_unsure",
@@ -338,8 +344,7 @@ function items(now: number): Item[] {
 			section: "triaged",
 			kind: "triage",
 			title: "Offline modus voor de boodschappenlijst",
-			question: "Prio laag, maar risico hoog?",
-			uncertainty: "risico ≠ prio",
+			uncertainty: "label:twijfel",
 			options: [{ label: "Klopt" }, { label: "Ga door" }],
 			recommended: 0,
 			app: "Gather",
@@ -349,7 +354,7 @@ function items(now: number): Item[] {
 			createdAt: now - 30 * HOUR,
 			version: 1,
 			origin: { type: "pull", provider: "Linear" },
-			triage: { priority: "Low", risk: "high", type: "Feature" },
+			triage: { priority: "low", risk: "high", type: "Feature" },
 		},
 		{
 			id: "it_triaged_ok_1",
@@ -366,7 +371,7 @@ function items(now: number): Item[] {
 			createdAt: now - 2 * DAY,
 			version: 1,
 			origin: { type: "pull", provider: "Linear" },
-			triage: { priority: "Low", risk: "low", type: "Feature" },
+			triage: { priority: "low", risk: "low", type: "Feature" },
 		},
 		{
 			id: "it_triaged_ok_2",
@@ -383,7 +388,7 @@ function items(now: number): Item[] {
 			createdAt: now - 5 * DAY,
 			version: 1,
 			origin: { type: "pull", provider: "Linear" },
-			triage: { priority: "High", risk: "med", type: "Bug" },
+			triage: { priority: "high", risk: "med", type: "Bug" },
 		},
 	];
 }
@@ -515,10 +520,6 @@ function connections(now: number): ConnectionsOverview {
 				provider: "Linear",
 				account: "appelent",
 				status: "active",
-				sources: [
-					{ section: "new", filter: "label triage-failed" },
-					{ section: "triaged", filter: "laatste 21 dagen" },
-				],
 			},
 			{
 				id: "c_github_issues",
@@ -651,7 +652,213 @@ function routes(): Route[] {
 	];
 }
 
-export type FakeScenario = "default" | "empty" | "providerDown";
+/** The Linear connection's issue sources: one per section, one switched off. */
+function sources(now: number): SourceView[] {
+	return [
+		{
+			id: "src_not_triaged",
+			connectionId: "c_linear",
+			name: "Nog niet getriaged",
+			enabled: true,
+			section: "new",
+			filter: {
+				states: [`${STATE_TYPE_PREFIX}triage`],
+				age: { field: "created", op: "olderThan", hours: 1 },
+			},
+			fields: { app: { from: "project" } },
+			lastSyncAt: now - 4 * 60_000,
+			lastCount: 1,
+			openCount: 1,
+			createdAt: now - 3 * DAY,
+		},
+		{
+			id: "src_this_week",
+			connectionId: "c_linear",
+			name: "Deze week getriaged",
+			enabled: true,
+			section: "triaged",
+			filter: {
+				team: "team_app",
+				excludeLabels: ["lbl_needs_triage", "lbl_blocked"],
+				states: ["st_todo", "st_progress"],
+				age: { field: "updated", op: "within", hours: 7 * 24 },
+			},
+			unsure: { labels: ["lbl_twijfel"], missing: ["priority"] },
+			fields: {
+				app: { from: "labelPrefix", prefix: "app:" },
+				type: { labelGroup: "lbl_group_type" },
+			},
+			lastSyncAt: now - 4 * 60_000,
+			lastCount: 31,
+			lastUnsureCount: 1,
+			openCount: 3,
+			createdAt: now - 2 * DAY,
+		},
+		{
+			id: "src_my_open",
+			connectionId: "c_linear",
+			name: "Mijn open issues",
+			enabled: false,
+			section: "triaged",
+			filter: {
+				assignee: "me",
+				states: [
+					`${STATE_TYPE_PREFIX}backlog`,
+					`${STATE_TYPE_PREFIX}unstarted`,
+					`${STATE_TYPE_PREFIX}started`,
+				],
+			},
+			openCount: 0,
+			createdAt: now - DAY,
+		},
+	];
+}
+
+/** What the fake Linear workspace offers the form's pickers. */
+export const FAKE_CATALOG: SourceCatalog = {
+	viewerId: "usr_eric",
+	teams: [
+		{ id: "team_app", key: "APP", name: "AppElent" },
+		{ id: "team_ops", key: "OPS", name: "Operations" },
+	],
+	projects: [
+		{ id: "prj_helm", name: "Helm" },
+		{ id: "prj_gather", name: "Gather" },
+		{ id: "prj_foundry", name: "Foundry" },
+	],
+	labels: [
+		{ id: "lbl_twijfel", name: "twijfel", color: "#F2A93B", isGroup: false },
+		{ id: "lbl_design", name: "design", color: "#8E6CEF", isGroup: false },
+		{
+			id: "lbl_needs_triage",
+			name: "needs-triage",
+			color: "#CF4336",
+			isGroup: false,
+		},
+		{ id: "lbl_blocked", name: "blocked", color: "#57606C", isGroup: false },
+		{ id: "lbl_group_app", name: "App", color: "#1E9A5C", isGroup: true },
+		{
+			id: "lbl_app_helm",
+			name: "app:helm",
+			color: "#1E9A5C",
+			isGroup: false,
+			parentId: "lbl_group_app",
+		},
+		{
+			id: "lbl_app_gather",
+			name: "app:gather",
+			color: "#1E9A5C",
+			isGroup: false,
+			parentId: "lbl_group_app",
+		},
+		{ id: "lbl_group_type", name: "Type", color: "#3B82F6", isGroup: true },
+		{
+			id: "lbl_type_bug",
+			name: "Bug",
+			color: "#CF4336",
+			isGroup: false,
+			parentId: "lbl_group_type",
+		},
+		{
+			id: "lbl_type_feature",
+			name: "Feature",
+			color: "#3B82F6",
+			isGroup: false,
+			parentId: "lbl_group_type",
+		},
+		{ id: "lbl_group_risk", name: "Risk", color: "#F2A93B", isGroup: true },
+	],
+	states: [
+		{ id: "st_triage", name: "Triage", type: "triage", teamId: "team_app" },
+		{ id: "st_backlog", name: "Backlog", type: "backlog", teamId: "team_app" },
+		{ id: "st_todo", name: "Todo", type: "unstarted", teamId: "team_app" },
+		{
+			id: "st_progress",
+			name: "In Progress",
+			type: "started",
+			teamId: "team_app",
+		},
+		{ id: "st_done", name: "Done", type: "completed", teamId: "team_app" },
+		{ id: "st_ops_todo", name: "To do", type: "unstarted", teamId: "team_ops" },
+	],
+	users: [
+		{ id: "usr_eric", name: "Eric" },
+		{ id: "usr_openbot", name: "OpenBot" },
+	],
+};
+
+/** A test's rows, unsure first, as `sources.test` returns them. */
+export function fakeTestRows(now: number, unsure: boolean): SourceTestRow[] {
+	const row = (
+		key: string,
+		title: string,
+		patch: Partial<SourceTestRow>,
+		ageDays: number,
+	): SourceTestRow => ({
+		key,
+		title,
+		url: `https://linear.app/appelent/issue/${key}`,
+		createdAt: now - ageDays * DAY,
+		...patch,
+	});
+	return [
+		row(
+			"APP-1121",
+			"Gather: boodschappenlijst deelt geen hoeveelheden",
+			{
+				app: "Gather",
+				priority: "medium",
+				state: "Todo",
+				uncertainty: unsure ? "label:twijfel" : undefined,
+			},
+			6,
+		),
+		row(
+			"APP-1118",
+			"Foundry: rustdag telt mee in weekvolume",
+			{
+				app: "Foundry",
+				state: "In Progress",
+				uncertainty: unsure ? "missing:priority" : undefined,
+			},
+			5,
+		),
+		row(
+			"APP-1113",
+			"Helm: lege staat voor Beantwoord",
+			{ app: "Helm", priority: "medium", state: "Todo" },
+			4,
+		),
+		row(
+			"APP-1109",
+			"Fairway: scorekaart onthoudt de laatste baan niet",
+			{
+				app: "Fairway",
+				priority: "high",
+				type: "Bug",
+				tier: "med",
+				state: "Todo",
+			},
+			3,
+		),
+		row(
+			"APP-1104",
+			"Arcade: geluid blijft aan na pauze",
+			{ app: "Arcade", priority: "low", state: "Backlog" },
+			2,
+		),
+	];
+}
+
+/**
+ * `providerDown`: Linear does not answer and a source's last sync failed
+ * (the W9i banner). `sourceRevoked`: access to Linear was revoked.
+ */
+export type FakeScenario =
+	| "default"
+	| "empty"
+	| "providerDown"
+	| "sourceRevoked";
 
 /** The answered item behind each sample answer, so "Item heropenen" has one to reopen. */
 function answeredItem(answer: Answer): Item {
@@ -702,9 +909,32 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 		connections: connections(now),
 		routes: routes(),
 		unreachableProvider: null,
+		sources: sources(now),
 	};
-	if (scenario === "empty") return { ...base, items: [], answers: [] };
+	const failing = (error: SourceView["lastError"]) =>
+		base.sources.map((source, index) =>
+			index === 1 ? { ...source, lastError: error } : source,
+		);
+	if (scenario === "empty")
+		return { ...base, items: [], answers: [], sources: [] };
 	if (scenario === "providerDown")
-		return { ...base, unreachableProvider: "Linear" };
+		return {
+			...base,
+			unreachableProvider: "Linear",
+			sources: failing("unreachable"),
+		};
+	if (scenario === "sourceRevoked")
+		return {
+			...base,
+			connections: {
+				...base.connections,
+				connections: base.connections.connections.map((connection) =>
+					connection.id === "c_linear"
+						? { ...connection, status: "revoked", revokedAt: now - HOUR }
+						: connection,
+				),
+			},
+			sources: failing("revoked"),
+		};
 	return base;
 }

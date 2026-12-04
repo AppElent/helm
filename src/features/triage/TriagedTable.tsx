@@ -21,6 +21,8 @@ import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
 import { useAnswerQueue } from "../answering/answer-queue";
+import { sectionHasSource } from "../sources/form";
+import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
 
 /**
  * Triaged and Nieuw (designs/helm_final.md "Triaged"): the issues as a table
@@ -71,8 +73,11 @@ export function TriagedTable({
 						</Button>
 					}
 				/>
+			) : triaged.length === 0 && !sectionHasSource(snapshot.sources, scope) ? (
+				<SectionNoSource section={scope} snapshot={snapshot} />
 			) : (
 				<>
+					<SourceFailureBanner snapshot={snapshot} />
 					{segmented ? (
 						<fieldset className="m-0 inline-flex w-fit rounded-[var(--radius-control)] border border-line bg-surface-2 p-0.5">
 							<legend className="sr-only">{messages.triage.filters}</legend>

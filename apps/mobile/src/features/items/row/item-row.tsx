@@ -24,6 +24,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { setLater } from "./later-store";
+import { priorityName, unsureChip } from "./triage-meta";
 
 /**
  * One item in Nu or a section (Row anatomy): tile, title, question, meta,
@@ -52,6 +53,10 @@ export function ItemRow({
 		(ref) => ref.kind === "issue" || ref.kind === "error",
 	);
 	const href = { pathname: "/item/[id]", params: { id: item.id } } as const;
+	// A triaged issue in Nu shows why it waits and its priority (W3).
+	const unsure =
+		item.section === "triaged" ? unsureChip(t, item.uncertainty) : undefined;
+	const priority = priorityName(t, item.triage?.priority);
 
 	const answer = (index: number) => {
 		swipe.current?.close();
@@ -150,6 +155,11 @@ export function ItemRow({
 											<Chip label={t.inbox.blocksWork} tone="accent" />
 										</View>
 									) : null}
+									{unsure ? (
+										<View style={styles.fixed}>
+											<Chip label={unsure} tone="accent" />
+										</View>
+									) : null}
 									{item.app ? (
 										<View style={styles.app}>
 											<View
@@ -164,6 +174,16 @@ export function ItemRow({
 												{item.app}
 											</AppText>
 										</View>
+									) : null}
+									{priority ? (
+										<AppText
+											variant="footnote"
+											tone="text2"
+											numberOfLines={1}
+											style={styles.fixed}
+										>
+											{priority}
+										</AppText>
 									) : null}
 									<AppText
 										variant="footnote"

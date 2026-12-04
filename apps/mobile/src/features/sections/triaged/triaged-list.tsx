@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item, TriageFields } from "@helm/core/items";
+import { TRIAGE_PRIORITIES, TRIAGE_RISKS, TRIAGE_TYPES } from "@helm/core/view";
 import { Link } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
@@ -11,11 +12,18 @@ import { Chip } from "../../../ui/chip";
 import { SmallButton } from "../../../ui/small-button";
 import { radius, useColors } from "../../../ui/theme";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import {
+	priorityName,
+	riskName,
+	typeName,
+	unsureChip,
+} from "../../items/row/triage-meta";
 
-/** Field values as the issue provider names them; not translated. */
-const PRIORITIES = ["Urgent", "High", "Medium", "Low"];
-const RISKS = ["low", "med", "high"];
-const TYPES = ["Feature", "Bug", "Chore"];
+/** A pulled issue's own type (its Soort label) stays a choice next to the fixed ones. */
+function typeChoices(current: string | undefined): string[] {
+	const fixed: string[] = [...TRIAGE_TYPES];
+	return current && !fixed.includes(current) ? [...fixed, current] : fixed;
+}
 
 /** Triaged (T1, T2): the Twijfel segment first, edits go straight to the issue. */
 export function TriagedList({ items, now }: { items: Item[]; now: number }) {
@@ -89,6 +97,7 @@ function TriagedRow({
 		(option) => option.label === t.triaged.goAhead,
 	);
 
+	const chip = unsureChip(t, item.uncertainty);
 	const edit = (fields: TriageFields & { app?: string }, field: string) =>
 		actions
 			.updateTriage(item.id, fields)
@@ -144,14 +153,12 @@ function TriagedRow({
 								<AppText variant="footnote" mono tone="text3">
 									{item.displayId}
 								</AppText>
-								{item.uncertainty ? (
-									<Chip label={item.uncertainty} tone="accent" />
-								) : null}
+								{chip ? <Chip label={chip} tone="accent" /> : null}
 								{[
 									item.app,
-									item.triage?.priority,
-									item.triage?.risk,
-									item.triage?.type,
+									priorityName(t, item.triage?.priority),
+									riskName(t, item.triage?.risk),
+									typeName(t, item.triage?.type),
 								]
 									.filter(Boolean)
 									.map((value) => (
@@ -165,10 +172,10 @@ function TriagedRow({
 				</Link.Trigger>
 				<Link.Menu>
 					<Link.Menu title={t.triaged.priority} icon="flag">
-						{PRIORITIES.map((value) => (
+						{TRIAGE_PRIORITIES.map((value) => (
 							<Link.MenuAction
 								key={value}
-								title={value}
+								title={t.triage.priorities[value]}
 								isOn={item.triage?.priority === value}
 								onPress={() =>
 									void edit({ priority: value }, t.triaged.priority)
@@ -177,20 +184,20 @@ function TriagedRow({
 						))}
 					</Link.Menu>
 					<Link.Menu title={t.triaged.risk} icon="exclamationmark.shield">
-						{RISKS.map((value) => (
+						{TRIAGE_RISKS.map((value) => (
 							<Link.MenuAction
 								key={value}
-								title={value}
+								title={t.triage.risks[value]}
 								isOn={item.triage?.risk === value}
 								onPress={() => void edit({ risk: value }, t.triaged.risk)}
 							/>
 						))}
 					</Link.Menu>
 					<Link.Menu title={t.triaged.type} icon="tag">
-						{TYPES.map((value) => (
+						{typeChoices(item.triage?.type).map((value) => (
 							<Link.MenuAction
 								key={value}
-								title={value}
+								title={typeName(t, value) ?? value}
 								isOn={item.triage?.type === value}
 								onPress={() => void edit({ type: value }, t.triaged.type)}
 							/>

@@ -2,9 +2,11 @@ import { DEFAULT_NOTIFICATION_SETTINGS } from "@helm/core/notification-settings"
 import { describe, expect, it } from "vitest";
 import {
 	type AnsweredRow,
+	providerName,
 	type ServerConnections,
 	type ServerItem,
 	type ServerRoute,
+	type ServerSource,
 	settingsUpdates,
 	toAnswers,
 	toConnections,
@@ -12,6 +14,7 @@ import {
 	toItem,
 	toRoutes,
 	toSettings,
+	toSources,
 	unreachableProvider,
 } from "./convex-mapping";
 
@@ -251,5 +254,86 @@ describe("devices, connections and routes", () => {
 				failed7d: 1,
 			},
 		]);
+	});
+});
+
+describe("pulled issues", () => {
+	const pulled = (patch: Partial<ServerItem> = {}) =>
+		serverItem({
+			origin: {
+				type: "pull",
+				sourceId: id("src_1"),
+				externalId: "APP-7",
+			},
+			section: "triaged",
+			kind: "triage",
+			refs: [{ kind: "issue", provider: "linear", externalId: "APP-7" }],
+			...patch,
+		});
+
+	it("maps the issue's priority and type and the tier to triage fields", () => {
+		const item = toItem(
+			pulled({
+				tier: "med",
+				uncertainty: "missing:priority",
+				issue: { priority: "high", type: "bug" } as ServerItem["issue"],
+			}),
+		);
+		expect(item.triage).toEqual({ priority: "high", risk: "med", type: "bug" });
+		expect(item.uncertainty).toBe("missing:priority");
+		expect(item.origin).toEqual({ type: "pull", provider: "Linear" });
+	});
+
+	it("leaves triage empty when the issue has no fields, and for agents' items", () => {
+		expect(toItem(pulled()).triage).toBeUndefined();
+		expect(toItem(serverItem({ tier: "high" })).triage).toBeUndefined();
+	});
+
+	it("writes providers as people do", () => {
+		expect(providerName("linear")).toBe("Linear");
+		expect(providerName("github")).toBe("GitHub");
+		expect(providerName("Jira")).toBe("Jira");
+	});
+});
+
+describe("toSources", () => {
+	const row = (patch: Record<string, unknown> = {}): ServerSource =>
+		({
+			id: id("src_1"),
+			connectionId: id("conn_lin"),
+			name: "Triaged this week",
+			enabled: true,
+			section: "triaged",
+			filter: { team: "team_app" },
+			unsure: { labels: ["lbl_twijfel"] },
+			fields: { app: { from: "project" } },
+			lastSyncAt: 10,
+			lastCount: 4,
+			lastUnsureCount: 1,
+			openCount: 4,
+			createdAt: 1,
+			...patch,
+		}) as unknown as ServerSource;
+
+	it("passes the rule through", () => {
+		const [source] = toSources([row()]);
+		expect(source).toMatchObject({
+			id: "src_1",
+			connectionId: "conn_lin",
+			section: "triaged",
+			filter: { team: "team_app" },
+			unsure: { labels: ["lbl_twijfel"] },
+			lastError: undefined,
+			openCount: 4,
+		});
+	});
+
+	it("keeps known errors and reads an unknown one as unreachable", () => {
+		const [revoked, unknown] = toSources([
+			row({ lastError: "revoked" }),
+			row({ lastError: "teapot" }),
+		]);
+		expect(revoked?.lastError).toBe("revoked");
+		expect(unknown?.lastError).toBe("unreachable");
 	});
 });

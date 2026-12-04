@@ -14,8 +14,10 @@ import { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import {
 	useAnswers,
+	useConnections,
 	useItems,
 	useSettings,
+	useSources,
 	useUnreachableProvider,
 } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
@@ -28,12 +30,15 @@ import { useNow } from "../../../ui/use-now";
 import { ItemRow } from "../../items/row/item-row";
 import { useLater } from "../../items/row/later-store";
 import { StackRow } from "../../items/row/stack-row";
+import { failingSource, failingSourceKey } from "./failing-source";
 import { NowEmpty } from "./now-empty";
 import { NowSkeleton } from "./now-skeleton";
 import { OnboardingCard } from "./onboarding-card";
 import { visibleInNow } from "./visible-items";
 
 const dismissed = new Set<string>();
+/** Sources hidden with "Verberg" (W9i), for this session. */
+const hiddenSources = new Set<string>();
 
 /** Nu (P1): everything waiting on you, oldest first, grouped by wait. */
 export function NowInboxScreen() {
@@ -47,6 +52,8 @@ export function NowInboxScreen() {
 	const later = useLater();
 	const provider = useUnreachableProvider();
 	const network = useNetworkState();
+	const sources = useSources();
+	const connections = useConnections()?.connections;
 	const [chosen, setFilter] = useState<NowFilter>({ type: "all" });
 	const [, setDismissTick] = useState(0);
 
@@ -64,6 +71,7 @@ export function NowInboxScreen() {
 		: ({ type: "all" } as const);
 	const groups = buildNow(applyFilter(open, filter), now);
 	const failed = answers ? failedDeliveryBanner(answers, dismissed) : null;
+	const sourceDown = failingSource(sources, connections, hiddenSources);
 	const firstRun =
 		items !== undefined && items.length === 0 && (answers?.length ?? 0) === 0;
 
@@ -98,7 +106,36 @@ export function NowInboxScreen() {
 				<Banner symbol="wifi.slash" tone="neutral" body={t.inbox.offline} />
 			) : null}
 
-			{provider ? (
+			{sourceDown ? (
+				<Banner
+					symbol="exclamationmark.triangle"
+					title={t.sources.banner.title}
+					body={fmt(t.sources.banner.body, {
+						name: sourceDown.source.name,
+						error: fmt(t.sources.errors[sourceDown.error], {
+							provider: sourceDown.provider,
+						}),
+					})}
+				>
+					<SmallButton
+						label={t.sources.banner.hide}
+						onPress={() => {
+							hiddenSources.add(failingSourceKey(sourceDown));
+							setDismissTick((tick) => tick + 1);
+						}}
+					/>
+					<SmallButton
+						filled
+						label={t.sources.banner.view}
+						onPress={() =>
+							router.push({
+								pathname: "/instellingen/verbindingen/[connectionId]",
+								params: { connectionId: sourceDown.source.connectionId },
+							})
+						}
+					/>
+				</Banner>
+			) : provider ? (
 				<Banner
 					symbol="exclamationmark.triangle"
 					title={fmt(t.inbox.providerDown, { provider })}

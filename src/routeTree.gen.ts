@@ -20,6 +20,9 @@ import { Route as InstellingenTabRouteImport } from './routes/instellingen.$tab'
 import { Route as AppIItemIdRouteImport } from './routes/_app/i.$itemId'
 import { Route as AppSectieSectionRouteImport } from './routes/_app/sectie.$section'
 import { Route as AppConnectionsProviderCallbackRouteImport } from './routes/_app/connections.$provider.callback'
+import { Route as AppInstellingenVerbindingenConnectionIdIndexRouteImport } from './routes/_app/instellingen_.verbindingen.$connectionId.index'
+import { Route as AppInstellingenVerbindingenConnectionIdBronnenSourceIdRouteImport } from './routes/_app/instellingen_.verbindingen.$connectionId.bronnen.$sourceId'
+import { Route as AppInstellingenVerbindingenConnectionIdBronnenNieuwRouteImport } from './routes/_app/instellingen_.verbindingen.$connectionId.bronnen.nieuw'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -76,6 +79,24 @@ const AppConnectionsProviderCallbackRoute =
     path: '/connections/$provider/callback',
     getParentRoute: () => AppRoute,
   } as any)
+const AppInstellingenVerbindingenConnectionIdIndexRoute =
+  AppInstellingenVerbindingenConnectionIdIndexRouteImport.update({
+    id: '/instellingen_/verbindingen/$connectionId/',
+    path: '/instellingen/verbindingen/$connectionId/',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppInstellingenVerbindingenConnectionIdBronnenSourceIdRoute =
+  AppInstellingenVerbindingenConnectionIdBronnenSourceIdRouteImport.update({
+    id: '/instellingen_/verbindingen/$connectionId/bronnen/$sourceId',
+    path: '/instellingen/verbindingen/$connectionId/bronnen/$sourceId',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppInstellingenVerbindingenConnectionIdBronnenNieuwRoute =
+  AppInstellingenVerbindingenConnectionIdBronnenNieuwRouteImport.update({
+    id: '/instellingen_/verbindingen/$connectionId/bronnen/nieuw',
+    path: '/instellingen/verbindingen/$connectionId/bronnen/nieuw',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -88,6 +109,9 @@ export interface FileRoutesByFullPath {
   '/i/$itemId': typeof AppIItemIdRoute
   '/sectie/$section': typeof AppSectieSectionRoute
   '/connections/$provider/callback': typeof AppConnectionsProviderCallbackRoute
+  '/instellingen/verbindingen/$connectionId/': typeof AppInstellingenVerbindingenConnectionIdIndexRoute
+  '/instellingen/verbindingen/$connectionId/bronnen/$sourceId': typeof AppInstellingenVerbindingenConnectionIdBronnenSourceIdRoute
+  '/instellingen/verbindingen/$connectionId/bronnen/nieuw': typeof AppInstellingenVerbindingenConnectionIdBronnenNieuwRoute
 }
 export interface FileRoutesByTo {
   '/mcp': typeof McpRoute
@@ -100,6 +124,9 @@ export interface FileRoutesByTo {
   '/i/$itemId': typeof AppIItemIdRoute
   '/sectie/$section': typeof AppSectieSectionRoute
   '/connections/$provider/callback': typeof AppConnectionsProviderCallbackRoute
+  '/instellingen/verbindingen/$connectionId': typeof AppInstellingenVerbindingenConnectionIdIndexRoute
+  '/instellingen/verbindingen/$connectionId/bronnen/$sourceId': typeof AppInstellingenVerbindingenConnectionIdBronnenSourceIdRoute
+  '/instellingen/verbindingen/$connectionId/bronnen/nieuw': typeof AppInstellingenVerbindingenConnectionIdBronnenNieuwRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -114,6 +141,9 @@ export interface FileRoutesById {
   '/_app/i/$itemId': typeof AppIItemIdRoute
   '/_app/sectie/$section': typeof AppSectieSectionRoute
   '/_app/connections/$provider/callback': typeof AppConnectionsProviderCallbackRoute
+  '/_app/instellingen_/verbindingen/$connectionId/': typeof AppInstellingenVerbindingenConnectionIdIndexRoute
+  '/_app/instellingen_/verbindingen/$connectionId/bronnen/$sourceId': typeof AppInstellingenVerbindingenConnectionIdBronnenSourceIdRoute
+  '/_app/instellingen_/verbindingen/$connectionId/bronnen/nieuw': typeof AppInstellingenVerbindingenConnectionIdBronnenNieuwRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -128,6 +158,9 @@ export interface FileRouteTypes {
     | '/i/$itemId'
     | '/sectie/$section'
     | '/connections/$provider/callback'
+    | '/instellingen/verbindingen/$connectionId/'
+    | '/instellingen/verbindingen/$connectionId/bronnen/$sourceId'
+    | '/instellingen/verbindingen/$connectionId/bronnen/nieuw'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/mcp'
@@ -140,6 +173,9 @@ export interface FileRouteTypes {
     | '/i/$itemId'
     | '/sectie/$section'
     | '/connections/$provider/callback'
+    | '/instellingen/verbindingen/$connectionId'
+    | '/instellingen/verbindingen/$connectionId/bronnen/$sourceId'
+    | '/instellingen/verbindingen/$connectionId/bronnen/nieuw'
   id:
     | '__root__'
     | '/_app'
@@ -153,6 +189,9 @@ export interface FileRouteTypes {
     | '/_app/i/$itemId'
     | '/_app/sectie/$section'
     | '/_app/connections/$provider/callback'
+    | '/_app/instellingen_/verbindingen/$connectionId/'
+    | '/_app/instellingen_/verbindingen/$connectionId/bronnen/$sourceId'
+    | '/_app/instellingen_/verbindingen/$connectionId/bronnen/nieuw'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -242,6 +281,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppConnectionsProviderCallbackRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/instellingen_/verbindingen/$connectionId/': {
+      id: '/_app/instellingen_/verbindingen/$connectionId/'
+      path: '/instellingen/verbindingen/$connectionId'
+      fullPath: '/instellingen/verbindingen/$connectionId/'
+      preLoaderRoute: typeof AppInstellingenVerbindingenConnectionIdIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/instellingen_/verbindingen/$connectionId/bronnen/$sourceId': {
+      id: '/_app/instellingen_/verbindingen/$connectionId/bronnen/$sourceId'
+      path: '/instellingen/verbindingen/$connectionId/bronnen/$sourceId'
+      fullPath: '/instellingen/verbindingen/$connectionId/bronnen/$sourceId'
+      preLoaderRoute: typeof AppInstellingenVerbindingenConnectionIdBronnenSourceIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/instellingen_/verbindingen/$connectionId/bronnen/nieuw': {
+      id: '/_app/instellingen_/verbindingen/$connectionId/bronnen/nieuw'
+      path: '/instellingen/verbindingen/$connectionId/bronnen/nieuw'
+      fullPath: '/instellingen/verbindingen/$connectionId/bronnen/nieuw'
+      preLoaderRoute: typeof AppInstellingenVerbindingenConnectionIdBronnenNieuwRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -252,6 +312,9 @@ interface AppRouteChildren {
   AppIItemIdRoute: typeof AppIItemIdRoute
   AppSectieSectionRoute: typeof AppSectieSectionRoute
   AppConnectionsProviderCallbackRoute: typeof AppConnectionsProviderCallbackRoute
+  AppInstellingenVerbindingenConnectionIdIndexRoute: typeof AppInstellingenVerbindingenConnectionIdIndexRoute
+  AppInstellingenVerbindingenConnectionIdBronnenSourceIdRoute: typeof AppInstellingenVerbindingenConnectionIdBronnenSourceIdRoute
+  AppInstellingenVerbindingenConnectionIdBronnenNieuwRoute: typeof AppInstellingenVerbindingenConnectionIdBronnenNieuwRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -261,6 +324,12 @@ const AppRouteChildren: AppRouteChildren = {
   AppIItemIdRoute: AppIItemIdRoute,
   AppSectieSectionRoute: AppSectieSectionRoute,
   AppConnectionsProviderCallbackRoute: AppConnectionsProviderCallbackRoute,
+  AppInstellingenVerbindingenConnectionIdIndexRoute:
+    AppInstellingenVerbindingenConnectionIdIndexRoute,
+  AppInstellingenVerbindingenConnectionIdBronnenSourceIdRoute:
+    AppInstellingenVerbindingenConnectionIdBronnenSourceIdRoute,
+  AppInstellingenVerbindingenConnectionIdBronnenNieuwRoute:
+    AppInstellingenVerbindingenConnectionIdBronnenNieuwRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
@@ -275,12 +344,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

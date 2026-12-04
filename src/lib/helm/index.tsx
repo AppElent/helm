@@ -10,7 +10,7 @@ import { isE2E } from "../env";
 import type { HelmApi, HelmSnapshot } from "./api";
 import { createConvexHelm } from "./convex";
 import { createFakeHelm } from "./fake";
-import { demoState, emptyState, type HelmState } from "./seed";
+import { demoState, emptyState, type HelmState, sourceScenario } from "./seed";
 
 export type { HelmApi, HelmSnapshot };
 
@@ -29,7 +29,9 @@ function seedFromUrl(): HelmState {
 		typeof location === "undefined"
 			? null
 			: new URLSearchParams(location.search).get("seed");
-	return seed === "empty" ? emptyState() : demoState(Date.now());
+	if (seed === "empty") return emptyState();
+	const now = Date.now();
+	return (seed ? sourceScenario(seed, now) : undefined) ?? demoState(now);
 }
 
 export function HelmDataProvider({
