@@ -72,11 +72,21 @@ export const storeToken = internalMutation({
 
 /** The grant is gone: "Toegang ingetrokken" until the user connects again. */
 export const markRevoked = internalMutation({
-	args: { connectionId: v.id("connections") },
+	args: {
+		connectionId: v.id("connections"),
+		/** The refresh token the caller was refused with, when it refreshed. */
+		usedRefreshCipher: v.optional(v.string()),
+	},
 	returns: v.null(),
-	handler: async (ctx, { connectionId }) => {
+	handler: async (ctx, { connectionId, usedRefreshCipher }) => {
 		const row = await ctx.db.get(connectionId);
 		if (!row || row.status === "revoked") return null;
+		// A concurrent run already refreshed: its new token stands.
+		if (
+			usedRefreshCipher !== undefined &&
+			row.refreshCipher !== usedRefreshCipher
+		)
+			return null;
 		await ctx.db.patch(row._id, {
 			status: "revoked",
 			lastError: "revoked",
@@ -85,6 +95,13 @@ export const markRevoked = internalMutation({
 		return null;
 	},
 });
+
+class SourceSyncFailed extends Error {
+	constructor(failures: string[]) {
+		super(`Issue source sync failed: ${failures.join(", ")}`);
+		this.name = "SourceSyncFailed";
+	}
+}
 
 /** The cron: one run per user with an enabled source. */
 export const tick = internalMutation({
@@ -216,7 +233,14 @@ export const runOwner = internalAction({
 		);
 		for (const connectionId of revoked)
 			await ctx.runMutation(internal.sync.markRevoked, { connectionId });
-		await ctx.runMutation(internal.sync.apply, { owner, results });
+		const { newFailures } = await ctx.runMutation(internal.sync.apply, {
+			owner,
+			results,
+		});
+		// The rows and lastError are saved; failing the job reports it to
+		// Sentry through jobFailures (function name and error class only),
+		// once per source when it starts failing, not every 5 minutes.
+		if (newFailures.length) throw new SourceSyncFailed(newFailures);
 		return null;
 	},
 });
@@ -256,6 +280,8 @@ export const apply = internalMutation({
 		inserted: v.number(),
 		updated: v.number(),
 		closed: v.number(),
+		/** Sources that started failing this run, other than a lost grant. */
+		newFailures: v.array(v.string()),
 	}),
 	handler: async (ctx, { owner, results }) => {
 		const now = Date.now();
@@ -266,6 +292,7 @@ export const apply = internalMutation({
 			.collect())
 			sources.set(source._id, source);
 		const failed = new Set<string>();
+		const newFailures: string[] = [];
 		const ran = new Set<string>();
 		const wanted = new Map<string, Wanted>();
 		// Creation order decides between two sources of the same section.
@@ -273,7 +300,7 @@ export const apply = internalMutation({
 			.map((result) => ({ result, source: sources.get(result.sourceId) }))
 			.filter(
 				(entry): entry is { result: Result; source: Doc<"sources"> } =>
-					entry.source !== undefined && entry.source.enabled,
+					entry.source?.enabled === true,
 			)
 			.sort((a, b) => a.source.createdAt - b.source.createdAt);
 		for (const { result, source } of ordered) {
@@ -285,6 +312,8 @@ export const apply = internalMutation({
 				)
 					? result.error
 					: "unreachable";
+				if (source.lastError === undefined && error !== "revoked")
+					newFailures.push(error);
 				await ctx.db.patch(source._id, { lastError: error });
 				continue;
 			}
@@ -375,6 +404,9 @@ export const apply = internalMutation({
 			if (existing.origin.type !== "pull") continue;
 			if (existing.status === "open") {
 				if (sameRow(existing, want)) continue;
+				// A failing source's rows stay as shown, also when another
+				// source now matches the issue.
+				if (failed.has(existing.origin.sourceId)) continue;
 				await ctx.db.patch(existing._id, {
 					...fields,
 					updatedAt: nextVersion(existing),
@@ -382,14 +414,30 @@ export const apply = internalMutation({
 				updated++;
 				continue;
 			}
-			// A row the sync closed opens again; an answered one stays answered.
-			if (
-				existing.status === "resolved" &&
-				existing.outcome?.type === "obsolete"
-			) {
+			// A row the sync closed opens again. An answered one stays answered
+			// unless the issue now belongs in another section: an answer in
+			// Nieuw that labels the issue triaged moves it to Triaged. Its
+			// deliveries already reached Linear (that is why it moved); the
+			// earlier answer stops counting.
+			const moved = existing.section !== source.section;
+			const reopen =
+				(existing.status === "resolved" &&
+					(existing.outcome?.type === "obsolete" || moved)) ||
+				(existing.status === "answered" && moved);
+			if (reopen) {
+				for (const answer of await ctx.db
+					.query("answers")
+					.withIndex("by_item", (q) => q.eq("itemId", existing._id))
+					.collect())
+					if (answer.supersededAt === undefined)
+						await ctx.db.patch(answer._id, {
+							supersededAt: now,
+							waiting: false,
+						});
 				await ctx.db.patch(existing._id, {
 					...fields,
 					status: "open",
+					answeredAt: undefined,
 					closedAt: undefined,
 					outcome: undefined,
 					updatedAt: nextVersion(existing),
@@ -408,6 +456,6 @@ export const apply = internalMutation({
 			await closePulled(ctx, item);
 			closed++;
 		}
-		return { inserted, updated, closed };
+		return { inserted, updated, closed, newFailures };
 	},
 });

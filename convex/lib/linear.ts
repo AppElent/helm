@@ -12,10 +12,20 @@ import {
 
 const ENDPOINT = "https://api.linear.app/graphql";
 const TIMEOUT_MS = 15_000;
-/** Linear's largest page. */
-const PAGE = 250;
-/** Pages read per source before counting stops: enough to sort oldest first. */
-const MAX_PAGES = 8;
+/**
+ * Linear rejects a query above 10,000 complexity points: 0.1 per property,
+ * 1 per object, and a connection multiplies its children by `first`.
+ * Matches are counted with ids only (250 × 1.3 ≈ 330 points a page), and
+ * only the oldest {@link SOURCE_MAX_ISSUES} are read in full
+ * ({@link DETAIL_PAGE} × ~55 ≈ 2,750 points a page).
+ */
+const ID_PAGE = 250;
+/** Id pages read per source before counting stops: 2,000 matches. */
+const MAX_ID_PAGES = 8;
+/** Issues per detail page; see {@link ISSUE_FIELDS} for the cost of one. */
+const DETAIL_PAGE = 50;
+/** Labels read per issue. */
+const ISSUE_LABELS = 20;
 
 /** Why a provider call failed, in the terms the UI words for the user. */
 export type ProviderFailure = "unreachable" | "revoked" | "invalidRule";
@@ -54,20 +64,20 @@ export async function linearRequest<T>(
 	} catch {
 		throw new ProviderError("unreachable");
 	}
-	if (response.status === 401 || response.status === 403)
-		throw new ProviderError("revoked");
+	// Only a dead token is "revoked": a 403 or FORBIDDEN on one query means
+	// the rule asks for something this user may not see.
+	if (response.status === 401) throw new ProviderError("revoked");
+	if (response.status === 403) throw new ProviderError("invalidRule");
 	const body = (await response.json().catch(() => ({}))) as GraphQLResponse<T>;
 	const codes = (body.errors ?? []).map((e) => e.extensions?.code ?? "");
-	if (
-		codes.some(
-			(code) => code === "AUTHENTICATION_ERROR" || code === "FORBIDDEN",
-		)
-	)
+	if (codes.some((code) => code === "AUTHENTICATION_ERROR"))
 		throw new ProviderError("revoked");
 	if (
 		codes.some(
 			(code) =>
-				code === "INVALID_INPUT" || code === "GRAPHQL_VALIDATION_FAILED",
+				code === "INVALID_INPUT" ||
+				code === "GRAPHQL_VALIDATION_FAILED" ||
+				code === "FORBIDDEN",
 		)
 	)
 		throw new ProviderError("invalidRule");
@@ -105,7 +115,7 @@ const ISSUE_FIELDS = `
 	project { id name }
 	team { id key name }
 	assignee { id }
-	labels(first: 50) { nodes { id name parent { id name } } }
+	labels(first: ${ISSUE_LABELS}) { nodes { id name parent { id name } } }
 `;
 
 const HOUR = 60 * 60 * 1000;
@@ -154,41 +164,62 @@ export function linearIssueFilter(
 
 /**
  * The issues that match, oldest `createdAt` first, at most 200, and how
- * many matched in all (counting stops after eight pages).
+ * many matched in all (counting stops at 2,000). Two steps keep every
+ * query under Linear's complexity limit: ids and dates of every match
+ * first, then the oldest 200 in full.
  */
 export async function searchIssues(
 	token: string,
 	filter: SourceFilter,
 	now: number,
 ): Promise<{ issues: LinearIssue[]; total: number }> {
-	const all: LinearIssue[] = [];
+	const ids: { id: string; createdAt: string }[] = [];
 	let after: string | null = null;
-	for (let page = 0; page < MAX_PAGES; page++) {
+	for (let page = 0; page < MAX_ID_PAGES; page++) {
 		const data: {
 			issues: {
-				nodes: LinearIssue[];
+				nodes: { id: string; createdAt: string }[];
 				pageInfo: { hasNextPage: boolean; endCursor: string | null };
 			};
 		} = await linearRequest(
 			token,
-			`query Source($filter: IssueFilter, $after: String) {
-				issues(filter: $filter, first: ${PAGE}, after: $after, orderBy: createdAt) {
-					nodes { ${ISSUE_FIELDS} }
+			`query SourceIds($filter: IssueFilter, $after: String) {
+				issues(filter: $filter, first: ${ID_PAGE}, after: $after) {
+					nodes { id createdAt }
 					pageInfo { hasNextPage endCursor }
 				}
 			}`,
 			{ filter: linearIssueFilter(filter, now), after },
 		);
-		all.push(...data.issues.nodes);
+		ids.push(...data.issues.nodes);
 		if (!data.issues.pageInfo.hasNextPage || !data.issues.pageInfo.endCursor)
 			break;
 		after = data.issues.pageInfo.endCursor;
 	}
-	const sorted = all.sort(
-		(a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
-	);
-	return { issues: sorted.slice(0, SOURCE_MAX_ISSUES), total: sorted.length };
+	const oldest = ids
+		.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+		.slice(0, SOURCE_MAX_ISSUES)
+		.map((issue) => issue.id);
+	const issues: LinearIssue[] = [];
+	for (let start = 0; start < oldest.length; start += DETAIL_PAGE) {
+		const chunk = oldest.slice(start, start + DETAIL_PAGE);
+		const data: { issues: { nodes: LinearIssue[] } } = await linearRequest(
+			token,
+			`query SourceIssues($ids: [ID!]) {
+				issues(filter: { id: { in: $ids } }, first: ${DETAIL_PAGE}) {
+					nodes { ${ISSUE_FIELDS} }
+				}
+			}`,
+			{ ids: chunk },
+		);
+		issues.push(...data.issues.nodes);
+	}
+	issues.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+	return { issues, total: ids.length };
 }
+
+/** The page sizes, for the test that keeps each query under the limit. */
+export const QUERY_LIMITS = { ID_PAGE, DETAIL_PAGE, ISSUE_LABELS } as const;
 
 /** What the source form's pickers offer: the workspace as the token sees it. */
 export type LinearCatalog = {

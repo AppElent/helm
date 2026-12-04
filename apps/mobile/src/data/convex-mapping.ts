@@ -16,7 +16,7 @@ import type {
 	NotificationSettings,
 	NotifyKey,
 } from "@helm/core/notification-settings";
-import { isSourceError, type SourceView } from "@helm/core/sources";
+import { type SourceView, sourceErrorOf } from "@helm/core/sources";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/api";
 
@@ -335,12 +335,7 @@ export function toSources(rows: readonly ServerSource[]): SourceView[] {
 		fields: row.fields,
 		lastSyncAt: row.lastSyncAt,
 		// An unknown code still means the last sync failed.
-		lastError:
-			row.lastError === undefined
-				? undefined
-				: isSourceError(row.lastError)
-					? row.lastError
-					: "unreachable",
+		lastError: sourceErrorOf(row.lastError),
 		lastCount: row.lastCount,
 		lastUnsureCount: row.lastUnsureCount,
 		openCount: row.openCount,

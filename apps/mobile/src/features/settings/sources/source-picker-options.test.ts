@@ -100,6 +100,21 @@ describe("source pickers", () => {
 		);
 	});
 
+	it("always reads App from somewhere, Project when unset", () => {
+		// The server reads App from the project when the rule names nothing,
+		// so the picker offers no "hide" choice (as on web).
+		expect(ids(blankDraft(), "app")).toEqual([
+			"project",
+			"team",
+			"labelPrefix",
+		]);
+		const unset: SourceDraft = { ...blankDraft(), fields: {} };
+		expect(pickerValues("app", unset)).toEqual(["project"]);
+		expect(pickerSummary(t, "app", unset, FAKE_CATALOG)).toBe(
+			t.sources.form.appFrom.project,
+		);
+	});
+
 	it("summarises the time rule", () => {
 		const draft = blankDraft();
 		expect(timeSummary(t, draft)).toBe(t.sources.form.noTime);

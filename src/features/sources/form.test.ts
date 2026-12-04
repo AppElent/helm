@@ -8,7 +8,6 @@ import {
 	formFromSource,
 	hideKey,
 	isDirty,
-	sectionHasSource,
 	stateOptions,
 	toSourceDraft,
 	validate,
@@ -227,13 +226,5 @@ describe("banner and empty section", () => {
 		expect(failingSource([failing], [hideKey(failing)])).toBeUndefined();
 		const other = { ...failing, lastError: "revoked" as const };
 		expect(failingSource([other], [hideKey(failing)])?.id).toBe("s2");
-	});
-
-	it("knows when no enabled source fills a section", () => {
-		expect(sectionHasSource([SOURCE], "triaged")).toBe(true);
-		expect(sectionHasSource([SOURCE], "new")).toBe(false);
-		expect(sectionHasSource([{ ...SOURCE, enabled: false }], "triaged")).toBe(
-			false,
-		);
 	});
 });

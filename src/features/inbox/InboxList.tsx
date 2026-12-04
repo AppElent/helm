@@ -8,6 +8,7 @@ import {
 	rowCreatedAt,
 	waitParts,
 } from "@helm/core/inbox";
+import { sectionHasSource } from "@helm/core/sources";
 import { displayId, type SectionKey } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
 import { Search } from "lucide-react";
@@ -24,7 +25,6 @@ import { formatTime, useNow } from "../../lib/format";
 import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { useAnswerQueue } from "../answering/answer-queue";
-import { sectionHasSource } from "../sources/form";
 import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
 import { Row, StackRow, UnaskedRow } from "./Row";
 import { appsIn, type ListSource, rowsFor } from "./rows";

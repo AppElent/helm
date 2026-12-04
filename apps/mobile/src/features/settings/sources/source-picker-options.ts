@@ -189,7 +189,6 @@ export function pickerOptions(
 					title: form.appFrom.labelPrefix,
 					subtitle: form.prefixExample,
 				},
-				{ id: "", title: form.appFrom.hidden },
 			];
 		case "type":
 		case "risk":
@@ -224,7 +223,8 @@ export function pickerValues(field: PickerField, draft: SourceDraft): string[] {
 		case "unsureMissing":
 			return draft.unsure?.missing ?? [];
 		case "app":
-			return one(draft.fields?.app?.from);
+			// Without a choice Helm reads App from the project, as web shows.
+			return [draft.fields?.app?.from ?? "project"];
 		case "type":
 		case "risk":
 			return one(draft.fields?.[field]?.labelGroup);
@@ -336,8 +336,6 @@ export function pickerSummary(
 				return t.sourcesPhone.openStates;
 			case "assignee":
 				return form.anyone;
-			case "app":
-				return form.appFrom.hidden;
 			case "type":
 			case "risk":
 				return form.hide;

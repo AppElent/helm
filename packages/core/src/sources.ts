@@ -93,6 +93,24 @@ export function isSourceError(value: unknown): value is SourceError {
 }
 
 /**
+ * A stored `lastError` as the screens read it. An unknown code (a newer
+ * server) still means the last sync failed, so it reads as "unreachable"
+ * rather than hiding the failure banner.
+ */
+export function sourceErrorOf(value: unknown): SourceError | undefined {
+	if (value === undefined || value === null) return undefined;
+	return isSourceError(value) ? value : "unreachable";
+}
+
+/** Whether an enabled source fills this section (W9h shows otherwise). */
+export function sectionHasSource(
+	sources: readonly Pick<SourceView, "enabled" | "section">[],
+	section: SourceSection,
+): boolean {
+	return sources.some((s) => s.enabled && s.section === section);
+}
+
+/**
  * Why a pulled issue is unsure, as stored in `items.uncertainty`: a code,
  * so each client words it in its own language. Agents' items keep their own
  * free text there.

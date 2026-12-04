@@ -12,8 +12,13 @@ import {
 } from "../test/helm";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { renderComment } from "./deliveries";
 import { encryptSecret } from "./lib/crypto";
-import { type LinearIssue, linearIssueFilter } from "./lib/linear";
+import {
+	type LinearIssue,
+	linearIssueFilter,
+	QUERY_LIMITS,
+} from "./lib/linear";
 import { pulledRow } from "./lib/pull";
 
 const WRITE = agent("helm:read helm:write");
@@ -56,8 +61,12 @@ function issue(n: number, overrides: Partial<LinearIssue> = {}): LinearIssue {
 
 type Linear = {
 	/** Issues per GraphQL filter, keyed by the filter's JSON. */
-	answer: (filter: unknown) => LinearIssue[];
+	answer: (filter: unknown) => LinearIssue[] | "fail";
 	status?: number;
+	/** Ids per page of the counting query (Linear's is 250). */
+	pageSize?: number;
+	/** What the token endpoint answers; a fresh pair when unset. */
+	tokenError?: { status: number; error: string };
 	calls: { query: string; variables: Record<string, unknown>; auth: string }[];
 	tokenCalls: URLSearchParams[];
 };
@@ -65,12 +74,18 @@ type Linear = {
 /** A fake Linear: GraphQL issues by filter, comments, labels and the token endpoint. */
 function stubLinear(answer: Linear["answer"] = () => []): Linear {
 	const linear: Linear = { answer, calls: [], tokenCalls: [] };
+	const seen = new Map<string, LinearIssue>();
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (url: string, init: RequestInit) => {
 			if (String(url) === "https://api.linear.app/oauth/token") {
 				const body = new URLSearchParams(String(init.body));
 				linear.tokenCalls.push(body);
+				if (linear.tokenError)
+					return Response.json(
+						{ error: linear.tokenError.error },
+						{ status: linear.tokenError.status },
+					);
 				return Response.json({
 					access_token: "fresh-token",
 					refresh_token: "fresh-refresh",
@@ -85,12 +100,35 @@ function stubLinear(answer: Linear["answer"] = () => []): Linear {
 				auth: headers.Authorization ?? "",
 			});
 			if (linear.status) return new Response("no", { status: linear.status });
-			if (query.includes("issues(filter"))
+			if (query.includes("SourceIds")) {
+				const all = linear.answer(variables.filter);
+				if (all === "fail") return new Response("no", { status: 500 });
+				for (const one of all) seen.set(one.id, one);
+				const start = Number(variables.after ?? 0);
+				const size = linear.pageSize ?? 250;
+				const more = start + size < all.length;
 				return Response.json({
 					data: {
 						issues: {
-							nodes: linear.answer(variables.filter),
-							pageInfo: { hasNextPage: false, endCursor: null },
+							nodes: all
+								.slice(start, start + size)
+								.map(({ id, createdAt }) => ({ id, createdAt })),
+							pageInfo: {
+								hasNextPage: more,
+								endCursor: more ? String(start + size) : null,
+							},
+						},
+					},
+				});
+			}
+			if (query.includes("SourceIssues"))
+				return Response.json({
+					data: {
+						issues: {
+							nodes: (variables.ids as string[]).flatMap((id) => {
+								const one = seen.get(id);
+								return one ? [one] : [];
+							}),
 						},
 					},
 				});
@@ -322,6 +360,25 @@ describe("sync", () => {
 		const [source] = await t.withIdentity(ERIC).query(api.sources.list, {});
 		expect(source?.lastError).toBe("unreachable");
 		expect(source?.lastSyncAt).toBeLessThan(NOW + 5 * 60_000);
+		// The run fails once, so jobFailures reports it to Sentry.
+		const jobs = await t.run((ctx) =>
+			ctx.db.system.query("_scheduled_functions").collect(),
+		);
+		const failedRuns = jobs.filter(
+			(job) => job.name.includes("runOwner") && job.state.kind === "failed",
+		);
+		expect(failedRuns).toHaveLength(1);
+		vi.setSystemTime(NOW + 10 * 60_000);
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		const again = await t.run((ctx) =>
+			ctx.db.system.query("_scheduled_functions").collect(),
+		);
+		expect(
+			again.filter(
+				(job) => job.name.includes("runOwner") && job.state.kind === "failed",
+			),
+		).toHaveLength(1);
 	});
 
 	it("marks the connection revoked when Linear refuses the token", async () => {
@@ -405,6 +462,168 @@ describe("sync", () => {
 		await t.mutation(internal.sync.tick, {});
 		await settle(t);
 		expect(await openRows(t)).toHaveLength(0);
+	});
+});
+
+describe("sync limits and races", () => {
+	it("counts every match but reads only the oldest 200 in full", async () => {
+		const t = setup();
+		const many = Array.from({ length: 450 }, (_, i) => issue(450 - i));
+		const linear = stubLinear(() => many);
+		linear.pageSize = 100;
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const rows = await t.run((ctx) =>
+			ctx.db
+				.query("items")
+				.filter((q) => q.eq(q.field("status"), "open"))
+				.collect(),
+		);
+		expect(rows).toHaveLength(200);
+		const keys = new Set(rows.map((r) => r.refs[0]?.externalId));
+		expect(keys.has("ENG-1")).toBe(true);
+		expect(keys.has("ENG-200")).toBe(true);
+		expect(keys.has("ENG-201")).toBe(false);
+		const detail = linear.calls.filter((c) => c.query.includes("SourceIssues"));
+		expect(detail).toHaveLength(4);
+		const [source] = await t.withIdentity(ERIC).query(api.sources.list, {});
+		expect(source?.lastCount).toBe(450);
+	});
+
+	it("keeps each query under Linear's complexity limit", () => {
+		// 0.1 per property, 1 per object, connections multiply by `first`.
+		const label = 1 + 2 * 0.1 + (1 + 2 * 0.1);
+		const issueCost =
+			1 + 8 * 0.1 + 1.2 + 1.2 + 1.3 + 1.1 + QUERY_LIMITS.ISSUE_LABELS * label;
+		expect(QUERY_LIMITS.DETAIL_PAGE * issueCost).toBeLessThan(10_000);
+		expect(QUERY_LIMITS.ID_PAGE * (1 + 2 * 0.1)).toBeLessThan(10_000);
+	});
+
+	it("changes nothing when a run finds the same issues", async () => {
+		const t = setup();
+		stubLinear(() => [
+			issue(1, {
+				labels: {
+					nodes: [
+						{ id: "l1", name: "Bug", parent: { id: "g", name: "Soort" } },
+					],
+				},
+			}),
+		]);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const [before] = await openRows(t);
+		vi.setSystemTime(NOW + 5 * 60_000);
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		const [after] = await openRows(t);
+		expect(after?.updatedAt).toBe(before?.updatedAt);
+	});
+
+	it("keeps a failing Nieuw source's row in Nieuw while Triaged still matches", async () => {
+		const t = setup();
+		let nieuwFails = false;
+		stubLinear((filter) =>
+			JSON.stringify(filter).includes("triage")
+				? nieuwFails
+					? "fail"
+					: [issue(1)]
+				: [issue(1)],
+		);
+		const connectionId = await connectLinear(t);
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Onlangs getriaged",
+			section: "triaged",
+			filter: { states: ["type:started"] },
+		});
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		expect((await openRows(t)).map((r) => r.section)).toEqual(["new"]);
+		nieuwFails = true;
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect((await openRows(t)).map((r) => r.section)).toEqual(["new"]);
+	});
+
+	it("moves an answered Nieuw row to Triaged once the issue matches there", async () => {
+		const t = setup();
+		let triaged = false;
+		stubLinear((filter) =>
+			JSON.stringify(filter).includes("triage") === !triaged ? [issue(1)] : [],
+		);
+		const connectionId = await connectLinear(t);
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Onlangs getriaged",
+			section: "triaged",
+			filter: { states: ["type:started"] },
+		});
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const [row] = await openRows(t);
+		if (!row) throw new Error("no row");
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		triaged = true;
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(
+			(await openRows(t)).map((r) => [r.refs[0]?.externalId, r.section]),
+		).toEqual([["ENG-1", "triaged"]]);
+	});
+
+	it("does not revoke when another run already refreshed the token", async () => {
+		const t = setup();
+		stubLinear();
+		const connectionId = await connectLinear(t);
+		await t.mutation(internal.sync.markRevoked, {
+			connectionId,
+			usedRefreshCipher: "an older refresh token",
+		});
+		const row = await t.run((ctx) => ctx.db.get(connectionId));
+		expect(row?.status).toBe("active");
+	});
+
+	it("revokes only on invalid_grant, not on a client error", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		linear.tokenError = { status: 400, error: "invalid_client" };
+		const connectionId = await connectLinear(t, ERIC.subject, NOW - HOUR);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		let row = await t.run((ctx) => ctx.db.get(connectionId));
+		expect(row?.status).toBe("active");
+		linear.tokenError = { status: 400, error: "invalid_grant" };
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		row = await t.run((ctx) => ctx.db.get(connectionId));
+		expect(row?.status).toBe("revoked");
+	});
+
+	it("keeps $ patterns in a note as typed", () => {
+		expect(
+			renderComment("[Helm] {name}: {choice}. {note}", {
+				name: "Eric",
+				choice: "Ja",
+				note: "costs $$5 and $& here",
+			}),
+		).toBe("[Helm] Eric: Ja. costs $$5 and $& here");
 	});
 });
 

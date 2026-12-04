@@ -1,4 +1,5 @@
 import { fmt } from "@helm/core/i18n";
+import { sectionHasSource } from "@helm/core/sources";
 import {
 	TRIAGE_PRIORITIES,
 	TRIAGE_RISKS,
@@ -21,7 +22,6 @@ import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
 import { useAnswerQueue } from "../answering/answer-queue";
-import { sectionHasSource } from "../sources/form";
 import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
 
 /**

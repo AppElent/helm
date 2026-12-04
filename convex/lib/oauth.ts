@@ -232,10 +232,9 @@ async function accountName(
 
 /**
  * Renews an expired access token with its refresh token (Linear's tokens
- * last a day). Linear returns a new refresh token too, and repeats the same
- * pair for a retry with the old one within 30 minutes, so two runs that
- * refresh at once both get valid tokens. Null when the grant is gone (the
- * user revoked access): reconnecting is the only way back.
+ * last a day). Linear returns a new refresh token too. Null only when the
+ * provider answers `invalid_grant` (the user revoked access, or another run
+ * already used this refresh token): the caller checks which.
  */
 export async function refreshGrant(
 	provider: OAuthProvider,
@@ -267,7 +266,13 @@ export async function refreshGrant(
 		expires_in?: number;
 		error?: string;
 	};
-	if (response.status === 400 || response.status === 401) return null;
+	// Only a refused grant is gone; a misconfigured client (invalid_client)
+	// must not revoke every user's connection.
+	if (
+		(response.status === 400 || response.status === 401) &&
+		body.error === "invalid_grant"
+	)
+		return null;
 	if (!response.ok || typeof body.access_token !== "string")
 		throw appError("providerUnreachable");
 	return {

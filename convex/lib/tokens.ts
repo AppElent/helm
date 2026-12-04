@@ -56,7 +56,12 @@ export async function issuesToken(
 			refreshToken,
 		);
 		if (!grant) {
-			await ctx.runMutation(internal.sync.markRevoked, { connectionId });
+			// Another run may have used this refresh token first; markRevoked
+			// does nothing when the stored one has changed since.
+			await ctx.runMutation(internal.sync.markRevoked, {
+				connectionId,
+				usedRefreshCipher: row.refreshCipher,
+			});
 			throw new ProviderError("revoked");
 		}
 		await ctx.runMutation(internal.sync.storeToken, {

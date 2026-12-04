@@ -31,12 +31,15 @@ export function renderComment(
 	template: string,
 	values: { name?: string; choice: string; note?: string },
 ): string {
-	return template
-		.replace(/\{name\}/g, values.name ?? "Helm")
-		.replace(/\{choice\}/g, values.choice)
-		.replace(/\{note\}/g, values.note ?? "")
-		.replace(/[ \t]+$/gm, "")
-		.trim();
+	return (
+		template
+			// Function replacers: user text with `$&` or `$$` stays as typed.
+			.replace(/\{name\}/g, () => values.name ?? "Helm")
+			.replace(/\{choice\}/g, () => values.choice)
+			.replace(/\{note\}/g, () => values.note ?? "")
+			.replace(/[ \t]+$/gm, "")
+			.trim()
+	);
 }
 
 const DEFAULT_COMMENT = {

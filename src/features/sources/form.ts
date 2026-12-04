@@ -368,11 +368,3 @@ export function failingSource(
 export function hideKey(source: Pick<SourceView, "id" | "lastError">): string {
 	return `${source.id}:${source.lastError ?? ""}`;
 }
-
-/** Whether an enabled source fills this section (W9h otherwise). */
-export function sectionHasSource(
-	sources: readonly SourceView[],
-	section: SourceSection,
-): boolean {
-	return sources.some((s) => s.enabled && s.section === section);
-}

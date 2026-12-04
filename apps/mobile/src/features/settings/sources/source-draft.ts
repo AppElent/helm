@@ -183,10 +183,14 @@ export function goneValues(
 			if (id && !has(list, id)) gone.push({ field, kind, id });
 	};
 	const { filter } = draft;
+	// Filters and unsure name plain labels; Soort and Risico name label
+	// groups. A group never passes as a label, nor a label as a group.
+	const labels = catalog.labels.filter((label) => !label.isGroup);
+	const groups = catalog.labels.filter((label) => label.isGroup);
 	check("team", "team", catalog.teams, [filter.team]);
 	check("project", "project", catalog.projects, [filter.project]);
-	check("labels", "label", catalog.labels, filter.labels);
-	check("excludeLabels", "label", catalog.labels, filter.excludeLabels);
+	check("labels", "label", labels, filter.labels);
+	check("excludeLabels", "label", labels, filter.excludeLabels);
 	check(
 		"states",
 		"state",
@@ -196,9 +200,9 @@ export function goneValues(
 	if (filter.assignee !== "me" && filter.assignee !== "none")
 		check("assignee", "user", catalog.users, [filter.assignee]);
 	if (draft.section === "triaged")
-		check("unsure", "label", catalog.labels, draft.unsure?.labels);
-	check("type", "label", catalog.labels, [draft.fields?.type?.labelGroup]);
-	check("risk", "label", catalog.labels, [draft.fields?.risk?.labelGroup]);
+		check("unsure", "label", labels, draft.unsure?.labels);
+	check("type", "label", groups, [draft.fields?.type?.labelGroup]);
+	check("risk", "label", groups, [draft.fields?.risk?.labelGroup]);
 	return gone;
 }
 

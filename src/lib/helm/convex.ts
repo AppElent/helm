@@ -1,6 +1,6 @@
 import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
-import { isSourceError, type SourceView, unsureView } from "@helm/core/sources";
+import { type SourceView, sourceErrorOf, unsureView } from "@helm/core/sources";
 import type {
 	Answer,
 	Connection,
@@ -346,7 +346,8 @@ export function toViewSource(row: ServerSources[number]): SourceView {
 		unsure: row.unsure,
 		fields: row.fields,
 		lastSyncAt: row.lastSyncAt,
-		lastError: isSourceError(row.lastError) ? row.lastError : undefined,
+		// An unknown code still means the last sync failed.
+		lastError: sourceErrorOf(row.lastError),
 		lastCount: row.lastCount,
 		lastUnsureCount: row.lastUnsureCount,
 		openCount: row.openCount,

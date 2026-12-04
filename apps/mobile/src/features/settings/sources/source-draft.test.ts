@@ -108,6 +108,28 @@ describe("source draft", () => {
 		]);
 	});
 
+	it("checks label groups and plain labels apart", () => {
+		const draft: SourceDraft = {
+			...sourceDraft(saved),
+			section: "triaged",
+			filter: { labels: ["lbl_group_type"] },
+			unsure: { labels: ["lbl_group_risk"] },
+			fields: {
+				type: { labelGroup: "lbl_design" },
+				risk: { labelGroup: "lbl_group_risk" },
+			},
+		};
+		expect(goneValues(draft, FAKE_CATALOG)).toEqual([
+			{ field: "labels", kind: "label", id: "lbl_group_type" },
+			{ field: "unsure", kind: "label", id: "lbl_group_risk" },
+			{ field: "type", kind: "label", id: "lbl_design" },
+		]);
+		expect(draftProblem(draft, FAKE_CATALOG)).toMatchObject({
+			type: "gone",
+			value: { field: "labels", id: "lbl_group_type" },
+		});
+	});
+
 	it("refuses in form order: name, gone values, then the prefix", () => {
 		const draft = sourceDraft(saved);
 		expect(draftProblem({ ...draft, name: " " }, FAKE_CATALOG)).toEqual({
