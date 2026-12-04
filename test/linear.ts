@@ -60,8 +60,13 @@ export type Linear = {
 	dropAnswers?: number;
 	/** Answers to the comment-by-id check still to lose, after `dropAnswers`. */
 	dropLookups?: number;
-	/** Comments Linear holds, by comment id. */
-	comments: Map<string, { issueId: string; body: string }>;
+	/** How Linear stores a comment's text; as sent when unset. */
+	storeBody?: (body: string) => string;
+	/** Comments Linear holds, by comment id; `mine` when the token's user wrote it. */
+	comments: Map<
+		string,
+		{ issueId: string; body: string; createdAt: number; mine: boolean }
+	>;
 	calls: { query: string; variables: Record<string, unknown>; auth: string }[];
 	tokenCalls: URLSearchParams[];
 };
@@ -136,9 +141,38 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 						},
 					],
 				});
-			linear.comments.set(id, { issueId: input.issueId, body: input.body });
+			linear.comments.set(id, {
+				issueId: input.issueId,
+				body: linear.storeBody?.(input.body) ?? input.body,
+				createdAt: Date.now(),
+				mine: true,
+			});
 			return Response.json({
 				data: { commentCreate: { success: true, comment: { id } } },
+			});
+		}
+		if (query.includes("IssueOwnComments")) {
+			const one = [...seen.values()].find(
+				(i) => i.id === variables.id || i.identifier === variables.id,
+			);
+			const since = Date.parse(String(variables.since));
+			return Response.json({
+				data: {
+					issue: one
+						? {
+								comments: {
+									nodes: [...linear.comments]
+										.filter(
+											([, c]) =>
+												c.mine &&
+												c.createdAt >= since &&
+												(c.issueId === one.id || c.issueId === one.identifier),
+										)
+										.map(([id, c]) => ({ id, body: c.body })),
+								},
+							}
+						: null,
+				},
 			});
 		}
 		if (query.includes("CommentById")) {

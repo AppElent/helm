@@ -332,6 +332,61 @@ export async function commentOnIssue(
 }
 
 /**
+ * A comment text as Linear stores it can differ from what was sent: it
+ * escapes Markdown characters and may reflow whitespace.
+ */
+function commentText(body: string): string {
+	return body
+		.replace(/\\([!-/:-@[-`{-~])/g, "$1")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+/**
+ * The id of a comment the token's own user wrote on this issue (by id or
+ * key) at or after `since`, with this text; null when there is none.
+ *
+ * A delivery attempted before comments carried Helm's own id (APP-1196) may
+ * have got through with an id Linear chose. Its retry, automatic or a manual
+ * resend, sends a new id that Linear would accept as a second comment, so
+ * the retry first looks for the comment by what it says.
+ * Throws a {@link ProviderError} when Linear gives no answer.
+ */
+export async function findOwnComment(
+	token: string,
+	issueId: string,
+	body: string,
+	since: number,
+): Promise<string | null> {
+	let data: {
+		issue: { comments: { nodes: { id: string; body: string }[] } } | null;
+	};
+	try {
+		data = await linearRequest<typeof data>(
+			token,
+			`query IssueOwnComments($id: String!, $since: DateTimeOrDuration!) {
+				issue(id: $id) {
+					comments(
+						first: 50
+						filter: { createdAt: { gte: $since }, user: { isMe: { eq: true } } }
+					) { nodes { id body } }
+				}
+			}`,
+			{ id: issueId, since: new Date(since).toISOString() },
+		);
+	} catch (error) {
+		if (error instanceof ProviderError && error.failure !== "unreachable")
+			throw error;
+		throw new ProviderError("unreachable");
+	}
+	const text = commentText(body);
+	return (
+		data.issue?.comments.nodes.find((c) => commentText(c.body) === text)?.id ??
+		null
+	);
+}
+
+/**
  * Whether the comment with this id exists on this issue (by id or key).
  * Throws a {@link ProviderError} when Linear gives no answer either way:
  * "revoked" for a dead token, "unreachable" for anything else.

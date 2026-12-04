@@ -15,7 +15,12 @@ import { decryptSecret, standardWebhookHeaders } from "./lib/crypto";
 import { MAX_ATTEMPTS, RETRY_DELAYS_MS } from "./lib/deliveries";
 import { appError } from "./lib/errors";
 import { audit, publicDelivery, publicDeliveryValidator } from "./lib/items";
-import { addLabelToIssue, commentOnIssue, ProviderError } from "./lib/linear";
+import {
+	addLabelToIssue,
+	commentOnIssue,
+	findOwnComment,
+	ProviderError,
+} from "./lib/linear";
 import { deliveryCommentId } from "./lib/stableId";
 import { issuesToken } from "./lib/tokens";
 
@@ -465,6 +470,14 @@ async function deliverIssueAction(
 			choice: answer.choice,
 			note: answer.comment,
 		});
+		// Sent before (a retry, or a resend of a failed delivery): an attempt
+		// from before comments carried Helm's id may have posted it already.
+		const sentBefore =
+			delivery.attempts > 0 || delivery.updatedAt > delivery.createdAt;
+		const earlier = sentBefore
+			? await findOwnComment(token, item.issueId, body, answer.at)
+			: null;
+		if (earlier) return { ok: true, result: `Comment ${earlier}` };
 		const id = await commentOnIssue(
 			token,
 			item.issueId,
