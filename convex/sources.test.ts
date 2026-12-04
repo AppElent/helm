@@ -67,6 +67,8 @@ type Linear = {
 	pageSize?: number;
 	/** What the token endpoint answers; a fresh pair when unset. */
 	tokenError?: { status: number; error: string };
+	/** Runs before the token endpoint answers: another run's refresh. */
+	beforeToken?: () => Promise<void>;
 	calls: { query: string; variables: Record<string, unknown>; auth: string }[];
 	tokenCalls: URLSearchParams[];
 };
@@ -81,6 +83,7 @@ function stubLinear(answer: Linear["answer"] = () => []): Linear {
 			if (String(url) === "https://api.linear.app/oauth/token") {
 				const body = new URLSearchParams(String(init.body));
 				linear.tokenCalls.push(body);
+				await linear.beforeToken?.();
 				if (linear.tokenError)
 					return Response.json(
 						{ error: linear.tokenError.error },
@@ -614,6 +617,98 @@ describe("sync limits and races", () => {
 		await settle(t);
 		row = await t.run((ctx) => ctx.db.get(connectionId));
 		expect(row?.status).toBe("revoked");
+	});
+
+	it("uses the token a concurrent refresh stored instead of revoking", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const connectionId = await connectLinear(t, ERIC.subject, NOW + 60_000);
+		linear.tokenError = { status: 400, error: "invalid_grant" };
+		linear.beforeToken = async () => {
+			const row = await t.run((ctx) => ctx.db.get(connectionId));
+			await t.mutation(internal.sync.storeToken, {
+				connectionId,
+				usedRefreshCipher: row?.refreshCipher ?? "",
+				secretCipher: await encryptSecret("winner-token"),
+				refreshCipher: await encryptSecret("winner-refresh"),
+				tokenExpiresAt: NOW + 24 * HOUR,
+			});
+			linear.beforeToken = undefined;
+		};
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const row = await t.run((ctx) => ctx.db.get(connectionId));
+		expect(row?.status).toBe("active");
+		expect(linear.calls.find((c) => c.query.includes("SourceIds"))?.auth).toBe(
+			"Bearer winner-token",
+		);
+		expect(await openRows(t)).toHaveLength(1);
+	});
+
+	it("does not revoke a refused refresh right at expiry", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		linear.tokenError = { status: 400, error: "invalid_grant" };
+		const connectionId = await connectLinear(t, ERIC.subject, NOW + 60_000);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const row = await t.run((ctx) => ctx.db.get(connectionId));
+		expect(row?.status).toBe("active");
+		const [source] = await t.withIdentity(ERIC).query(api.sources.list, {});
+		expect(source?.lastError).toBe("unreachable");
+	});
+
+	it("keeps an answered row whose answer did not reach Linear", async () => {
+		const t = setup();
+		let triaged = false;
+		const linear = stubLinear((filter) =>
+			JSON.stringify(filter).includes("triage") === !triaged ? [issue(1)] : [],
+		);
+		const connectionId = await connectLinear(t);
+		await t.withIdentity(ERIC).mutation(api.routes.save, {
+			name: "Nieuw",
+			match: { section: "new" },
+			actions: [{ type: "issue.comment", connectionId }],
+		});
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Onlangs getriaged",
+			section: "triaged",
+			filter: { states: ["type:started"] },
+		});
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const [row] = await openRows(t);
+		if (!row) throw new Error("no row");
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		// The answer did not reach Linear: "Niet aangekomen" must stay.
+		const deliveries = await t.run(async (ctx) => {
+			const all = await ctx.db.query("deliveries").collect();
+			for (const delivery of all)
+				await ctx.db.patch(delivery._id, {
+					state: "failed",
+					nextAttemptAt: undefined,
+				});
+			return all.length;
+		});
+		expect(deliveries).toBeGreaterThan(0);
+		triaged = true;
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(0);
+		const answers = await t.run((ctx) => ctx.db.query("answers").collect());
+		expect(answers[0]?.supersededAt).toBeUndefined();
+		expect(linear.calls.some((c) => c.query.includes("SourceIds"))).toBe(true);
 	});
 
 	it("keeps $ patterns in a note as typed", () => {

@@ -425,15 +425,33 @@ export const apply = internalMutation({
 					(existing.outcome?.type === "obsolete" || moved)) ||
 				(existing.status === "answered" && moved);
 			if (reopen) {
-				for (const answer of await ctx.db
+				const answers = await ctx.db
 					.query("answers")
 					.withIndex("by_item", (q) => q.eq("itemId", existing._id))
-					.collect())
-					if (answer.supersededAt === undefined)
-						await ctx.db.patch(answer._id, {
-							supersededAt: now,
-							waiting: false,
-						});
+					.collect();
+				const current = answers.filter((a) => a.supersededAt === undefined);
+				// An answer still on its way to Linear (or that did not arrive)
+				// keeps its row until its deliveries settle.
+				let unsettled = false;
+				for (const answer of current)
+					for (const delivery of await ctx.db
+						.query("deliveries")
+						.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
+						.collect())
+						if (delivery.state !== "done") unsettled = true;
+				if (unsettled) continue;
+				for (const answer of current)
+					await ctx.db.patch(answer._id, {
+						supersededAt: now,
+						waiting: false,
+					});
+				if (current.length)
+					await audit(ctx, {
+						owner,
+						actor: "helm",
+						action: "reopened",
+						itemId: existing._id,
+					});
 				await ctx.db.patch(existing._id, {
 					...fields,
 					status: "open",

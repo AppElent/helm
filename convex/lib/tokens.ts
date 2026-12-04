@@ -14,6 +14,11 @@ import { OAUTH_PROVIDERS, type OAuthProvider, refreshGrant } from "./oauth";
 
 /** Refresh this long before the token expires, so a request never races it. */
 const EARLY_MS = 5 * 60_000;
+/**
+ * How long past expiry a refused refresh must be before the connection is
+ * marked revoked: longer than any concurrent refresh takes to store its pair.
+ */
+const REVOKE_AFTER_MS = 10 * 60_000;
 
 export type ProviderToken = { provider: string; token: string };
 
@@ -56,8 +61,29 @@ export async function issuesToken(
 			refreshToken,
 		);
 		if (!grant) {
-			// Another run may have used this refresh token first; markRevoked
-			// does nothing when the stored one has changed since.
+			// Another run may have used this refresh token first (Linear
+			// rotates it). Use the token that run stored.
+			const now = await ctx.runQuery(internal.sync.connectionSecret, {
+				owner,
+				connectionId,
+			});
+			if (
+				now?.status === "active" &&
+				now.secretCipher &&
+				now.refreshCipher !== row.refreshCipher
+			)
+				return {
+					provider: now.provider,
+					token: await decryptSecret(now.secretCipher),
+				};
+			// The other run may not have stored its pair yet. Only a grant
+			// that has been refused well past its expiry is gone; until then
+			// this run fails as "unreachable" and the next one tries again.
+			if (
+				row.tokenExpiresAt === undefined ||
+				row.tokenExpiresAt > Date.now() - REVOKE_AFTER_MS
+			)
+				throw new ProviderError("unreachable");
 			await ctx.runMutation(internal.sync.markRevoked, {
 				connectionId,
 				usedRefreshCipher: row.refreshCipher,
