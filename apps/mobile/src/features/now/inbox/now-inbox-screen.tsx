@@ -113,9 +113,7 @@ export function NowInboxScreen() {
 					body={fmt(t.sources.banner.body, {
 						name: sourceDown.source.name,
 						error: fmt(t.sources.errors[sourceDown.error], {
-							provider:
-								t.providers[sourceDown.provider as keyof typeof t.providers] ??
-								sourceDown.provider,
+							provider: sourceDown.provider,
 						}),
 					})}
 				>

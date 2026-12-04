@@ -4,13 +4,14 @@ import {
 	type SourceError,
 	type SourceView,
 } from "@helm/core/sources";
+import { providerName } from "../../../data/convex-mapping";
 
 export { failingSourceKey } from "@helm/core/sources";
 
 export type FailingSource = {
 	source: SourceView;
 	error: SourceError;
-	/** The connection's provider code, such as "linear". */
+	/** The connection's provider name as the data layer gives it ("Linear"). */
 	provider: string;
 };
 
@@ -27,6 +28,6 @@ export function failingSource(
 	if (!source?.lastError) return null;
 	const provider =
 		connections?.find((connection) => connection.id === source.connectionId)
-			?.provider ?? "linear";
+			?.provider ?? providerName("linear");
 	return { source, error: source.lastError, provider };
 }
