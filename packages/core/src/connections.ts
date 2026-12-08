@@ -23,9 +23,16 @@ export const PROVIDER_NAMES: Readonly<Record<string, string>> = {
 	webhook: "Webhook",
 };
 
-/** A provider's name as people write it; an unknown one as given. */
+/**
+ * A provider's name as people write it; an unknown one as given. Provider
+ * strings come from stored rows, so only own keys count: `constructor` or
+ * `__proto__` must not resolve to something on `Object.prototype`.
+ */
 export function providerName(provider: string): string {
-	return PROVIDER_NAMES[provider.toLowerCase()] ?? provider;
+	const key = provider.toLowerCase();
+	return Object.hasOwn(PROVIDER_NAMES, key)
+		? (PROVIDER_NAMES[key] ?? provider)
+		: provider;
 }
 
 export type ConnectionStatus = "active" | "error" | "revoked";
