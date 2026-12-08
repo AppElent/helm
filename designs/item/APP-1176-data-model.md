@@ -1,6 +1,6 @@
 # Setup proposal: data model (APP-1176)
 
-**Proposal, round 1. Waits for Eric's approval.** Written for the setup proposal card ([setup-proposal_round1.html](setup-proposal_round1.html)). It extends Helm's data model v2.1 (APP-1045) and the APP-1099 additions in [convex/schema.ts](../../convex/schema.ts).
+Approved by Eric on 8 Dec 2026 ("Goedkeuren", in Helm), as proposed. Build to this file; a deviation goes back to Eric. Written for the setup proposal card ([setup-proposal_final.md](setup-proposal_final.md)). It extends Helm's data model v2.1 (APP-1045) and the APP-1099 additions in [convex/schema.ts](../../convex/schema.ts).
 
 ## Summary
 
