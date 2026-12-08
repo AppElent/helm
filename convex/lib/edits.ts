@@ -6,7 +6,9 @@
  * Per field the row keeps the value with the newest Linear time. At the
  * same time an edit wins over a snapshot (a snapshot stamped like the edit
  * either holds it or was read before it), and two edits with different
- * values are settled by reading Linear again.
+ * values are settled by reading Linear again. An edit counts only while
+ * the row's source still reads the field the way it did then (its rule):
+ * after the source changes, the snapshot decides.
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -18,8 +20,38 @@ export const EDITED = "edited";
 /** The audit action of a sync that changed the row; detail `{ linearAt }`. */
 export const SYNCED = "synced";
 
-/** What an "edited" audit row records: the field, its value, Linear's time. */
-export type EditDetail = { field: EditField; value: string; linearAt: number };
+/**
+ * What an "edited" audit row records: the field, its value, Linear's time,
+ * and the rule the edit followed ({@link editRule}).
+ */
+export type EditDetail = {
+	field: EditField;
+	value: string;
+	linearAt: number;
+	rule: string;
+};
+
+/**
+ * How the source reads a field: the source and, for App, Soort and Risico,
+ * its mapping. An edit made under another rule no longer says what the row
+ * shows.
+ */
+export function editRule(
+	sourceId: string,
+	fields: Doc<"sources">["fields"],
+	field: EditField,
+): string {
+	const how =
+		field === "app"
+			? `${fields?.app?.from ?? ""}:${fields?.app?.prefix ?? ""}`
+			: field === "priority"
+				? ""
+				: (fields?.[field]?.labelGroup ?? "");
+	return `${sourceId}|${field}|${how}`;
+}
+
+/** Each field's current rule, for {@link rowHistory}. */
+export type RuleOf = (field: EditField) => string;
 
 /** The newest edit of a field; `ambiguous` when two differ at that time. */
 export type LatestEdit = EditDetail & { ambiguous: boolean };
@@ -41,10 +73,14 @@ function parse(
 	}
 }
 
-/** The row's newest edit per field and newest sync, by Linear's clock. */
+/**
+ * The row's newest edit per field and newest sync, by Linear's clock. Only
+ * edits made under the field's current rule count.
+ */
 export async function rowHistory(
 	ctx: MutationCtx,
 	itemId: Id<"items">,
+	ruleOf: RuleOf,
 ): Promise<RowHistory> {
 	const rows = await ctx.db
 		.query("audit")
@@ -65,23 +101,37 @@ export async function rowHistory(
 		if (typeof detail.field !== "string" || typeof detail.value !== "string")
 			continue;
 		const field = detail.field as EditField;
+		if (detail.rule !== ruleOf(field)) continue;
 		const value = detail.value;
 		const seen = history.edits.get(field);
 		if (!seen || linearAt > seen.linearAt)
-			history.edits.set(field, { field, value, linearAt, ambiguous: false });
+			history.edits.set(field, {
+				field,
+				value,
+				linearAt,
+				rule: detail.rule as string,
+				ambiguous: false,
+			});
 		else if (linearAt === seen.linearAt && value !== seen.value)
 			seen.ambiguous = true;
 	}
 	return history;
 }
 
-/** Records a sync that changed the row, with the `updatedAt` it read. */
+/**
+ * Records a sync's read of the row, with the `updatedAt` it read, also when
+ * the row stayed the same: an edit Linear took before that read can no
+ * longer change the row. Writes nothing when an earlier read already
+ * covers it.
+ */
 export async function recordSync(
 	ctx: MutationCtx,
 	item: Pick<Doc<"items">, "_id" | "owner">,
 	linearAt: number | undefined,
+	history: RowHistory,
 ) {
 	if (linearAt === undefined) return;
+	if (history.syncedAt !== undefined && history.syncedAt >= linearAt) return;
 	await ctx.db.insert("audit", {
 		owner: item.owner,
 		actor: "helm",

@@ -552,27 +552,27 @@ export async function setGroupLabel(
 		issueLabels: { nodes: Child[]; pageInfo?: PageInfo };
 	}>(
 		token,
-		`query GroupLabels($id: String!, $group: String!) {
+		`query GroupLabels($id: String!, $group: String!, $parent: ID!) {
 			issue(id: $id) { id labels(first: ${EDIT_LABELS}) { nodes { id parent { id } } } }
 			issueLabel(id: $group) { id }
-			issueLabels(first: ${LIST_PAGE}, filter: { parent: { id: { eq: $group } } }) {
+			issueLabels(first: ${LIST_PAGE}, filter: { parent: { id: { eq: $parent } } }) {
 				nodes { id name } pageInfo { hasNextPage endCursor }
 			}
 		}`,
-		{ id: issueId, group: groupId },
+		{ id: issueId, group: groupId, parent: groupId },
 	);
 	if (!found.issue || !found.issueLabel) throw new ProviderError("invalidRule");
 	// Every label of the group, also past the first page: the picker offers them.
 	const children = await morePages<Child>(
 		token,
-		`query MoreGroupLabels($group: String!, $after: String) {
-			issueLabels(first: ${LIST_PAGE}, after: $after, filter: { parent: { id: { eq: $group } } }) {
+		`query MoreGroupLabels($parent: ID!, $after: String) {
+			issueLabels(first: ${LIST_PAGE}, after: $after, filter: { parent: { id: { eq: $parent } } }) {
 				nodes { id name } pageInfo { hasNextPage endCursor }
 			}
 		}`,
 		"issueLabels",
 		found.issueLabels,
-		{ group: groupId },
+		{ parent: groupId },
 	);
 	const label = children.find((l) => pick(l.name));
 	if (!label) return null;

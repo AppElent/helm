@@ -103,11 +103,17 @@ function stubLinear(issueLabels: Label[] = []) {
 				},
 			};
 			if (query.includes("GroupLabels")) {
+				// Linear types a label filter's id as ID, not String.
+				if (!query.includes("$parent: ID!")) {
+					return Response.json({
+						errors: [{ message: "Variable type mismatch" }],
+					});
+				}
 				// 250 a page, as the query asks.
 				const children =
-					variables.group === "g-type"
+					variables.parent === "g-type"
 						? [...(groups["g-type"] ?? []), ...linear.moreTypes]
-						: groups[variables.group];
+						: groups[variables.parent];
 				const all = children ?? [];
 				const start = Number(variables.after ?? 0);
 				const end = Math.min(start + 250, all.length);
@@ -126,12 +132,12 @@ function stubLinear(issueLabels: Label[] = []) {
 				});
 			}
 			if (query.includes("PrefixLabels")) {
-				// 100 a page, as the query asks.
+				// 250 a page, as the query asks.
 				const all = [...workspaceLabels, ...linear.moreLabels].filter((l) =>
 					l.name.toLowerCase().startsWith(variables.prefix),
 				);
 				const start = Number(variables.after ?? 0);
-				const end = Math.min(start + 100, all.length);
+				const end = Math.min(start + 250, all.length);
 				const issueLabels = {
 					nodes: all.slice(start, end),
 					pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
@@ -472,11 +478,11 @@ describe("editIssue", () => {
 		});
 	});
 
-	it("finds a prefix label past the first hundred", async () => {
+	it("finds a prefix label past the first page of 250", async () => {
 		const t = setup();
 		const linear = stubLinear();
 		linear.moreLabels = [
-			...Array.from({ length: 120 }, (_, i) => ({
+			...Array.from({ length: 260 }, (_, i) => ({
 				id: `l-app-${i}`,
 				name: `app:other${i}`,
 				isGroup: false,
@@ -683,6 +689,56 @@ describe("overlapping edits of one issue", () => {
 		linear.held[0]?.();
 		await urgent;
 		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("keeps a newer sync that changed nothing when an edit's answer comes after it", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		const urgent = edit(t, itemId, "priority", "urgent");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		// Someone sets Low back in Linear; the sync reads what the row shows.
+		await sync(t, itemId, "low", NOW + 5_000);
+		linear.held[0]?.();
+		await urgent;
+		expect((await row(t, itemId)).issue?.priority).toBe("low");
+	});
+
+	it("stops counting an App edit once the source reads App another way", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		// Linear stamps the edit NOW + 1s.
+		await edit(t, itemId, "app", "Helm");
+		expect((await row(t, itemId)).app).toBe("Helm");
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) =>
+			ctx.db.patch(sourceId, { fields: { app: { from: "team" } } }),
+		);
+		// Stamped like the edit, but read under the new rule: the sync wins.
+		await sync(t, itemId, "low", NOW + 1_000);
+		expect((await row(t, itemId)).app).toBe("Gather");
+	});
+
+	it("leaves the row alone when the source changes while an edit runs", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		linear.hold = true;
+		const helm = edit(t, itemId, "app", "Helm");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) =>
+			ctx.db.patch(sourceId, { fields: { app: { from: "team" } } }),
+		);
+		linear.held[0]?.();
+		await helm;
+		expect((await row(t, itemId)).app).toBe("Gather");
 	});
 
 	it("leaves two same-time edits to the next sync's read", async () => {

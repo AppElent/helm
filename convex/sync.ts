@@ -19,7 +19,7 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
-import { keepNewerEdits, recordSync, rowHistory } from "./lib/edits";
+import { editRule, keepNewerEdits, recordSync, rowHistory } from "./lib/edits";
 import { audit } from "./lib/items";
 import { ProviderError, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
@@ -405,15 +405,21 @@ export const apply = internalMutation({
 			// Only pulled rows are the sync's to change.
 			if (existing.origin.type !== "pull") continue;
 			if (existing.status === "open") {
-				if (sameRow(existing, want)) continue;
 				// A failing source's rows stay as shown, also when another
 				// source now matches the issue.
-				if (failed.has(existing.origin.sourceId)) continue;
+				if (!sameRow(existing, want) && failed.has(existing.origin.sourceId))
+					continue;
+				const history = await rowHistory(ctx, existing._id, (field) =>
+					editRule(source._id, source.fields, field),
+				);
+				// Also a read that changes nothing outdates an older edit.
+				await recordSync(ctx, existing, row.providerUpdatedAt, history);
+				if (sameRow(existing, want)) continue;
 				// An edit Linear took after this snapshot keeps its value.
 				const kept = keepNewerEdits(
 					fields,
 					existing,
-					(await rowHistory(ctx, existing._id)).edits,
+					history.edits,
 					row.providerUpdatedAt,
 				);
 				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
@@ -426,7 +432,6 @@ export const apply = internalMutation({
 					...kept,
 					updatedAt: nextVersion(existing),
 				});
-				await recordSync(ctx, existing, row.providerUpdatedAt);
 				updated++;
 				continue;
 			}
@@ -477,7 +482,9 @@ export const apply = internalMutation({
 					outcome: undefined,
 					updatedAt: nextVersion(existing),
 				});
-				await recordSync(ctx, existing, row.providerUpdatedAt);
+				await recordSync(ctx, existing, row.providerUpdatedAt, {
+					edits: new Map(),
+				});
 				updated++;
 			}
 		}

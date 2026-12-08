@@ -24,7 +24,7 @@ import {
 	query,
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
-import { EDITED, type EditDetail, rowHistory } from "./lib/edits";
+import { EDITED, type EditDetail, editRule, rowHistory } from "./lib/edits";
 import { appError } from "./lib/errors";
 import { audit, text } from "./lib/items";
 import {
@@ -464,6 +464,7 @@ export const editTarget = internalQuery({
 		v.object({
 			externalId: v.string(),
 			connectionId: v.id("connections"),
+			sourceId: v.id("sources"),
 			fields: v.optional(sourceFieldsValidator),
 		}),
 	),
@@ -481,6 +482,7 @@ export const editTarget = internalQuery({
 		return {
 			externalId: item.origin.externalId,
 			connectionId: source.connectionId,
+			sourceId: source._id,
 			fields: source.fields,
 		};
 	},
@@ -503,20 +505,33 @@ export const applyEdit = internalMutation({
 		field: editFieldValidator,
 		value: v.string(),
 		linearAt: v.number(),
+		rule: v.string(),
 	},
 	returns: v.null(),
-	handler: async (ctx, { owner, itemId, field, value, linearAt }) => {
+	handler: async (ctx, { owner, itemId, field, value, linearAt, rule }) => {
 		const item = await ctx.db.get(itemId);
 		if (!item || item.owner !== owner || item.status !== "open") return null;
-		const history = await rowHistory(ctx, itemId);
+		if (item.origin.type !== "pull") return null;
+		const sourceId = item.origin.sourceId;
+		const source = await ctx.db.get(sourceId);
+		const ruleOf = (f: EditField) => editRule(sourceId, source?.fields, f);
+		const history = await rowHistory(ctx, itemId, ruleOf);
 		const latest = history.edits.get(field);
 		await audit(ctx, {
 			owner,
 			actor: "user",
 			action: EDITED,
 			itemId,
-			detail: JSON.stringify({ field, value, linearAt } satisfies EditDetail),
+			detail: JSON.stringify({
+				field,
+				value,
+				linearAt,
+				rule,
+			} satisfies EditDetail),
 		});
+		// The source reads the field another way now: the next sync shows
+		// what the issue means under the new rule.
+		if (rule !== ruleOf(field)) return null;
 		// A sync read the issue after Linear took this edit: the row already
 		// shows Linear's newer state.
 		if (history.syncedAt !== undefined && history.syncedAt > linearAt)
@@ -595,6 +610,7 @@ export const editIssue = action({
 			field: args.field,
 			value: shown.name,
 			linearAt: shown.at,
+			rule: editRule(target.sourceId, target.fields, args.field),
 		});
 		return null;
 	},
