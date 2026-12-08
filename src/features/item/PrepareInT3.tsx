@@ -1,6 +1,6 @@
 import { errorMessage } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
-import { t3CardState } from "@helm/core/thread-start";
+import { type T3Ask, t3CardState } from "@helm/core/thread-start";
 import type { Item } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
 import {
@@ -14,9 +14,9 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, buttonClass, Chip, cx, Icon } from "../../components/ui";
-import { useNow } from "../../lib/format";
 import { type HelmSnapshot, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
+import { markThreadOpened } from "./opened-threads";
 
 /**
  * "Samen afmaken in T3" (designs/item/prepare-in-t3_final.md): asks the T3
@@ -35,9 +35,7 @@ export function PrepareInT3({
 	const api = useHelmApi();
 	const titleId = useId();
 	const start = snapshot.threadStarts[item.id] ?? null;
-	// Ticks while a request is out, so the minute's timeout shows on time.
-	const now = useNow(start?.state === "pending" ? 1_000 : 60_000);
-	const [asking, setAsking] = useState(false);
+	const [asking, setAsking] = useState<T3Ask>(null);
 	const [error, setError] = useState<string>();
 	const [copied, setCopied] = useState(false);
 	const [toast, setToast] = useState(false);
@@ -49,24 +47,26 @@ export function PrepareInT3({
 		start,
 		connected: snapshot.t3Connected,
 		online: true,
-		now,
+		asking,
 	});
 	if (state === "hidden") return null;
 	const app = item.app ?? t.defaultApp;
-	const preparing = state === "preparing" || asking;
+	const preparing = state === "preparing";
 
 	const prepare = () => {
 		if (preparing) return;
-		setAsking(true);
+		setAsking("sent");
 		setError(undefined);
 		api
 			.prepareThread(item.id)
-			.catch((caught) =>
+			// Busy until the live row shows this attempt: no idle frame between.
+			.then((row) => setAsking(row.attempts))
+			.catch((caught) => {
+				setAsking(null);
 				setError(
 					errorMessage(messages, caught, messages.answered.actionFailed),
-				),
-			)
-			.finally(() => setAsking(false));
+				);
+			});
 	};
 
 	/** Copies the prompt; false when the browser refuses the clipboard. */
@@ -88,6 +88,7 @@ export function PrepareInT3({
 			timers.current.push(setTimeout(() => setToast(false), 4000));
 		}
 		// The thread opens either way; the prompt stays in the preview.
+		if (start?.thread) markThreadOpened(start.thread.id);
 		window.location.assign(url);
 	};
 
@@ -113,7 +114,7 @@ export function PrepareInT3({
 				<span
 					className={cx(
 						"grid size-[30px] shrink-0 place-items-center rounded-lg",
-						ready || state === "preparing"
+						ready || preparing
 							? "bg-accent-soft text-accent-text"
 							: "bg-surface-2 text-ink-2",
 					)}

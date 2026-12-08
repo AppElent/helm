@@ -201,7 +201,7 @@ function useActions(): HelmActions {
 				});
 			},
 			async prepareThread(itemId) {
-				await requestThread({ itemId: itemId as Id<"items"> });
+				return await requestThread({ itemId: itemId as Id<"items"> });
 			},
 		};
 	}, [

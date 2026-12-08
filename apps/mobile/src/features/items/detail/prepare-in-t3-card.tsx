@@ -1,7 +1,7 @@
 import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import type { Item } from "@helm/core/items";
-import { t3CardState } from "@helm/core/thread-start";
+import { type T3Ask, t3CardState } from "@helm/core/thread-start";
 import * as Clipboard from "expo-clipboard";
 import { useNetworkState } from "expo-network";
 import { useRouter } from "expo-router";
@@ -19,7 +19,7 @@ import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
 import { useColors } from "../../../ui/theme";
-import { useNow } from "../../../ui/use-now";
+import { markThreadOpened } from "./opened-threads";
 
 /**
  * "Samen afmaken in T3" (designs/item/prepare-in-t3_final.md): asks the T3
@@ -35,8 +35,7 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 	const starts = useThreadStarts();
 	const network = useNetworkState();
 	const start = starts?.starts[item.id] ?? null;
-	const now = useNow(start?.state === "pending" ? 1_000 : undefined);
-	const [asking, setAsking] = useState(false);
+	const [asking, setAsking] = useState<T3Ask>(null);
 	const [error, setError] = useState<string>();
 	const [copied, setCopied] = useState(false);
 	const [opened, setOpened] = useState(false);
@@ -49,27 +48,29 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 		start,
 		connected: starts.connected,
 		online: network.isConnected !== false,
-		now,
+		asking,
 	});
 	if (state === "hidden") return null;
 	const app = item.app ?? copy.defaultApp;
 	const ready =
 		state === "ready" && start?.thread && start.prompt ? start : null;
-	const preparing = state === "preparing" || asking;
+	const preparing = state === "preparing";
 	const showFailed = state === "failed";
 	const title = ready ? copy.readyTitle : copy.title;
 
 	const prepare = () => {
 		if (preparing) return;
-		setAsking(true);
+		setAsking("sent");
 		setError(undefined);
 		actions
 			.prepareThread(item.id)
+			// Busy until the live row shows this attempt: no idle frame between.
+			.then((row) => setAsking(row.attempts))
 			.catch((caught) => {
+				setAsking(null);
 				const code = serverErrorCode(caught);
 				setError(code ? t.serverErrors[code] : copy.failedTitle);
-			})
-			.finally(() => setAsking(false));
+			});
 	};
 
 	const flash = (set: (on: boolean) => void, ms: number) => {
@@ -85,13 +86,14 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 	const copyAndOpen = async (prompt: string, url: string) => {
 		await copyPrompt(prompt).catch(() => undefined);
 		flash(setOpened, 4000);
+		if (start?.thread) markThreadOpened(start.thread.id);
 		// Without T3 on this phone the link has no handler; nothing to report.
 		await Linking.openURL(url).catch(() => undefined);
 	};
 
 	const body = ready
 		? fmt(copy.readyBody, { app })
-		: state === "preparing"
+		: preparing
 			? fmt(copy.preparingBody, { app })
 			: state === "offline"
 				? copy.offline
@@ -100,7 +102,7 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 					: showFailed
 						? null
 						: fmt(copy.idleBody, { app });
-	const tinted = ready || state === "preparing";
+	const tinted = ready || preparing;
 
 	return (
 		<View

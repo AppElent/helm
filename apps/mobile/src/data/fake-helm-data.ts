@@ -306,7 +306,7 @@ export function createFakeHelmData(
 			if (item?.kind !== "hands" || item.status !== "open")
 				throw new Error("Item is no longer open.");
 			const existing = state.threadStarts.starts[itemId];
-			if (existing && existing.state !== "failed") return;
+			if (existing && existing.state !== "failed") return existing;
 			if (!state.threadStarts.connected) throw new Error("No T3 connection.");
 			const requestedAt = clock();
 			const setStart = (start: ThreadStart) =>
@@ -351,6 +351,7 @@ export function createFakeHelmData(
 					],
 				}));
 			});
+			return pending;
 		},
 	};
 

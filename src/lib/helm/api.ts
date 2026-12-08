@@ -112,9 +112,10 @@ export type HelmApi = {
 	removeConnection(connectionId: string): Promise<void>;
 	/**
 	 * "Voorbereiden in T3" and "Opnieuw" on a manual item: asks T3 for an
-	 * idle thread with the standard prompt. Idempotent per item.
+	 * idle thread with the standard prompt. Idempotent per item. Returns the
+	 * request as the server now has it, so the card waits for that attempt.
 	 */
-	prepareThread(itemId: string): Promise<void>;
+	prepareThread(itemId: string): Promise<ThreadStart>;
 
 	reopen(answerId: string): Promise<void>;
 	resend(answerId: string): Promise<void>;
