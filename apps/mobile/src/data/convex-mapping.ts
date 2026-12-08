@@ -56,6 +56,7 @@ function origin(item: ServerItem): ItemOrigin {
 			return {
 				type: "pull",
 				provider: providerName(item.refs[0]?.provider ?? "Linear"),
+				sourceId: item.origin.sourceId,
 			};
 		default:
 			return { type: "mcp", client: "Helm" };

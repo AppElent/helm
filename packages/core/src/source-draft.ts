@@ -88,17 +88,31 @@ function part(saved: SourceDraft, field: SourceDraftField): unknown {
 	}
 }
 
-/** The fields whose saved value differs, in `SOURCE_DRAFT_FIELDS` order. */
+/**
+ * Soort or Risico as chosen: not shown, or "Labelgroep" with its group.
+ * Read before `cleanDraft`, so "Labelgroep" without a group still counts as
+ * a change and Save can say "Kies een labelgroep.".
+ */
+function groupChoice(draft: SourceDraft, field: "type" | "risk"): string {
+	const group = draft.fields?.[field];
+	return group === undefined ? "" : `group|${group.labelGroup.trim()}`;
+}
+
+/**
+ * The fields whose saved value differs, in `SOURCE_DRAFT_FIELDS` order.
+ * Pass the drafts as edited, before `cleanDraft`.
+ */
 export function changedFields(
 	initial: SourceDraft,
 	draft: SourceDraft,
 ): SourceDraftField[] {
 	const before = cleanDraft(initial);
 	const after = cleanDraft(draft);
-	return SOURCE_DRAFT_FIELDS.filter(
-		(field) =>
-			JSON.stringify(part(before, field)) !==
-			JSON.stringify(part(after, field)),
+	return SOURCE_DRAFT_FIELDS.filter((field) =>
+		field === "type" || field === "risk"
+			? groupChoice(initial, field) !== groupChoice(draft, field)
+			: JSON.stringify(part(before, field)) !==
+				JSON.stringify(part(after, field)),
 	);
 }
 
@@ -184,12 +198,28 @@ export function goneValues(
 export type DraftProblem =
 	| { type: "name"; field: "name" }
 	| { type: "prefix"; field: "app" }
+	| { type: "group"; field: "type" | "risk" }
 	| { type: "gone"; field: SourceDraftField; value: GoneValue };
 
 /**
+ * Soort and Risico set to "Labelgroep" with no group chosen yet (an empty
+ * `labelGroup`): they would save as "Niet tonen", so Save refuses them on
+ * their row with "Kies een labelgroep.". Pass the draft before
+ * `cleanDraft`, which drops the empty group.
+ */
+export function missingGroups(draft: SourceDraft): ("type" | "risk")[] {
+	return (["type", "risk"] as const).filter((field) => {
+		const group = draft.fields?.[field];
+		return group !== undefined && !group.labelGroup.trim();
+	});
+}
+
+/**
  * Everything Save refuses, in `SOURCE_DRAFT_FIELDS` order: an empty name,
- * values the provider no longer has, a label prefix left empty. The time
- * amount is the form's own check: a draft only holds a valid one.
+ * values the provider no longer has, a label prefix left empty, Soort or
+ * Risico on "Labelgroep" without a group. The time amount is the form's own
+ * check: a draft only holds a valid one. Pass the draft as edited, before
+ * `cleanDraft`.
  */
 export function draftProblems(
 	draft: SourceDraft,
@@ -202,6 +232,8 @@ export function draftProblems(
 	const app = draft.fields?.app;
 	if (app?.from === "labelPrefix" && !app.prefix?.trim())
 		problems.push({ type: "prefix", field: "app" });
+	for (const field of missingGroups(draft))
+		problems.push({ type: "group", field });
 	const order = (field: SourceDraftField) => SOURCE_DRAFT_FIELDS.indexOf(field);
 	// A stable sort: gone values keep their order within a field.
 	return problems.sort((a, b) => order(a.field) - order(b.field));

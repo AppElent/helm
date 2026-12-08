@@ -241,7 +241,6 @@ describe("web data over Convex", () => {
 		for (const call of [
 			() => web.api.testRoute("choice"),
 			() => web.api.revokeAgent("client_t3"),
-			() => web.api.editIssue({ issueId: "x", field: "app", value: "Helm" }),
 			() => web.api.connect({ kind: "errors", provider: "sentry" }),
 		])
 			await expect(call()).rejects.toMatchObject({
@@ -322,12 +321,21 @@ describe("web data over Convex", () => {
 				type: "bug",
 				reason: "Todo · Linear",
 				waitsOnUser: false,
+				appLocked: false,
 			}),
 		]);
 		expect(snapshot?.sources).toMatchObject([
 			{ name: "Onlangs getriaged", lastError: "unreachable", openCount: 1 },
 		]);
 		expect(snapshot?.connections[0]?.sources).toHaveLength(1);
+
+		// Edits reach the server's action: this connection has no token left.
+		await expect(
+			web.api.editIssue({ issueId: itemId, field: "priority", value: "high" }),
+		).rejects.toMatchObject({ data: { code: "providerRevoked" } });
+		await expect(
+			web.api.editIssue({ issueId: "x", field: "app", value: "Helm" }),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
 
 		await web.api.answerIssue({ issueId: itemId, action: "confirm" });
 		await web.refresh();

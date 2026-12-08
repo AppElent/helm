@@ -6,6 +6,7 @@ import { LIMITS, type Tier } from "@helm/core/model";
 import {
 	type IssuePriority,
 	type PulledIssueFields,
+	prefixLabelApp,
 	type SourceFields,
 	type SourceUnsure,
 	UNSURE_MISSING,
@@ -27,6 +28,11 @@ export type PulledRow = {
 	uncertainty?: string;
 	issue: PulledIssueFields;
 	sourceCreatedAt: number;
+	/**
+	 * The issue's `updatedAt` when the sync read it (ms): a Triaged edit
+	 * Linear took after it keeps its value on the row (`lib/edits.ts`).
+	 */
+	providerUpdatedAt?: number;
 };
 
 const PRIORITIES: Record<number, IssuePriority> = {
@@ -36,17 +42,21 @@ const PRIORITIES: Record<number, IssuePriority> = {
 	4: "low",
 };
 
+/** Helm's priority as Linear's number, for an edit: the inverse of the read. */
+export const PRIORITY_NUMBERS: Record<IssuePriority, number> = {
+	urgent: 1,
+	high: 2,
+	medium: 3,
+	low: 4,
+};
+
 /** Risk label names, in both languages, to a tier. */
-function riskTier(name: string): Tier | undefined {
+export function riskTier(name: string): Tier | undefined {
 	const n = name.trim().toLowerCase();
 	if (/\b(low|laag)\b/.test(n)) return "low";
 	if (/\b(med|medium|midden|middel)\b/.test(n)) return "med";
 	if (/\b(high|hoog)\b/.test(n)) return "high";
 	return undefined;
-}
-
-function capitalize(value: string): string {
-	return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 function appOf(issue: LinearIssue, fields: SourceFields | undefined) {
@@ -58,8 +68,7 @@ function appOf(issue: LinearIssue, fields: SourceFields | undefined) {
 	const label = issue.labels.nodes.find((l) =>
 		l.name.toLowerCase().startsWith(prefix),
 	);
-	const rest = label?.name.slice(prefix.length).trim();
-	return rest ? capitalize(rest) : undefined;
+	return label ? prefixLabelApp(label.name, prefix) : undefined;
 }
 
 function inGroup(issue: LinearIssue, groupId: string | undefined) {
@@ -125,5 +134,6 @@ export function pulledRow(
 			: undefined,
 		issue: issueFields,
 		sourceCreatedAt: Date.parse(issue.createdAt),
+		providerUpdatedAt: Date.parse(issue.updatedAt) || undefined,
 	};
 }

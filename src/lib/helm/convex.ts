@@ -1,7 +1,13 @@
 import { providerName } from "@helm/core/connections";
 import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
-import { type SourceView, sourceErrorOf, unsureView } from "@helm/core/sources";
+import {
+	appEditable,
+	groupEditable,
+	type SourceView,
+	sourceErrorOf,
+	unsureView,
+} from "@helm/core/sources";
 import type {
 	Answer,
 	Connection,
@@ -28,9 +34,9 @@ import type { HelmApi, HelmSnapshot } from "./api";
  * `HelmApi` the fake implements. It watches the signed-in user's queries,
  * maps them to the view types the screens use, and turns each action into a
  * Convex call. Nieuw and Triaged are the open rows the issue sources pulled
- * (APP-1096). Not built on the server yet, and refused with
- * `actionUnavailable`: editing an issue's fields, PR status, route tests and
- * revoking an agent (APP-1051).
+ * (APP-1096); their field edits go to Linear (APP-1198). Not built on the
+ * server yet, and refused with `actionUnavailable`: PR status, route tests
+ * and revoking an agent (APP-1051).
  */
 
 /** What this module needs of `ConvexReactClient`, so tests can pass a stub. */
@@ -307,8 +313,17 @@ export function isPulled(item: ServerItem): boolean {
 	);
 }
 
-/** A pulled row as the Nieuw and Triaged rows show it. */
-export function toTriageIssue(item: ServerItem): TriageIssue {
+/**
+ * A pulled row as the Nieuw and Triaged rows show it; `sources` tells
+ * whether its App can be changed.
+ */
+export function toTriageIssue(
+	item: ServerItem,
+	sources: Pick<SourceView, "id" | "fields">[] = [],
+): TriageIssue {
+	const sourceId =
+		item.origin.type === "pull" ? item.origin.sourceId : undefined;
+	const source = sources.find((s) => s.id === sourceId);
 	const ref = item.refs.find((r) => r.kind === "issue") ?? item.refs[0];
 	const provider = (ref?.provider ?? "linear") as Provider;
 	const reason = unsureView(item.uncertainty);
@@ -328,7 +343,10 @@ export function toTriageIssue(item: ServerItem): TriageIssue {
 		type: item.issue?.type,
 		...(item.section === "triaged" && reason ? reason : {}),
 		waitsOnUser: false,
-		sourceId: item.origin.type === "pull" ? item.origin.sourceId : undefined,
+		sourceId,
+		appLocked: source ? !appEditable(source.fields) : undefined,
+		typeLocked: source ? !groupEditable(source.fields, "type") : undefined,
+		riskLocked: source ? !groupEditable(source.fields, "risk") : undefined,
 		createdAt: item.waitingSince,
 	};
 }
@@ -367,7 +385,9 @@ export function toSnapshot(
 	return {
 		items,
 		allItems: [...items, ...answered.filter((i) => i.status !== "open")],
-		issues: state.open.filter(isPulled).map(toTriageIssue),
+		issues: state.open
+			.filter(isPulled)
+			.map((item) => toTriageIssue(item, sources)),
 		sources,
 		// Unasked issues and PR status come with the adapters (APP-1051).
 		unasked: [],
@@ -582,7 +602,17 @@ export function createConvexHelm(
 					itemVersion: item.updatedAt,
 				});
 			}),
-		editIssue: () => call(async () => fail("actionUnavailable")),
+		// Triaged's field edits write to the issue, then the row (APP-1198).
+		editIssue: ({ issueId, field, value }) =>
+			call(async () => {
+				const item = openItem(issueId);
+				if (!item || !isPulled(item)) fail("itemClosed");
+				await client.action(api.sources.editIssue, {
+					itemId: item.id,
+					field,
+					value,
+				});
+			}),
 		retryIssues: () =>
 			call(async () => {
 				await client.mutation(api.sources.syncNow, {});

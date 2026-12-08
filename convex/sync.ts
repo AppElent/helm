@@ -19,6 +19,14 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
+import {
+	editedSince,
+	editRule,
+	keepNewerEdits,
+	recordSync,
+	rowHistory,
+	stale,
+} from "./lib/edits";
 import { audit } from "./lib/items";
 import { ProviderError, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
@@ -135,6 +143,7 @@ export const enabledSources = internalQuery({
 			filter: source.filter,
 			unsure: source.unsure,
 			fields: source.fields,
+			version: source.updatedAt,
 		}));
 	},
 });
@@ -149,6 +158,7 @@ const pulledRowValidator = v.object({
 	uncertainty: v.optional(v.string()),
 	issue: itemIssueValidator,
 	sourceCreatedAt: v.number(),
+	providerUpdatedAt: v.optional(v.number()),
 });
 
 const resultValidator = v.object({
@@ -158,6 +168,8 @@ const resultValidator = v.object({
 	error: v.optional(v.string()),
 	total: v.optional(v.number()),
 	rows: v.array(pulledRowValidator),
+	/** The source's `updatedAt` the run read its rule at. */
+	sourceVersion: v.optional(v.number()),
 });
 type Result = Infer<typeof resultValidator>;
 
@@ -215,6 +227,7 @@ export const runOwner = internalAction({
 						provider,
 						total,
 						rows: issues.map((issue) => pulledRow(issue, source)),
+						sourceVersion: source.version,
 					};
 				} catch (error) {
 					return {
@@ -222,6 +235,7 @@ export const runOwner = internalAction({
 						provider,
 						error: failure(error),
 						rows: [],
+						sourceVersion: source.version,
 					};
 				}
 			}),
@@ -236,6 +250,7 @@ export const runOwner = internalAction({
 		const { newFailures } = await ctx.runMutation(internal.sync.apply, {
 			owner,
 			results,
+			startedAt: now,
 		});
 		// The rows and lastError are saved; failing the job reports it to
 		// Sentry through jobFailures (function name and error class only),
@@ -275,7 +290,12 @@ function sameRow(item: Doc<"items">, wanted: Wanted): boolean {
  * sections, closes rows nothing matches, and records each source's result.
  */
 export const apply = internalMutation({
-	args: { owner: v.string(), results: v.array(resultValidator) },
+	args: {
+		owner: v.string(),
+		results: v.array(resultValidator),
+		/** When the run read its sources; absent applies the run as it is. */
+		startedAt: v.optional(v.number()),
+	},
 	returns: v.object({
 		inserted: v.number(),
 		updated: v.number(),
@@ -283,7 +303,7 @@ export const apply = internalMutation({
 		/** Sources that started failing this run, other than a lost grant. */
 		newFailures: v.array(v.string()),
 	}),
-	handler: async (ctx, { owner, results }) => {
+	handler: async (ctx, { owner, results, startedAt }) => {
 		const now = Date.now();
 		const sources = new Map<string, Doc<"sources">>();
 		for (const source of await ctx.db
@@ -291,6 +311,25 @@ export const apply = internalMutation({
 			.withIndex("by_owner", (q) => q.eq("owner", owner))
 			.collect())
 			sources.set(source._id, source);
+		// Runs can overlap. One that started before the last run applied, or
+		// read a rule a source has changed since, would show older state: the
+		// newer run (or the one the change started) stands.
+		const lastRun = Math.max(
+			0,
+			...[...sources.values()].map((source) => source.lastSyncAt ?? 0),
+		);
+		const superseded =
+			(startedAt !== undefined && startedAt < lastRun) ||
+			results.some((result) => {
+				const source = sources.get(result.sourceId);
+				return (
+					source !== undefined &&
+					result.sourceVersion !== undefined &&
+					result.sourceVersion !== source.updatedAt
+				);
+			});
+		if (superseded)
+			return { inserted: 0, updated: 0, closed: 0, newFailures: [] };
 		const failed = new Set<string>();
 		const newFailures: string[] = [];
 		const ran = new Set<string>();
@@ -319,7 +358,8 @@ export const apply = internalMutation({
 			}
 			const unsure = result.rows.filter((row) => row.uncertainty).length;
 			await ctx.db.patch(source._id, {
-				lastSyncAt: now,
+				// The run's start orders it against overlapping runs.
+				lastSyncAt: startedAt ?? now,
 				lastError: undefined,
 				lastCount: result.total ?? result.rows.length,
 				lastUnsureCount: source.section === "triaged" ? unsure : 0,
@@ -403,12 +443,42 @@ export const apply = internalMutation({
 			// Only pulled rows are the sync's to change.
 			if (existing.origin.type !== "pull") continue;
 			if (existing.status === "open") {
-				if (sameRow(existing, want)) continue;
 				// A failing source's rows stay as shown, also when another
 				// source now matches the issue.
-				if (failed.has(existing.origin.sourceId)) continue;
+				if (!sameRow(existing, want) && failed.has(existing.origin.sourceId))
+					continue;
+				const history = await rowHistory(ctx, existing._id, (field) =>
+					editRule(source._id, source.fields, field),
+				);
+				// A snapshot older than one the row already shows changes nothing.
+				if (stale(history, row.providerUpdatedAt)) continue;
+				// A run that started before an edit of the row does not move it
+				// to another source or section: the edit may change which
+				// source matches.
+				if (
+					(existing.origin.sourceId !== source._id ||
+						existing.section !== source.section) &&
+					startedAt !== undefined &&
+					(await editedSince(ctx, existing._id, startedAt))
+				)
+					continue;
+				// Also a read that changes nothing outdates an older edit.
+				await recordSync(ctx, existing, row.providerUpdatedAt, history);
+				if (sameRow(existing, want)) continue;
+				// An edit Linear took after this snapshot keeps its value.
+				const kept = keepNewerEdits(
+					fields,
+					history.edits,
+					row.providerUpdatedAt,
+				);
+				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
+					(key) =>
+						JSON.stringify(kept[key] ?? null) ===
+						JSON.stringify(existing[key] ?? null),
+				);
+				if (unchanged) continue;
 				await ctx.db.patch(existing._id, {
-					...fields,
+					...kept,
 					updatedAt: nextVersion(existing),
 				});
 				updated++;
@@ -424,6 +494,20 @@ export const apply = internalMutation({
 				(existing.status === "resolved" &&
 					(existing.outcome?.type === "obsolete" || moved)) ||
 				(existing.status === "answered" && moved);
+			// A snapshot read before a newer sync or an edit does not reopen
+			// the row: the edit may be why it stopped matching.
+			if (reopen) {
+				const history = await rowHistory(ctx, existing._id, (field) =>
+					editRule(source._id, source.fields, field),
+				);
+				const readAt = row.providerUpdatedAt;
+				if (
+					stale(history, readAt) ||
+					(readAt !== undefined &&
+						[...history.edits.values()].some((e) => e.linearAt > readAt))
+				)
+					continue;
+			}
 			if (reopen) {
 				const answers = await ctx.db
 					.query("answers")
@@ -461,6 +545,9 @@ export const apply = internalMutation({
 					outcome: undefined,
 					updatedAt: nextVersion(existing),
 				});
+				await recordSync(ctx, existing, row.providerUpdatedAt, {
+					edits: new Map(),
+				});
 				updated++;
 			}
 		}
@@ -472,6 +559,12 @@ export const apply = internalMutation({
 			// A source this run did not cover but that still runs keeps its rows.
 			const source = sources.get(item.origin.sourceId);
 			if (source?.enabled && !ran.has(source._id)) continue;
+			// An edit after the run read Linear may have made it match again.
+			if (
+				startedAt !== undefined &&
+				(await editedSince(ctx, item._id, startedAt))
+			)
+				continue;
 			await closePulled(ctx, item);
 			closed++;
 		}

@@ -1,6 +1,6 @@
 /**
  * Linear's GraphQL API for issue sources and issue route actions
- * (APP-1096). Actions only: every call is a network request with the
+ * (APP-1096), and Triaged's field edits (APP-1198). Actions only: every call is a network request with the
  * connection's OAuth token. Nothing here knows a team, label or workflow;
  * the rule comes from the user's source.
  */
@@ -225,7 +225,8 @@ export const QUERY_LIMITS = { ID_PAGE, DETAIL_PAGE, ISSUE_LABELS } as const;
 export type LinearCatalog = {
 	viewerId: string;
 	teams: { id: string; key: string; name: string }[];
-	projects: { id: string; name: string }[];
+	/** The teams the project works in: Triaged's App edit offers a team's own. */
+	projects: { id: string; name: string; teamIds: string[] }[];
 	labels: {
 		id: string;
 		name: string;
@@ -238,20 +239,115 @@ export type LinearCatalog = {
 	users: { id: string; name: string }[];
 };
 
+/**
+ * Teams read per project in the catalog: 250 projects × 10 × 1.1 ≈ 2,750
+ * points, which keeps the catalog near half of Linear's limit. A project in
+ * more teams reads the rest in follow-up pages (`moreProjectTeams`).
+ */
+const PROJECT_TEAMS = 10;
+/** Teams read per follow-up page, and projects per follow-up request. */
+const MORE_TEAMS = 50;
+const MORE_PROJECTS = 10;
+
+type PageInfo = { hasNextPage: boolean; endCursor: string | null };
+
+/**
+ * Pages read past the first of a catalog list or an edit's label lookup,
+ * `LIST_PAGE` each: 5,250 projects or labels, a bound on a runaway
+ * workspace. An edit's lookup reads a subset of the catalog's labels with
+ * the same page size and bound, so every label the picker offers is one
+ * the edit finds.
+ */
+const MORE_PAGES = 20;
+const LIST_PAGE = 250;
+
+/**
+ * Reads the pages after `first` of one connection (`field` in `query`,
+ * which takes `$after`), up to `MORE_PAGES`.
+ */
+async function morePages<T>(
+	token: string,
+	query: string,
+	field: string,
+	first: { nodes: T[]; pageInfo?: PageInfo },
+	variables: Record<string, unknown> = {},
+): Promise<T[]> {
+	const nodes = [...first.nodes];
+	let page = first.pageInfo;
+	for (let read = 0; page?.hasNextPage && read < MORE_PAGES; read++) {
+		const data = await linearRequest<
+			Record<string, { nodes: T[]; pageInfo: PageInfo }>
+		>(token, query, { ...variables, after: page.endCursor });
+		const next = data[field];
+		if (!next) break;
+		nodes.push(...next.nodes);
+		page = next.pageInfo;
+	}
+	return nodes;
+}
+
+const PROJECT_FIELDS = `id name teams(first: ${PROJECT_TEAMS}) { nodes { id } pageInfo { hasNextPage endCursor } }`;
+const LABEL_FIELDS = "id name color isGroup parent { id } team { id }";
+
+type CatalogProject = { id: string; name: string; teams: TeamPage };
+type CatalogLabel = {
+	id: string;
+	name: string;
+	color: string;
+	isGroup: boolean;
+	parent: { id: string } | null;
+	team: { id: string } | null;
+};
+
+type TeamPage = {
+	nodes: { id: string }[];
+	pageInfo: { hasNextPage: boolean; endCursor: string | null };
+};
+
+/**
+ * Reads the teams of projects past their first page, a few projects per
+ * request, so Triaged's App picker offers a project in any of its teams.
+ */
+async function moreProjectTeams(
+	token: string,
+	projects: { id: string; teamIds: string[]; after: string | null }[],
+): Promise<void> {
+	let open = projects.filter((project) => project.after);
+	while (open.length) {
+		const batch = open.slice(0, MORE_PROJECTS);
+		const vars: Record<string, unknown> = {};
+		const params: string[] = [];
+		const fields = batch.map((project, i) => {
+			vars[`p${i}`] = project.id;
+			vars[`c${i}`] = project.after;
+			params.push(`$p${i}: String!`, `$c${i}: String`);
+			return `p${i}: project(id: $p${i}) { teams(first: ${MORE_TEAMS}, after: $c${i}) { nodes { id } pageInfo { hasNextPage endCursor } } }`;
+		});
+		const data = await linearRequest<
+			Record<string, { teams: TeamPage } | null>
+		>(
+			token,
+			`query ProjectTeams(${params.join(", ")}) { ${fields.join(" ")} }`,
+			vars,
+		);
+		batch.forEach((project, i) => {
+			const page = data[`p${i}`]?.teams;
+			project.teamIds.push(...(page?.nodes.map((team) => team.id) ?? []));
+			project.after = page?.pageInfo.hasNextPage
+				? page.pageInfo.endCursor
+				: null;
+		});
+		open = open.filter((project) => project.after);
+	}
+}
+
 export async function catalog(token: string): Promise<LinearCatalog> {
 	type Node<T> = { nodes: T[] };
 	const data = await linearRequest<{
 		viewer: { id: string };
 		teams: Node<{ id: string; key: string; name: string }>;
-		projects: Node<{ id: string; name: string }>;
-		issueLabels: Node<{
-			id: string;
-			name: string;
-			color: string;
-			isGroup: boolean;
-			parent: { id: string } | null;
-			team: { id: string } | null;
-		}>;
+		projects: Node<CatalogProject> & { pageInfo?: PageInfo };
+		issueLabels: Node<CatalogLabel> & { pageInfo?: PageInfo };
 		workflowStates: Node<{
 			id: string;
 			name: string;
@@ -264,17 +360,42 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 		`query Catalog {
 			viewer { id }
 			teams(first: 100) { nodes { id key name } }
-			projects(first: 250) { nodes { id name } }
-			issueLabels(first: 250) { nodes { id name color isGroup parent { id } team { id } } }
+			projects(first: ${LIST_PAGE}) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } }
+			issueLabels(first: ${LIST_PAGE}) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } }
 			workflowStates(first: 250) { nodes { id name type team { id } } }
 			users(first: 250) { nodes { id name active } }
 		}`,
 	);
+	// Past 250 projects or labels the catalog reads on, so a team's project
+	// or a group's label on a later page is still offered.
+	const [projectNodes, labelNodes] = await Promise.all([
+		morePages<CatalogProject>(
+			token,
+			`query MoreProjects($after: String) { projects(first: ${LIST_PAGE}, after: $after) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
+			"projects",
+			data.projects,
+		),
+		morePages<CatalogLabel>(
+			token,
+			`query MoreLabels($after: String) { issueLabels(first: ${LIST_PAGE}, after: $after) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
+			"issueLabels",
+			data.issueLabels,
+		),
+	]);
+	const projects = projectNodes.map((project) => ({
+		id: project.id,
+		name: project.name,
+		teamIds: project.teams.nodes.map((team) => team.id),
+		after: project.teams.pageInfo?.hasNextPage
+			? project.teams.pageInfo.endCursor
+			: null,
+	}));
+	await moreProjectTeams(token, projects);
 	return {
 		viewerId: data.viewer.id,
 		teams: data.teams.nodes,
-		projects: data.projects.nodes,
-		labels: data.issueLabels.nodes.map((label) => ({
+		projects: projects.map(({ id, name, teamIds }) => ({ id, name, teamIds })),
+		labels: labelNodes.map((label) => ({
 			id: label.id,
 			name: label.name,
 			color: label.color,
@@ -353,4 +474,241 @@ export async function addLabelToIssue(
 	);
 	if (!data.issueAddLabel.success) throw new ProviderError("unreachable");
 	return "added";
+}
+
+/**
+ * An edit Linear took: what the row shows, and the issue's `updatedAt`
+ * after it (ms), which orders edits as Linear applied them.
+ */
+export type IssueEdit = { name: string; at: number };
+
+/**
+ * Triaged "edit fields" (APP-1198): one `issueUpdate`. Labels change with
+ * `addedLabelIds`/`removedLabelIds`, so the issue's other labels stay.
+ * Resolves with the issue's `updatedAt` after the write, in ms.
+ */
+async function updateIssue(
+	token: string,
+	id: string,
+	input: Record<string, unknown>,
+): Promise<number> {
+	const data = await linearRequest<{
+		issueUpdate: { success: boolean; issue: { updatedAt: string } | null };
+	}>(
+		token,
+		`mutation IssueUpdate($id: String!, $input: IssueUpdateInput!) {
+			issueUpdate(id: $id, input: $input) { success issue { updatedAt } }
+		}`,
+		{ id, input },
+	);
+	if (!data.issueUpdate.success) throw new ProviderError("unreachable");
+	const at = Date.parse(data.issueUpdate.issue?.updatedAt ?? "");
+	if (Number.isNaN(at)) throw new ProviderError("unreachable");
+	return at;
+}
+
+/**
+ * Sets Linear's priority: 1 urgent, 2 high, 3 medium, 4 low. Resolves with
+ * the issue's `updatedAt` after it.
+ */
+export async function setIssuePriority(
+	token: string,
+	issueId: string,
+	priority: number,
+): Promise<number> {
+	return await updateIssue(token, issueId, { priority });
+}
+
+/** Labels read per issue for an edit: more than a sync reads, so none is missed. */
+const EDIT_LABELS = 50;
+
+/** Labels added and removed; nothing to remove sends no empty list. */
+function labelChange(add: string, remove: string[]) {
+	return remove.length
+		? { addedLabelIds: [add], removedLabelIds: remove }
+		: { addedLabelIds: [add] };
+}
+
+/**
+ * Soort or Risico: puts the first label of `groupId` that `pick` accepts on
+ * the issue and takes off every other label of that group, also ones the
+ * issue does not carry yet. Two edits that overlap then still leave one
+ * label of the group: the one Linear took last. Resolves with the label's
+ * name and when Linear took it, or null when the group has no such label.
+ */
+export async function setGroupLabel(
+	token: string,
+	issueId: string,
+	groupId: string,
+	pick: (name: string) => boolean,
+): Promise<IssueEdit | null> {
+	type Child = { id: string; name: string };
+	const found = await linearRequest<{
+		issue: {
+			id: string;
+			labels: { nodes: { id: string; parent: { id: string } | null }[] };
+		} | null;
+		issueLabel: { id: string } | null;
+		issueLabels: { nodes: Child[]; pageInfo?: PageInfo };
+	}>(
+		token,
+		`query GroupLabels($id: String!, $group: String!, $parent: ID!) {
+			issue(id: $id) { id labels(first: ${EDIT_LABELS}) { nodes { id parent { id } } } }
+			issueLabel(id: $group) { id }
+			issueLabels(first: ${LIST_PAGE}, filter: { parent: { id: { eq: $parent } } }) {
+				nodes { id name } pageInfo { hasNextPage endCursor }
+			}
+		}`,
+		{ id: issueId, group: groupId, parent: groupId },
+	);
+	if (!found.issue || !found.issueLabel) throw new ProviderError("invalidRule");
+	// Every label of the group, also past the first page: the picker offers them.
+	const children = await morePages<Child>(
+		token,
+		`query MoreGroupLabels($parent: ID!, $after: String) {
+			issueLabels(first: ${LIST_PAGE}, after: $after, filter: { parent: { id: { eq: $parent } } }) {
+				nodes { id name } pageInfo { hasNextPage endCursor }
+			}
+		}`,
+		"issueLabels",
+		found.issueLabels,
+		{ parent: groupId },
+	);
+	const label = children.find((l) => pick(l.name));
+	if (!label) return null;
+	const others = new Set([
+		...children.map((l) => l.id),
+		...found.issue.labels.nodes
+			.filter((l) => l.parent?.id === groupId)
+			.map((l) => l.id),
+	]);
+	others.delete(label.id);
+	const at = await updateIssue(
+		token,
+		found.issue.id,
+		labelChange(label.id, [...others]),
+	);
+	return { name: label.name, at };
+}
+
+type PrefixLabel = {
+	id: string;
+	name: string;
+	isGroup: boolean;
+	team: { id: string } | null;
+};
+
+/**
+ * App from a label prefix: puts the label `{prefix}{app}` (`pick` gets what
+ * follows the prefix) on the issue and takes off every other prefix label
+ * the issue's team can carry, so overlapping edits leave one, as with
+ * {@link setGroupLabel}. Resolves with the label's name and when Linear
+ * took it, or null when no such label exists.
+ */
+export async function setPrefixLabel(
+	token: string,
+	issueId: string,
+	prefix: string,
+	pick: (rest: string) => boolean,
+): Promise<IssueEdit | null> {
+	const lower = prefix.trim().toLowerCase();
+	const found = await linearRequest<{
+		issue: {
+			id: string;
+			team: { id: string } | null;
+			labels: { nodes: { id: string; name: string }[] };
+		} | null;
+		issueLabels: {
+			nodes: PrefixLabel[];
+			pageInfo?: PageInfo;
+		};
+	}>(
+		token,
+		`query PrefixLabels($id: String!, $prefix: String!) {
+			issue(id: $id) { id team { id } labels(first: ${EDIT_LABELS}) { nodes { id name } } }
+			issueLabels(first: ${LIST_PAGE}, filter: { name: { startsWithIgnoreCase: $prefix } }) {
+				nodes { id name isGroup team { id } } pageInfo { hasNextPage endCursor }
+			}
+		}`,
+		{ id: issueId, prefix: lower },
+	);
+	if (!found.issue) throw new ProviderError("invalidRule");
+	const teamId = found.issue.team?.id;
+	const rest = (name: string) => name.slice(lower.length).trim();
+	// Every prefix label, also past the first page: the picker offers them.
+	const labels = await morePages<PrefixLabel>(
+		token,
+		`query MorePrefixLabels($prefix: String!, $after: String) {
+			issueLabels(first: ${LIST_PAGE}, after: $after, filter: { name: { startsWithIgnoreCase: $prefix } }) {
+				nodes { id name isGroup team { id } } pageInfo { hasNextPage endCursor }
+			}
+		}`,
+		"issueLabels",
+		found.issueLabels,
+		{ prefix: lower },
+	);
+	const usable = labels.filter(
+		(l) =>
+			!l.isGroup &&
+			(!l.team || l.team.id === teamId) &&
+			l.name.toLowerCase().startsWith(lower),
+	);
+	const label = usable.find((l) => pick(rest(l.name)));
+	if (!label) return null;
+	const others = new Set([
+		...usable.map((l) => l.id),
+		...found.issue.labels.nodes
+			.filter((l) => l.name.toLowerCase().startsWith(lower))
+			.map((l) => l.id),
+	]);
+	others.delete(label.id);
+	const at = await updateIssue(
+		token,
+		found.issue.id,
+		labelChange(label.id, [...others]),
+	);
+	return { name: label.name, at };
+}
+
+/** Projects of one team read per name: same-named projects are few. */
+const TEAM_PROJECTS = 50;
+
+/**
+ * App from the project: moves the issue to the project with this name
+ * (without case) that the issue's team works in. Linear filters the team's
+ * own projects, so a project in many teams, or a workspace with many
+ * projects, still matches. Resolves with the project's name and when Linear
+ * took it, or null when the team has no such project.
+ */
+export async function setIssueProject(
+	token: string,
+	issueId: string,
+	name: string,
+): Promise<IssueEdit | null> {
+	const found = await linearRequest<{
+		issue: {
+			id: string;
+			team: { projects: { nodes: { id: string; name: string }[] } } | null;
+		} | null;
+	}>(
+		token,
+		`query Projects($id: String!, $name: String!) {
+			issue(id: $id) {
+				id
+				team {
+					projects(first: ${TEAM_PROJECTS}, filter: { name: { eqIgnoreCase: $name } }) {
+						nodes { id name }
+					}
+				}
+			}
+		}`,
+		{ id: issueId, name },
+	);
+	if (!found.issue) throw new ProviderError("invalidRule");
+	const project = found.issue.team?.projects.nodes[0];
+	if (!project) return null;
+	const at = await updateIssue(token, found.issue.id, {
+		projectId: project.id,
+	});
+	return { name: project.name, at };
 }

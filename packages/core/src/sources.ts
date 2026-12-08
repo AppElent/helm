@@ -76,6 +76,108 @@ export type SourceFields = {
 	risk?: { labelGroup: string };
 };
 
+/**
+ * Whether Triaged may change a row's App (APP-1198). A source that reads App
+ * from the team keeps it read-only: moving teams changes the issue's key
+ * and states.
+ */
+export function appEditable(fields: SourceFields | undefined): boolean {
+	return (fields?.app?.from ?? "project") !== "team";
+}
+
+/**
+ * Whether Triaged can change Soort or Risico: only through the source's
+ * label group; without one ("Niet tonen") Helm has nothing to put on the
+ * issue.
+ */
+export function groupEditable(
+	fields: SourceFields | undefined,
+	field: "type" | "risk",
+): boolean {
+	return Boolean(fields?.[field]?.labelGroup.trim());
+}
+
+/** The App a prefix label names: `app:helm` with prefix `app:` is "Helm". */
+export function prefixLabelApp(
+	name: string,
+	prefix: string,
+): string | undefined {
+	const lower = prefix.trim().toLowerCase();
+	if (!lower || !name.toLowerCase().startsWith(lower)) return undefined;
+	const rest = name.slice(lower.length).trim();
+	return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : undefined;
+}
+
+/** The issue's team in the catalog, by its key: "ENG-12" is team ENG. */
+export function issueTeamId(
+	catalog: Pick<SourceCatalog, "teams">,
+	issueKey: string,
+): string | undefined {
+	const key = issueKey.slice(0, issueKey.lastIndexOf("-"));
+	return key ? catalog.teams.find((team) => team.key === key)?.id : undefined;
+}
+
+/**
+ * App's choices on a pulled row (APP-1198): where an edit can move the
+ * issue, from its source's connection. Projects of the issue's team, or the
+ * prefix labels it can carry, by the App they name; the row's value always.
+ * A source that reads App from the team offers only the row's value.
+ */
+export function appChoices(
+	catalog: Pick<SourceCatalog, "teams" | "projects" | "labels">,
+	fields: SourceFields | undefined,
+	issueKey: string,
+	current: string | undefined,
+): string[] {
+	const team = issueTeamId(catalog, issueKey);
+	const from = fields?.app?.from ?? "project";
+	const prefix = fields?.app?.prefix ?? "";
+	const names =
+		from === "project"
+			? catalog.projects
+					.filter((p) => !team || !p.teamIds || p.teamIds.includes(team))
+					.map((p) => p.name)
+			: from === "labelPrefix"
+				? catalog.labels
+						.filter(
+							(l) => !l.isGroup && (!team || !l.teamId || l.teamId === team),
+						)
+						.map((l) => prefixLabelApp(l.name, prefix))
+						.filter((name): name is string => Boolean(name))
+				: [];
+	const choices = [...new Set(names)].sort((a, b) => a.localeCompare(b));
+	return current && !choices.includes(current)
+		? [...choices, current]
+		: choices;
+}
+
+/**
+ * The labels in a label group, by name: what a Soort edit can put on the
+ * issue (APP-1198). The edit matches the chosen name against them.
+ */
+export function groupLabelNames(
+	catalog: Pick<SourceCatalog, "labels">,
+	groupId: string,
+): string[] {
+	return catalog.labels
+		.filter((label) => label.parentId === groupId && !label.isGroup)
+		.map((label) => label.name)
+		.sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Soort's choices on a pulled row: the labels in its source's group once
+ * they are loaded, else Helm's own types; the row's value always.
+ */
+export function typeChoices(
+	fixed: readonly string[],
+	current: string | undefined,
+	groupLabels?: readonly string[],
+): string[] {
+	const base = groupLabels?.length ? [...groupLabels] : [...fixed];
+	return current && !base.includes(current) ? [...base, current] : base;
+}
+
 /** Sync failures, stored in `sources.lastError` and shown in plain words. */
 export const SOURCE_ERRORS = [
 	"unreachable",
@@ -255,7 +357,8 @@ export type SourceTest = {
 export type SourceCatalog = {
 	viewerId: string;
 	teams: { id: string; key: string; name: string }[];
-	projects: { id: string; name: string }[];
+	/** `teamIds`: the teams the project works in, when the provider says. */
+	projects: { id: string; name: string; teamIds?: string[] }[];
 	labels: {
 		id: string;
 		name: string;

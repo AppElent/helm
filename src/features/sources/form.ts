@@ -50,7 +50,10 @@ export type SourceForm = {
 	unsureMissing: UnsureMissing[];
 	appFrom: "project" | "team" | "labelPrefix";
 	appPrefix: string;
-	/** Label group ids; "" is "Niet tonen". */
+	/** Soort and Risico read a label group ("Labelgroep"), or are not shown. */
+	typeOn: boolean;
+	riskOn: boolean;
+	/** Label group ids; "" is none chosen yet. */
 	typeGroup: string;
 	riskGroup: string;
 };
@@ -99,6 +102,8 @@ export function blankForm(): SourceForm {
 		unsureMissing: [],
 		appFrom: "project",
 		appPrefix: "",
+		typeOn: false,
+		riskOn: false,
 		typeGroup: "",
 		riskGroup: "",
 	};
@@ -133,6 +138,8 @@ export function formFromDraft(
 		unsureMissing: [...(unsure?.missing ?? [])],
 		appFrom: fields?.app?.from ?? "project",
 		appPrefix: fields?.app?.prefix ?? "",
+		typeOn: Boolean(fields?.type?.labelGroup),
+		riskOn: Boolean(fields?.risk?.labelGroup),
 		typeGroup: fields?.type?.labelGroup ?? "",
 		riskGroup: fields?.risk?.labelGroup ?? "",
 	};
@@ -156,11 +163,11 @@ function list(values: string[]): string[] | undefined {
 }
 
 /**
- * What the form saves and tests, cleaned by the core rules. Twijfel is only
- * sent for Triaged: the form keeps it while the section is Nieuw, and
- * `cleanDraft` drops it.
+ * The form as a draft before the core cleans it: Soort or Risico on
+ * "Labelgroep" without a group stays an empty group, so the save rules can
+ * refuse it.
  */
-export function toSourceDraft(form: SourceForm): SourceDraft {
+function editedDraft(form: SourceForm): SourceDraft {
 	const hours = ageHours(form.ageAmount, form.ageUnit);
 	const filter: SourceFilter = {
 		team: form.team || undefined,
@@ -176,7 +183,7 @@ export function toSourceDraft(form: SourceForm): SourceDraft {
 	};
 	const labels = form.unsureLabelOn ? list(form.unsureLabels) : undefined;
 	const missing = form.unsureMissingOn ? list(form.unsureMissing) : undefined;
-	return cleanDraft({
+	return {
 		name: form.name,
 		enabled: form.enabled,
 		section: form.section,
@@ -187,10 +194,19 @@ export function toSourceDraft(form: SourceForm): SourceDraft {
 				form.appFrom === "labelPrefix"
 					? { from: "labelPrefix", prefix: form.appPrefix.trim() }
 					: { from: form.appFrom },
-			type: form.typeGroup ? { labelGroup: form.typeGroup } : undefined,
-			risk: form.riskGroup ? { labelGroup: form.riskGroup } : undefined,
+			type: form.typeOn ? { labelGroup: form.typeGroup } : undefined,
+			risk: form.riskOn ? { labelGroup: form.riskGroup } : undefined,
 		},
-	});
+	};
+}
+
+/**
+ * What the form saves and tests, cleaned by the core rules. Twijfel is only
+ * sent for Triaged: the form keeps it while the section is Nieuw, and
+ * `cleanDraft` drops it.
+ */
+export function toSourceDraft(form: SourceForm): SourceDraft {
+	return cleanDraft(editedDraft(form));
 }
 
 /** The time rule as typed, so "3 dagen" to "72 uur" or a half-typed amount counts. */
@@ -210,7 +226,7 @@ export function changedFields(
 	current: SourceForm,
 ): FormField[] {
 	const changed = new Set<FormField>(
-		changedDraftFields(toSourceDraft(initial), toSourceDraft(current)),
+		changedDraftFields(editedDraft(initial), editedDraft(current)),
 	);
 	if (typedTime(initial) !== typedTime(current)) changed.add("time");
 	return FORM_FIELDS.filter((field) => changed.has(field));
@@ -222,7 +238,7 @@ export function isDirty(initial: SourceForm, current: SourceForm): boolean {
 
 /** What is wrong with the form on save (W9e). */
 export type FormProblem =
-	| { field: FormField; kind: "name" | "prefix" | "hours" }
+	| { field: FormField; kind: "name" | "prefix" | "hours" | "group" }
 	| {
 			field: FormField;
 			kind: "gone";
@@ -242,7 +258,7 @@ export function validate(
 	catalog: SourceCatalog | undefined,
 ): FormProblem[] {
 	const problems: FormProblem[] = [];
-	for (const problem of draftProblems(toSourceDraft(form), catalog)) {
+	for (const problem of draftProblems(editedDraft(form), catalog)) {
 		if (problem.type !== "gone") {
 			problems.push({ field: problem.field, kind: problem.type });
 			continue;

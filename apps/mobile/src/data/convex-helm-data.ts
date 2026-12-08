@@ -20,11 +20,13 @@ import {
 } from "./convex-mapping";
 import type { HelmActions, HelmData, ThreadStarts } from "./helm-data";
 
+const TRIAGE_EDIT_FIELDS = ["app", "priority", "risk", "type"] as const;
+
 /**
  * The phone's data over Convex (the APP-1048 functions), behind the same
- * `HelmData` the fake implements for tests. Not on the server yet, and
- * refused with `actionUnavailable` like on the web: writing triage fields to
- * an issue and test deliveries of a route (APP-1051).
+ * `HelmData` the fake implements for tests. Triaged's field edits go to the
+ * issue (APP-1198). Not on the server yet, and refused with
+ * `actionUnavailable` like on the web: test deliveries of a route (APP-1051).
  */
 
 const MCP_URL = "https://helm.appelent.nl/mcp";
@@ -80,6 +82,7 @@ function useActions(): HelmActions {
 	const sourceOptions = useAction(api.sources.options);
 	const removeConnection = useMutation(api.connections.remove);
 	const requestThread = useAction(api.threadStarts.request);
+	const editIssue = useAction(api.sources.editIssue);
 	// Read at call time, so `actions` stays the same object while these
 	// queries change: the device registration effect re-runs on `actions`, and
 	// each registration changes `devices.list`.
@@ -140,7 +143,14 @@ function useActions(): HelmActions {
 					if (delivery.state === "failed")
 						await retry({ deliveryId: delivery.id });
 			},
-			updateTriage: async () => unavailable(),
+			// One field per edit; the row changes once Linear took it.
+			async updateTriage(itemId, fields) {
+				for (const field of TRIAGE_EDIT_FIELDS) {
+					const value = fields[field];
+					if (value)
+						await editIssue({ itemId: itemId as Id<"items">, field, value });
+				}
+			},
 			async saveSettings(patch) {
 				const { settings } = latest.current;
 				if (!settings) throw new Error("Settings are not loaded yet.");
@@ -222,6 +232,7 @@ function useActions(): HelmActions {
 		sourceOptions,
 		removeConnection,
 		requestThread,
+		editIssue,
 	]);
 }
 

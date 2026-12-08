@@ -280,7 +280,11 @@ describe("pulled issues", () => {
 		);
 		expect(item.triage).toEqual({ priority: "high", risk: "med", type: "bug" });
 		expect(item.uncertainty).toBe("missing:priority");
-		expect(item.origin).toEqual({ type: "pull", provider: "Linear" });
+		expect(item.origin).toEqual({
+			type: "pull",
+			provider: "Linear",
+			sourceId: "src_1",
+		});
 	});
 
 	it("leaves triage empty when the issue has no fields, and for agents' items", () => {

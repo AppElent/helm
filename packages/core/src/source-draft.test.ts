@@ -8,6 +8,7 @@ import {
 	draftProblems,
 	goneValues,
 	isDirty,
+	missingGroups,
 } from "./source-draft.ts";
 import {
 	SOURCE_LIMITS,
@@ -224,6 +225,44 @@ describe("draftProblems", () => {
 			),
 		).toEqual({ type: "prefix", field: "app" });
 		expect(draftProblem(SAVED, CATALOG)).toBeNull();
+	});
+
+	it("counts Labelgroep without a group as a change, so Save can refuse it", () => {
+		const draft: SourceDraft = {
+			...SAVED,
+			fields: { ...SAVED.fields, type: { labelGroup: "" } },
+		};
+		expect(changedFields(SAVED, draft)).toEqual(["type"]);
+		expect(draftProblem(draft, CATALOG)).toEqual({
+			type: "group",
+			field: "type",
+		});
+	});
+
+	it("asks for a label group when Soort or Risico has none chosen", () => {
+		const draft: SourceDraft = {
+			...SAVED,
+			fields: { ...SAVED.fields, type: { labelGroup: "" } },
+		};
+		expect(draftProblem(draft, CATALOG)).toEqual({
+			type: "group",
+			field: "type",
+		});
+		expect(
+			draftProblem(
+				{ ...SAVED, fields: { risk: { labelGroup: " " } } },
+				undefined,
+			),
+		).toEqual({ type: "group", field: "risk" });
+		expect(
+			missingGroups({
+				...SAVED,
+				fields: { type: { labelGroup: "" }, risk: { labelGroup: "" } },
+			}),
+		).toEqual(["type", "risk"]);
+		expect(
+			missingGroups({ ...SAVED, fields: { type: { labelGroup: "g" } } }),
+		).toEqual([]);
 	});
 
 	it("checks no ids without a catalog", () => {
