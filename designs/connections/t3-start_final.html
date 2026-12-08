@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T3-start in Verbindingen</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+ --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",sans-serif;
+ --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
+ --page:#E7E9ED;--page-tx:#15181D;--page-tx2:#58616D;--page-card:#fff;--page-line:#D9DDE3;
+ --bg:#F5F6F8;--bg2:#FFFFFF;--surf:#FFFFFF;--surf2:#F1F3F6;--surf3:#E8EBEF;--line:#E6E9ED;--line2:#D6DBE1;
+ --tx:#14171C;--tx2:#57606C;--tx3:#8A929D;--acc:#F2A93B;--acc-tx:#9A5800;--acc-ink:#1C1406;
+ --acc-soft:rgba(242,169,59,.14);--acc-line:rgba(214,140,30,.6);--ok:#1E9A5C;--ok-soft:rgba(30,154,92,.1);
+ --bad:#CF4336;--bad-soft:rgba(207,67,54,.09);--frame:#0A0B0D;--ios-bg:#F2F3F6;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#30363F;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--frame:#2A2D33;--ios-bg:#0E1013;
+}}
+:root[data-theme="dark"]{
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#30363F;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--frame:#2A2D33;--ios-bg:#0E1013;
+}
+body{font-family:var(--sans);background:var(--page);color:var(--page-tx);-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+code{font-family:var(--mono);font-size:.92em}
+a{color:inherit}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.cv{padding:40px 48px 80px;max-width:1480px}
+.cv-head h1{font-size:30px;letter-spacing:-.02em}
+.cv-head p{color:var(--page-tx2);max-width:920px;margin-top:6px}
+.sec{margin-top:48px}
+.sec>h2{font-size:21px;letter-spacing:-.01em;margin-bottom:4px}
+.sec>.lede{color:var(--page-tx2);max-width:920px;margin-bottom:20px}
+.note{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px;font-size:13.5px;color:var(--page-tx2);max-width:1100px}
+.note b{color:var(--page-tx)}
+.note ul{padding-left:18px}.note li{margin:3px 0}
+.row{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:10px}
+.board>.lbl{font-size:12.5px;color:var(--page-tx2);max-width:400px}
+.board>.lbl b{color:var(--page-tx);font-weight:650}
+/* atoms */
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;line-height:1;padding:4px 7px;border-radius:6px;background:var(--surf2);color:var(--tx2);white-space:nowrap;font-weight:500}
+.chip.acc{background:var(--acc-soft);color:var(--acc-tx);font-weight:650}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.mono{font-family:var(--mono);font-size:.92em;letter-spacing:-.01em}
+.tg{width:36px;height:22px;border-radius:11px;background:var(--surf3);position:relative;flex:none;display:inline-block}
+.tg::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:2px;left:2px;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.tg.on{background:var(--ok)}
+.tg.on::after{left:16px}
+.tg.dis{opacity:.4}
+.tg.busy::after{left:9px;background:#fff}
+.tg.ios{width:51px;height:31px;border-radius:16px}
+.tg.ios::after{width:27px;height:27px;top:2px;left:2px}
+.tg.ios.on::after{left:22px}
+.tg.ios.busy::after{left:12px}
+.spin{width:13px;height:13px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;flex:none;opacity:.8}
+/* web settings */
+.web{width:780px;background:var(--bg);color:var(--tx);border-radius:14px;border:1px solid var(--page-line);box-shadow:0 18px 50px rgba(20,23,28,.14);padding:24px 30px 28px;display:flex;flex-direction:column;gap:16px;font-size:14px;position:relative;overflow:hidden}
+.web.sm{width:390px;padding:18px 16px 22px}
+.web .top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.web h1{font-size:24px;letter-spacing:-.02em}
+.web .sub{font-size:13px;color:var(--tx3);margin-top:2px}
+.web .tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);font-size:13.5px;color:var(--tx2);overflow:hidden;white-space:nowrap}
+.web .tabs span{padding:0 0 9px}
+.web .tabs .on{color:var(--tx);font-weight:650;box-shadow:inset 0 -2px 0 var(--acc)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--surf2);color:var(--tx);font:600 13px/1 var(--sans);white-space:nowrap}
+.btn.pri{background:var(--acc);color:var(--acc-ink);border-color:transparent}
+.btn.ghost{background:transparent}
+.sg{display:flex;flex-direction:column;gap:6px}
+.sgh{font-size:12px;font-weight:650;color:var(--tx2);text-transform:uppercase;letter-spacing:.06em;display:flex;gap:8px;align-items:baseline}
+.sgh small{font-size:12.5px;font-weight:400;text-transform:none;letter-spacing:0;color:var(--tx3)}
+.panel{border:1px solid var(--line);border-radius:12px;background:var(--surf);overflow:hidden}
+.panel.hl{border-color:var(--acc-line);box-shadow:0 0 0 3px var(--acc-soft)}
+.conn{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}
+.conn:first-child{border-top:0}
+.lgo{width:36px;height:36px;border-radius:9px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:12px;background:#2A2F37}
+.lgo.cb{background:var(--surf2);color:var(--acc-tx)}
+.lgo.dim{color:var(--tx3)}
+.nm{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-weight:600;font-size:14px}
+.nm .ac{font-weight:400;color:var(--tx3)}
+.ds{font-size:12.5px;color:var(--tx3);line-height:1.45;margin-top:1px}
+.ds.acc{color:var(--acc-tx)}
+.ds.bad{color:var(--bad)}
+.sw{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--tx2);font-weight:500;white-space:nowrap}
+.sw.dis{color:var(--tx3)}
+.web.sm .conn{grid-template-columns:36px minmax(0,1fr)}
+.web.sm .conn .sw{grid-column:2;justify-content:space-between;width:100%;padding-top:6px;border-top:1px dashed var(--line);margin-top:6px}
+.foot{font-size:12.5px;color:var(--tx3);padding:0 2px;max-width:640px}
+.foot b{color:var(--tx2);font-weight:600}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:18px;background:#1F232A;color:#ECEEF1;border-radius:12px;padding:10px 12px 10px 14px;display:flex;gap:12px;align-items:center;font-size:13.5px;box-shadow:0 10px 30px rgba(0,0,0,.3);white-space:nowrap}
+.toast small{display:block;font-size:12px;color:#A3ACB8}
+.toast .u{color:#F5B851;font-weight:650;margin-left:6px}
+.toast svg{color:#46C083}
+.toast.bad svg{color:#F0705F}
+.empty{display:grid;grid-template-columns:36px 1fr auto;gap:12px;align-items:center;padding:14px}
+.dim-rest{opacity:.55}
+/* phone */
+.phone{width:390px;height:844px;border-radius:54px;position:relative;overflow:hidden;box-shadow:0 0 0 11px #0A0B0D,0 0 0 12px var(--frame),0 24px 60px rgba(20,23,28,.25);font-size:17px;flex:none;background:var(--ios-bg);color:var(--tx);margin:12px 12px 0}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:20px;background:#000;z-index:5}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 40px;font-size:16px;font-weight:650}
+.sb .bat i{width:25px;height:12px;border-radius:4px;border:1.5px solid currentColor;display:inline-block;position:relative}
+.sb .bat i::after{content:"";position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1.5px}
+.nb{display:flex;justify-content:space-between;align-items:center;padding:4px 12px;height:44px;color:var(--acc-tx);font-size:17px}
+.lt{font-size:32px;font-weight:700;letter-spacing:-.02em;padding:2px 20px 6px}
+.gh{display:flex;justify-content:space-between;font-size:13px;color:var(--tx3);text-transform:uppercase;letter-spacing:.02em;padding:16px 32px 6px}
+.gh span:last-child{text-transform:none;letter-spacing:0}
+.grpd{margin:0 16px;border-radius:12px;background:var(--surf);overflow:hidden}
+.grpd.hl{box-shadow:0 0 0 2px var(--acc-line)}
+.gr{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 14px;min-height:52px;position:relative}
+.gr+.gr::before{content:"";position:absolute;top:0;left:56px;right:0;border-top:.5px solid var(--line2)}
+.gr .t{font-size:16.5px;line-height:1.25}
+.gr .s{font-size:13.5px;color:var(--tx3);line-height:1.3;margin-top:2px}
+.gr .s.acc{color:var(--acc-tx)}
+.gr .s.bad{color:var(--bad)}
+.gr .rt{display:flex;align-items:center;gap:6px;color:var(--tx3);font-size:15px}
+.gr.sub{grid-template-columns:30px minmax(0,1fr) auto;padding-top:8px;padding-bottom:8px;min-height:48px}
+.gr.sub .t{font-size:16px}
+.tile{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--surf2);color:var(--acc-tx)}
+.tile.blank{background:transparent}
+.gf{font-size:13px;color:var(--tx3);padding:7px 32px 0;line-height:1.4}
+.offline{margin:0 16px 6px;background:var(--surf2);border-radius:10px;padding:8px 12px;font-size:13.5px;color:var(--tx2);display:flex;gap:8px;align-items:center}
+.phone .toast{left:12px;right:12px;transform:none;bottom:34px;border-radius:14px;padding:12px 14px;font-size:15px;white-space:normal}
+.phone .toast small{font-size:13px}
+.phone.xl{font-size:21px}
+.phone.xl .gr .t{font-size:21px}
+.phone.xl .gr .s{font-size:17px}
+.phone.xl .gh{font-size:16px}
+.phone.xl .gf{font-size:16px}
+.phone.xl .lt{font-size:36px}
+.cardmini{border:1px solid var(--line2);border-radius:14px;background:var(--surf);padding:12px 14px;display:flex;flex-direction:column;gap:10px;margin:0 16px}
+.cardmini .hd{display:grid;grid-template-columns:30px 1fr;gap:10px;align-items:center}
+.cardmini .tt{font-size:16px;font-weight:650}
+.cardmini .ts{font-size:13.5px;color:var(--tx2)}
+.cardmini .ts a{color:var(--acc-tx);font-weight:600;text-decoration:none}
+.cardmini .b{height:44px;border-radius:12px;border:1px solid var(--line2);background:var(--surf2);font-size:16px;font-weight:650;display:flex;align-items:center;justify-content:center;gap:8px}
+@media (max-width:560px){.cv{padding:24px 16px 60px}.phone{zoom:.82}.web{zoom:.48}.web.sm{zoom:.82}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+ <symbol id="i-term" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></symbol>
+ <symbol id="i-hook" viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+ <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+ <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+ <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+ <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+ <symbol id="i-off" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.52"/><path d="M2 8.82a15 15 0 0 1 4.18-2.64"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+</defs></svg>
+
+<div class="cv">
+ <div class="cv-head">
+  <h1>T3-start in Verbindingen · definitief</h1>
+  <p>APP-1209. Sinds helm#31 heeft de kaart "Samen afmaken in T3" één callback nodig die de <b>T3-start</b> is (<code>connections.purpose = "threadStart"</code>). Nu kan dat alleen met <code>connections:setPurpose</code> in Convex. Deze studie zet de schakelaar op de callback zelf, in Instellingen › Verbindingen (W5, V1). Gebouwd op <a href="https://github.com/AppElent/helm/blob/main/designs/helm_final.md">helm_final.md</a> (Verbindingen, Meldingen-schakelaars), <a href="https://github.com/AppElent/helm/blob/main/designs/item/prepare-in-t3_final.md">prepare-in-t3_final.md</a> (staat 7) en de Helm-tokens. Licht en donker volgen het systeem; <a href="?theme=light">licht</a> · <a href="?theme=dark">donker</a>.</p>
+ </div>
+
+ <div class="sec">
+  <h2>Besluiten</h2>
+  <div class="note"><ul>
+   <li><b>1A, goedgekeurd door Eric op 8 dec 2026:</b> een schakelaar "T3-start" op elke callback. Web: rechts in de rij. iOS: een eigen rij onder de callback.</li>
+   <li><b>2A, goedgekeurd door Eric op 8 dec 2026:</b> zet je een andere callback aan, dan verhuist de markering in één stap, met de toast "T3-start is nu {naam}" en "Ongedaan maken".</li>
+  </ul></div>
+ </div>
+
+ <div class="sec">
+  <h2>Web · Instellingen › Verbindingen</h2>
+  <p class="lede">Alleen de groep Callbacks verandert; Issues, Code en Fouten blijven zoals W5. Callbacks: "Webhook · T3 Code" (de T3-start), "Webhook · OpenBot" en een ingetrokken "Webhook · oude Mac mini". Daaronder de bestaande regel voor callbacks per item.</p>
+  <div class="row" id="web1"></div>
+ </div>
+
+ <div class="sec">
+  <h2>Web · staten</h2>
+  <p class="lede">Alleen de groep Callbacks; het scherm eromheen is gelijk aan hierboven.</p>
+  <div class="row" id="web2"></div>
+ </div>
+
+ <div class="sec">
+  <h2>iPhone · Instellingen › Verbindingen (V1)</h2>
+  <p class="lede">De callback blijft één rij met zijn status. Daaronder, ingesprongen, de rij "T3-start" met een iOS-schakelaar (44 pt hoog). Issues, Code en Fouten staan erboven zoals in V1 en zijn hier weggelaten.</p>
+  <div class="row" id="phones"></div>
+ </div>
+
+ <div class="sec">
+  <h2>Van de kaart naar de schakelaar en terug</h2>
+  <p class="lede">De link "Koppel T3 bij Verbindingen" in staat 7 van de kaart opent Verbindingen bij de groep Callbacks, die twee seconden amber oplicht. Zodra er een T3-start is, staat de kaart in staat 1.</p>
+  <div class="row" id="flow"></div>
+ </div>
+
+ <div class="sec">
+  <h2>Gedrag</h2>
+  <div class="note"><ul>
+   <li><b>Wie een schakelaar krijgt:</b> elke callback-verbinding (<code>kind: "callback"</code>). Callbacks per item (van de agent) krijgen er geen; die staan in de regel "Per item, van de agent".</li>
+   <li><b>Aan:</b> chip "T3-start" (amber) naast "Actief", en de extra regel "Voorbereiden in T3 stuurt hierheen". De schakelaar staat aan in de stijl van Meldingen.</li>
+   <li><b>Andere aanzetten :</b> één mutatie zet de oude uit en de nieuwe aan. Toast "T3-start is nu {naam}" met daaronder "{oude naam} krijgt geen startverzoeken meer" en "Ongedaan maken" (5 s, zoals bij antwoorden). Ongedaan maken zet de oude terug.</li>
+   <li><b>Uitzetten:</b> geen bevestiging. Toast "Geen T3-start meer" met "Voorbereiden in T3 wacht tot je er een kiest." en "Ongedaan maken". De kaart op items Met de hand gaat naar staat 7.</li>
+   <li><b>Bezig:</b> de schakelaar staat halverwege met een spinner ervoor en reageert niet. Andere schakelaars blijven bruikbaar; de laatste tik wint.</li>
+   <li><b>Mislukt:</b> de schakelaar springt terug en de toast zegt "T3-start opslaan lukte niet. Probeer het opnieuw."</li>
+   <li><b>Ingetrokken callback:</b> schakelaar uit en grijs, regel "ingetrokken, kan geen T3-start zijn". Was die callback de T3-start, dan telt hij niet meer (de server negeert ingetrokken callbacks al) en de kaart gaat naar staat 7; de rij zegt dan "was T3-start · ingetrokken" in rood.</li>
+   <li><b>Geen callback:</b> de groep toont "Nog geen webhook" met "Voor Voorbereiden in T3 heb je een webhook nodig die T3-threads maakt." en de knop "+ Webhook", die "+ Verbinding" opent bij stap 2, Callbacks.</li>
+   <li><b>Geen T3-start, wel callbacks:</b> voettekst "Zet T3-start aan bij de webhook die T3-threads maakt. Zonder T3-start kan Helm geen thread voorbereiden."</li>
+   <li><b>Offline (iOS):</b> schakelaars uit en op 45 %, zoals de knoppen elders; de gewone offline-banner staat erboven.</li>
+   <li><b>Toegankelijkheid:</b> web: <code>role="switch"</code> met label "T3-start voor {naam}". iOS: de rij is de schakelaar, label "T3-start", waarde aan/uit, hint "Voorbereiden in T3 stuurt naar {naam}". Statuswijzigingen worden aangekondigd.</li>
+  </ul></div>
+ </div>
+</div>
+
+<script>
+try{const t=new URLSearchParams(location.search).get("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}
+const I = (id, s) => `<svg class="i"${s?` style="${s}"`:''}><use href="#i-${id}"/></svg>`;
+
+const NL = {
+ title:'Instellingen', sub:'Van jouw account; geldt voor al je toestellen.', add:'+ Verbinding',
+ tabs:['Meldingen','Verbindingen','Routes','Secties','Account'],
+ cbHead:'Callbacks', cbHint:'wekken de vraagsteller direct',
+ active:'Actief', err:'Fout', t3:'T3-start', t3line:'Voorbereiden in T3 stuurt hierheen',
+ secret:(l)=>`ondertekend, geheim eindigt op <span class="mono">${l}</span>`, last:(t)=>`laatste levering ${t}`,
+ revoked:'ingetrokken op 28 nov, kan geen T3-start zijn', wasT3:'was T3-start · ingetrokken op 28 nov',
+ perItemT:'Per item, van de agent', perItem:'12 open items hebben een eigen callback (bijvoorbeeld een T3-thread)',
+ none:'Zet T3-start aan bij de webhook die T3-threads maakt. Zonder T3-start kan Helm geen thread voorbereiden.',
+ moved:'T3-start is nu Webhook · OpenBot', movedSub:'Webhook · T3 Code krijgt geen startverzoeken meer.', undo:'Ongedaan maken',
+ off:'Geen T3-start meer', offSub:'Voorbereiden in T3 wacht tot je er een kiest.',
+ fail:'T3-start opslaan lukte niet.', failSub:'Probeer het opnieuw.',
+ emptyT:'Nog geen webhook', emptyB:'Voor Voorbereiden in T3 heb je een webhook nodig die T3-threads maakt.', emptyBtn:'+ Webhook',
+};
+const EN = {
+ title:'Settings', sub:'For your account; applies to all your devices.', add:'+ Connection',
+ tabs:['Notifications','Connections','Routes','Sections','Account'],
+ cbHead:'Callbacks', cbHint:'wake the asker directly',
+ active:'Active', err:'Error', t3:'T3 start', t3line:'Prepare in T3 sends here',
+ secret:(l)=>`signed, secret ends in <span class="mono">${l}</span>`, last:(t)=>`last delivery ${t}`,
+ revoked:'revoked on 28 Nov, cannot be the T3 start', wasT3:'was the T3 start · revoked on 28 Nov',
+ perItemT:'Per item, from the agent', perItem:'12 open items have their own callback (for example a T3 thread)',
+ none:'Turn on T3 start for the webhook that creates T3 threads. Without a T3 start, Helm cannot prepare a thread.',
+ moved:'The T3 start is now Webhook · OpenBot', movedSub:'Webhook · T3 Code gets no start requests anymore.', undo:'Undo',
+ off:'No T3 start anymore', offSub:'Prepare in T3 waits until you pick one.',
+ fail:'Could not save the T3 start.', failSub:'Try again.',
+ emptyT:'No webhook yet', emptyB:'Prepare in T3 needs a webhook that creates T3 threads.', emptyBtn:'+ Webhook',
+};
+
+// callbacks: name, last4, last delivery, t3 (on|off|busy|dis), revoked, wasT3
+const CBS = (o={}) => [
+ {name:'T3 Code', last4:'7c2e', at:'14:02', t3: o.a ?? 'on'},
+ {name:'OpenBot', last4:'a91f', at:'13:40', t3: o.b ?? 'off'},
+ {name:'oude Mac mini', last4:'03d8', revoked:true, wasT3:o.wasT3, t3:'dis'},
+];
+
+function webRow(c, L){
+ const on = c.t3==='on';
+ const chips = c.revoked ? `<span class="chip bad">${L.err}</span>` : `<span class="chip ok">${L.active}</span>${on?`<span class="chip acc">${I('term','width:12px;height:12px')}${L.t3}</span>`:''}`;
+ const lines = c.revoked
+  ? `<div class="ds ${c.wasT3?'bad':''}">${c.wasT3?L.wasT3:L.revoked}</div>`
+  : `<div class="ds">${L.secret(c.last4)} · ${L.last(c.at)}</div>${on?`<div class="ds acc">${L.t3line}</div>`:''}${c.hint?`<div class="ds">${c.hint}</div>`:''}`;
+ const tg = c.t3==='busy' ? `<span class="sw"><span class="spin" style="color:var(--tx3)"></span>${L.t3}<span class="tg busy"></span></span>`
+  : `<span class="sw ${c.t3==='dis'?'dis':''}">${L.t3}<span class="tg ${on?'on':''} ${c.t3==='dis'?'dis':''}" role="switch" aria-checked="${on}" aria-label="${L.t3} · Webhook · ${c.name}"></span></span>`;
+ return `<div class="conn"><span class="lgo cb ${c.revoked?'dim':''}">${I('term','width:18px;height:18px')}</span><div><div class="nm">Webhook · ${c.name} ${chips}</div>${lines}</div>${tg}</div>`;
+}
+function webGroup(L, cbs, {hl, foot, empty, perItem=true}={}){
+ const body = empty
+  ? `<div class="empty"><span class="lgo cb">${I('hook','width:18px;height:18px')}</span><div><div class="nm">${L.emptyT}</div><div class="ds">${L.emptyB}</div></div><span class="btn pri">${L.emptyBtn}</span></div>`
+  : cbs.map(c=>webRow(c,L)).join('');
+ const per = perItem ? `<div class="conn" style="grid-template-columns:36px minmax(0,1fr)"><span class="lgo" style="background:var(--surf2);color:var(--tx)">T3</span><div><div class="nm">${L.perItemT}</div><div class="ds">${L.perItem}</div></div></div>` : '';
+ return `<div class="sg" id="callbacks"><div class="sgh">${L.cbHead}<small>${L.cbHint}</small></div><div class="panel ${hl?'hl':''}">${body}${per}</div>${foot?`<div class="foot">${foot}</div>`:''}</div>`;
+}
+function webScreen(L, inner, {sm, toast}={}){
+ const otherGroups = `<div class="sg dim-rest"><div class="sgh">Issues<small>${L===EN?'where your work lives':'waar je werk staat'}</small></div><div class="panel"><div class="conn"><span class="lgo" style="background:#5E6AD2">L</span><div><div class="nm">Linear <span class="chip ok">${L===EN?'Connected':'Verbonden'}</span></div><div class="ds">${L===EN?'Workspace AppElent · OAuth · updated 14:51':'Werkruimte AppElent · OAuth · bijgewerkt 14:51'}</div></div><span class="btn">${L===EN?'Manage':'Beheer'}</span></div></div></div>`;
+ return `<div class="web ${sm?'sm':''}"><div class="top"><div><h1>${L.title}</h1>${sm?'':`<div class="sub">${L.sub}</div>`}</div><span class="btn pri">${L.add}</span></div>
+  <div class="tabs">${L.tabs.map((t,i)=>`<span class="${i===1?'on':''}">${t}</span>`).join('')}</div>
+  ${sm?'':otherGroups}${inner}${toast||''}</div>`;
+}
+const wtoast = (t, s, undo=true, bad=false, L=NL) => `<div class="toast ${bad?'bad':''}">${I(bad?'alert':'check')}<div>${t}<small>${s}</small></div>${undo?`<span class="u">${L.undo}</span>`:''}</div>`;
+const board = (lbl, html) => `<div class="board"><div class="lbl">${lbl}</div>${html}</div>`;
+
+document.getElementById('web1').innerHTML = [
+ board('<b>W10 · Eén T3-start</b> licht. "Webhook · T3 Code" is de T3-start; de ingetrokken callback kan het niet worden.', webScreen(NL, webGroup(NL, CBS()))),
+ board('<b>W10 · donker</b>', `<div data-theme="dark" style="color-scheme:dark">${webScreen(NL, webGroup(NL, CBS())).replace('class="web','style="--bg:#0E1013;--surf:#171A1F;--surf2:#1F232A;--surf3:#30363F;--line:#232830;--line2:#30363F;--tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13)" class="web')}</div>`),
+].join('');
+
+document.getElementById('web2').innerHTML = [
+ board('<b>W10a · Nog geen T3-start</b> Alle schakelaars uit; voettekst legt uit waarvoor.', `<div class="web" style="width:640px">${webGroup(NL, CBS({a:'off'}), {foot:NL.none})}</div>`),
+ board('<b>W10b · Bezig</b> Na de tik op OpenBot: schakelaar halverwege, spinner.', `<div class="web" style="width:640px">${webGroup(NL, CBS({b:'busy'}))}</div>`),
+ board('<b>W10c · Verhuisd </b> OpenBot is nu de T3-start; toast met "Ongedaan maken".', `<div class="web" style="width:640px;padding-bottom:84px">${webGroup(NL, CBS({a:'off', b:'on'}))}${wtoast(NL.moved, NL.movedSub)}</div>`),
+ board('<b>W10d · Uitgezet</b> Geen T3-start; de kaart gaat naar staat 7.', `<div class="web" style="width:640px;padding-bottom:84px">${webGroup(NL, CBS({a:'off'}), {foot:NL.none})}${wtoast(NL.off, NL.offSub)}</div>`),
+ board('<b>W10e · Mislukt</b> Schakelaar springt terug; toast in rood.', `<div class="web" style="width:640px;padding-bottom:84px">${webGroup(NL, CBS())}${wtoast(NL.fail, NL.failSub, false, true)}</div>`),
+ board('<b>W10f · T3-start ingetrokken</b> Telt niet meer; rood "was T3-start". Kies een andere.', `<div class="web" style="width:640px">${webGroup(NL, CBS({a:'off', wasT3:true}), {foot:NL.none})}</div>`),
+ board('<b>W10g · Geen callback</b> Lege groep met "+ Webhook" (opent "+ Verbinding" bij Callbacks).', `<div class="web" style="width:640px">${webGroup(NL, [], {empty:true})}</div>`),
+ board('<b>W10h · Vanuit de kaart</b> Link uit staat 7 opent Verbindingen bij Callbacks; de groep licht 2 s op.', `<div class="web" style="width:640px">${webGroup(NL, CBS({a:'off'}), {hl:true, foot:NL.none})}</div>`),
+ board('<b>W10i · English</b>', `<div class="web" style="width:640px">${webGroup(EN, CBS())}</div>`),
+ board('<b>W10j · Smal scherm (390)</b> De schakelaar zakt onder de tekst, over de volle breedte.', webScreen(NL, webGroup(NL, CBS()), {sm:true})),
+].join('');
+
+// iOS
+function iosGroup(L, cbs, {hl, foot, empty, offline}={}){
+ if(empty) return `<div class="gh"><span>${L.cbHead}</span><span>${L.cbHint}</span></div><div class="grpd ${hl?'hl':''}"><div class="gr"><span class="tile">${I('hook')}</span><div><div class="t">${L.emptyT}</div><div class="s">${L.emptyB}</div></div><span></span></div><div class="gr" style="grid-template-columns:30px 1fr"><span class="tile blank"></span><div class="t" style="color:var(--acc-tx)">${L.emptyBtn.replace('+ ','')} ${L===EN?'add':'toevoegen'}</div></div></div>`;
+ const rows = cbs.map(c=>{
+  const on = c.t3==='on';
+  const st = c.revoked ? `<span class="chip bad">${L.err}</span>` : `<span class="chip ok">${L.active}</span>`;
+  const sub = c.revoked ? `<div class="s ${c.wasT3?'bad':''}">${c.wasT3?L.wasT3:(L===EN?'Revoked on 28 Nov':'Ingetrokken op 28 nov')}</div>` : `<div class="s">${L===EN?'secret':'geheim'} …${c.last4} · ${c.at}</div>`;
+  const main = `<div class="gr"><span class="tile">${I('term')}</span><div><div class="t">Webhook · ${c.name}</div>${sub}</div><span class="rt">${st}</span></div>`;
+  if(c.revoked) return main;
+  const dis = offline || c.t3==='dis';
+  const tg = c.t3==='busy' ? `<span class="rt"><span class="spin"></span><span class="tg ios busy"></span></span>` : `<span class="tg ios ${on?'on':''} ${dis?'dis':''}"></span>`;
+  const subl = on ? `<div class="s acc">${L.t3line}</div>` : (c.hint?`<div class="s">${c.hint}</div>`:'');
+  return main + `<div class="gr sub"><span class="tile blank"></span><div><div class="t" style="${dis?'color:var(--tx3)':''}">${L.t3}</div>${subl}</div>${tg}</div>`;
+ }).join('');
+ return `<div class="gh"><span>${L.cbHead}</span><span>${L.cbHint}</span></div><div class="grpd ${hl?'hl':''}">${rows}</div><div class="gf">${foot?foot+' ':''}${L.perItem}.</div>`;
+}
+function phone(lbl, L, inner, {toast, offline, xl, dark}={}){
+ const darkVars = dark ? ` data-theme="dark" style="--ios-bg:#0E1013;--bg:#0E1013;--surf:#1A1D23;--surf2:#1F232A;--surf3:#39404A;--line2:#30363F;--tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);--ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13)"` : '';
+ return board(lbl, `<div class="phone ${xl?'xl':''}"${darkVars}><div class="island"></div>
+  <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+  <div class="nb"><span style="display:flex;align-items:center;gap:2px">${I('back','width:22px;height:22px')}${L===EN?'Settings':'Instellingen'}</span><span style="font-weight:600">${L===EN?'Add':'Voeg toe'}</span></div>
+  <div class="lt">${L===EN?'Connections':'Verbindingen'}</div>
+  ${offline?`<div class="offline">${I('off')}Offline. Je ziet de laatste stand.</div>`:''}
+  ${xl?'':`<div class="gh"><span>${L===EN?'Errors':'Fouten'}</span><span>${L===EN?'user feedback':'gebruikersfeedback'}</span></div><div class="grpd"><div class="gr"><span class="tile" style="background:#362D59;color:#fff;font-weight:800;font-size:13px">S</span><div><div class="t">Sentry</div><div class="s">appelent · Feedback</div></div><span class="rt"><span class="chip ok">${L===EN?'Connected':'Verbonden'}</span>${I('chev')}</span></div></div>`}
+  ${inner}
+  ${toast?`<div class="toast ${toast.bad?'bad':''}">${I(toast.bad?'alert':'check')}<div style="flex:1">${toast.t}<small>${toast.s}</small></div>${toast.bad?'':`<span class="u">${L.undo}</span>`}</div>`:''}
+ </div>`);
+}
+const cb2 = (o) => CBS(o).filter(c=>!c.revoked || o.keepRevoked);
+document.getElementById('phones').innerHTML = [
+ phone('<b>V8 · Eén T3-start</b> licht', NL, iosGroup(NL, CBS())),
+ phone('<b>V8 · donker</b>', NL, iosGroup(NL, CBS()), {dark:true}),
+ phone('<b>V8a · Nog geen T3-start</b> Voettekst legt uit waarvoor.', NL, iosGroup(NL, CBS({a:'off'}), {foot:NL.none})),
+ phone('<b>V8b · Bezig</b> Spinner voor de schakelaar.', NL, iosGroup(NL, CBS({b:'busy'}))),
+ phone('<b>V8c · Verhuisd </b> Toast met "Ongedaan maken".', NL, iosGroup(NL, CBS({a:'off', b:'on'})), {toast:{t:NL.moved, s:NL.movedSub}}),
+ phone('<b>V8d · Mislukt</b> Schakelaar springt terug.', NL, iosGroup(NL, CBS()), {toast:{t:NL.fail, s:NL.failSub, bad:true}}),
+ phone('<b>V8e · T3-start ingetrokken</b> Rood "was T3-start".', NL, iosGroup(NL, CBS({a:'off', wasT3:true}), {foot:NL.none})),
+ phone('<b>V8f · Offline</b> Schakelaars uit op 45 %, banner erboven.', NL, iosGroup(NL, CBS(), {offline:true}), {offline:true}),
+ phone('<b>V8g · Geen callback</b> "Webhook toevoegen" opent web (zoals V1 nu).', NL, iosGroup(NL, [], {empty:true})),
+ phone('<b>V8h · English</b>', EN, iosGroup(EN, CBS())),
+ phone('<b>V8i · Grotere tekst</b> Dynamic Type XL; regels lopen door, schakelaar blijft rechts.', NL, iosGroup(NL, CBS().slice(0,2)), {xl:true}),
+].join('');
+
+// flow: card state 7 -> V8 highlighted -> card state 1
+const cardPhone = (lbl, state) => board(lbl, `<div class="phone"><div class="island"></div>
+ <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+ <div class="nb"><span style="display:flex;align-items:center;gap:2px">${I('back','width:22px;height:22px')}Nu</span></div>
+ <div style="padding:0 18px 12px"><div style="display:flex;gap:6px;margin-bottom:8px"><span class="chip">Gather</span><span class="chip mono">APP-1112</span><span class="chip">~25 min</span></div><div style="font-size:24px;font-weight:700;letter-spacing:-.02em">Apple-sleutels klaarzetten</div></div>
+ <div style="padding:0 18px 12px;font-size:15px;color:var(--tx2)">1 · Open App Store Connect → Gebruikers en toegang → Integraties.</div>
+ ${state===7
+  ? `<div class="cardmini"><div class="hd"><span class="tile" style="color:var(--tx2)">${I('plug')}</span><div><div class="tt">Samen afmaken in T3</div><div class="ts">Nog geen T3-verbinding. <a>Koppel T3 bij Verbindingen</a></div></div></div></div>`
+  : `<div class="cardmini"><div class="hd"><span class="tile" style="color:var(--tx2)">${I('term')}</span><div><div class="tt">Samen afmaken in T3</div><div class="ts">Thread in Gather met de standaardprompt. Start pas als jij verstuurt.</div></div></div><div class="b">${I('term')}Voorbereiden in T3</div></div>`}
+</div>`);
+document.getElementById('flow').innerHTML = [
+ cardPhone('<b>1 · Kaart, staat 7</b> Geen T3-start. Tik op de link.', 7),
+ phone('<b>2 · Verbindingen bij Callbacks</b> Groep licht op; zet T3-start aan.', NL, iosGroup(NL, CBS({a:'off'}), {hl:true, foot:NL.none})),
+ cardPhone('<b>3 · Terug op het item: staat 1</b> Kaart is direct bruikbaar.', 1),
+].join('');
+
+</script>
+</body>
+</html>
