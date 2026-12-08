@@ -359,6 +359,17 @@ describe("editIssue", () => {
 		expect(await row(t, itemId)).toMatchObject({ app: "Helm", appKey: "helm" });
 	});
 
+	it("takes a project name longer than the row keeps", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const long = `Helm ${"x".repeat(150)}`;
+		linear.projects = [{ id: "p-long", name: long, teams: [TEAM] }];
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		await edit(t, itemId, "app", long);
+		expect(linear.updates).toEqual([{ projectId: "p-long" }]);
+		expect((await row(t, itemId)).app).toBe(long.slice(0, 60));
+	});
+
 	it("swaps the App prefix label", async () => {
 		const t = setup();
 		const linear = stubLinear([

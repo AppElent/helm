@@ -452,6 +452,9 @@ const editFieldValidator = v.union(
 );
 type EditField = Infer<typeof editFieldValidator>;
 
+/** The longest edit value: a project or label name as Linear has it. */
+const EDIT_VALUE = 1000;
+
 /** The open pulled row an edit writes to, with its source's rule. */
 export const editTarget = internalQuery({
 	args: { owner: v.string(), itemId: v.id("items") },
@@ -572,7 +575,9 @@ export const editIssue = action({
 	returns: v.null(),
 	handler: async (ctx, args): Promise<null> => {
 		const caller = await requireAppCaller(ctx);
-		const value = text(args.value, LIMITS.name);
+		// A provider's full name: the row keeps a shortened copy, but the
+		// choice offered is the name as Linear has it.
+		const value = text(args.value, EDIT_VALUE);
 		if (!value) throw appError("invalidInput");
 		const target = await ctx.runQuery(internal.sources.editTarget, {
 			owner: caller.userId,
