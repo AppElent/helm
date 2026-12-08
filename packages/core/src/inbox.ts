@@ -1,3 +1,4 @@
+import { writesFieldsDirectly } from "./sections.ts";
 import {
 	type Answer,
 	type DeliveryState,
@@ -230,11 +231,25 @@ function makeStack(id: string, rows: InboxRow[], now: number): RowStack {
 	};
 }
 
-/** Beantwoord's chip: all deliveries done, any failed, or still running. */
-export function answerState(answer: Answer): DeliveryState {
+/** What `answerState` reads; web and iOS answers both fit. */
+export type AnswerStateInput = {
+	item: { section: SectionKey };
+	deliveries: readonly { state: DeliveryState }[];
+	pulledViaMcpAt?: number;
+};
+
+/**
+ * Beantwoord's chip, the same on web and iOS: Niet aangekomen when any
+ * delivery failed, Bezig while one is pending. An answer without deliveries
+ * is Verwerkt in Nieuw and Triaged, which write fields directly in the issue,
+ * and elsewhere once an agent fetched it over MCP.
+ */
+export function answerState(answer: AnswerStateInput): DeliveryState {
 	if (answer.deliveries.some((d) => d.state === "failed")) return "failed";
 	if (answer.deliveries.length === 0)
-		return answer.pulledViaMcpAt ? "done" : "pending";
+		return writesFieldsDirectly(answer.item.section) || answer.pulledViaMcpAt
+			? "done"
+			: "pending";
 	return answer.deliveries.every((d) => d.state === "done")
 		? "done"
 		: "pending";

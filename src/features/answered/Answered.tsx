@@ -1,6 +1,7 @@
 import { errorMessage } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import { answerState, groupAnswersByDay } from "@helm/core/inbox";
+import { writesFieldsDirectly } from "@helm/core/sections";
 import { type Answer, displayId, type SectionKey } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Check, CircleAlert, Clock } from "lucide-react";
@@ -318,7 +319,12 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 					})}
 				</SectionLabel>
 				<ul className="m-0 grid list-none divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-0">
-					{answer.deliveries.length === 0 && !answer.pulledViaMcpAt ? (
+					{answer.deliveries.length === 0 &&
+					writesFieldsDirectly(answer.item.section) ? (
+						<li className="px-4 py-3 text-sm text-ink-2">
+							{messages.answered.fieldsDirect}
+						</li>
+					) : answer.deliveries.length === 0 && !answer.pulledViaMcpAt ? (
 						<li className="px-4 py-3 text-sm text-ink-2">
 							{messages.answered.noDeliveries}
 						</li>

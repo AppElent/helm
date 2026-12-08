@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import { answerState } from "@helm/core/phone-inbox";
+import { writesFieldsDirectly } from "@helm/core/sections";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
@@ -118,6 +119,20 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 							.join(" · ")}
 					/>
 				))}
+				{answer.deliveries.length === 0 &&
+				writesFieldsDirectly(answer.item.section) ? (
+					<GroupedRow
+						symbol="checkmark.circle"
+						symbolTint={colors.ok}
+						title={t.answered.fieldsDirect}
+					/>
+				) : answer.deliveries.length === 0 && !answer.pulledViaMcpAt ? (
+					<GroupedRow
+						symbol="clock"
+						symbolTint={colors.text3}
+						title={t.answered.noDeliveries}
+					/>
+				) : null}
 				{answer.pulledViaMcpAt ? (
 					<GroupedRow
 						symbol="arrow.down.circle"
