@@ -234,6 +234,7 @@ export const runOwner = internalAction({
 						provider,
 						error: failure(error),
 						rows: [],
+						sourceVersion: source.version,
 					};
 				}
 			}),
@@ -248,6 +249,7 @@ export const runOwner = internalAction({
 		const { newFailures } = await ctx.runMutation(internal.sync.apply, {
 			owner,
 			results,
+			startedAt: now,
 		});
 		// The rows and lastError are saved; failing the job reports it to
 		// Sentry through jobFailures (function name and error class only),
@@ -287,7 +289,12 @@ function sameRow(item: Doc<"items">, wanted: Wanted): boolean {
  * sections, closes rows nothing matches, and records each source's result.
  */
 export const apply = internalMutation({
-	args: { owner: v.string(), results: v.array(resultValidator) },
+	args: {
+		owner: v.string(),
+		results: v.array(resultValidator),
+		/** When the run read its sources; absent applies the run as it is. */
+		startedAt: v.optional(v.number()),
+	},
 	returns: v.object({
 		inserted: v.number(),
 		updated: v.number(),
@@ -295,7 +302,7 @@ export const apply = internalMutation({
 		/** Sources that started failing this run, other than a lost grant. */
 		newFailures: v.array(v.string()),
 	}),
-	handler: async (ctx, { owner, results }) => {
+	handler: async (ctx, { owner, results, startedAt }) => {
 		const now = Date.now();
 		const sources = new Map<string, Doc<"sources">>();
 		for (const source of await ctx.db
@@ -303,6 +310,25 @@ export const apply = internalMutation({
 			.withIndex("by_owner", (q) => q.eq("owner", owner))
 			.collect())
 			sources.set(source._id, source);
+		// Runs can overlap. One that started before the last run applied, or
+		// read a rule a source has changed since, would show older state: the
+		// newer run (or the one the change started) stands.
+		const lastRun = Math.max(
+			0,
+			...[...sources.values()].map((source) => source.lastSyncAt ?? 0),
+		);
+		const superseded =
+			(startedAt !== undefined && startedAt < lastRun) ||
+			results.some((result) => {
+				const source = sources.get(result.sourceId);
+				return (
+					source !== undefined &&
+					result.sourceVersion !== undefined &&
+					result.sourceVersion !== source.updatedAt
+				);
+			});
+		if (superseded)
+			return { inserted: 0, updated: 0, closed: 0, newFailures: [] };
 		const failed = new Set<string>();
 		const newFailures: string[] = [];
 		const ran = new Set<string>();
@@ -312,11 +338,7 @@ export const apply = internalMutation({
 			.map((result) => ({ result, source: sources.get(result.sourceId) }))
 			.filter(
 				(entry): entry is { result: Result; source: Doc<"sources"> } =>
-					entry.source?.enabled === true &&
-					// A run that read an older rule of the source: the run the
-					// change started shows the new one.
-					(entry.result.sourceVersion === undefined ||
-						entry.result.sourceVersion === entry.source.updatedAt),
+					entry.source?.enabled === true,
 			)
 			.sort((a, b) => a.source.createdAt - b.source.createdAt);
 		for (const { result, source } of ordered) {
@@ -335,7 +357,8 @@ export const apply = internalMutation({
 			}
 			const unsure = result.rows.filter((row) => row.uncertainty).length;
 			await ctx.db.patch(source._id, {
-				lastSyncAt: now,
+				// The run's start orders it against overlapping runs.
+				lastSyncAt: startedAt ?? now,
 				lastError: undefined,
 				lastCount: result.total ?? result.rows.length,
 				lastUnsureCount: source.section === "triaged" ? unsure : 0,

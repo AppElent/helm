@@ -265,29 +265,38 @@ async function sync(
 	itemId: Id<"items">,
 	priority: "low" | "high" | "urgent",
 	readAt: number,
-	more: { app?: string; sourceVersion?: number } = {},
+	more: {
+		app?: string;
+		sourceVersion?: number;
+		startedAt?: number;
+		/** The run no longer found the issue. */
+		gone?: boolean;
+	} = {},
 ) {
 	const item = await row(t, itemId);
 	if (item.origin.type !== "pull") throw new Error("pulled row expected");
 	await t.mutation(internal.sync.apply, {
 		owner: ERIC.subject,
+		startedAt: more.startedAt,
 		results: [
 			{
 				sourceId: item.origin.sourceId,
 				provider: "linear",
-				rows: [
-					{
-						externalId: ISSUE,
-						key: "ENG-1",
-						url: "https://linear.app/acme/issue/ENG-1",
-						title: item.title,
-						app: more.app ?? "Gather",
-						tier: "low",
-						issue: { priority, type: "Bug", state: "Todo" },
-						sourceCreatedAt: NOW - 60_000,
-						providerUpdatedAt: readAt,
-					},
-				],
+				rows: more.gone
+					? []
+					: [
+							{
+								externalId: ISSUE,
+								key: "ENG-1",
+								url: "https://linear.app/acme/issue/ENG-1",
+								title: item.title,
+								app: more.app ?? "Gather",
+								tier: "low",
+								issue: { priority, type: "Bug", state: "Todo" },
+								sourceCreatedAt: NOW - 60_000,
+								providerUpdatedAt: readAt,
+							},
+						],
 				sourceVersion: more.sourceVersion,
 			},
 		],
@@ -817,6 +826,23 @@ describe("overlapping edits of one issue", () => {
 		// A snapshot stamped like the edit, read before it.
 		await sync(t, itemId, "low", NOW + 1_000, { app: "Gather" });
 		expect((await row(t, itemId)).app).toBe("Helm");
+	});
+
+	it("lets an older run neither close nor reopen what a newer run showed", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await sync(t, itemId, "low", NOW + 5_000, { startedAt: NOW + 2_000 });
+		// A run that started earlier, before the issue matched, lands last.
+		await sync(t, itemId, "low", NOW, { startedAt: NOW + 1_000, gone: true });
+		expect((await row(t, itemId)).status).toBe("open");
+		// A newer run closes the row; an older matching one lands after it.
+		await sync(t, itemId, "low", NOW + 6_000, {
+			startedAt: NOW + 4_000,
+			gone: true,
+		});
+		await sync(t, itemId, "low", NOW + 5_000, { startedAt: NOW + 3_000 });
+		expect((await row(t, itemId)).status).toBe("resolved");
 	});
 
 	it("leaves two same-time edits to the next sync's read", async () => {
