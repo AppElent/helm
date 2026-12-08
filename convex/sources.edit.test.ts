@@ -269,6 +269,8 @@ async function sync(
 		app?: string;
 		sourceVersion?: number;
 		startedAt?: number;
+		/** Another source that matched the issue. */
+		sourceId?: Id<"sources">;
 		/** The run no longer found the issue. */
 		gone?: boolean;
 	} = {},
@@ -280,7 +282,7 @@ async function sync(
 		startedAt: more.startedAt,
 		results: [
 			{
-				sourceId: item.origin.sourceId,
+				sourceId: more.sourceId ?? item.origin.sourceId,
 				provider: "linear",
 				rows: more.gone
 					? []
@@ -859,6 +861,35 @@ describe("overlapping edits of one issue", () => {
 			gone: true,
 		});
 		expect((await row(t, itemId)).status).toBe("resolved");
+	});
+
+	it("does not move a row edited after the run read Linear", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const other = await t.run(async (ctx) => {
+			const source = await ctx.db.get(sourceId);
+			if (!source) throw new Error("no source");
+			const { _id, _creationTime, ...rest } = source;
+			return await ctx.db.insert("sources", {
+				...rest,
+				name: "Nieuw",
+				section: "new",
+			});
+		});
+		await edit(t, itemId, "priority", "urgent");
+		// Only Nieuw matched when this run read Linear, before the edit.
+		await sync(t, itemId, "low", NOW, {
+			startedAt: NOW - 1,
+			sourceId: other,
+		});
+		expect(await row(t, itemId)).toMatchObject({
+			section: "triaged",
+			origin: { sourceId },
+		});
 	});
 
 	it("leaves two same-time edits to the next sync's read", async () => {

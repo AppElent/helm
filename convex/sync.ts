@@ -452,6 +452,16 @@ export const apply = internalMutation({
 				);
 				// A snapshot older than one the row already shows changes nothing.
 				if (stale(history, row.providerUpdatedAt)) continue;
+				// A run that started before an edit of the row does not move it
+				// to another source or section: the edit may change which
+				// source matches.
+				if (
+					(existing.origin.sourceId !== source._id ||
+						existing.section !== source.section) &&
+					startedAt !== undefined &&
+					(await editedSince(ctx, existing._id, startedAt))
+				)
+					continue;
 				// Also a read that changes nothing outdates an older edit.
 				await recordSync(ctx, existing, row.providerUpdatedAt, history);
 				if (sameRow(existing, want)) continue;
