@@ -150,6 +150,25 @@ describe("dirty", () => {
 			}),
 		).toBe(false);
 	});
+
+	it("counts the same span in other units as a change (7 dagen to 168 uur)", () => {
+		const initial = formFromSource(SOURCE);
+		const changed = { ...initial, ageAmount: "168", ageUnit: "hours" as const };
+		expect(toSourceDraft(changed).filter.age).toEqual(
+			toSourceDraft(initial).filter.age,
+		);
+		expect(isDirty(initial, changed)).toBe(true);
+		expect(changedFields(initial, changed)).toEqual(["time"]);
+	});
+
+	it("stays dirty and shows the time problem when the amount is cleared", () => {
+		const initial = formFromSource(SOURCE);
+		const cleared = { ...initial, ageAmount: "" };
+		expect(isDirty(initial, cleared)).toBe(true);
+		expect(validate(cleared, CATALOG)).toEqual([
+			{ field: "time", kind: "hours" },
+		]);
+	});
 });
 
 describe("validate", () => {
