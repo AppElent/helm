@@ -31,6 +31,7 @@ import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { openRef } from "./open-ref";
+import { markThreadOpened, useThreadOpened } from "./opened-threads";
 import { PrepareInT3Card } from "./prepare-in-t3-card";
 
 const REF_SYMBOLS: Record<ItemRef["kind"], SymbolViewProps["name"]> = {
@@ -66,6 +67,8 @@ function ItemDetail({ item }: { item: Item }) {
 	const queue = useAnswerQueue();
 	// The thread "Voorbereiden in T3" made, for its title in Links (APP-1099).
 	const startedThread = useThreadStarts()?.starts[item.id]?.thread;
+	// Its Links row is tinted until first opened on this phone.
+	const startedOpened = useThreadOpened(startedThread?.id);
 	const pending = queue.pendingFor(item.id);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
 	const [showDetails, setShowDetails] = useState(false);
@@ -261,7 +264,7 @@ function ItemDetail({ item }: { item: Item }) {
 				</GroupedSection>
 			) : null}
 
-			<PrepareInT3Card item={item} />
+			<PrepareInT3Card key={item.id} item={item} />
 
 			{moved ? (
 				<Banner
@@ -367,12 +370,22 @@ function ItemDetail({ item }: { item: Item }) {
 							title={refLabel(ref)}
 							subtitle={refExtra(ref)}
 							accessory={ref === prRef ? prChip : undefined}
-							onPress={() =>
+							tinted={
+								!startedOpened &&
+								ref.kind === "thread" &&
+								ref.externalId === startedThread?.id
+							}
+							onPress={() => {
+								if (
+									ref.kind === "thread" &&
+									ref.externalId === startedThread?.id
+								)
+									markThreadOpened(ref.externalId);
 								openRef(ref, {
 									openApp: (url) => Linking.openURL(url),
 									openWeb: (url) => WebBrowser.openBrowserAsync(url),
-								})
-							}
+								});
+							}}
 						/>
 					))}
 					{(item.links ?? []).map((link) => (

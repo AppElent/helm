@@ -171,6 +171,12 @@ export type TriageIssue = {
 	unsureLabel?: string;
 	/** Pulled issues: the source that put the issue here. */
 	sourceId?: string;
+	/** The source reads App from the team, so Triaged cannot change it. */
+	appLocked?: boolean;
+	/** The source has no label group for Soort, so Triaged cannot change it. */
+	typeLocked?: boolean;
+	/** The source has no label group for Risico, so Triaged cannot change it. */
+	riskLocked?: boolean;
 	/** ready-for-human: the action is "Ga door" instead of "Klopt". */
 	waitsOnUser: boolean;
 	createdAt: number;

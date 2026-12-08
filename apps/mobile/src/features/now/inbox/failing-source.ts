@@ -1,10 +1,9 @@
-import type { Connection } from "@helm/core/connections";
+import { type Connection, providerName } from "@helm/core/connections";
 import {
 	failingSource as firstFailing,
 	type SourceError,
 	type SourceView,
 } from "@helm/core/sources";
-import { providerName } from "../../../data/convex-mapping";
 
 export { failingSourceKey } from "@helm/core/sources";
 

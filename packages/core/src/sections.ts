@@ -45,6 +45,12 @@ const NO_ONE_TAP: ReadonlySet<SectionKey> = new Set([
 /** Answers that need a recent confirmation (Face ID on iOS, re-verification on web). */
 const CONFIRM: ReadonlySet<SectionKey> = new Set(["merge", "release"]);
 
+/**
+ * Nieuw and Triaged answers write fields directly in the issue ("Velden
+ * direct in het issue"): no route applies, so the answer has no deliveries.
+ */
+const FIELDS_DIRECT: ReadonlySet<SectionKey> = new Set(["new", "triaged"]);
+
 /** Sections that show `~{estimateMinutes} min` in the row meta. */
 const ESTIMATE: ReadonlySet<SectionKey> = new Set(["hands", "test"]);
 
@@ -54,6 +60,10 @@ export function allowsOneTap(section: SectionKey): boolean {
 
 export function needsConfirmationSection(section: SectionKey): boolean {
 	return CONFIRM.has(section);
+}
+
+export function writesFieldsDirectly(section: SectionKey): boolean {
+	return FIELDS_DIRECT.has(section);
 }
 
 export function showsEstimate(section: SectionKey): boolean {

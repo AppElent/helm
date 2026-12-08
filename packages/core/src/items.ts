@@ -49,7 +49,12 @@ export type PrStatus = "passing" | "failing" | "running" | "notMergeable";
 
 export type ItemOrigin =
 	| { type: "mcp"; client: string }
-	| { type: "pull"; provider: string };
+	| {
+			type: "pull";
+			provider: string;
+			/** The source that put the issue here. */
+			sourceId?: string;
+	  };
 
 export type TriageFields = {
 	priority?: string;

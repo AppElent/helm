@@ -696,6 +696,21 @@ export function demoState(now: number): HelmState {
 			deliveries: [],
 			pulledViaMcpAt: now - 26 * HOUR,
 		},
+		{
+			// Triaged writes fields directly in the issue: no route, so no deliveries.
+			id: "ans-1096",
+			itemId: "app-1096",
+			item: {
+				title: "Helm: Nieuw en Triaged vullen vanuit Linear",
+				section: "triaged",
+				app: "Developer Home",
+				refs: [issue("APP-1096", "Triaged")],
+				options: [{ id: "confirm", label: "Klopt" }],
+			},
+			choice: "Klopt",
+			at: now - 28 * HOUR,
+			deliveries: [],
+		},
 	];
 
 	return {

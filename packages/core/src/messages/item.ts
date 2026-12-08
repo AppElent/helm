@@ -91,6 +91,8 @@ const en = {
 		whatHelmDid: "What Helm did with it · route {section}",
 		pulledViaMcp: "Fetched via MCP",
 		noDeliveries: "No route actions. The agent fetches the answer via MCP.",
+		fieldsDirect:
+			"New and Triaged write fields directly in the issue, so there is nothing to deliver.",
 		reopen: "Reopen item",
 		resend: "Send again",
 		empty: "Nothing answered yet.",
@@ -275,6 +277,8 @@ const nl = {
 		whatHelmDid: "Wat Helm ermee deed · route {section}",
 		pulledViaMcp: "Opgehaald via MCP",
 		noDeliveries: "Geen route-acties. De agent haalt het antwoord op via MCP.",
+		fieldsDirect:
+			"Nieuw en Triaged schrijven velden direct in het issue, dus er is niets te bezorgen.",
 		reopen: "Item heropenen",
 		resend: "Opnieuw versturen",
 		empty: "Nog niets beantwoord.",

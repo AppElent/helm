@@ -1,8 +1,9 @@
-import type {
-	AgentClient,
-	Connection,
-	ConnectionsOverview,
-	Route,
+import {
+	type AgentClient,
+	type Connection,
+	type ConnectionsOverview,
+	providerName,
+	type Route,
 } from "@helm/core/connections";
 import type { DeviceSummary } from "@helm/core/devices";
 import type {
@@ -38,18 +39,6 @@ export type ServerRoute = FunctionReturnType<typeof api.routes.list>[number];
 export type SettingsUpdate = FunctionArgs<typeof api.settings.update>;
 export type ServerSource = FunctionReturnType<typeof api.sources.list>[number];
 
-/** Providers as people write them; the server stores them lower case. */
-const PROVIDER_NAMES: Record<string, string> = {
-	linear: "Linear",
-	github: "GitHub",
-	sentry: "Sentry",
-	webhook: "Webhook",
-};
-
-export function providerName(provider: string): string {
-	return PROVIDER_NAMES[provider.toLowerCase()] ?? provider;
-}
-
 /** What rows show in mono: the issue key when there is one, else a short id. */
 function displayId(item: ServerItem): string {
 	const issue = item.refs.find((ref) => ref.kind === "issue");
@@ -67,6 +56,7 @@ function origin(item: ServerItem): ItemOrigin {
 			return {
 				type: "pull",
 				provider: providerName(item.refs[0]?.provider ?? "Linear"),
+				sourceId: item.origin.sourceId,
 			};
 		default:
 			return { type: "mcp", client: "Helm" };

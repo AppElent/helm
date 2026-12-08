@@ -243,6 +243,29 @@ describe("answers", () => {
 		expect(answerState({ ...base, pulledViaMcpAt: NOW })).toBe("done");
 	});
 
+	it("is done without deliveries in Nieuw and Triaged (fields directly)", () => {
+		for (const section of ["new", "triaged"] as const) {
+			const answer = { ...base, item: { ...base.item, section } };
+			expect(answerState(answer)).toBe("done");
+			expect(answerState({ ...answer, deliveries: [delivery("failed")] })).toBe(
+				"failed",
+			);
+			expect(
+				answerState({ ...answer, deliveries: [delivery("pending")] }),
+			).toBe("pending");
+		}
+	});
+
+	it("still fails on a failed delivery after an MCP pickup", () => {
+		expect(
+			answerState({
+				...base,
+				pulledViaMcpAt: NOW,
+				deliveries: [delivery("failed")],
+			}),
+		).toBe("failed");
+	});
+
 	it("groups by day, newest first", () => {
 		const groups = groupAnswersByDay(
 			[

@@ -150,6 +150,25 @@ describe("dirty", () => {
 			}),
 		).toBe(false);
 	});
+
+	it("counts the same span in other units as a change (7 dagen to 168 uur)", () => {
+		const initial = formFromSource(SOURCE);
+		const changed = { ...initial, ageAmount: "168", ageUnit: "hours" as const };
+		expect(toSourceDraft(changed).filter.age).toEqual(
+			toSourceDraft(initial).filter.age,
+		);
+		expect(isDirty(initial, changed)).toBe(true);
+		expect(changedFields(initial, changed)).toEqual(["time"]);
+	});
+
+	it("stays dirty and shows the time problem when the amount is cleared", () => {
+		const initial = formFromSource(SOURCE);
+		const cleared = { ...initial, ageAmount: "" };
+		expect(isDirty(initial, cleared)).toBe(true);
+		expect(validate(cleared, CATALOG)).toEqual([
+			{ field: "time", kind: "hours" },
+		]);
+	});
 });
 
 describe("validate", () => {
@@ -165,6 +184,7 @@ describe("validate", () => {
 			labels: ["l-bug", "l-gone"],
 			states: ["type:started", "st-gone"],
 			assignee: "u-gone",
+			typeOn: true,
 			typeGroup: "l-bug",
 		};
 		expect(validate(form, CATALOG)).toEqual([
@@ -193,6 +213,32 @@ describe("validate", () => {
 
 	it("passes a valid form", () => {
 		expect(validate(formFromSource(SOURCE), CATALOG)).toEqual([]);
+	});
+
+	it("asks for a label group when Soort or Risico is Labelgroep without one", () => {
+		const form = {
+			...formFromSource(SOURCE),
+			typeOn: true,
+			typeGroup: "",
+			riskOn: true,
+			riskGroup: "",
+		};
+		expect(validate(form, undefined)).toEqual([
+			{ field: "type", kind: "group" },
+			{ field: "risk", kind: "group" },
+		]);
+		expect(changedFields(formFromSource(SOURCE), form)).toEqual(
+			expect.arrayContaining(["type", "risk"]),
+		);
+	});
+
+	it("saves Niet tonen when Labelgroep is switched off, and keeps no group", () => {
+		const form = { ...blankForm(), name: "x", typeOn: false, typeGroup: "g" };
+		expect(validate(form, CATALOG)).toEqual([]);
+		expect(toSourceDraft(form).fields?.type).toBeUndefined();
+		expect(toSourceDraft({ ...form, typeOn: true }).fields?.type).toEqual({
+			labelGroup: "g",
+		});
 	});
 });
 

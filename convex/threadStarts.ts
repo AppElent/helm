@@ -83,18 +83,24 @@ export const list = query({
 	}),
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
-		const open = await ctx.db
-			.query("items")
-			.withIndex("by_owner_status_created", (q) =>
-				q.eq("owner", caller.userId).eq("status", "open"),
-			)
-			// The same cap as the inbox: a card shows only on an item it lists.
+		// The owner's start rows, newest first, joined back to their items: a
+		// row of an answered or closed item has no card. The same cap as the
+		// inbox: a card shows only on an item it lists.
+		const rows = await ctx.db
+			.query("threadStarts")
+			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
+			.order("desc")
 			.take(LIMITS.listPage * 5);
 		const starts = [];
-		for (const item of open) {
-			if (item.kind !== "hands") continue;
-			const row = await threadStartOf(ctx, item._id);
-			if (row) starts.push(publicThreadStart(row));
+		for (const row of rows) {
+			const item = await ctx.db.get(row.itemId);
+			if (
+				item?.owner !== caller.userId ||
+				item.kind !== "hands" ||
+				item.status !== "open"
+			)
+				continue;
+			starts.push(publicThreadStart(row));
 		}
 		return {
 			connected: (await startConnection(ctx, caller.userId)) !== null,
@@ -141,8 +147,8 @@ export const begin = internalMutation({
 		const item = await openHandsItem(ctx, owner, itemId);
 		const existing = await threadStartOf(ctx, item._id);
 		const now = Date.now();
-		// A pending request past its minute shows as failed on the card before
-		// the scheduled timeout lands; "Opnieuw" then retries it at once.
+		// A pending request past its minute counts as failed even when the
+		// scheduled timeout has not run yet, so a tap then retries it at once.
 		const stale =
 			existing?.state === "pending" &&
 			existing.requestedAt + THREAD_START_TIMEOUT_MS <= now;
@@ -398,6 +404,10 @@ export const attach = mutation({
 			(ref) => ref.kind === "thread" && ref.externalId === thread.id,
 		);
 		// A full ref list keeps its refs; the card still shows the thread.
+		// `updatedAt` stays: it is the version an answer repeats, and an added
+		// thread ref changes nothing Eric answers, so his "Gedaan" with the
+		// version he saw before it must not fail with `itemChanged` (APP-1210).
+		// No delivery reads it; clients see the ref through their live query.
 		if (!known && item.refs.length < LIMITS.refs)
 			await ctx.db.patch(item._id, {
 				refs: [
@@ -409,7 +419,6 @@ export const attach = mutation({
 						url: thread.url,
 					},
 				],
-				updatedAt: Math.max(now, item.updatedAt + 1),
 			});
 		await audit(ctx, {
 			owner: caller.userId,

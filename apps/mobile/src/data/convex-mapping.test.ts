@@ -2,7 +2,6 @@ import { DEFAULT_NOTIFICATION_SETTINGS } from "@helm/core/notification-settings"
 import { describe, expect, it } from "vitest";
 import {
 	type AnsweredRow,
-	providerName,
 	type ServerConnections,
 	type ServerItem,
 	type ServerRoute,
@@ -281,18 +280,16 @@ describe("pulled issues", () => {
 		);
 		expect(item.triage).toEqual({ priority: "high", risk: "med", type: "bug" });
 		expect(item.uncertainty).toBe("missing:priority");
-		expect(item.origin).toEqual({ type: "pull", provider: "Linear" });
+		expect(item.origin).toEqual({
+			type: "pull",
+			provider: "Linear",
+			sourceId: "src_1",
+		});
 	});
 
 	it("leaves triage empty when the issue has no fields, and for agents' items", () => {
 		expect(toItem(pulled()).triage).toBeUndefined();
 		expect(toItem(serverItem({ tier: "high" })).triage).toBeUndefined();
-	});
-
-	it("writes providers as people do", () => {
-		expect(providerName("linear")).toBe("Linear");
-		expect(providerName("github")).toBe("GitHub");
-		expect(providerName("Jira")).toBe("Jira");
 	});
 });
 

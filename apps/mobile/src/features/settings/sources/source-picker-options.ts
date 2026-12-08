@@ -57,6 +57,13 @@ export type PickerOption = {
 	color?: string;
 };
 
+/**
+ * Soort or Risico set to "Labelgroep" before a group is chosen: the draft
+ * holds an empty group, which "Bewaar" refuses on the row (APP-1198).
+ * Linear label ids never take this shape.
+ */
+export const GROUP_NOT_CHOSEN = "group:";
+
 /** The picker's title, which is also the form row's label. */
 export function pickerTitle(t: Messages, field: PickerField): string {
 	const form = t.sources.form;
@@ -194,6 +201,11 @@ export function pickerOptions(
 		case "risk":
 			return [
 				{ id: "", title: form.hide },
+				{
+					id: GROUP_NOT_CHOSEN,
+					title: form.labelGroup,
+					subtitle: form.chooseGroup,
+				},
 				...(catalog?.labels ?? [])
 					.filter((label) => label.isGroup)
 					.map((label) => ({
@@ -226,8 +238,11 @@ export function pickerValues(field: PickerField, draft: SourceDraft): string[] {
 			// Without a choice Helm reads App from the project, as web shows.
 			return [draft.fields?.app?.from ?? "project"];
 		case "type":
-		case "risk":
-			return one(draft.fields?.[field]?.labelGroup);
+		case "risk": {
+			const group = draft.fields?.[field];
+			if (!group) return [];
+			return [group.labelGroup.trim() ? group.labelGroup : GROUP_NOT_CHOSEN];
+		}
 	}
 }
 
@@ -286,7 +301,9 @@ export function withPickerValues(
 				...draft,
 				fields: {
 					...draft.fields,
-					[field]: first ? { labelGroup: first } : undefined,
+					[field]: first
+						? { labelGroup: first === GROUP_NOT_CHOSEN ? "" : first }
+						: undefined,
 				},
 			};
 	}
@@ -346,7 +363,9 @@ export function pickerSummary(
 	if (field === "app" && draft.fields?.app?.from === "labelPrefix")
 		return `${t.sources.form.appFrom.labelPrefix} ${draft.fields.app.prefix || "…"}`;
 	if (field === "type" || field === "risk")
-		return `${t.sources.form.labelGroup} ${valueName(t, field, values[0] ?? "", draft, catalog)}`;
+		return values[0] === GROUP_NOT_CHOSEN
+			? `${t.sources.form.labelGroup} …`
+			: `${t.sources.form.labelGroup} ${valueName(t, field, values[0] ?? "", draft, catalog)}`;
 	return values.map((id) => valueName(t, field, id, draft, catalog)).join(", ");
 }
 
