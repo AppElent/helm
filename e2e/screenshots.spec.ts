@@ -9,6 +9,7 @@ const SCREENS = [
 	{ name: "nu", path: "/" },
 	{ name: "item-merge-head-moved", path: "/i/app-343?from=merge" },
 	{ name: "item-by-hand", path: "/i/app-19?from=now" },
+	{ name: "item-setup", path: "/i/setup-1?from=now" },
 	{ name: "triaged", path: "/sectie/triaged" },
 	{ name: "beantwoord", path: "/beantwoord?a=ans-343" },
 	{ name: "verbindingen", path: "/instellingen?tab=connections" },

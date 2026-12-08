@@ -1,4 +1,5 @@
 import type { Locale } from "@helm/core/i18n";
+import type { SetupProposal, SetupSecret } from "@helm/core/setup";
 import type {
 	SourceCatalog,
 	SourceDraft,
@@ -58,6 +59,13 @@ export type HelmSnapshot = {
 	threadStarts: Record<string, ThreadStart>;
 	/** The user has a "T3 start" callback connection. */
 	t3Connected: boolean;
+	/** Setup proposals by item id (APP-1176). */
+	setup: Record<string, SetupProposal>;
+	/**
+	 * The signing secrets of callbacks an approved setup just added, shown
+	 * once ("Webhook toegevoegd"). Held only in this tab's memory.
+	 */
+	setupSecrets: SetupSecret[];
 };
 
 export type HelmApi = {
@@ -68,7 +76,9 @@ export type HelmApi = {
 	setOffline(offline: boolean): void;
 
 	/**
-	 * Answer an item. Merge and release need a sign-in within 5 minutes:
+	 * Answer an item. On a setup item the first option approves and applies
+	 * the change (refused with `setupStale` when it is out of date), the
+	 * second rejects it. Merge and release need a sign-in within 5 minutes:
 	 * `recentSignInAt` for the screens, and `sessionToken` (a fresh Clerk
 	 * session token) so the server can check it itself.
 	 */
@@ -116,6 +126,9 @@ export type HelmApi = {
 	 * request as the server now has it, so the card waits for that attempt.
 	 */
 	prepareThread(itemId: string): Promise<ThreadStart>;
+
+	/** The user copied or closed a setup secret's sheet; it is gone for good. */
+	dismissSetupSecret(connectionId: string): void;
 
 	reopen(answerId: string): Promise<void>;
 	resend(answerId: string): Promise<void>;

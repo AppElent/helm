@@ -12,6 +12,7 @@ import {
 	MessageSquareText,
 	PenTool,
 	Signpost,
+	SlidersHorizontal,
 	Table,
 	TriangleAlert,
 	Wrench,
@@ -144,13 +145,14 @@ export function AppDot({ app }: { app: string }) {
 }
 
 export const SECTION_ICONS: Record<
-	SectionKey | "datamodel" | "unsure",
+	SectionKey | "datamodel" | "setup" | "unsure",
 	LucideIcon
 > = {
 	new: Inbox,
 	triaged: ListChecks,
 	design: PenTool,
 	datamodel: Table,
+	setup: SlidersHorizontal,
 	merge: GitMerge,
 	test: FlaskConical,
 	release: ArrowUpToLine,

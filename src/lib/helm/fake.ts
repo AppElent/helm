@@ -1,4 +1,5 @@
 import { needsRecentSignIn, RECENT_SIGN_IN_MINUTES } from "@helm/core/inbox";
+import type { SetupSecret } from "@helm/core/setup";
 import {
 	SOURCE_MAX_ISSUES,
 	type SourceCatalog,
@@ -52,10 +53,70 @@ export function createFakeHelm(
 	let snapshot: HelmSnapshot = toSnapshot(state);
 	const listeners = new Set<() => void>();
 
+	let secrets: SetupSecret[] = [];
 	const set = (next: HelmState) => {
 		state = next;
-		snapshot = toSnapshot(state);
+		snapshot = toSnapshot(state, secrets);
 		for (const listener of listeners) listener();
+	};
+
+	/** Approving adds the proposal's callbacks; the routes are the demo's. */
+	const applySetup = (itemId: string, approve: boolean, at: number) => {
+		const proposal = state.setup.find((p) => p.itemId === itemId);
+		if (!proposal) return;
+		const added = approve
+			? proposal.change.connections.map((c, i) => {
+					const secret = `whsec_${randomToken(32)}`;
+					return {
+						connection: {
+							id: `c-setup-${at}-${i}`,
+							kind: "callback" as const,
+							provider: "webhook" as const,
+							account: c.name,
+							status: "active" as const,
+							secretLast4: secret.slice(-4),
+							sources: [],
+						},
+						secret,
+						host: new URL(c.url).host,
+					};
+				})
+			: [];
+		secrets = [
+			...secrets,
+			...added.map(({ connection, secret, host }) => ({
+				connectionId: connection.id,
+				name: connection.account,
+				host,
+				secret,
+			})),
+		];
+		state = {
+			...state,
+			connections: [
+				...state.connections,
+				...added.map(({ connection }) => connection),
+			],
+			setup: state.setup.map((p) =>
+				p.itemId === itemId
+					? {
+							...p,
+							state: approve ? "applied" : "rejected",
+							applied: approve
+								? {
+										connections: added.map(({ connection }) => ({
+											id: connection.id,
+											name: connection.account,
+											secretHint: connection.secretLast4,
+										})),
+										routes: [],
+										at,
+									}
+								: undefined,
+						}
+					: p,
+			),
+		};
 	};
 
 	const call = async <T>(run: () => T): Promise<T> => {
@@ -201,6 +262,12 @@ export function createFakeHelm(
 				const option = item.options.find((o) => o.id === optionId);
 				if (!option) fail("notFound");
 				const at = now();
+				if (item.kind === "setup") {
+					const approve = item.options[0]?.id === optionId;
+					const proposal = state.setup.find((p) => p.itemId === itemId);
+					if (approve && proposal?.stale) fail("setupStale");
+					applySetup(itemId, approve, at);
+				}
 				if (
 					needsRecentSignIn(item.section) &&
 					(!recentSignInAt ||
@@ -475,6 +542,10 @@ export function createFakeHelm(
 				set({ ...state, connections: [...state.connections, connection] });
 				return { secret };
 			}),
+		dismissSetupSecret(connectionId) {
+			secrets = secrets.filter((s) => s.connectionId !== connectionId);
+			set(state);
+		},
 		revokeAgent: (id) =>
 			call(() => {
 				set({ ...state, agents: state.agents.filter((a) => a.id !== id) });
@@ -548,7 +619,10 @@ export function createFakeHelm(
 	};
 }
 
-function toSnapshot(state: HelmState): HelmSnapshot {
+function toSnapshot(
+	state: HelmState,
+	setupSecrets: SetupSecret[] = [],
+): HelmSnapshot {
 	return {
 		items: state.items.filter((i) => i.status === "open"),
 		allItems: state.items,
@@ -569,6 +643,8 @@ function toSnapshot(state: HelmState): HelmSnapshot {
 			state.threadStarts.map((start) => [start.itemId, start]),
 		),
 		t3Connected: state.t3Connected,
+		setup: Object.fromEntries(state.setup.map((p) => [p.itemId, p])),
+		setupSecrets,
 	};
 }
 

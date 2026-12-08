@@ -50,7 +50,12 @@ type Pending = Choice & { deadline: number; paused: boolean };
 type Failed = Choice & { message: string; retryable: boolean };
 
 /** Refusals about the item itself; the user looks at it again instead of retrying. */
-const FINAL_CODES = new Set(["itemChanged", "headMoved", "itemClosed"]);
+const FINAL_CODES = new Set([
+	"itemChanged",
+	"headMoved",
+	"itemClosed",
+	"setupStale",
+]);
 export type Notice = {
 	id: number;
 	message: string;

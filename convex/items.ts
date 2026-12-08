@@ -19,12 +19,10 @@ import {
 	query,
 } from "./_generated/server";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
-import { callbackUrlOf } from "./lib/callbackUrl";
+import { storedCallbackOf } from "./lib/callbackUrl";
 import {
 	canonicalJson,
 	deviceAnswerMessage,
-	encryptSecret,
-	KEY_VERSION,
 	sha256Hex,
 	verifyDeviceSignature,
 } from "./lib/crypto";
@@ -49,6 +47,7 @@ import {
 	text,
 } from "./lib/items";
 import { requireRecentSignIn } from "./lib/recentSignIn";
+import { agentSetupOf, agentSetupValidator } from "./lib/setup";
 import {
 	publicThreadStart,
 	publicThreadStartValidator,
@@ -104,17 +103,17 @@ const postArgs = {
 
 type Content = Infer<ReturnType<typeof v.object<typeof contentFields>>>;
 
-/** Trims and bounds every field; refuses what does not fit. */
 /** The app filter's key: case and outer spaces do not count. */
-function appKeyOf(app: string | undefined): string | undefined {
+export function appKeyOf(app: string | undefined): string | undefined {
 	return app?.trim().toLowerCase() || undefined;
 }
 
 /**
- * `kind` checks the merging option; an update passes it only when it sets
- * the options, so a merge item posted before `merges` existed stays editable.
+ * Trims and bounds every field; refuses what does not fit. `kind` checks the
+ * merging option; an update passes it only when it sets the options, so a
+ * merge item posted before `merges` existed stays editable.
  */
-function cleanContent(input: Content, kind: ItemKind | undefined) {
+export function cleanContent(input: Content, kind: ItemKind | undefined) {
 	const options = (input.options ?? []).map((option) => ({
 		label: requiredText(option.label, LIMITS.optionLabel),
 		consequence: text(option.consequence, LIMITS.optionConsequence),
@@ -190,7 +189,7 @@ const MAX_OPEN_SCAN = 500;
  * An item's next `updatedAt`, strictly later than the last one even within
  * one millisecond: it is the version an answer is bound to (`itemVersion`).
  */
-function nextVersion(item: Doc<"items">): number {
+export function nextVersion(item: Doc<"items">): number {
 	return Math.max(Date.now(), item.updatedAt + 1);
 }
 
@@ -226,20 +225,11 @@ export const post = action({
 		const content = cleanContent(args, args.kind);
 		const section: Section = args.section ?? DEFAULT_SECTION[args.kind];
 		const agent = text(args.agent, LIMITS.agent);
-		let callback: Infer<typeof storedCallbackValidator> | undefined;
-		if (args.callback) {
-			const { url, connectionId } = args.callback;
-			if ((url === undefined) === (connectionId === undefined))
-				throw appError("callbackInvalid");
-			if (url !== undefined) {
-				const parsed = callbackUrlOf(url);
-				callback = {
-					urlCipher: await encryptSecret(parsed.href),
-					keyVersion: KEY_VERSION,
-					host: parsed.host,
-				};
-			} else callback = { connectionId };
-		}
+		// Setup items come only from `propose_setup` (APP-1176).
+		if (args.kind === "setup") throw appError("invalidInput");
+		const callback = args.callback
+			? await storedCallbackOf(args.callback)
+			: undefined;
 		const postHash = await sha256Hex(
 			canonicalJson({
 				kind: args.kind,
@@ -354,6 +344,14 @@ export const update = mutation({
 		const item = await ownItem(ctx, caller.userId, itemId);
 		requirePostedByCaller(caller, item);
 		if (item.status !== "open") throw appError("itemClosed");
+		// A setup item's options and section are Helm's own (APP-1176).
+		if (
+			item.kind === "setup" &&
+			(patch.options !== undefined ||
+				patch.recommended !== undefined ||
+				patch.section !== undefined)
+		)
+			throw appError("setupNotAllowed");
 		const merged = cleanContent(
 			{
 				title: patch.title ?? item.title,
@@ -551,6 +549,9 @@ async function answerItem(
 	const item = await ownItem(ctx, caller.userId, args.itemId);
 	if (item.status !== "open") throw appError("itemClosed");
 	if (caller.clientId && isAppOnlyKind(item.kind)) throw appError("openInHelm");
+	// A setup proposal is answered only by approving or rejecting it, so its
+	// change is applied with the answer (`setupProposals.approve`).
+	if (item.kind === "setup") throw appError("openInHelm");
 	if (args.itemVersion !== item.updatedAt) throw appError("itemChanged");
 	const option = item.options[args.choiceIndex];
 	if (!Number.isInteger(args.choiceIndex) || !option)
@@ -673,6 +674,8 @@ export const reopen = mutation({
 		const caller = await requireAppCaller(ctx);
 		const item = await ownItem(ctx, caller.userId, itemId);
 		if (item.status !== "answered") throw appError("itemNotAnswered");
+		// An applied or rejected setup proposal stays decided (APP-1176).
+		if (item.kind === "setup") throw appError("itemClosed");
 		const now = Date.now();
 		const previous = await currentAnswer(ctx, item._id);
 		if (previous) {
@@ -840,6 +843,8 @@ export const get = query({
 		deliveries: v.array(publicDeliveryValidator),
 		/** On a manual item prepared in T3: the thread request (APP-1099). */
 		threadStart: v.optional(publicThreadStartValidator),
+		/** On a setup item: its state and what approving created (APP-1176). */
+		setup: v.optional(agentSetupValidator),
 	}),
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireCaller(ctx);
@@ -853,11 +858,16 @@ export const get = query({
 			: [];
 		const start =
 			item.kind === "hands" ? await threadStartOf(ctx, item._id) : null;
+		const setup =
+			item.kind === "setup"
+				? await agentSetupOf(ctx, caller.userId, item._id)
+				: null;
 		return {
 			item: publicItem(item),
 			answer: current ? publicAnswer(current) : null,
 			deliveries: deliveries.map(publicDelivery),
 			...(start ? { threadStart: publicThreadStart(start) } : {}),
+			...(setup ? { setup } : {}),
 		};
 	},
 });

@@ -17,7 +17,9 @@ export type ItemKind =
 	| "hands"
 	| "choice"
 	| "feedback"
-	| "triage";
+	| "triage"
+	/** A setup proposal: callbacks and routes an agent proposes (APP-1176). */
+	| "setup";
 
 export type ItemStatus = "open" | "answered" | "resolved" | "withdrawn";
 

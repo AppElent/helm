@@ -26,7 +26,9 @@ export type ItemKind =
 	| "choice"
 	| "feedback"
 	| "test"
-	| "hands";
+	| "hands"
+	/** A setup proposal: callbacks and routes an agent proposes (APP-1176). */
+	| "setup";
 
 export type RefKind = "issue" | "pr" | "thread" | "design" | "error";
 

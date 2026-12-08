@@ -345,3 +345,37 @@ test("T prepares in T3 from the keyboard (APP-1099)", async ({ page }) => {
 		card.getByRole("button", { name: "Voorbereiden…" }),
 	).toBeDisabled();
 });
+
+test("approving a setup proposal applies it and shows the new secret once (APP-1176)", async ({
+	page,
+}, info) => {
+	await page.goto("/i/setup-1?from=now");
+	await expect(
+		page.getByRole("heading", {
+			level: 1,
+			name: "Helm instellen voor de T3-fabriek",
+		}),
+	).toBeVisible();
+	await page
+		.getByRole("region", { name: "Antwoord" })
+		.getByRole("button", { name: /^Goedkeuren/ })
+		.click();
+	await expect(page.getByTestId("toast")).toBeVisible();
+	// After the undo window Helm applies it and shows the secret once.
+	await expect(page.getByText(/^whsec_/)).toBeVisible({ timeout: 10_000 });
+	await page.screenshot({
+		path: `e2e/screenshots/${info.project.name}-setup-secret.png`,
+	});
+	await page.getByRole("button", { name: "Ik heb het bewaard" }).click();
+	await expect(page.getByText(/^whsec_/)).toHaveCount(0);
+
+	await (await openNav(page))
+		.getByRole("link", { name: "Instellingen" })
+		.click();
+	await page.getByRole("link", { name: "Verbindingen", exact: true }).click();
+	await expect(page.getByText("T3 factory")).toBeVisible();
+	await page.screenshot({
+		path: `e2e/screenshots/${info.project.name}-setup-applied-connections.png`,
+		fullPage: true,
+	});
+});

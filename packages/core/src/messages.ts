@@ -150,6 +150,10 @@ const en = {
 		providerRevoked:
 			"Access to the issue tracker was revoked. Connect again; your sources stay saved.",
 		t3NotConnected: "No T3 connection yet. Connect T3 in Connections.",
+		setupNotAllowed:
+			"A setup proposal can only add callback connections and add, change or turn off routes. OAuth connections, secrets, devices and settings stay in the Helm app.",
+		setupStale:
+			"Something changed after this proposal. Nothing was applied; ask the agent to propose again.",
 	},
 };
 
@@ -302,6 +306,10 @@ const nl = {
 		providerRevoked:
 			"Toegang tot het issuesysteem is ingetrokken. Verbind opnieuw; je bronnen blijven bewaard.",
 		t3NotConnected: "Nog geen T3-verbinding. Koppel T3 bij Verbindingen.",
+		setupNotAllowed:
+			"Een instelvoorstel kan alleen callbackverbindingen toevoegen en routes toevoegen, wijzigen of uitzetten. OAuth-verbindingen, geheimen, toestellen en instellingen blijven in de Helm-app.",
+		setupStale:
+			"Er is iets veranderd na dit voorstel. Er is niets toegepast; vraag de agent opnieuw voor te stellen.",
 	},
 } satisfies typeof en;
 

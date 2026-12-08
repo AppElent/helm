@@ -13,6 +13,7 @@ import type {
 	RouteActionType,
 	Section,
 } from "@helm/core/model";
+import type { SetupCounts, SetupState } from "@helm/core/setup";
 
 export const VIEW_NAMES = ["item", "inbox", "connections"] as const;
 export type ViewName = (typeof VIEW_NAMES)[number];
@@ -65,7 +66,7 @@ export type ViewItem = {
 	waitingSince: number;
 	/** The version an answer must name (`items.answer` `itemVersion`). */
 	updatedAt: number;
-	/** Kinds answered only in the Helm app (merge, release, design, datamodel). */
+	/** Kinds answered only in the Helm app (merge, release, design, datamodel, setup). */
 	appOnly: boolean;
 	outcome?: "answeredElsewhere" | "obsolete" | "withdrawn";
 };
@@ -80,10 +81,19 @@ export type ViewAnswer = {
 	actions: RouteActionType[];
 };
 
+/** A setup item's change in brief (APP-1176); the full card is in Helm. */
+export type ViewSetup = {
+	summary?: string;
+	counts: SetupCounts;
+	state: SetupState;
+	stale: boolean;
+};
+
 export type ItemCardResult = ViewBase & {
 	view: "item";
 	item: ViewItem;
 	answer?: ViewAnswer;
+	setup?: ViewSetup;
 };
 
 export type InboxItem = {

@@ -2,10 +2,11 @@ import { fmt } from "@helm/core/i18n";
 import type { ConnectionKind, Provider } from "@helm/core/view";
 import { ChevronRight } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { Button, CopyField, Icon, Modal } from "../../components/ui";
+import { Button, Icon, Modal } from "../../components/ui";
 import { useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { useAnswerQueue } from "../answering/answer-queue";
+import { WebhookSecret } from "./WebhookSecret";
 
 const KINDS: ConnectionKind[] = ["issues", "code", "errors", "callback"];
 const PROVIDERS: Record<Exclude<ConnectionKind, "callback">, Provider[]> = {
@@ -215,37 +216,15 @@ export function ConnectionChooser({
 					)}
 				</>
 			) : (
-				<>
-					<div className="grid gap-1">
-						<h2 id={titleId} className="m-0 text-[17px] font-semibold">
-							{copy.webhook.title}
-						</h2>
-						<p className="m-0 text-sm leading-6 text-ink-2">
-							{copy.webhook.body}
-						</p>
-					</div>
-					<div className="grid gap-1.5">
-						<span className="text-[12.5px] font-medium text-ink-2">
-							{copy.webhook.label}
-						</span>
-						<CopyField value={step.secret} />
-						<span className="text-[12.5px] text-ink-3">
-							{copy.webhook.lost}
-						</span>
-					</div>
-					<div>
-						<Button
-							variant="primary"
-							onClick={() => {
-								// Forget the secret before closing; only its last four stay.
-								setStep(start());
-								onClose();
-							}}
-						>
-							{copy.webhook.saved}
-						</Button>
-					</div>
-				</>
+				<WebhookSecret
+					titleId={titleId}
+					secret={step.secret}
+					onSaved={() => {
+						// Forget the secret before closing; only its last four stay.
+						setStep(start());
+						onClose();
+					}}
+				/>
 			)}
 		</Modal>
 	);

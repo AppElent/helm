@@ -5,6 +5,7 @@ import {
 	DEFAULT_NOTIFICATION_SETTINGS,
 	type NotificationSettings,
 } from "@helm/core/notification-settings";
+import type { SetupProposal } from "@helm/core/setup";
 import {
 	type SourceCatalog,
 	type SourceTestRow,
@@ -31,6 +32,8 @@ export type FakeState = {
 	/** Issue sources (APP-1096), in creation order. */
 	sources: SourceView[];
 	threadStarts: ThreadStarts;
+	/** Setup proposals by item id (APP-1176). */
+	setup: Record<string, SetupProposal>;
 };
 
 const linear = (id: string, state = "In Review") => ({
@@ -392,7 +395,75 @@ function items(now: number): Item[] {
 			origin: { type: "pull", provider: "Linear" },
 			triage: { priority: "high", risk: "med", type: "Bug" },
 		},
+		{
+			id: SETUP_ITEM_ID,
+			displayId: "setup",
+			section: "choice",
+			kind: "setup",
+			title: "Helm instellen voor de T3-fabriek",
+			why: "Alleen jij bepaalt waar antwoorden heen gaan en welke agents Helm wekt.",
+			summary:
+				"Voegt de T3-fabriek toe als callback en laat Testen en Keuzes hem wekken.",
+			options: [{ label: "Goedkeuren" }, { label: "Afwijzen" }],
+			recommended: 0,
+			app: "Helm",
+			refs: [],
+			blocksWork: false,
+			status: "open",
+			createdAt: now - 2 * HOUR,
+			version: 1,
+			origin: { type: "mcp", client: "T3 Code" },
+		},
 	];
+}
+
+export const SETUP_ITEM_ID = "it_setup_t3";
+
+/** A setup proposal from T3 (APP-1176): one callback, one new route, one change. */
+export function fakeSetup(): SetupProposal {
+	return {
+		itemId: SETUP_ITEM_ID,
+		state: "open",
+		change: {
+			connections: [
+				{
+					ref: "c1",
+					name: "T3 factory",
+					url: "https://t3.example.com/hooks/helm",
+				},
+			],
+			routes: [
+				{
+					op: "add",
+					name: "Testen naar T3",
+					match: { section: "test" },
+					actions: [{ type: "callback.notify", connection: { ref: "c1" } }],
+				},
+				{
+					op: "change",
+					routeId: "r_choice",
+					actions: [
+						{ type: "callback.notify", connection: { id: "c_cb_t3" } },
+						{ type: "callback.notify", connection: { ref: "c1" } },
+					],
+				},
+			],
+		},
+		before: [
+			{
+				routeId: "r_choice",
+				name: "Keuzes",
+				match: { section: "choice" },
+				actions: [
+					{ type: "callback.notify", connectionId: "c_cb_t3" },
+					{ type: "callback.notify", connectionId: "c_cb_openbot" },
+				],
+				enabled: true,
+			},
+		],
+		connectionNames: { c_cb_t3: "T3", c_cb_openbot: "OpenBot" },
+		stale: null,
+	};
 }
 
 function answers(now: number): Answer[] {
@@ -914,13 +985,14 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 		unreachableProvider: null,
 		sources: sources(now),
 		threadStarts: { connected: true, starts: {} },
+		setup: { [SETUP_ITEM_ID]: fakeSetup() },
 	};
 	const failing = (error: SourceView["lastError"]) =>
 		base.sources.map((source, index) =>
 			index === 1 ? { ...source, lastError: error } : source,
 		);
 	if (scenario === "empty")
-		return { ...base, items: [], answers: [], sources: [] };
+		return { ...base, items: [], answers: [], sources: [], setup: {} };
 	if (scenario === "providerDown")
 		return {
 			...base,

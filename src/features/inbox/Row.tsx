@@ -2,6 +2,11 @@ import { fmt } from "@helm/core/i18n";
 import { type InboxRow, oneTapOptions, type RowStack } from "@helm/core/inbox";
 import { rowTitle, stackWaitText } from "@helm/core/phone-inbox";
 import {
+	type SetupProposal,
+	setupChangesText,
+	setupCounts,
+} from "@helm/core/setup";
+import {
 	displayId,
 	type Item,
 	prHead,
@@ -23,7 +28,7 @@ import {
 } from "../../components/ui";
 import { formatWait } from "../../lib/format";
 import type { HelmSnapshot } from "../../lib/helm";
-import { useMessages } from "../../lib/i18n";
+import { useI18n, useMessages } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
 import { type Choice, useAnswerQueue } from "../answering/answer-queue";
 import type { ListSource } from "./rows";
@@ -101,6 +106,23 @@ function Meta({
 	);
 }
 
+/** A setup proposal's row (APP-1176): "instellen", its changes, "verouderd". */
+function SetupMeta({ proposal }: { proposal: SetupProposal | undefined }) {
+	const { messages, locale } = useI18n();
+	if (!proposal) return null;
+	return (
+		<>
+			<Chip>{messages.setup.kindChip}</Chip>
+			<span>
+				{setupChangesText(locale, messages, setupCounts(proposal.change).total)}
+			</span>
+			{proposal.state === "open" && proposal.stale ? (
+				<Chip tone="danger">{messages.setup.staleChip}</Chip>
+			) : null}
+		</>
+	);
+}
+
 export function ItemRow({
 	item,
 	snapshot,
@@ -135,7 +157,11 @@ export function ItemRow({
 		<li className={cx(rowBase, selected && "bg-selected")}>
 			<SectionTile
 				icon={
-					SECTION_ICONS[item.kind === "datamodel" ? "datamodel" : item.section]
+					SECTION_ICONS[
+						item.kind === "datamodel" || item.kind === "setup"
+							? item.kind
+							: item.section
+					]
 				}
 				accent={item.blocksWork}
 			/>
@@ -151,6 +177,7 @@ export function ItemRow({
 					{rowTitle(item.title, id)}
 				</Link>
 				<Meta id={id} app={item.app} createdAt={item.createdAt} now={now}>
+					<SetupMeta proposal={snapshot.setup[item.id]} />
 					{item.blocksWork ? <Chip tone="accent">{row.blocksWork}</Chip> : null}
 					{item.estimateMinutes ? (
 						<span>{fmt(row.minutes, { minutes: item.estimateMinutes })}</span>

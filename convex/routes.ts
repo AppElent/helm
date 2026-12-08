@@ -6,10 +6,14 @@ import {
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
-import { requireAppCaller } from "./lib/auth";
+import { requireAppCaller, requireCaller } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
-import { routeActionValidator, routeMatchValidator } from "./lib/validators";
+import {
+	routeActionTypeValidator,
+	routeActionValidator,
+	routeMatchValidator,
+} from "./lib/validators";
 
 const publicRouteValidator = v.object({
 	id: v.id("routes"),
@@ -59,7 +63,8 @@ export const list = query({
 	},
 });
 
-async function checkActions(
+/** The rules every route's actions meet, also for an applied setup proposal. */
+export async function checkActions(
 	ctx: {
 		db: {
 			get: (
@@ -151,5 +156,73 @@ export const remove = mutation({
 		if (!route || route.owner !== caller.userId) throw appError("notFound");
 		await ctx.db.delete(routeId);
 		return null;
+	},
+});
+
+/**
+ * The caller's routes for an agent (MCP `list_routes`, APP-1176): what it
+ * needs to build a valid setup proposal. Connected apps may read it with
+ * `helm:read`. Each action names its connection by id and name only: no
+ * secret, URL or delivery error text leaves. Changing a route stays in the
+ * Helm app, or goes through a proposal the user approves.
+ */
+export const overview = query({
+	args: {},
+	returns: v.array(
+		v.object({
+			id: v.id("routes"),
+			name: v.string(),
+			match: routeMatchValidator,
+			actions: v.array(
+				v.object({
+					type: routeActionTypeValidator,
+					connection: v.object({ id: v.id("connections"), name: v.string() }),
+					template: v.optional(
+						v.object({
+							nl: v.optional(v.string()),
+							en: v.optional(v.string()),
+						}),
+					),
+					value: v.optional(v.string()),
+				}),
+			),
+			order: v.number(),
+			enabled: v.boolean(),
+		}),
+	),
+	handler: async (ctx) => {
+		const caller = await requireCaller(ctx);
+		const routes = await ctx.db
+			.query("routes")
+			.withIndex("by_owner_order", (q) => q.eq("owner", caller.userId))
+			.collect();
+		const names = new Map<string, string>();
+		for (const route of routes)
+			for (const action of route.actions)
+				if (!names.has(action.connectionId)) {
+					const connection = await ctx.db.get(action.connectionId);
+					names.set(
+						action.connectionId,
+						connection && connection.owner === caller.userId
+							? connection.name
+							: "",
+					);
+				}
+		return routes.map((route) => ({
+			id: route._id,
+			name: route.name,
+			match: route.match,
+			actions: route.actions.map((action) => ({
+				type: action.type,
+				connection: {
+					id: action.connectionId,
+					name: names.get(action.connectionId) ?? "",
+				},
+				template: action.template,
+				value: action.value,
+			})),
+			order: route.order,
+			enabled: route.enabled,
+		}));
 	},
 });
