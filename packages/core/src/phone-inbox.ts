@@ -1,5 +1,6 @@
 import { fmt } from "./i18n.ts";
-import type { Answer, DeliveryState, Item } from "./items.ts";
+import { answerState } from "./inbox.ts";
+import type { Answer, Item } from "./items.ts";
 import { allowsOneTap, SECTION_KEYS, type SectionKey } from "./sections.ts";
 
 /**
@@ -236,14 +237,8 @@ export function rowTitle(title: string, displayId: string): string {
 	return rest.trim() ? rest : title;
 }
 
-/** Beantwoord state: Niet aangekomen if any delivery failed, Bezig while any is pending. */
-export function answerState(answer: Pick<Answer, "deliveries">): DeliveryState {
-	if (answer.deliveries.some((delivery) => delivery.state === "failed"))
-		return "failed";
-	if (answer.deliveries.some((delivery) => delivery.state === "pending"))
-		return "pending";
-	return "done";
-}
+/** Beantwoord state: the web's rule, so both apps show the same chip. */
+export { answerState };
 
 export type DayKey =
 	| { type: "today" }

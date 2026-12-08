@@ -245,8 +245,28 @@ describe("rowAction", () => {
 });
 
 describe("answers", () => {
+	it("matches the web for an answer without deliveries", () => {
+		expect(answerState(answer())).toBe("pending");
+		expect(answerState(answer({ pulledViaMcpAt: NOW }))).toBe("done");
+		for (const section of ["new", "triaged"] as const) {
+			expect(
+				answerState(
+					answer({ item: { title: "t", displayId: "APP-1", section } }),
+				),
+			).toBe("done");
+		}
+	});
+
 	it("aggregates delivery state", () => {
-		expect(answerState(answer())).toBe("done");
+		expect(
+			answerState(
+				answer({
+					deliveries: [
+						{ id: "d", action: "issue.comment", target: "x", state: "done" },
+					],
+				}),
+			),
+		).toBe("done");
 		expect(
 			answerState(
 				answer({

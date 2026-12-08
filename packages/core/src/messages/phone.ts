@@ -172,6 +172,9 @@ const en = {
 		yourAnswer: "Your answer",
 		whatHelmDid: "What Helm did · route {section}",
 		pulledViaMcp: "Fetched via MCP",
+		noDeliveries: "No route actions. The agent fetches the answer via MCP.",
+		fieldsDirect:
+			"New and Triaged write fields directly in the issue, so there is nothing to deliver.",
 		reopen: "Reopen item",
 		resend: "Send again",
 		actions: {
@@ -503,6 +506,9 @@ const nl = {
 		yourAnswer: "Jouw antwoord",
 		whatHelmDid: "Wat Helm ermee deed · route {section}",
 		pulledViaMcp: "Opgehaald via MCP",
+		noDeliveries: "Geen route-acties. De agent haalt het antwoord op via MCP.",
+		fieldsDirect:
+			"Nieuw en Triaged schrijven velden direct in het issue, dus er is niets te bezorgen.",
 		reopen: "Item heropenen",
 		resend: "Opnieuw versturen",
 		actions: {
