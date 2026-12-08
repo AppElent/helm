@@ -25,9 +25,10 @@ import {
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
 import { appError } from "./lib/errors";
-import { text } from "./lib/items";
+import { audit, text } from "./lib/items";
 import {
 	catalog,
+	type IssueEdit,
 	ProviderError,
 	searchIssues,
 	setGroupLabel,
@@ -481,9 +482,27 @@ export const editTarget = internalQuery({
 	},
 });
 
+/** The audit action of an edit Linear took; its detail is {@link EditDetail}. */
+const EDITED = "edited";
+
+/** What an "edited" audit row records: the field, its value, Linear's time. */
+type EditDetail = { field: EditField; value: string; linearAt: number };
+
+function editDetail(detail: string | undefined): EditDetail | undefined {
+	try {
+		const parsed = JSON.parse(detail ?? "");
+		return typeof parsed?.linearAt === "number" ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 /**
  * Shows an edit Linear took on the row right away; the next sync confirms
- * or corrects it. A row closed meanwhile stays closed.
+ * or corrects it. A row closed meanwhile stays closed. Edits land in the
+ * order Linear took them (`linearAt`, the issue's `updatedAt` after the
+ * write): a response that arrives after a newer edit of the same field is
+ * only recorded, so the row never falls back to an older value.
  */
 export const applyEdit = internalMutation({
 	args: {
@@ -491,11 +510,29 @@ export const applyEdit = internalMutation({
 		itemId: v.id("items"),
 		field: editFieldValidator,
 		value: v.string(),
+		linearAt: v.number(),
 	},
 	returns: v.null(),
-	handler: async (ctx, { owner, itemId, field, value }) => {
+	handler: async (ctx, { owner, itemId, field, value, linearAt }) => {
 		const item = await ctx.db.get(itemId);
 		if (!item || item.owner !== owner || item.status !== "open") return null;
+		const edits = await ctx.db
+			.query("audit")
+			.withIndex("by_item", (q) => q.eq("itemId", itemId))
+			.filter((q) => q.eq(q.field("action"), EDITED))
+			.collect();
+		const newer = edits.some((row) => {
+			const detail = editDetail(row.detail);
+			return detail?.field === field && detail.linearAt > linearAt;
+		});
+		await audit(ctx, {
+			owner,
+			actor: "user",
+			action: EDITED,
+			itemId,
+			detail: JSON.stringify({ field, value, linearAt } satisfies EditDetail),
+		});
+		if (newer) return null;
 		const patch: Partial<
 			Pick<Doc<"items">, "app" | "appKey" | "tier" | "issue">
 		> =
@@ -545,8 +582,10 @@ export const editIssue = action({
 		const write = editWriter(target.fields, args.field, value);
 		const token = await linearToken(ctx, caller.userId, target.connectionId);
 		// No lock per row: a label edit takes off every other label of its
-		// group or prefix, so overlapping edits leave the one Linear took last.
-		let shown: string | null;
+		// group or prefix, so overlapping edits leave the one Linear took last,
+		// and applyEdit keeps the row on that one whatever order the
+		// responses arrive in.
+		let shown: IssueEdit | null;
 		try {
 			shown = await write(token, target.externalId);
 		} catch (error) {
@@ -557,17 +596,19 @@ export const editIssue = action({
 			owner: caller.userId,
 			itemId: args.itemId,
 			field: args.field,
-			value: shown,
+			value: shown.name,
+			linearAt: shown.at,
 		});
 		return null;
 	},
 });
 
-type Writer = (token: string, issueId: string) => Promise<string | null>;
+type Writer = (token: string, issueId: string) => Promise<IssueEdit | null>;
 
 /**
  * How one field reaches Linear, checked before any request: resolves with
- * what the row shows afterwards, or null when Linear has no such value.
+ * what the row shows afterwards and when Linear took it, or null when
+ * Linear has no such value.
  */
 function editWriter(
 	fields: Fields | undefined,
@@ -581,32 +622,34 @@ function editWriter(
 			if (!(ISSUE_PRIORITIES as readonly string[]).includes(value))
 				throw appError("invalidInput");
 			const priority = value as IssuePriority;
-			return async (token, id) => {
-				await setIssuePriority(token, id, PRIORITY_NUMBERS[priority]);
-				return priority;
-			};
+			return async (token, id) => ({
+				name: priority,
+				at: await setIssuePriority(token, id, PRIORITY_NUMBERS[priority]),
+			});
 		}
 		case "risk": {
 			if (!(TIERS as readonly string[]).includes(value))
 				throw appError("invalidInput");
 			const group = fields?.risk?.labelGroup;
 			if (!group) throw appError("actionUnavailable");
-			return async (token, id) =>
-				(await setGroupLabel(
+			return async (token, id) => {
+				const edit = await setGroupLabel(
 					token,
 					id,
 					group,
 					(name) => riskTier(name) === value,
-				))
-					? value
-					: null;
+				);
+				return edit ? { name: value, at: edit.at } : null;
+			};
 		}
 		case "type": {
 			const group = fields?.type?.labelGroup;
 			if (!group) throw appError("actionUnavailable");
 			return async (token, id) => {
-				const name = await setGroupLabel(token, id, group, same);
-				return name ? name.slice(0, LIMITS.name) : null;
+				const edit = await setGroupLabel(token, id, group, same);
+				return edit
+					? { name: edit.name.slice(0, LIMITS.name), at: edit.at }
+					: null;
 			};
 		}
 		case "app": {
@@ -615,15 +658,19 @@ function editWriter(
 			// Moving teams changes the issue's key and states: not an edit.
 			if (from === "team") throw appError("actionUnavailable");
 			if (from === "project")
-				return async (token, id) =>
-					(await setIssueProject(token, id, value))?.slice(0, LIMITS.app) ??
-					null;
+				return async (token, id) => {
+					const edit = await setIssueProject(token, id, value);
+					return edit
+						? { name: edit.name.slice(0, LIMITS.app), at: edit.at }
+						: null;
+				};
 			const prefix = app?.prefix?.trim();
 			if (!prefix) throw appError("actionUnavailable");
 			return async (token, id) => {
-				const name = await setPrefixLabel(token, id, prefix, same);
-				return name
-					? (prefixLabelApp(name, prefix)?.slice(0, LIMITS.app) ?? null)
+				const edit = await setPrefixLabel(token, id, prefix, same);
+				const app = edit && prefixLabelApp(edit.name, prefix);
+				return edit && app
+					? { name: app.slice(0, LIMITS.app), at: edit.at }
 					: null;
 			};
 		}

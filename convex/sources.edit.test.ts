@@ -39,6 +39,18 @@ function stubLinear(issueLabels: Label[] = []) {
 		/** Answer every request with this HTTP status instead. */
 		status: undefined as number | undefined,
 		requests: 0,
+		/** The issue's `updatedAt` (ms): each update Linear takes moves it on. */
+		clock: NOW,
+		/** Hold each update's response here instead of answering it. */
+		hold: false,
+		held: [] as (() => void)[],
+		/** Every project with its teams; Linear filters a team's own. */
+		projects: [
+			{ id: "p-other-team", name: "Helm", teams: ["t2"] },
+			{ id: "p-helm", name: "Helm", teams: [TEAM] },
+		],
+		/** The last query each request named, for the shape checks. */
+		queries: [] as string[],
 	};
 	const groups: Record<string, Label[]> = {
 		"g-type": [
@@ -61,16 +73,13 @@ function stubLinear(issueLabels: Label[] = []) {
 			team: { id: "t2" },
 		},
 	];
-	const projects = [
-		{ id: "p-other-team", name: "Helm", teams: { nodes: [{ id: "t2" }] } },
-		{ id: "p-helm", name: "Helm", teams: { nodes: [{ id: TEAM }] } },
-	];
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (_url: string, init: RequestInit) => {
 			linear.requests++;
 			if (linear.status) return new Response("no", { status: linear.status });
 			const { query, variables } = JSON.parse(String(init.body));
+			linear.queries.push(query);
 			const issue = {
 				id: ISSUE,
 				team: { id: TEAM },
@@ -102,20 +111,29 @@ function stubLinear(issueLabels: Label[] = []) {
 						},
 					},
 				});
-			if (query.includes("Projects"))
+			if (query.includes("Projects")) {
+				const nodes = linear.projects
+					.filter(
+						(p) =>
+							p.teams.includes(TEAM) &&
+							p.name.toLowerCase() === variables.name.toLowerCase(),
+					)
+					.slice(0, 50)
+					.map(({ id, name }) => ({ id, name }));
 				return Response.json({
-					data: {
-						issue,
-						projects: {
-							nodes: projects.filter(
-								(p) => p.name.toLowerCase() === variables.name.toLowerCase(),
-							),
-						},
-					},
+					data: { issue: { ...issue, team: { projects: { nodes } } } },
 				});
+			}
 			if (query.includes("IssueUpdate")) {
+				// Linear takes the update now; its answer may come later.
 				linear.updates.push(variables.input);
-				return Response.json({ data: { issueUpdate: { success: true } } });
+				linear.clock += 1_000;
+				const updatedAt = new Date(linear.clock).toISOString();
+				if (linear.hold)
+					await new Promise<void>((resolve) => linear.held.push(resolve));
+				return Response.json({
+					data: { issueUpdate: { success: true, issue: { updatedAt } } },
+				});
 			}
 			return Response.json({ errors: [{ message: "unknown" }] });
 		}),
@@ -318,6 +336,29 @@ describe("editIssue", () => {
 		expect(await row(t, itemId)).toMatchObject({ app: "Helm", appKey: "helm" });
 	});
 
+	it("finds the team's project among many projects and teams", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const teams = Array.from({ length: 15 }, (_, i) => `t-${i}`);
+		linear.projects = [
+			// Thirty same-named projects of other teams come first.
+			...Array.from({ length: 30 }, (_, i) => ({
+				id: `p-${i}`,
+				name: "Helm",
+				teams: teams.slice(0, 14),
+			})),
+			// The issue's team is the twelfth of fifteen.
+			{ id: "p-target", name: "Helm", teams: [...teams.slice(0, 11), TEAM] },
+		];
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		await edit(t, itemId, "app", "HELM");
+		expect(linear.updates).toEqual([{ projectId: "p-target" }]);
+		// Linear filters the issue's team's projects, not the workspace's.
+		const lookup = linear.queries.find((q) => q.includes("Projects")) ?? "";
+		expect(lookup).toMatch(/team\s*{\s*projects\(/);
+		expect(await row(t, itemId)).toMatchObject({ app: "Helm", appKey: "helm" });
+	});
+
 	it("swaps the App prefix label", async () => {
 		const t = setup();
 		const linear = stubLinear([
@@ -427,6 +468,54 @@ describe("overlapping edits of one issue", () => {
 		expect(applied(["l-app-gather"], [second, first])).toHaveLength(1);
 	});
 
+	it("keeps the row on the edit Linear took last when answers cross", async () => {
+		const t = setup();
+		const linear = stubLinear([{ id: "l-bug", name: "Bug", parent: "g-type" }]);
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		// Linear takes Feature, then Bug.
+		const first = edit(t, itemId, "type", "Feature");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const second = edit(t, itemId, "type", "Bug");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(2));
+		// Bug's answer arrives first, Feature's after it.
+		linear.held[1]?.();
+		await second;
+		expect((await row(t, itemId)).issue?.type).toBe("Bug");
+		linear.held[0]?.();
+		await first;
+		expect((await row(t, itemId)).issue?.type).toBe("Bug");
+		// Both edits are in the item's history, in the order they landed.
+		const history = await t.withIdentity(ERIC).query(api.audit.forItem, {
+			itemId,
+		});
+		expect(
+			history
+				.filter((entry) => entry.action === "edited")
+				.map((entry) => JSON.parse(entry.detail ?? "{}").value),
+		).toEqual(["Bug", "Feature"]);
+	});
+
+	it("orders each field on its own", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		const priority = edit(t, itemId, "priority", "urgent");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const risk = edit(t, itemId, "risk", "high");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(2));
+		// A newer Risico edit does not hold back an older Priority answer.
+		linear.held[1]?.();
+		await risk;
+		linear.held[0]?.();
+		await priority;
+		expect(await row(t, itemId)).toMatchObject({
+			tier: "high",
+			issue: { priority: "urgent" },
+		});
+	});
+
 	it("writes to the source the row has when the edit runs", async () => {
 		const t = setup();
 		const linear = stubLinear();
@@ -441,5 +530,90 @@ describe("overlapping edits of one issue", () => {
 			data: { code: "actionUnavailable" },
 		});
 		expect(linear.requests).toBe(0);
+	});
+});
+
+describe("App picker's projects", () => {
+	it("reads every team of a project past the first page", async () => {
+		const t = setup();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const source = await t.run((ctx) => ctx.db.get(sourceId));
+		if (!source) throw new Error("no source");
+		// 25 projects; "p-wide" works in 120 teams, the issue's team last.
+		const wide = [...Array.from({ length: 119 }, (_, i) => `t-${i}`), TEAM];
+		const projects = [
+			...Array.from({ length: 24 }, (_, i) => ({
+				id: `p-${i}`,
+				teams: [`t-${i}`],
+			})),
+			{ id: "p-wide", teams: wide },
+		];
+		const page = (teams: string[], after: number, first: number) => {
+			const nodes = teams.slice(after, after + first).map((id) => ({ id }));
+			const end = after + nodes.length;
+			return {
+				nodes,
+				pageInfo: { hasNextPage: end < teams.length, endCursor: String(end) },
+			};
+		};
+		const queries: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init: RequestInit) => {
+				const { query, variables } = JSON.parse(String(init.body));
+				queries.push(query);
+				if (query.includes("query Catalog")) {
+					const first = Number(
+						/teams\(first: (\d+)\)\s*{\s*nodes\s*{\s*id\s*}\s*pageInfo/.exec(
+							query,
+						)?.[1],
+					);
+					return Response.json({
+						data: {
+							viewer: { id: "u1" },
+							teams: { nodes: [{ id: TEAM, key: "ENG", name: "Eng" }] },
+							projects: {
+								nodes: projects.map((p) => ({
+									id: p.id,
+									name: p.id,
+									teams: page(p.teams, 0, first),
+								})),
+							},
+							issueLabels: { nodes: [] },
+							workflowStates: { nodes: [] },
+							users: { nodes: [] },
+						},
+					});
+				}
+				if (query.includes("ProjectTeams")) {
+					const data: Record<string, unknown> = {};
+					for (const key of Object.keys(variables).filter((k) =>
+						k.startsWith("p"),
+					)) {
+						const i = key.slice(1);
+						const project = projects.find((p) => p.id === variables[key]);
+						const first = Number(/teams\(first: (\d+), after/.exec(query)?.[1]);
+						data[key] = project
+							? {
+									teams: page(project.teams, Number(variables[`c${i}`]), first),
+								}
+							: null;
+					}
+					return Response.json({ data });
+				}
+				return Response.json({ errors: [{ message: "unknown" }] });
+			}),
+		);
+		const catalog = await t
+			.withIdentity(ERIC)
+			.action(api.sources.options, { connectionId: source.connectionId });
+		const target = catalog.projects.find((p) => p.id === "p-wide");
+		expect(target?.teamIds).toEqual(wide);
+		expect(catalog.projects).toHaveLength(25);
+		// Only the wide project needed more pages.
+		expect(queries.filter((q) => q.includes("ProjectTeams")).length).toBe(3);
 	});
 });

@@ -241,16 +241,62 @@ export type LinearCatalog = {
 
 /**
  * Teams read per project in the catalog: 250 projects × 10 × 1.1 ≈ 2,750
- * points, which keeps the catalog near half of Linear's limit.
+ * points, which keeps the catalog near half of Linear's limit. A project in
+ * more teams reads the rest in follow-up pages (`moreProjectTeams`).
  */
 const PROJECT_TEAMS = 10;
+/** Teams read per follow-up page, and projects per follow-up request. */
+const MORE_TEAMS = 50;
+const MORE_PROJECTS = 10;
+
+type TeamPage = {
+	nodes: { id: string }[];
+	pageInfo: { hasNextPage: boolean; endCursor: string | null };
+};
+
+/**
+ * Reads the teams of projects past their first page, a few projects per
+ * request, so Triaged's App picker offers a project in any of its teams.
+ */
+async function moreProjectTeams(
+	token: string,
+	projects: { id: string; teamIds: string[]; after: string | null }[],
+): Promise<void> {
+	let open = projects.filter((project) => project.after);
+	while (open.length) {
+		const batch = open.slice(0, MORE_PROJECTS);
+		const vars: Record<string, unknown> = {};
+		const params: string[] = [];
+		const fields = batch.map((project, i) => {
+			vars[`p${i}`] = project.id;
+			vars[`c${i}`] = project.after;
+			params.push(`$p${i}: String!`, `$c${i}: String`);
+			return `p${i}: project(id: $p${i}) { teams(first: ${MORE_TEAMS}, after: $c${i}) { nodes { id } pageInfo { hasNextPage endCursor } } }`;
+		});
+		const data = await linearRequest<
+			Record<string, { teams: TeamPage } | null>
+		>(
+			token,
+			`query ProjectTeams(${params.join(", ")}) { ${fields.join(" ")} }`,
+			vars,
+		);
+		batch.forEach((project, i) => {
+			const page = data[`p${i}`]?.teams;
+			project.teamIds.push(...(page?.nodes.map((team) => team.id) ?? []));
+			project.after = page?.pageInfo.hasNextPage
+				? page.pageInfo.endCursor
+				: null;
+		});
+		open = open.filter((project) => project.after);
+	}
+}
 
 export async function catalog(token: string): Promise<LinearCatalog> {
 	type Node<T> = { nodes: T[] };
 	const data = await linearRequest<{
 		viewer: { id: string };
 		teams: Node<{ id: string; key: string; name: string }>;
-		projects: Node<{ id: string; name: string; teams: Node<{ id: string }> }>;
+		projects: Node<{ id: string; name: string; teams: TeamPage }>;
 		issueLabels: Node<{
 			id: string;
 			name: string;
@@ -271,20 +317,25 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 		`query Catalog {
 			viewer { id }
 			teams(first: 100) { nodes { id key name } }
-			projects(first: 250) { nodes { id name teams(first: ${PROJECT_TEAMS}) { nodes { id } } } }
+			projects(first: 250) { nodes { id name teams(first: ${PROJECT_TEAMS}) { nodes { id } pageInfo { hasNextPage endCursor } } } }
 			issueLabels(first: 250) { nodes { id name color isGroup parent { id } team { id } } }
 			workflowStates(first: 250) { nodes { id name type team { id } } }
 			users(first: 250) { nodes { id name active } }
 		}`,
 	);
+	const projects = data.projects.nodes.map((project) => ({
+		id: project.id,
+		name: project.name,
+		teamIds: project.teams.nodes.map((team) => team.id),
+		after: project.teams.pageInfo?.hasNextPage
+			? project.teams.pageInfo.endCursor
+			: null,
+	}));
+	await moreProjectTeams(token, projects);
 	return {
 		viewerId: data.viewer.id,
 		teams: data.teams.nodes,
-		projects: data.projects.nodes.map((project) => ({
-			id: project.id,
-			name: project.name,
-			teamIds: project.teams.nodes.map((team) => team.id),
-		})),
+		projects: projects.map(({ id, name, teamIds }) => ({ id, name, teamIds })),
 		labels: data.issueLabels.nodes.map((label) => ({
 			id: label.id,
 			name: label.name,
@@ -367,31 +418,46 @@ export async function addLabelToIssue(
 }
 
 /**
+ * An edit Linear took: what the row shows, and the issue's `updatedAt`
+ * after it (ms), which orders edits as Linear applied them.
+ */
+export type IssueEdit = { name: string; at: number };
+
+/**
  * Triaged "edit fields" (APP-1198): one `issueUpdate`. Labels change with
  * `addedLabelIds`/`removedLabelIds`, so the issue's other labels stay.
+ * Resolves with the issue's `updatedAt` after the write, in ms.
  */
 async function updateIssue(
 	token: string,
 	id: string,
 	input: Record<string, unknown>,
-): Promise<void> {
-	const data = await linearRequest<{ issueUpdate: { success: boolean } }>(
+): Promise<number> {
+	const data = await linearRequest<{
+		issueUpdate: { success: boolean; issue: { updatedAt: string } | null };
+	}>(
 		token,
 		`mutation IssueUpdate($id: String!, $input: IssueUpdateInput!) {
-			issueUpdate(id: $id, input: $input) { success }
+			issueUpdate(id: $id, input: $input) { success issue { updatedAt } }
 		}`,
 		{ id, input },
 	);
 	if (!data.issueUpdate.success) throw new ProviderError("unreachable");
+	const at = Date.parse(data.issueUpdate.issue?.updatedAt ?? "");
+	if (Number.isNaN(at)) throw new ProviderError("unreachable");
+	return at;
 }
 
-/** Sets Linear's priority: 1 urgent, 2 high, 3 medium, 4 low. */
+/**
+ * Sets Linear's priority: 1 urgent, 2 high, 3 medium, 4 low. Resolves with
+ * the issue's `updatedAt` after it.
+ */
 export async function setIssuePriority(
 	token: string,
 	issueId: string,
 	priority: number,
-): Promise<void> {
-	await updateIssue(token, issueId, { priority });
+): Promise<number> {
+	return await updateIssue(token, issueId, { priority });
 }
 
 /** Labels read per issue for an edit: more than a sync reads, so none is missed. */
@@ -409,14 +475,14 @@ function labelChange(add: string, remove: string[]) {
  * the issue and takes off every other label of that group, also ones the
  * issue does not carry yet. Two edits that overlap then still leave one
  * label of the group: the one Linear took last. Resolves with the label's
- * name, or null when the group has no such label.
+ * name and when Linear took it, or null when the group has no such label.
  */
 export async function setGroupLabel(
 	token: string,
 	issueId: string,
 	groupId: string,
 	pick: (name: string) => boolean,
-): Promise<string | null> {
+): Promise<IssueEdit | null> {
 	const found = await linearRequest<{
 		issue: {
 			id: string;
@@ -441,23 +507,27 @@ export async function setGroupLabel(
 			.map((l) => l.id),
 	]);
 	others.delete(label.id);
-	await updateIssue(token, found.issue.id, labelChange(label.id, [...others]));
-	return label.name;
+	const at = await updateIssue(
+		token,
+		found.issue.id,
+		labelChange(label.id, [...others]),
+	);
+	return { name: label.name, at };
 }
 
 /**
  * App from a label prefix: puts the label `{prefix}{app}` (`pick` gets what
  * follows the prefix) on the issue and takes off every other prefix label
  * the issue's team can carry, so overlapping edits leave one, as with
- * {@link setGroupLabel}. Resolves with the label's name, or null when no
- * such label exists.
+ * {@link setGroupLabel}. Resolves with the label's name and when Linear
+ * took it, or null when no such label exists.
  */
 export async function setPrefixLabel(
 	token: string,
 	issueId: string,
 	prefix: string,
 	pick: (rest: string) => boolean,
-): Promise<string | null> {
+): Promise<IssueEdit | null> {
 	const lower = prefix.trim().toLowerCase();
 	const found = await linearRequest<{
 		issue: {
@@ -501,41 +571,53 @@ export async function setPrefixLabel(
 			.map((l) => l.id),
 	]);
 	others.delete(label.id);
-	await updateIssue(token, found.issue.id, labelChange(label.id, [...others]));
-	return label.name;
+	const at = await updateIssue(
+		token,
+		found.issue.id,
+		labelChange(label.id, [...others]),
+	);
+	return { name: label.name, at };
 }
+
+/** Projects of one team read per name: same-named projects are few. */
+const TEAM_PROJECTS = 50;
 
 /**
  * App from the project: moves the issue to the project with this name
- * (without case) that the issue's team works in. Resolves with the
- * project's name, or null when the team has no such project.
+ * (without case) that the issue's team works in. Linear filters the team's
+ * own projects, so a project in many teams, or a workspace with many
+ * projects, still matches. Resolves with the project's name and when Linear
+ * took it, or null when the team has no such project.
  */
 export async function setIssueProject(
 	token: string,
 	issueId: string,
 	name: string,
-): Promise<string | null> {
+): Promise<IssueEdit | null> {
 	const found = await linearRequest<{
-		issue: { id: string; team: { id: string } | null } | null;
-		projects: {
-			nodes: { id: string; name: string; teams: { nodes: { id: string }[] } }[];
-		};
+		issue: {
+			id: string;
+			team: { projects: { nodes: { id: string; name: string }[] } } | null;
+		} | null;
 	}>(
 		token,
 		`query Projects($id: String!, $name: String!) {
-			issue(id: $id) { id team { id } }
-			projects(first: 20, filter: { name: { eqIgnoreCase: $name } }) {
-				nodes { id name teams(first: 20) { nodes { id } } }
+			issue(id: $id) {
+				id
+				team {
+					projects(first: ${TEAM_PROJECTS}, filter: { name: { eqIgnoreCase: $name } }) {
+						nodes { id name }
+					}
+				}
 			}
 		}`,
 		{ id: issueId, name },
 	);
 	if (!found.issue) throw new ProviderError("invalidRule");
-	const teamId = found.issue.team?.id;
-	const project = found.projects.nodes.find((p) =>
-		p.teams.nodes.some((team) => team.id === teamId),
-	);
+	const project = found.issue.team?.projects.nodes[0];
 	if (!project) return null;
-	await updateIssue(token, found.issue.id, { projectId: project.id });
-	return project.name;
+	const at = await updateIssue(token, found.issue.id, {
+		projectId: project.id,
+	});
+	return { name: project.name, at };
 }
