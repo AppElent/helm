@@ -88,17 +88,31 @@ function part(saved: SourceDraft, field: SourceDraftField): unknown {
 	}
 }
 
-/** The fields whose saved value differs, in `SOURCE_DRAFT_FIELDS` order. */
+/**
+ * Soort or Risico as chosen: not shown, or "Labelgroep" with its group.
+ * Read before `cleanDraft`, so "Labelgroep" without a group still counts as
+ * a change and Save can say "Kies een labelgroep.".
+ */
+function groupChoice(draft: SourceDraft, field: "type" | "risk"): string {
+	const group = draft.fields?.[field];
+	return group === undefined ? "" : `group|${group.labelGroup.trim()}`;
+}
+
+/**
+ * The fields whose saved value differs, in `SOURCE_DRAFT_FIELDS` order.
+ * Pass the drafts as edited, before `cleanDraft`.
+ */
 export function changedFields(
 	initial: SourceDraft,
 	draft: SourceDraft,
 ): SourceDraftField[] {
 	const before = cleanDraft(initial);
 	const after = cleanDraft(draft);
-	return SOURCE_DRAFT_FIELDS.filter(
-		(field) =>
-			JSON.stringify(part(before, field)) !==
-			JSON.stringify(part(after, field)),
+	return SOURCE_DRAFT_FIELDS.filter((field) =>
+		field === "type" || field === "risk"
+			? groupChoice(initial, field) !== groupChoice(draft, field)
+			: JSON.stringify(part(before, field)) !==
+				JSON.stringify(part(after, field)),
 	);
 }
 

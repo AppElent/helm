@@ -28,6 +28,11 @@ export type PulledRow = {
 	uncertainty?: string;
 	issue: PulledIssueFields;
 	sourceCreatedAt: number;
+	/**
+	 * The issue's `updatedAt` when the sync read it (ms): a Triaged edit
+	 * Linear took after it keeps its value on the row (`lib/edits.ts`).
+	 */
+	providerUpdatedAt?: number;
 };
 
 const PRIORITIES: Record<number, IssuePriority> = {
@@ -129,5 +134,6 @@ export function pulledRow(
 			: undefined,
 		issue: issueFields,
 		sourceCreatedAt: Date.parse(issue.createdAt),
+		providerUpdatedAt: Date.parse(issue.updatedAt) || undefined,
 	};
 }

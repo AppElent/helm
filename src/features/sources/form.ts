@@ -216,34 +216,19 @@ function typedTime(form: SourceForm): string {
 		: "";
 }
 
-/** "Labelgroep" as chosen, so switching it on before picking a group counts. */
-function typedGroup(on: boolean, group: string): string {
-	return on ? `group|${group}` : "";
-}
-
 /**
  * The fields that differ from the form as it opened, in form order: the
  * core comparison of the saved drafts, plus the time as typed (a draft only
- * holds a valid amount) and Soort and Risico as chosen.
+ * holds a valid amount).
  */
 export function changedFields(
 	initial: SourceForm,
 	current: SourceForm,
 ): FormField[] {
 	const changed = new Set<FormField>(
-		changedDraftFields(toSourceDraft(initial), toSourceDraft(current)),
+		changedDraftFields(editedDraft(initial), editedDraft(current)),
 	);
 	if (typedTime(initial) !== typedTime(current)) changed.add("time");
-	if (
-		typedGroup(initial.typeOn, initial.typeGroup) !==
-		typedGroup(current.typeOn, current.typeGroup)
-	)
-		changed.add("type");
-	if (
-		typedGroup(initial.riskOn, initial.riskGroup) !==
-		typedGroup(current.riskOn, current.riskGroup)
-	)
-		changed.add("risk");
 	return FORM_FIELDS.filter((field) => changed.has(field));
 }
 

@@ -227,6 +227,18 @@ describe("draftProblems", () => {
 		expect(draftProblem(SAVED, CATALOG)).toBeNull();
 	});
 
+	it("counts Labelgroep without a group as a change, so Save can refuse it", () => {
+		const draft: SourceDraft = {
+			...SAVED,
+			fields: { ...SAVED.fields, type: { labelGroup: "" } },
+		};
+		expect(changedFields(SAVED, draft)).toEqual(["type"]);
+		expect(draftProblem(draft, CATALOG)).toEqual({
+			type: "group",
+			field: "type",
+		});
+	});
+
 	it("asks for a label group when Soort or Risico has none chosen", () => {
 		const draft: SourceDraft = {
 			...SAVED,

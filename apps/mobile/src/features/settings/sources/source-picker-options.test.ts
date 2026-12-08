@@ -1,5 +1,5 @@
 import { PHONE_MESSAGES } from "@helm/core/messages";
-import { draftProblem, missingGroups } from "@helm/core/source-draft";
+import { draftProblem, isDirty, missingGroups } from "@helm/core/source-draft";
 import { type SourceDraft, STATE_TYPE_PREFIX } from "@helm/core/sources";
 import { describe, expect, it } from "vitest";
 import { FAKE_CATALOG } from "../../../data/fake-fixtures";
@@ -98,6 +98,8 @@ describe("source pickers", () => {
 			`${t.sources.form.labelGroup} …`,
 		);
 		expect(missingGroups(draft)).toEqual(["risk"]);
+		// Bewaar turns on, so its check can say so (only change on the form).
+		expect(isDirty(blankDraft(), draft)).toBe(true);
 		expect(
 			draftProblem({ ...draft, name: "Bron" }, FAKE_CATALOG),
 		).toMatchObject({

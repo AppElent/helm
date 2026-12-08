@@ -10,7 +10,7 @@ import {
 	setupEnv,
 	type T,
 } from "../test/helm";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { encryptSecret } from "./lib/crypto";
 
@@ -41,6 +41,15 @@ function stubLinear(issueLabels: Label[] = []) {
 		requests: 0,
 		/** The issue's `updatedAt` (ms): each update Linear takes moves it on. */
 		clock: NOW,
+		/** How far each update moves the clock; 0 stamps updates alike. */
+		step: 1_000,
+		/** Extra workspace labels, after the ones below. */
+		moreLabels: [] as {
+			id: string;
+			name: string;
+			isGroup: boolean;
+			team: { id: string } | null;
+		}[],
 		/** Hold each update's response here instead of answering it. */
 		hold: false,
 		held: [] as (() => void)[],
@@ -100,17 +109,23 @@ function stubLinear(issueLabels: Label[] = []) {
 					},
 				});
 			}
-			if (query.includes("PrefixLabels"))
+			if (query.includes("PrefixLabels")) {
+				// 100 a page, as the query asks.
+				const all = [...workspaceLabels, ...linear.moreLabels].filter((l) =>
+					l.name.toLowerCase().startsWith(variables.prefix),
+				);
+				const start = Number(variables.after ?? 0);
+				const end = Math.min(start + 100, all.length);
+				const issueLabels = {
+					nodes: all.slice(start, end),
+					pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
+				};
 				return Response.json({
-					data: {
-						issue,
-						issueLabels: {
-							nodes: workspaceLabels.filter((l) =>
-								l.name.toLowerCase().startsWith(variables.prefix),
-							),
-						},
-					},
+					data: query.includes("MorePrefixLabels")
+						? { issueLabels }
+						: { issue, issueLabels },
 				});
+			}
 			if (query.includes("Projects")) {
 				const nodes = linear.projects
 					.filter(
@@ -127,7 +142,7 @@ function stubLinear(issueLabels: Label[] = []) {
 			if (query.includes("IssueUpdate")) {
 				// Linear takes the update now; its answer may come later.
 				linear.updates.push(variables.input);
-				linear.clock += 1_000;
+				linear.clock += linear.step;
 				const updatedAt = new Date(linear.clock).toISOString();
 				if (linear.hold)
 					await new Promise<void>((resolve) => linear.held.push(resolve));
@@ -390,6 +405,29 @@ describe("editIssue", () => {
 		});
 	});
 
+	it("finds a prefix label past the first hundred", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		linear.moreLabels = [
+			...Array.from({ length: 120 }, (_, i) => ({
+				id: `l-app-${i}`,
+				name: `app:other${i}`,
+				isGroup: false,
+				team: null,
+			})),
+			{ id: "l-app-late", name: "app:late", isGroup: false, team: null },
+		];
+		const itemId = await pulledRow(t, {
+			app: { from: "labelPrefix", prefix: "app:" },
+		});
+		await edit(t, itemId, "app", "Late");
+		expect(linear.updates[0]?.addedLabelIds).toEqual(["l-app-late"]);
+		expect(
+			linear.queries.filter((q) => q.includes("MorePrefixLabels")),
+		).toHaveLength(1);
+		expect((await row(t, itemId)).app).toBe("Late");
+	});
+
 	it("keeps App read-only when the source reads it from the team", async () => {
 		const t = setup();
 		const linear = stubLinear();
@@ -527,6 +565,67 @@ describe("overlapping edits of one issue", () => {
 		});
 	});
 
+	it("reads Linear again when two edits carry the same time", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		linear.step = 0;
+		const first = edit(t, itemId, "priority", "urgent");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const second = edit(t, itemId, "priority", "high");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(2));
+		linear.held[1]?.();
+		await second;
+		linear.held[0]?.();
+		await first;
+		// Which Linear took last is unknown: the row waits for a sync.
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+		const jobs = await t.run((ctx) =>
+			ctx.db.system.query("_scheduled_functions").collect(),
+		);
+		expect(jobs.map((job) => job.name)).toContain("sync:runOwner");
+	});
+
+	it("keeps an edit a running sync read before, and takes a newer read", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "priority", "urgent");
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const snapshot = (priority: "low" | "high", readAt: number) => ({
+			sourceId,
+			provider: "linear",
+			rows: [
+				{
+					externalId: ISSUE,
+					key: "ENG-1",
+					url: "https://linear.app/acme/issue/ENG-1",
+					title: item.title,
+					app: "Gather",
+					tier: "low" as const,
+					issue: { priority, type: "Bug", state: "Todo" },
+					sourceCreatedAt: NOW - 60_000,
+					providerUpdatedAt: readAt,
+				},
+			],
+		});
+		// Read before the edit (NOW), applied after it: the edit stays.
+		await t.mutation(internal.sync.apply, {
+			owner: ERIC.subject,
+			results: [snapshot("low", NOW)],
+		});
+		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
+		// Read after a later change in Linear: the sync wins.
+		await t.mutation(internal.sync.apply, {
+			owner: ERIC.subject,
+			results: [snapshot("high", NOW + 5_000)],
+		});
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
 	it("writes to the source the row has when the edit runs", async () => {
 		const t = setup();
 		const linear = stubLinear();
@@ -626,5 +725,75 @@ describe("App picker's projects", () => {
 		expect(catalog.projects).toHaveLength(25);
 		// Only the wide project needed more pages.
 		expect(queries.filter((q) => q.includes("ProjectTeams")).length).toBe(3);
+	});
+
+	it("reads projects and labels past the first 250", async () => {
+		const t = setup();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const source = await t.run((ctx) => ctx.db.get(sourceId));
+		if (!source) throw new Error("no source");
+		const projects = Array.from({ length: 600 }, (_, i) => ({
+			id: `p-${i}`,
+			name: `Project ${i}`,
+			teams: {
+				nodes: [{ id: TEAM }],
+				pageInfo: { hasNextPage: false, endCursor: null },
+			},
+		}));
+		const labels = Array.from({ length: 300 }, (_, i) => ({
+			id: `l-${i}`,
+			name: `Label ${i}`,
+			color: "#999",
+			isGroup: i === 299,
+			parent: null,
+			team: null,
+		}));
+		const pageOf = <T>(all: T[], after: unknown) => {
+			const start = Number(after ?? 0);
+			const end = Math.min(start + 250, all.length);
+			return {
+				nodes: all.slice(start, end),
+				pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
+			};
+		};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init: RequestInit) => {
+				const { query, variables } = JSON.parse(String(init.body));
+				if (query.includes("MoreProjects"))
+					return Response.json({
+						data: { projects: pageOf(projects, variables.after) },
+					});
+				if (query.includes("MoreLabels"))
+					return Response.json({
+						data: { issueLabels: pageOf(labels, variables.after) },
+					});
+				if (query.includes("query Catalog"))
+					return Response.json({
+						data: {
+							viewer: { id: "u1" },
+							teams: { nodes: [{ id: TEAM, key: "ENG", name: "Eng" }] },
+							projects: pageOf(projects, 0),
+							issueLabels: pageOf(labels, 0),
+							workflowStates: { nodes: [] },
+							users: { nodes: [] },
+						},
+					});
+				return Response.json({ errors: [{ message: "unknown" }] });
+			}),
+		);
+		const catalog = await t
+			.withIdentity(ERIC)
+			.action(api.sources.options, { connectionId: source.connectionId });
+		expect(catalog.projects).toHaveLength(600);
+		expect(catalog.projects.at(-1)).toMatchObject({
+			id: "p-599",
+			teamIds: [TEAM],
+		});
+		expect(catalog.labels).toHaveLength(300);
+		expect(catalog.labels.find((l) => l.isGroup)?.id).toBe("l-299");
 	});
 });

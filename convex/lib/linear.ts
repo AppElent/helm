@@ -249,6 +249,52 @@ const PROJECT_TEAMS = 10;
 const MORE_TEAMS = 50;
 const MORE_PROJECTS = 10;
 
+type PageInfo = { hasNextPage: boolean; endCursor: string | null };
+
+/**
+ * Pages read past the first of a catalog list or a prefix lookup: enough
+ * for 5,000 projects or labels, and a bound on a runaway workspace.
+ */
+const MORE_PAGES = 20;
+
+/**
+ * Reads the pages after `first` of one connection (`field` in `query`,
+ * which takes `$after`), up to `MORE_PAGES`.
+ */
+async function morePages<T>(
+	token: string,
+	query: string,
+	field: string,
+	first: { nodes: T[]; pageInfo?: PageInfo },
+	variables: Record<string, unknown> = {},
+): Promise<T[]> {
+	const nodes = [...first.nodes];
+	let page = first.pageInfo;
+	for (let read = 0; page?.hasNextPage && read < MORE_PAGES; read++) {
+		const data = await linearRequest<
+			Record<string, { nodes: T[]; pageInfo: PageInfo }>
+		>(token, query, { ...variables, after: page.endCursor });
+		const next = data[field];
+		if (!next) break;
+		nodes.push(...next.nodes);
+		page = next.pageInfo;
+	}
+	return nodes;
+}
+
+const PROJECT_FIELDS = `id name teams(first: ${PROJECT_TEAMS}) { nodes { id } pageInfo { hasNextPage endCursor } }`;
+const LABEL_FIELDS = "id name color isGroup parent { id } team { id }";
+
+type CatalogProject = { id: string; name: string; teams: TeamPage };
+type CatalogLabel = {
+	id: string;
+	name: string;
+	color: string;
+	isGroup: boolean;
+	parent: { id: string } | null;
+	team: { id: string } | null;
+};
+
 type TeamPage = {
 	nodes: { id: string }[];
 	pageInfo: { hasNextPage: boolean; endCursor: string | null };
@@ -296,15 +342,8 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 	const data = await linearRequest<{
 		viewer: { id: string };
 		teams: Node<{ id: string; key: string; name: string }>;
-		projects: Node<{ id: string; name: string; teams: TeamPage }>;
-		issueLabels: Node<{
-			id: string;
-			name: string;
-			color: string;
-			isGroup: boolean;
-			parent: { id: string } | null;
-			team: { id: string } | null;
-		}>;
+		projects: Node<CatalogProject> & { pageInfo?: PageInfo };
+		issueLabels: Node<CatalogLabel> & { pageInfo?: PageInfo };
 		workflowStates: Node<{
 			id: string;
 			name: string;
@@ -317,13 +356,29 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 		`query Catalog {
 			viewer { id }
 			teams(first: 100) { nodes { id key name } }
-			projects(first: 250) { nodes { id name teams(first: ${PROJECT_TEAMS}) { nodes { id } pageInfo { hasNextPage endCursor } } } }
-			issueLabels(first: 250) { nodes { id name color isGroup parent { id } team { id } } }
+			projects(first: 250) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } }
+			issueLabels(first: 250) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } }
 			workflowStates(first: 250) { nodes { id name type team { id } } }
 			users(first: 250) { nodes { id name active } }
 		}`,
 	);
-	const projects = data.projects.nodes.map((project) => ({
+	// Past 250 projects or labels the catalog reads on, so a team's project
+	// or a group's label on a later page is still offered.
+	const [projectNodes, labelNodes] = await Promise.all([
+		morePages<CatalogProject>(
+			token,
+			`query MoreProjects($after: String) { projects(first: 250, after: $after) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
+			"projects",
+			data.projects,
+		),
+		morePages<CatalogLabel>(
+			token,
+			`query MoreLabels($after: String) { issueLabels(first: 250, after: $after) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
+			"issueLabels",
+			data.issueLabels,
+		),
+	]);
+	const projects = projectNodes.map((project) => ({
 		id: project.id,
 		name: project.name,
 		teamIds: project.teams.nodes.map((team) => team.id),
@@ -336,7 +391,7 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 		viewerId: data.viewer.id,
 		teams: data.teams.nodes,
 		projects: projects.map(({ id, name, teamIds }) => ({ id, name, teamIds })),
-		labels: data.issueLabels.nodes.map((label) => ({
+		labels: labelNodes.map((label) => ({
 			id: label.id,
 			name: label.name,
 			color: label.color,
@@ -515,6 +570,13 @@ export async function setGroupLabel(
 	return { name: label.name, at };
 }
 
+type PrefixLabel = {
+	id: string;
+	name: string;
+	isGroup: boolean;
+	team: { id: string } | null;
+};
+
 /**
  * App from a label prefix: puts the label `{prefix}{app}` (`pick` gets what
  * follows the prefix) on the issue and takes off every other prefix label
@@ -536,19 +598,15 @@ export async function setPrefixLabel(
 			labels: { nodes: { id: string; name: string }[] };
 		} | null;
 		issueLabels: {
-			nodes: {
-				id: string;
-				name: string;
-				isGroup: boolean;
-				team: { id: string } | null;
-			}[];
+			nodes: PrefixLabel[];
+			pageInfo?: PageInfo;
 		};
 	}>(
 		token,
 		`query PrefixLabels($id: String!, $prefix: String!) {
 			issue(id: $id) { id team { id } labels(first: ${EDIT_LABELS}) { nodes { id name } } }
 			issueLabels(first: 100, filter: { name: { startsWithIgnoreCase: $prefix } }) {
-				nodes { id name isGroup team { id } }
+				nodes { id name isGroup team { id } } pageInfo { hasNextPage endCursor }
 			}
 		}`,
 		{ id: issueId, prefix: lower },
@@ -556,7 +614,19 @@ export async function setPrefixLabel(
 	if (!found.issue) throw new ProviderError("invalidRule");
 	const teamId = found.issue.team?.id;
 	const rest = (name: string) => name.slice(lower.length).trim();
-	const usable = found.issueLabels.nodes.filter(
+	// Every prefix label, also past the first page: the picker offers them.
+	const labels = await morePages<PrefixLabel>(
+		token,
+		`query MorePrefixLabels($prefix: String!, $after: String) {
+			issueLabels(first: 100, after: $after, filter: { name: { startsWithIgnoreCase: $prefix } }) {
+				nodes { id name isGroup team { id } } pageInfo { hasNextPage endCursor }
+			}
+		}`,
+		"issueLabels",
+		found.issueLabels,
+		{ prefix: lower },
+	);
+	const usable = labels.filter(
 		(l) =>
 			!l.isGroup &&
 			(!l.team || l.team.id === teamId) &&

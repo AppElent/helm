@@ -24,6 +24,7 @@ import {
 	query,
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
+import { EDITED, type EditDetail, latestEdits } from "./lib/edits";
 import { appError } from "./lib/errors";
 import { audit, text } from "./lib/items";
 import {
@@ -485,27 +486,14 @@ export const editTarget = internalQuery({
 	},
 });
 
-/** The audit action of an edit Linear took; its detail is {@link EditDetail}. */
-const EDITED = "edited";
-
-/** What an "edited" audit row records: the field, its value, Linear's time. */
-type EditDetail = { field: EditField; value: string; linearAt: number };
-
-function editDetail(detail: string | undefined): EditDetail | undefined {
-	try {
-		const parsed = JSON.parse(detail ?? "");
-		return typeof parsed?.linearAt === "number" ? parsed : undefined;
-	} catch {
-		return undefined;
-	}
-}
-
 /**
  * Shows an edit Linear took on the row right away; the next sync confirms
  * or corrects it. A row closed meanwhile stays closed. Edits land in the
  * order Linear took them (`linearAt`, the issue's `updatedAt` after the
  * write): a response that arrives after a newer edit of the same field is
- * only recorded, so the row never falls back to an older value.
+ * only recorded, so the row never falls back to an older value. Two edits
+ * with the same time and different values start a sync, which reads what
+ * Linear kept.
  */
 export const applyEdit = internalMutation({
 	args: {
@@ -519,15 +507,7 @@ export const applyEdit = internalMutation({
 	handler: async (ctx, { owner, itemId, field, value, linearAt }) => {
 		const item = await ctx.db.get(itemId);
 		if (!item || item.owner !== owner || item.status !== "open") return null;
-		const edits = await ctx.db
-			.query("audit")
-			.withIndex("by_item", (q) => q.eq("itemId", itemId))
-			.filter((q) => q.eq(q.field("action"), EDITED))
-			.collect();
-		const newer = edits.some((row) => {
-			const detail = editDetail(row.detail);
-			return detail?.field === field && detail.linearAt > linearAt;
-		});
+		const latest = (await latestEdits(ctx, itemId)).get(field);
 		await audit(ctx, {
 			owner,
 			actor: "user",
@@ -535,7 +515,13 @@ export const applyEdit = internalMutation({
 			itemId,
 			detail: JSON.stringify({ field, value, linearAt } satisfies EditDetail),
 		});
-		if (newer) return null;
+		if (latest && latest.linearAt > linearAt) return null;
+		// Two edits Linear stamped alike: which came last is unknown, so
+		// Helm reads the issue again instead of guessing.
+		if (latest && latest.linearAt === linearAt && latest.value !== value) {
+			await ctx.scheduler.runAfter(0, internal.sync.runOwner, { owner });
+			return null;
+		}
 		const patch: Partial<
 			Pick<Doc<"items">, "app" | "appKey" | "tier" | "issue">
 		> =

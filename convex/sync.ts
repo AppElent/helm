@@ -19,6 +19,7 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
+import { keepNewerEdits, latestEdits } from "./lib/edits";
 import { audit } from "./lib/items";
 import { ProviderError, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
@@ -149,6 +150,7 @@ const pulledRowValidator = v.object({
 	uncertainty: v.optional(v.string()),
 	issue: itemIssueValidator,
 	sourceCreatedAt: v.number(),
+	providerUpdatedAt: v.optional(v.number()),
 });
 
 const resultValidator = v.object({
@@ -407,8 +409,21 @@ export const apply = internalMutation({
 				// A failing source's rows stay as shown, also when another
 				// source now matches the issue.
 				if (failed.has(existing.origin.sourceId)) continue;
+				// An edit Linear took after this snapshot keeps its value.
+				const kept = keepNewerEdits(
+					fields,
+					existing,
+					await latestEdits(ctx, existing._id),
+					row.providerUpdatedAt,
+				);
+				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
+					(key) =>
+						JSON.stringify(kept[key] ?? null) ===
+						JSON.stringify(existing[key] ?? null),
+				);
+				if (unchanged) continue;
 				await ctx.db.patch(existing._id, {
-					...fields,
+					...kept,
 					updatedAt: nextVersion(existing),
 				});
 				updated++;
