@@ -12,4 +12,16 @@ describe("providerName", () => {
 	it("keeps an unknown provider as given", () => {
 		expect(providerName("Jira")).toBe("Jira");
 	});
+
+	it("keeps keys of Object.prototype as given", () => {
+		for (const key of [
+			"constructor",
+			"toString",
+			"__proto__",
+			"hasOwnProperty",
+			"Constructor",
+		]) {
+			expect(providerName(key)).toBe(key);
+		}
+	});
 });
