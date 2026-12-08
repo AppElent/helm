@@ -252,10 +252,14 @@ const MORE_PROJECTS = 10;
 type PageInfo = { hasNextPage: boolean; endCursor: string | null };
 
 /**
- * Pages read past the first of a catalog list or a prefix lookup: enough
- * for 5,000 projects or labels, and a bound on a runaway workspace.
+ * Pages read past the first of a catalog list or an edit's label lookup,
+ * `LIST_PAGE` each: 5,250 projects or labels, a bound on a runaway
+ * workspace. An edit's lookup reads a subset of the catalog's labels with
+ * the same page size and bound, so every label the picker offers is one
+ * the edit finds.
  */
 const MORE_PAGES = 20;
+const LIST_PAGE = 250;
 
 /**
  * Reads the pages after `first` of one connection (`field` in `query`,
@@ -356,8 +360,8 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 		`query Catalog {
 			viewer { id }
 			teams(first: 100) { nodes { id key name } }
-			projects(first: 250) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } }
-			issueLabels(first: 250) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } }
+			projects(first: ${LIST_PAGE}) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } }
+			issueLabels(first: ${LIST_PAGE}) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } }
 			workflowStates(first: 250) { nodes { id name type team { id } } }
 			users(first: 250) { nodes { id name active } }
 		}`,
@@ -367,13 +371,13 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 	const [projectNodes, labelNodes] = await Promise.all([
 		morePages<CatalogProject>(
 			token,
-			`query MoreProjects($after: String) { projects(first: 250, after: $after) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
+			`query MoreProjects($after: String) { projects(first: ${LIST_PAGE}, after: $after) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
 			"projects",
 			data.projects,
 		),
 		morePages<CatalogLabel>(
 			token,
-			`query MoreLabels($after: String) { issueLabels(first: 250, after: $after) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
+			`query MoreLabels($after: String) { issueLabels(first: ${LIST_PAGE}, after: $after) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
 			"issueLabels",
 			data.issueLabels,
 		),
@@ -538,25 +542,42 @@ export async function setGroupLabel(
 	groupId: string,
 	pick: (name: string) => boolean,
 ): Promise<IssueEdit | null> {
+	type Child = { id: string; name: string };
 	const found = await linearRequest<{
 		issue: {
 			id: string;
 			labels: { nodes: { id: string; parent: { id: string } | null }[] };
 		} | null;
-		issueLabel: { children: { nodes: { id: string; name: string }[] } } | null;
+		issueLabel: { id: string } | null;
+		issueLabels: { nodes: Child[]; pageInfo?: PageInfo };
 	}>(
 		token,
 		`query GroupLabels($id: String!, $group: String!) {
 			issue(id: $id) { id labels(first: ${EDIT_LABELS}) { nodes { id parent { id } } } }
-			issueLabel(id: $group) { children(first: 100) { nodes { id name } } }
+			issueLabel(id: $group) { id }
+			issueLabels(first: ${LIST_PAGE}, filter: { parent: { id: { eq: $group } } }) {
+				nodes { id name } pageInfo { hasNextPage endCursor }
+			}
 		}`,
 		{ id: issueId, group: groupId },
 	);
 	if (!found.issue || !found.issueLabel) throw new ProviderError("invalidRule");
-	const label = found.issueLabel.children.nodes.find((l) => pick(l.name));
+	// Every label of the group, also past the first page: the picker offers them.
+	const children = await morePages<Child>(
+		token,
+		`query MoreGroupLabels($group: String!, $after: String) {
+			issueLabels(first: ${LIST_PAGE}, after: $after, filter: { parent: { id: { eq: $group } } }) {
+				nodes { id name } pageInfo { hasNextPage endCursor }
+			}
+		}`,
+		"issueLabels",
+		found.issueLabels,
+		{ group: groupId },
+	);
+	const label = children.find((l) => pick(l.name));
 	if (!label) return null;
 	const others = new Set([
-		...found.issueLabel.children.nodes.map((l) => l.id),
+		...children.map((l) => l.id),
 		...found.issue.labels.nodes
 			.filter((l) => l.parent?.id === groupId)
 			.map((l) => l.id),
@@ -605,7 +626,7 @@ export async function setPrefixLabel(
 		token,
 		`query PrefixLabels($id: String!, $prefix: String!) {
 			issue(id: $id) { id team { id } labels(first: ${EDIT_LABELS}) { nodes { id name } } }
-			issueLabels(first: 100, filter: { name: { startsWithIgnoreCase: $prefix } }) {
+			issueLabels(first: ${LIST_PAGE}, filter: { name: { startsWithIgnoreCase: $prefix } }) {
 				nodes { id name isGroup team { id } } pageInfo { hasNextPage endCursor }
 			}
 		}`,
@@ -618,7 +639,7 @@ export async function setPrefixLabel(
 	const labels = await morePages<PrefixLabel>(
 		token,
 		`query MorePrefixLabels($prefix: String!, $after: String) {
-			issueLabels(first: 100, after: $after, filter: { name: { startsWithIgnoreCase: $prefix } }) {
+			issueLabels(first: ${LIST_PAGE}, after: $after, filter: { name: { startsWithIgnoreCase: $prefix } }) {
 				nodes { id name isGroup team { id } } pageInfo { hasNextPage endCursor }
 			}
 		}`,

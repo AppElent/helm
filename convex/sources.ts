@@ -24,7 +24,7 @@ import {
 	query,
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
-import { EDITED, type EditDetail, latestEdits } from "./lib/edits";
+import { EDITED, type EditDetail, rowHistory } from "./lib/edits";
 import { appError } from "./lib/errors";
 import { audit, text } from "./lib/items";
 import {
@@ -490,8 +490,9 @@ export const editTarget = internalQuery({
  * Shows an edit Linear took on the row right away; the next sync confirms
  * or corrects it. A row closed meanwhile stays closed. Edits land in the
  * order Linear took them (`linearAt`, the issue's `updatedAt` after the
- * write): a response that arrives after a newer edit of the same field is
- * only recorded, so the row never falls back to an older value. Two edits
+ * write): a response that arrives after a newer edit of the same field, or
+ * after a sync that read a newer issue, is only recorded, so the row never
+ * falls back to an older value (`lib/edits.ts`). Two edits
  * with the same time and different values start a sync, which reads what
  * Linear kept.
  */
@@ -507,7 +508,8 @@ export const applyEdit = internalMutation({
 	handler: async (ctx, { owner, itemId, field, value, linearAt }) => {
 		const item = await ctx.db.get(itemId);
 		if (!item || item.owner !== owner || item.status !== "open") return null;
-		const latest = (await latestEdits(ctx, itemId)).get(field);
+		const history = await rowHistory(ctx, itemId);
+		const latest = history.edits.get(field);
 		await audit(ctx, {
 			owner,
 			actor: "user",
@@ -515,6 +517,10 @@ export const applyEdit = internalMutation({
 			itemId,
 			detail: JSON.stringify({ field, value, linearAt } satisfies EditDetail),
 		});
+		// A sync read the issue after Linear took this edit: the row already
+		// shows Linear's newer state.
+		if (history.syncedAt !== undefined && history.syncedAt > linearAt)
+			return null;
 		if (latest && latest.linearAt > linearAt) return null;
 		// Two edits Linear stamped alike: which came last is unknown, so
 		// Helm reads the issue again instead of guessing.

@@ -43,6 +43,8 @@ function stubLinear(issueLabels: Label[] = []) {
 		clock: NOW,
 		/** How far each update moves the clock; 0 stamps updates alike. */
 		step: 1_000,
+		/** Extra Soort labels, after Feature and Bug. */
+		moreTypes: [] as Label[],
 		/** Extra workspace labels, after the ones below. */
 		moreLabels: [] as {
 			id: string;
@@ -101,12 +103,26 @@ function stubLinear(issueLabels: Label[] = []) {
 				},
 			};
 			if (query.includes("GroupLabels")) {
-				const children = groups[variables.group];
+				// 250 a page, as the query asks.
+				const children =
+					variables.group === "g-type"
+						? [...(groups["g-type"] ?? []), ...linear.moreTypes]
+						: groups[variables.group];
+				const all = children ?? [];
+				const start = Number(variables.after ?? 0);
+				const end = Math.min(start + 250, all.length);
+				const issueLabels = {
+					nodes: all.slice(start, end),
+					pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
+				};
 				return Response.json({
-					data: {
-						issue,
-						issueLabel: children ? { children: { nodes: children } } : null,
-					},
+					data: query.includes("MoreGroupLabels")
+						? { issueLabels }
+						: {
+								issue,
+								issueLabel: children ? { id: variables.group } : null,
+								issueLabels,
+							},
 				});
 			}
 			if (query.includes("PrefixLabels")) {
@@ -237,6 +253,39 @@ function edit(
 		.action(api.sources.editIssue, { itemId, field, value });
 }
 
+/** A sync of the row's source that read the issue at `readAt`. */
+async function sync(
+	t: T,
+	itemId: Id<"items">,
+	priority: "low" | "high" | "urgent",
+	readAt: number,
+) {
+	const item = await row(t, itemId);
+	if (item.origin.type !== "pull") throw new Error("pulled row expected");
+	await t.mutation(internal.sync.apply, {
+		owner: ERIC.subject,
+		results: [
+			{
+				sourceId: item.origin.sourceId,
+				provider: "linear",
+				rows: [
+					{
+						externalId: ISSUE,
+						key: "ENG-1",
+						url: "https://linear.app/acme/issue/ENG-1",
+						title: item.title,
+						app: "Gather",
+						tier: "low",
+						issue: { priority, type: "Bug", state: "Todo" },
+						sourceCreatedAt: NOW - 60_000,
+						providerUpdatedAt: readAt,
+					},
+				],
+			},
+		],
+	});
+}
+
 async function row(t: T, itemId: Id<"items">) {
 	const item = await t.run((ctx) => ctx.db.get(itemId));
 	if (!item) throw new Error("no row");
@@ -315,6 +364,24 @@ describe("editIssue", () => {
 			{ addedLabelIds: ["l-feature"], removedLabelIds: ["l-bug"] },
 		]);
 		expect((await row(t, itemId)).issue?.type).toBe("Feature");
+	});
+
+	it("finds a Soort label past the first page of its group", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		linear.moreTypes = [
+			...Array.from({ length: 300 }, (_, i) => ({
+				id: `l-type-${i}`,
+				name: `Type ${i}`,
+			})),
+			{ id: "l-incident", name: "Incident" },
+		];
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "type", "Incident");
+		expect(linear.updates[0]?.addedLabelIds).toEqual(["l-incident"]);
+		// Every other label of the group comes off, also on later pages.
+		expect(linear.updates[0]?.removedLabelIds).toHaveLength(302);
+		expect((await row(t, itemId)).issue?.type).toBe("Incident");
 	});
 
 	it("swaps the Risico label by tier", async () => {
@@ -591,38 +658,45 @@ describe("overlapping edits of one issue", () => {
 		const t = setup();
 		stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
+		// Linear stamps the edit NOW + 1s.
 		await edit(t, itemId, "priority", "urgent");
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		const { sourceId } = item.origin;
-		const snapshot = (priority: "low" | "high", readAt: number) => ({
-			sourceId,
-			provider: "linear",
-			rows: [
-				{
-					externalId: ISSUE,
-					key: "ENG-1",
-					url: "https://linear.app/acme/issue/ENG-1",
-					title: item.title,
-					app: "Gather",
-					tier: "low" as const,
-					issue: { priority, type: "Bug", state: "Todo" },
-					sourceCreatedAt: NOW - 60_000,
-					providerUpdatedAt: readAt,
-				},
-			],
-		});
-		// Read before the edit (NOW), applied after it: the edit stays.
-		await t.mutation(internal.sync.apply, {
-			owner: ERIC.subject,
-			results: [snapshot("low", NOW)],
-		});
+		// Read before the edit, applied after it: the edit stays.
+		await sync(t, itemId, "low", NOW);
+		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
+		// Stamped like the edit: it holds the edit or was read before it.
+		await sync(t, itemId, "low", NOW + 1_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
 		// Read after a later change in Linear: the sync wins.
-		await t.mutation(internal.sync.apply, {
-			owner: ERIC.subject,
-			results: [snapshot("high", NOW + 5_000)],
-		});
+		await sync(t, itemId, "high", NOW + 5_000);
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("keeps a newer sync when an edit's answer comes after it", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		const urgent = edit(t, itemId, "priority", "urgent");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		// Someone sets High in Linear; a sync shows it first.
+		await sync(t, itemId, "high", NOW + 5_000);
+		linear.held[0]?.();
+		await urgent;
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("leaves two same-time edits to the next sync's read", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.step = 0;
+		linear.clock = NOW + 1_000;
+		await edit(t, itemId, "priority", "urgent");
+		await edit(t, itemId, "priority", "high");
+		// Which Linear kept is unknown: the row stays until a sync reads it.
+		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
+		// The sync stamped like both edits reads what Linear kept: High.
+		await sync(t, itemId, "high", NOW + 1_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("high");
 	});
 

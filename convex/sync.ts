@@ -19,7 +19,7 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
-import { keepNewerEdits, latestEdits } from "./lib/edits";
+import { keepNewerEdits, recordSync, rowHistory } from "./lib/edits";
 import { audit } from "./lib/items";
 import { ProviderError, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
@@ -413,7 +413,7 @@ export const apply = internalMutation({
 				const kept = keepNewerEdits(
 					fields,
 					existing,
-					await latestEdits(ctx, existing._id),
+					(await rowHistory(ctx, existing._id)).edits,
 					row.providerUpdatedAt,
 				);
 				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
@@ -426,6 +426,7 @@ export const apply = internalMutation({
 					...kept,
 					updatedAt: nextVersion(existing),
 				});
+				await recordSync(ctx, existing, row.providerUpdatedAt);
 				updated++;
 				continue;
 			}
@@ -476,6 +477,7 @@ export const apply = internalMutation({
 					outcome: undefined,
 					updatedAt: nextVersion(existing),
 				});
+				await recordSync(ctx, existing, row.providerUpdatedAt);
 				updated++;
 			}
 		}
