@@ -2,6 +2,7 @@
 // timeout, and the write-back's access rule.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	ANNA,
 	agent,
 	clearEnv,
 	ERIC,
@@ -262,7 +263,7 @@ describe("threadStarts.request", () => {
 		const eric = t.withIdentity(ERIC);
 		await eric.action(api.threadStarts.request, { itemId: item.id });
 		await runSends(t);
-		// The card shows "failed" from its own clock; the timeout is still due.
+		// The scheduled timeout is late: the row is still pending past its minute.
 		vi.setSystemTime(Date.now() + 60_000);
 		expect((await rows(t))[0]?.state).toBe("pending");
 		const retried = await eric.action(api.threadStarts.request, {
@@ -348,11 +349,10 @@ describe("threadStarts.attach", () => {
 				url: THREAD.url,
 			},
 		]);
-		// Nothing else on the item changed.
-		const { refs: _refs, updatedAt: _u, ...rest } = after;
-		const { refs: _r, updatedAt: _v, ...before } = item;
+		// Nothing else on the item changed, its answer version included.
+		const { refs: _refs, ...rest } = after;
+		const { refs: _r, ...before } = item;
 		expect(rest).toEqual(before);
-		expect(after.updatedAt).toBeGreaterThan(item.updatedAt);
 		const row = (await rows(t))[0];
 		expect(row?.clientId).toBe("client_t3");
 		const audit = await t.run((ctx) => ctx.db.query("audit").collect());
@@ -472,6 +472,30 @@ describe("threadStarts.attach", () => {
 		expect(attached.state).toBe("ready");
 	});
 
+	it("keeps the answer version, so Gedaan seen before the attach still lands", async () => {
+		const t = setup();
+		const { item, requestId } = await requested(t);
+		const eric = t.withIdentity(ERIC);
+		const { item: seen } = await eric.query(api.items.get, {
+			itemId: item.id,
+		});
+		await t.withIdentity(T3_TASK).mutation(api.threadStarts.attach, {
+			itemId: item.id,
+			requestId,
+			thread: THREAD,
+			prompt: PROMPT,
+		});
+		await eric.mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: seen.updatedAt,
+			choiceIndex: 0,
+		});
+		const { item: answered } = await eric.query(api.items.get, {
+			itemId: item.id,
+		});
+		expect(answered.status).toBe("answered");
+	});
+
 	it("refuses once the item is answered", async () => {
 		const t = setup();
 		const { item, requestId } = await requested(t);
@@ -491,6 +515,41 @@ describe("threadStarts.attach", () => {
 				prompt: PROMPT,
 			}),
 		).rejects.toMatchObject({ data: { code: "notFound" } });
+	});
+});
+
+describe("threadStarts.list", () => {
+	it("lists the owner's start rows of open manual items only", async () => {
+		stubFetch();
+		const t = setup();
+		await t3Connection(t);
+		await t3Connection(t, "user_anna");
+		const eric = t.withIdentity(ERIC);
+		const open = await handsItem(t);
+		const done = await handsItem(t, { dedupeKey: "APP-2:hands" });
+		const first = await eric.action(api.threadStarts.request, {
+			itemId: open.id,
+		});
+		await eric.action(api.threadStarts.request, { itemId: done.id });
+		await eric.mutation(api.items.answer, {
+			itemId: done.id,
+			itemVersion: done.updatedAt,
+			choiceIndex: 0,
+		});
+		const annas = await t.withIdentity(ANNAS_TASK).action(api.items.post, {
+			dedupeKey: "anna:hands",
+			kind: "hands",
+			title: "Anna's step",
+			options: [],
+		});
+		await t
+			.withIdentity(ANNA)
+			.action(api.threadStarts.request, { itemId: annas.item.id });
+		expect(await rows(t)).toHaveLength(3);
+		expect(await eric.query(api.threadStarts.list, {})).toEqual({
+			connected: true,
+			starts: [first],
+		});
 	});
 });
 

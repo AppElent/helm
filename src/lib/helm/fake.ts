@@ -141,22 +141,17 @@ export function createFakeHelm(
 				if (item?.kind !== "hands") fail("notFound");
 				if (item.status !== "open") fail("itemClosed");
 				const existing = state.threadStarts.find((s) => s.itemId === itemId);
-				if (existing && existing.state !== "failed") return;
+				if (existing && existing.state !== "failed") return existing;
 				if (!state.t3Connected) fail("t3NotConnected");
 				const requestedAt = now();
 				const others = state.threadStarts.filter((s) => s.itemId !== itemId);
-				set({
-					...state,
-					threadStarts: [
-						...others,
-						{
-							itemId,
-							state: "pending",
-							attempts: (existing?.attempts ?? 0) + 1,
-							requestedAt,
-						},
-					],
-				});
+				const pending = {
+					itemId,
+					state: "pending" as const,
+					attempts: (existing?.attempts ?? 0) + 1,
+					requestedAt,
+				};
+				set({ ...state, threadStarts: [...others, pending] });
 				// The T3 task writes the thread back a moment later.
 				setTimeout(() => {
 					const thread = {
@@ -195,6 +190,7 @@ export function createFakeHelm(
 						),
 					});
 				}, deliveryMs);
+				return pending;
 			}),
 
 		answer: ({ itemId, optionId, note, recentSignInAt }) =>

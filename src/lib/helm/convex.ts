@@ -540,11 +540,12 @@ export function createConvexHelm(
 		},
 
 		prepareThread: (itemId) =>
-			call(async () => {
-				await client.action(api.threadStarts.request, {
-					itemId: itemId as Id<"items">,
-				});
-			}),
+			call(
+				async () =>
+					await client.action(api.threadStarts.request, {
+						itemId: itemId as Id<"items">,
+					}),
+			),
 
 		answer: ({ itemId, optionId, note, sessionToken, itemVersion, headSha }) =>
 			call(async () => {

@@ -295,6 +295,29 @@ test("Samen afmaken in T3 prepares a thread on a manual item only (APP-1099)", a
 	await page.emulateMedia({ colorScheme: "dark" });
 	await ready.scrollIntoViewIfNeeded();
 	await shot("ready-dark");
+	// Tinted until first opened in this browser (APP-1210).
+	const threadLink = page.locator('a[href="t3-thread://v2/local/thr-app-19"]');
+	await expect(threadLink).toHaveAttribute("data-unopened", "");
+	await threadLink.scrollIntoViewIfNeeded();
+	await page.screenshot({
+		path: `e2e/screenshots/app-1210-links-tinted-dark-${test.info().project.name}.png`,
+	});
+	await page.emulateMedia({ colorScheme: "light" });
+	await page.screenshot({
+		path: `e2e/screenshots/app-1210-links-tinted-light-${test.info().project.name}.png`,
+	});
+	// The browser has no T3 here: keep the page, let the app see the click.
+	await threadLink.evaluate((link) =>
+		link.addEventListener("click", (event) => event.preventDefault()),
+	);
+	await threadLink.click();
+	await expect(threadLink).not.toHaveAttribute("data-unopened");
+	await page.screenshot({
+		path: `e2e/screenshots/app-1210-links-opened-light-${test.info().project.name}.png`,
+	});
+	expect(
+		await page.evaluate(() => localStorage.getItem("helm.openedThreads")),
+	).toBe('["thr-app-19"]');
 });
 
 test("Samen afmaken in T3 without a T3 connection links to Verbindingen (APP-1099)", async ({

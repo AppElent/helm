@@ -11,7 +11,7 @@ import type { ItemKind, ItemStatus } from "./model.ts";
 export const THREAD_START_STATES = ["pending", "ready", "failed"] as const;
 export type ThreadStartState = (typeof THREAD_START_STATES)[number];
 
-/** A request with no thread back within this time counts as failed. */
+/** A request with no thread back within this time fails (the server's timeout). */
 export const THREAD_START_TIMEOUT_MS = 60_000;
 
 /** The `connections.purpose` of the one callback that receives start requests. */
@@ -45,26 +45,69 @@ export type T3CardState =
 	| "noConnection"
 	| "offline";
 
+/**
+ * A tap on "Voorbereiden in T3" or "Opnieuw" still on its way: `"sent"`
+ * while the request is out, then the attempt number it returned, until the
+ * live start row shows that attempt. `null`: no tap in flight.
+ */
+export type T3Ask = "sent" | number | null;
+
+/**
+ * The card's state from the server's row only: "failed" is what the server
+ * wrote (its timeout 60 s after the request, or a failed send), never the
+ * phone's clock, so a clock set ahead or behind changes nothing (APP-1210).
+ */
 export function t3CardState(input: {
 	item: { kind: ItemKind; status: ItemStatus };
 	start: ThreadStart | null | undefined;
 	/** The owner has a live "T3 start" callback connection. */
 	connected: boolean;
 	online: boolean;
-	now: number;
+	/** A tap in flight shows as preparing, with no idle frame before the row. */
+	asking?: T3Ask;
 }): T3CardState {
-	const { item, start, connected, online, now } = input;
+	const { item, start, connected, online, asking = null } = input;
 	if (item.kind !== "hands" || item.status !== "open") return "hidden";
 	// A thread that exists always shows, even after the connection is gone.
 	if (start?.thread && start.prompt !== undefined) return "ready";
 	if (
-		start?.state === "pending" &&
-		now < start.requestedAt + THREAD_START_TIMEOUT_MS
+		asking === "sent" ||
+		(typeof asking === "number" && (start?.attempts ?? 0) < asking)
 	)
 		return "preparing";
+	if (start?.state === "pending") return "preparing";
 	if (!connected) return "noConnection";
 	if (!online) return "offline";
-	// A pending request past its time shows as failed before the server's
-	// timeout lands, so the card never spins longer than the design says.
 	return start ? "failed" : "idle";
+}
+
+/**
+ * "Thread in Links": the started thread's Links row is tinted until it is
+ * first opened on that device. Each device keeps the opened thread ids under
+ * this key, as JSON, in its own local store (never in Convex).
+ */
+export const OPENED_THREADS_KEY = "helm.openedThreads";
+
+/** Enough for every open manual item; the oldest ids drop first. */
+const OPENED_THREADS_KEPT = 100;
+
+/** The thread ids a device stored; anything unreadable counts as none. */
+export function openedThreads(stored: string | null | undefined): string[] {
+	try {
+		const value: unknown = JSON.parse(stored ?? "[]");
+		return Array.isArray(value)
+			? value.filter((id): id is string => typeof id === "string")
+			: [];
+	} catch {
+		return [];
+	}
+}
+
+/** The stored value with `threadId` added as the newest. */
+export function withOpenedThread(
+	stored: string | null | undefined,
+	threadId: string,
+): string {
+	const kept = openedThreads(stored).filter((id) => id !== threadId);
+	return JSON.stringify([...kept, threadId].slice(-OPENED_THREADS_KEPT));
 }

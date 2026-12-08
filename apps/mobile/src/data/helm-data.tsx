@@ -69,7 +69,8 @@ export type HelmActions = {
 	/** Removes the connection with its sources and their items. */
 	removeConnection(connectionId: string): Promise<void>;
 	/** "Voorbereiden in T3": ask the T3 task for an idle thread (APP-1099). */
-	prepareThread(itemId: string): Promise<void>;
+	/** Returns the request as the server now has it; the card waits for it. */
+	prepareThread(itemId: string): Promise<ThreadStart>;
 };
 
 /** The open manual items' T3 start requests, and whether T3 is connected. */
