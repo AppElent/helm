@@ -89,8 +89,14 @@ type AnswerQueue = {
 	sendNow(): void;
 	retry(): void;
 	dismissFailed(): void;
-	notify(message: string, action?: Notice["action"], extra?: NoticeExtra): void;
-	dismissNotice(): void;
+	/** Shows a notice in place of the current one; returns its id. */
+	notify(
+		message: string,
+		action?: Notice["action"],
+		extra?: NoticeExtra,
+	): number;
+	/** Hides the notice, or only notice `id` when given and still shown. */
+	dismissNotice(id?: number): void;
 	/** "+ notitie": pauses the countdown and keeps the item open for its note. */
 	addNote(): void;
 	/** The item whose note should take focus, once it is on screen. */
@@ -109,6 +115,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const [sending, setSending] = useState<string[]>([]);
 	const [confirming, setConfirming] = useState<Choice | null>(null);
 	const [notice, setNotice] = useState<Notice | null>(null);
+	// Unique even for two notices in the same millisecond.
+	const noticeId = useRef(0);
 	const [notes, setNotes] = useState<Record<string, string>>({});
 	const [noteFocusFor, setNoteFocusFor] = useState<string | null>(null);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -274,9 +282,16 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			},
 			dismissFailed: () =>
 				setFailures((all) => all.filter((f) => f !== failed)),
-			notify: (message, action, extra) =>
-				setNotice({ id: Date.now(), message, action, ...extra }),
-			dismissNotice: () => setNotice(null),
+			notify(message, action, extra) {
+				noticeId.current = Math.max(noticeId.current + 1, Date.now());
+				const id = noticeId.current;
+				setNotice({ id, message, action, ...extra });
+				return id;
+			},
+			dismissNotice: (id?: number) =>
+				setNotice((current) =>
+					id === undefined || current?.id === id ? null : current,
+				),
 			addNote() {
 				const current = pendingRef.current;
 				if (!current) return;

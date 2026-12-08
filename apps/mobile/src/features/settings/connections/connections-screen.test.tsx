@@ -104,6 +104,28 @@ it("turns the T3 start off without asking, with the footer and an undo", async (
 	expect(screen.queryByText("No T3 start anymore")).toBeNull();
 });
 
+it("drops the off notice and its undo when another callback is turned on", async () => {
+	// T3 off, then OpenBot on within the undo window: OpenBot replaces
+	// nothing, but the stale undo must not move the mark back to T3.
+	const data = await setup();
+	const [t3, openBot] = t3Switches();
+	if (!t3 || !openBot) throw new Error("no T3 or OpenBot switch");
+	await act(async () => {
+		fireEvent(t3, "accessibilityAction", {
+			nativeEvent: { actionName: "activate" },
+		});
+	});
+	expect(screen.getByText("No T3 start anymore")).toBeTruthy();
+	await act(async () => {
+		fireEvent(openBot, "accessibilityAction", {
+			nativeEvent: { actionName: "activate" },
+		});
+	});
+	expect(marked(data)).toEqual(["OpenBot"]);
+	expect(screen.queryByText("No T3 start anymore")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
 it("says so when saving fails, and keeps the mark", async () => {
 	const data = await setup();
 	data.actions.setThreadStart = () => Promise.reject(new Error("offline"));

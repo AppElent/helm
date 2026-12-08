@@ -208,3 +208,25 @@ it("undoes to the callback the last save replaced when switches follow quickly",
 	});
 	expect(marked(fake)).toEqual(["T3"]);
 });
+
+it("drops the off notice and its undo when another callback is turned on", async () => {
+	// OpenBot off, then T3 on within the undo window: T3 replaces nothing,
+	// so no new toast, but the stale undo must not move the mark back.
+	const api = renderTab();
+	await act(async () => {
+		fireEvent.click(
+			screen.getByRole("switch", { name: "T3-start voor Webhook · OpenBot" }),
+		);
+	});
+	expect(screen.getByRole("status").textContent).toContain(
+		"Geen T3-start meer",
+	);
+	await act(async () => {
+		fireEvent.click(
+			screen.getByRole("switch", { name: "T3-start voor Webhook · T3" }),
+		);
+	});
+	expect(marked(api)).toEqual(["T3"]);
+	expect(screen.queryByRole("status")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Ongedaan maken" })).toBeNull();
+});

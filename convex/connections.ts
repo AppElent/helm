@@ -569,8 +569,14 @@ async function applyThreadStart(
 			.collect();
 		for (const other of callbacks)
 			if (other._id !== row._id && other.purpose === THREAD_START_PURPOSE) {
-				if (other.status !== "revoked") replaced = other;
-				await ctx.db.patch(other._id, { purpose: undefined, updatedAt: now });
+				// A revoked callback keeps its `updatedAt`: clients show it as the
+				// revocation date.
+				if (other.status === "revoked")
+					await ctx.db.patch(other._id, { purpose: undefined });
+				else {
+					replaced = other;
+					await ctx.db.patch(other._id, { purpose: undefined, updatedAt: now });
+				}
 			}
 		if (row.purpose !== THREAD_START_PURPOSE)
 			await ctx.db.patch(row._id, {

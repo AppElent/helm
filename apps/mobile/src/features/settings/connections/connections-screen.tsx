@@ -87,7 +87,12 @@ export function ConnectionsScreen() {
 		} finally {
 			setSaving((s) => ({ ...s, [connection.id]: false }));
 		}
-		if (!replaced) return;
+		// Every saved change supersedes the previous notice, also one that
+		// replaced nothing: its undo would override this newer choice.
+		if (!replaced) {
+			setNotice(null);
+			return;
+		}
 		setNotice(
 			on
 				? {

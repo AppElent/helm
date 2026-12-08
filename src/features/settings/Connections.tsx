@@ -49,6 +49,8 @@ function useT3Start() {
 	const api = useHelmApi();
 	const queue = useAnswerQueue();
 	const nameOf = useConnectionName();
+	/** The T3-start notice this hook last showed, with its undo. */
+	const shown = useRef<number | null>(null);
 	const failed = () =>
 		queue.notify(copy.failed, undefined, {
 			body: copy.failedBody,
@@ -63,18 +65,22 @@ function useT3Start() {
 			failed();
 			return;
 		}
+		// Every saved change supersedes the previous T3-start notice, also one
+		// that replaced nothing: its undo would override this newer choice.
+		if (shown.current !== null) queue.dismissNotice(shown.current);
+		shown.current = null;
 		if (!replaced) return;
 		const { id } = replaced;
 		const undo = {
 			label: copy.undo,
 			run: () => void api.setT3Start(id, true).catch(failed),
 		};
-		if (on)
-			queue.notify(fmt(copy.moved, { name: nameOf(connection) }), undo, {
-				body: fmt(copy.movedBody, { previous: nameOf(replaced) }),
-				expires: true,
-			});
-		else queue.notify(copy.off, undo, { body: copy.offBody, expires: true });
+		shown.current = on
+			? queue.notify(fmt(copy.moved, { name: nameOf(connection) }), undo, {
+					body: fmt(copy.movedBody, { previous: nameOf(replaced) }),
+					expires: true,
+				})
+			: queue.notify(copy.off, undo, { body: copy.offBody, expires: true });
 	};
 	return save;
 }

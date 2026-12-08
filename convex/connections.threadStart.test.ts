@@ -39,10 +39,14 @@ async function connected(t: T, who = ERIC) {
 	return (await t.withIdentity(who).query(api.threadStarts.list, {})).connected;
 }
 
-async function revoke(t: T, id: Id<"connections">) {
+async function revoke(t: T, id: Id<"connections">, updatedAt = Date.now()) {
 	await t.run(async (ctx) => {
-		await ctx.db.patch(id, { status: "revoked" });
+		await ctx.db.patch(id, { status: "revoked", updatedAt });
 	});
+}
+
+async function updatedAt(t: T, id: Id<"connections">) {
+	return await t.run(async (ctx) => (await ctx.db.get(id))?.updatedAt);
 }
 
 describe("connections.setThreadStart", () => {
@@ -156,7 +160,8 @@ describe("connections.setThreadStart", () => {
 			connectionId: first,
 			on: true,
 		});
-		await revoke(t, first);
+		const revokedAt = Date.now() - 86_400_000;
+		await revoke(t, first, revokedAt);
 		// A revoked T3 start keeps its mark ("was T3-start") but does not count.
 		expect((await purposes(t))[first]).toBe("threadStart");
 		expect(await connected(t)).toBe(false);
@@ -177,6 +182,8 @@ describe("connections.setThreadStart", () => {
 		});
 		// A revoked T3 start was not live: no move toast, nothing to undo to.
 		expect(moved.replaced).toBeNull();
+		// Its `updatedAt` is the revocation date clients show: left as it was.
+		expect(await updatedAt(t, first)).toBe(revokedAt);
 		expect(await connected(t)).toBe(true);
 	});
 
