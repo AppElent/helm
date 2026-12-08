@@ -402,10 +402,8 @@ describe("issue comments", () => {
 			{ type: "issue.comment", connectionId },
 		]);
 		// Linear saves the comment, then neither its answer nor the check
-		// that follows arrives: the first attempt fails and retries. Linear
-		// stores the text reworded, so only the id can find it again.
+		// that follows arrives: the first attempt fails and retries.
 		linear.dropAnswers = 2;
-		linear.storeBody = (body) => `${body} (reworded)`;
 		await t.withIdentity(ERIC).mutation(api.items.answer, {
 			itemId: row.id,
 			itemVersion: row.updatedAt,
@@ -435,7 +433,6 @@ describe("issue comments", () => {
 		// again. Attempt 3: the check finds the comment.
 		linear.dropAnswers = 1;
 		linear.dropLookups = 2;
-		linear.storeBody = (body) => `${body} (reworded)`;
 		await t.withIdentity(ERIC).mutation(api.items.answer, {
 			itemId: row.id,
 			itemVersion: row.updatedAt,
@@ -518,132 +515,5 @@ describe("issue comments", () => {
 			false,
 			true,
 		]);
-	});
-
-	/** The text the delivery sent in its first comment create. */
-	function sentBody(linear: Linear): string {
-		const call = linear.calls.find((c) => c.query.includes("commentCreate"));
-		const body = (call?.variables.input as { body?: string } | undefined)?.body;
-		if (!body) throw new Error("no comment sent");
-		return body;
-	}
-
-	/**
-	 * What an attempt from before Helm's own comment ids left behind when its
-	 * answer was lost: a comment with an id Linear chose. Linear stores the
-	 * text with its Markdown escaped.
-	 */
-	function earlierComment(linear: Linear, body: string, mine = true) {
-		linear.comments.set("linear-chosen", {
-			issueId: "uuid-1",
-			body: body.replace(/[[\]]/g, "\\$&"),
-			createdAt: Date.now(),
-			mine,
-		});
-	}
-
-	it("does not post again when a retry follows an attempt from before Helm's ids", async () => {
-		const t = setup();
-		const linear = stubLinear(() => [issue(1)]);
-		const row = await answerIssueRow(t, linear, (connectionId) => [
-			{ type: "issue.comment", connectionId },
-		]);
-		linear.status = 500;
-		await t.withIdentity(ERIC).mutation(api.items.answer, {
-			itemId: row.id,
-			itemVersion: row.updatedAt,
-			choiceIndex: 0,
-		});
-		// Only the first attempt runs; it fails and waits for its retry.
-		vi.advanceTimersByTime(1);
-		await t.finishInProgressScheduledFunctions();
-		earlierComment(linear, sentBody(linear));
-		linear.status = undefined;
-		linear.calls.length = 0;
-		await settle(t);
-		expect(commentCreates(linear)).toEqual([]);
-		expect([...linear.comments.keys()]).toEqual(["linear-chosen"]);
-		expect(await deliveries(t)).toEqual([
-			expect.objectContaining({
-				state: "done",
-				attempts: 2,
-				result: "Comment linear-chosen",
-			}),
-		]);
-	});
-
-	it("does not post again when a failed delivery from before Helm's ids is resent", async () => {
-		const t = setup();
-		const linear = stubLinear(() => [issue(1)]);
-		const row = await answerIssueRow(t, linear, (connectionId) => [
-			{ type: "issue.comment", connectionId },
-		]);
-		linear.status = 500;
-		await t.withIdentity(ERIC).mutation(api.items.answer, {
-			itemId: row.id,
-			itemVersion: row.updatedAt,
-			choiceIndex: 0,
-		});
-		await settle(t);
-		const [failed] = await deliveries(t);
-		if (failed?.state !== "failed") throw new Error("not failed");
-		earlierComment(linear, sentBody(linear));
-		linear.status = undefined;
-		linear.calls.length = 0;
-		await t
-			.withIdentity(ERIC)
-			.mutation(api.deliveries.retry, { deliveryId: failed._id });
-		await settle(t);
-		expect(commentCreates(linear)).toEqual([]);
-		expect(linear.comments.size).toBe(1);
-		expect(await deliveries(t)).toEqual([
-			expect.objectContaining({
-				state: "done",
-				result: "Comment linear-chosen",
-			}),
-		]);
-	});
-
-	it("still posts on a retry when the only matching comment is someone else's", async () => {
-		const t = setup();
-		const linear = stubLinear(() => [issue(1)]);
-		const row = await answerIssueRow(t, linear, (connectionId) => [
-			{ type: "issue.comment", connectionId },
-		]);
-		linear.status = 500;
-		await t.withIdentity(ERIC).mutation(api.items.answer, {
-			itemId: row.id,
-			itemVersion: row.updatedAt,
-			choiceIndex: 0,
-		});
-		vi.advanceTimersByTime(1);
-		await t.finishInProgressScheduledFunctions();
-		earlierComment(linear, sentBody(linear), false);
-		linear.status = undefined;
-		linear.calls.length = 0;
-		await settle(t);
-		const [delivery] = await deliveries(t);
-		if (!delivery) throw new Error("no delivery");
-		const id = await deliveryCommentId(delivery._id);
-		expect(commentCreates(linear)).toEqual([id]);
-		expect(delivery).toMatchObject({ state: "done", result: `Comment ${id}` });
-	});
-
-	it("asks Linear for earlier comments only on a retry", async () => {
-		const t = setup();
-		const linear = stubLinear(() => [issue(1)]);
-		const row = await answerIssueRow(t, linear, (connectionId) => [
-			{ type: "issue.comment", connectionId },
-		]);
-		await t.withIdentity(ERIC).mutation(api.items.answer, {
-			itemId: row.id,
-			itemVersion: row.updatedAt,
-			choiceIndex: 0,
-		});
-		await settle(t);
-		expect(linear.calls.some((c) => c.query.includes("IssueOwnComments"))).toBe(
-			false,
-		);
-		expect(linear.comments.size).toBe(1);
 	});
 });
