@@ -13,6 +13,7 @@ import {
 	View,
 } from "react-native";
 import {
+	type T3StartChange,
 	useConnections,
 	useHelmActions,
 	useSources,
@@ -59,7 +60,7 @@ export function ConnectionsScreen() {
 	const t3 = t.prefs.connections.t3Start;
 	const callbacks = overview.connections.filter((c) => c.kind === "callback");
 	const hasT3Start = callbacks.some((c) => c.t3Start && c.status !== "revoked");
-	const nameOf = (connection: Connection) =>
+	const nameOf = (connection: Pick<Connection, "provider" | "account">) =>
 		`${connection.provider} · ${connection.account}`;
 	const failed = () =>
 		setNotice({
@@ -72,35 +73,36 @@ export function ConnectionsScreen() {
 		label: t3.undo,
 		run: () => void actions.setThreadStart(id, true).catch(failed),
 	});
+	// The toast names, and undo restores, the callback the server says it
+	// replaced in this save: other switches stay usable while one saves, so
+	// the list rendered before the save can be out of date (APP-1209).
 	const saveT3Start = async (connection: Connection, on: boolean) => {
-		const previous = on
-			? callbacks.find(
-					(c) => c.id !== connection.id && c.t3Start && c.status !== "revoked",
-				)
-			: undefined;
 		setSaving((s) => ({ ...s, [connection.id]: true }));
+		let replaced: T3StartChange["replaced"];
 		try {
-			await actions.setThreadStart(connection.id, on);
+			({ replaced } = await actions.setThreadStart(connection.id, on));
 		} catch {
 			failed();
 			return;
 		} finally {
 			setSaving((s) => ({ ...s, [connection.id]: false }));
 		}
-		if (previous)
-			setNotice({
-				id: Date.now(),
-				title: fmt(t3.moved, { name: nameOf(connection) }),
-				body: fmt(t3.movedBody, { previous: nameOf(previous) }),
-				undo: undo(previous.id),
-			});
-		else if (!on)
-			setNotice({
-				id: Date.now(),
-				title: t3.off,
-				body: t3.offBody,
-				undo: undo(connection.id),
-			});
+		if (!replaced) return;
+		setNotice(
+			on
+				? {
+						id: Date.now(),
+						title: fmt(t3.moved, { name: nameOf(connection) }),
+						body: fmt(t3.movedBody, { previous: nameOf(replaced) }),
+						undo: undo(replaced.id),
+					}
+				: {
+						id: Date.now(),
+						title: t3.off,
+						body: t3.offBody,
+						undo: undo(replaced.id),
+					},
+		);
 	};
 	const date = (at: number) =>
 		new Date(at).toLocaleString(locale, {

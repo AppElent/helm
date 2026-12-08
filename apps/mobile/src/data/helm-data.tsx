@@ -1,4 +1,8 @@
-import type { ConnectionsOverview, Route } from "@helm/core/connections";
+import type {
+	Connection,
+	ConnectionsOverview,
+	Route,
+} from "@helm/core/connections";
 import type {
 	DeviceRegistration,
 	DeviceSummary,
@@ -35,6 +39,15 @@ export type SourceTestInput = Pick<
  *
  * Read hooks return `undefined` while loading, like Convex `useQuery`.
  */
+/**
+ * What one T3-start switch did: `replaced` is the live callback that lost the
+ * mark in that same save (the one moved from, or this one when turned off),
+ * so the toast and its undo never rely on a list rendered before it.
+ */
+export type T3StartChange = {
+	replaced: Pick<Connection, "id" | "provider" | "account"> | null;
+};
+
 export type HelmActions = {
 	/** Stores the answer; the server starts the deliveries. */
 	answer(input: AnswerInput): Promise<void>;
@@ -70,9 +83,9 @@ export type HelmActions = {
 	removeConnection(connectionId: string): Promise<void>;
 	/**
 	 * The "T3-start" switch on a callback (APP-1209): on moves the mark here
-	 * from any other callback; undo calls it again for the previous one.
+	 * from any other callback; undo calls it again for `replaced`.
 	 */
-	setThreadStart(connectionId: string, on: boolean): Promise<void>;
+	setThreadStart(connectionId: string, on: boolean): Promise<T3StartChange>;
 	/** "Voorbereiden in T3": ask the T3 task for an idle thread (APP-1099). */
 	/** Returns the request as the server now has it; the card waits for it. */
 	prepareThread(itemId: string): Promise<ThreadStart>;

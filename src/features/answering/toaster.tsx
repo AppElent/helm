@@ -9,20 +9,26 @@ import { UNDO_MS, useAnswerQueue } from "./answer-queue";
 
 /**
  * The one toast at the bottom (state S4): the pending answer with its
- * countdown and undo, a failed send with retry, or a short notice. Only the
- * newest shows.
+ * countdown and undo, a failed send with retry, or a short notice. Only one
+ * shows: the pending answer first, then a notice with an undo window (it is
+ * newer than any failed send, and its undo only lasts 5 seconds), then a
+ * failed send, then any other notice. A notice's 5 seconds count only while
+ * it shows, so a T3-start confirmation and its undo are never used up
+ * behind another toast (APP-1209).
  */
 export function Toaster() {
 	const queue = useAnswerQueue();
 	const { answering } = useMessages();
 	const navigate = useNavigate();
 	const { pending, failed, notice } = queue;
+	const noticeShows =
+		!!notice && !pending && (!failed || notice.expires === true);
 
 	useEffect(() => {
-		if (!notice || (notice.action && !notice.expires)) return;
+		if (!notice || !noticeShows || (notice.action && !notice.expires)) return;
 		const id = setTimeout(queue.dismissNotice, 5000);
 		return () => clearTimeout(id);
-	}, [notice, queue.dismissNotice]);
+	}, [notice, noticeShows, queue.dismissNotice]);
 
 	let content: React.ReactNode = null;
 	if (pending) {
@@ -71,6 +77,33 @@ export function Toaster() {
 				</button>
 			</>
 		);
+	} else if (notice && noticeShows) {
+		content = (
+			<>
+				{notice.tone === "danger" ? (
+					<Icon icon={CircleAlert} className="shrink-0 text-danger" />
+				) : null}
+				<span className="grid min-w-0 gap-0.5">
+					<span>{notice.message}</span>
+					{notice.body ? (
+						<span className="text-[12.5px] text-[#aab2bd]">{notice.body}</span>
+					) : null}
+				</span>
+				{notice.action ? (
+					<Button
+						size="sm"
+						variant="primary"
+						className="ml-auto"
+						onClick={() => {
+							notice.action?.run();
+							queue.dismissNotice();
+						}}
+					>
+						{notice.action.label}
+					</Button>
+				) : null}
+			</>
+		);
 	} else if (failed) {
 		content = (
 			<>
@@ -104,33 +137,6 @@ export function Toaster() {
 				>
 					×
 				</button>
-			</>
-		);
-	} else if (notice) {
-		content = (
-			<>
-				{notice.tone === "danger" ? (
-					<Icon icon={CircleAlert} className="shrink-0 text-danger" />
-				) : null}
-				<span className="grid min-w-0 gap-0.5">
-					<span>{notice.message}</span>
-					{notice.body ? (
-						<span className="text-[12.5px] text-[#aab2bd]">{notice.body}</span>
-					) : null}
-				</span>
-				{notice.action ? (
-					<Button
-						size="sm"
-						variant="primary"
-						className="ml-auto"
-						onClick={() => {
-							notice.action?.run();
-							queue.dismissNotice();
-						}}
-					>
-						{notice.action.label}
-					</Button>
-				) : null}
 			</>
 		);
 	}

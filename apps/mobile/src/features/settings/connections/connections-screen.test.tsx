@@ -119,6 +119,47 @@ it("says so when saving fails, and keeps the mark", async () => {
 	expect(marked(data)).toEqual(["T3"]);
 });
 
+it("names the callback the last save replaced when switches follow quickly", async () => {
+	// No mark; OpenBot and then T3 are turned on before the list shows
+	// OpenBot's save. The second save moved the mark from OpenBot, so the
+	// toast says so and its undo goes back to OpenBot (APP-1209 review).
+	const data = await setup();
+	const activate = { nativeEvent: { actionName: "activate" } };
+	const marked0 = t3Switches()[0];
+	if (!marked0) throw new Error("no T3 switch");
+	await act(async () => {
+		fireEvent(marked0, "accessibilityAction", activate);
+	});
+	expect(marked(data)).toEqual([]);
+	await act(() => jest.advanceTimersByTime(5_000));
+	const save = data.actions.setThreadStart;
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	data.actions.setThreadStart = async (id, on) => {
+		await gate;
+		return save(id, on);
+	};
+	const [t3, openBot] = t3Switches();
+	if (!t3 || !openBot) throw new Error("no T3 start switches");
+	// The second switch is used before the first one's save comes back.
+	await fireEvent(openBot, "accessibilityAction", activate);
+	await fireEvent(t3, "accessibilityAction", activate);
+	await act(async () => release());
+	expect(marked(data)).toEqual(["T3"]);
+	expect(screen.getByText("The T3 start is now Webhook · T3")).toBeTruthy();
+	expect(
+		screen.getByText("Webhook · OpenBot gets no start requests anymore."),
+	).toBeTruthy();
+	data.actions.setThreadStart = save;
+	await act(async () => {
+		fireEvent.press(screen.getByRole("button", { name: "Undo" }));
+	});
+	expect(marked(data)).toEqual(["OpenBot"]);
+	await act(() => jest.advanceTimersByTime(5_000));
+});
+
 it("disables the switches offline", async () => {
 	mockNetwork.isConnected = false;
 	await setup();

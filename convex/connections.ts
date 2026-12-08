@@ -541,6 +541,12 @@ export const providers = query({
  * away once a new one is chosen. The server keeps at most one per owner. A
  * revoked callback cannot be turned on; one that is revoked while marked
  * keeps the mark but no longer counts (`threadStarts.startConnection`).
+ *
+ * Returns the callback as it now is, and `replaced`: the live (not revoked)
+ * callback that lost the mark in this same transaction, or null. Turning on
+ * names the one it moved from; turning off names this one if it was marked.
+ * The toast and its undo use `replaced`, never what the client last
+ * rendered, so quick switches in a row still undo to the right callback.
  */
 async function applyThreadStart(
 	ctx: MutationCtx,
@@ -552,6 +558,7 @@ async function applyThreadStart(
 	if (!row || row.owner !== owner || row.kind !== "callback")
 		throw appError("notFound");
 	const now = Date.now();
+	let replaced: Doc<"connections"> | null = null;
 	if (on) {
 		if (row.status === "revoked") throw appError("invalidInput");
 		const callbacks = await ctx.db
@@ -561,19 +568,26 @@ async function applyThreadStart(
 			)
 			.collect();
 		for (const other of callbacks)
-			if (other._id !== row._id && other.purpose === THREAD_START_PURPOSE)
+			if (other._id !== row._id && other.purpose === THREAD_START_PURPOSE) {
+				if (other.status !== "revoked") replaced = other;
 				await ctx.db.patch(other._id, { purpose: undefined, updatedAt: now });
+			}
 		if (row.purpose !== THREAD_START_PURPOSE)
 			await ctx.db.patch(row._id, {
 				purpose: THREAD_START_PURPOSE,
 				updatedAt: now,
 			});
 	} else if (row.purpose !== undefined) {
+		if (row.purpose === THREAD_START_PURPOSE && row.status !== "revoked")
+			replaced = row;
 		await ctx.db.patch(row._id, { purpose: undefined, updatedAt: now });
 	}
 	const updated = await ctx.db.get(row._id);
 	if (!updated) throw appError("notFound");
-	return publicConnection(updated);
+	return {
+		connection: publicConnection(updated),
+		replaced: replaced ? publicConnection(replaced) : null,
+	};
 }
 
 /**
@@ -583,7 +597,11 @@ async function applyThreadStart(
  */
 export const setThreadStart = mutation({
 	args: { connectionId: v.id("connections"), on: v.boolean() },
-	returns: publicConnectionValidator,
+	returns: v.object({
+		connection: publicConnectionValidator,
+		/** The live callback that lost the mark in this call, for the toast and undo. */
+		replaced: v.union(publicConnectionValidator, v.null()),
+	}),
 	handler: async (ctx, { connectionId, on }) => {
 		const caller = await requireAppCaller(ctx);
 		return await applyThreadStart(ctx, caller.userId, connectionId, on);
@@ -602,5 +620,6 @@ export const setPurpose = internalMutation({
 	},
 	returns: publicConnectionValidator,
 	handler: async (ctx, { owner, connectionId, purpose }) =>
-		await applyThreadStart(ctx, owner, connectionId, purpose !== undefined),
+		(await applyThreadStart(ctx, owner, connectionId, purpose !== undefined))
+			.connection,
 });

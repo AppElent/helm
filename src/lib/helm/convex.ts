@@ -658,10 +658,17 @@ export function createConvexHelm(
 			}),
 		setT3Start: (connectionId, on) =>
 			call(async () => {
-				await client.mutation(api.connections.setThreadStart, {
-					connectionId: connectionId as Id<"connections">,
-					on,
-				});
+				const { replaced } = await client.mutation(
+					api.connections.setThreadStart,
+					{ connectionId: connectionId as Id<"connections">, on },
+				);
+				return {
+					replaced: replaced && {
+						id: replaced.id,
+						provider: replaced.provider as Provider,
+						account: replaced.account ?? replaced.name,
+					},
+				};
 			}),
 
 		reopen: (answerId) =>

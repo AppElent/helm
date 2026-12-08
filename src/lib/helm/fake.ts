@@ -349,6 +349,14 @@ export function createFakeHelm(
 				const connection = state.connections.find((c) => c.id === connectionId);
 				if (connection?.kind !== "callback") fail("notFound");
 				if (on && connection.status === "revoked") fail("invalidInput");
+				const replaced =
+					state.connections.find(
+						(c) =>
+							c.kind === "callback" &&
+							c.t3Start &&
+							c.status !== "revoked" &&
+							(on ? c.id !== connectionId : c.id === connectionId),
+					) ?? null;
 				set({
 					...state,
 					connections: state.connections.map((c) =>
@@ -359,6 +367,13 @@ export function createFakeHelm(
 								: c,
 					),
 				});
+				return {
+					replaced: replaced && {
+						id: replaced.id,
+						provider: replaced.provider,
+						account: replaced.account,
+					},
+				};
 			}),
 		removeConnection: (connectionId) =>
 			call(() => {

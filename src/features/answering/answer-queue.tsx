@@ -59,7 +59,10 @@ export type Notice = {
 	body?: string;
 	/** `danger`: shown with the alert icon (a save that failed). */
 	tone?: "danger";
-	/** Goes away after 5 seconds even with an action (an undo window). */
+	/**
+	 * Goes away after 5 seconds of showing, even with an action (an undo
+	 * window), and shows over an older failed send (`Toaster`).
+	 */
 	expires?: boolean;
 };
 

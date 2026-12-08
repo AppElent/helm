@@ -307,6 +307,14 @@ export function createFakeHelmData(
 			);
 			if (!target) throw fakeError("notFound");
 			if (on && target.status === "revoked") throw fakeError("invalidInput");
+			const replaced =
+				state.connections.connections.find(
+					(c) =>
+						c.kind === "callback" &&
+						c.t3Start &&
+						c.status !== "revoked" &&
+						(on ? c.id !== connectionId : c.id === connectionId),
+				) ?? null;
 			set((s) => {
 				const connections = s.connections.connections.map((c) =>
 					c.id === connectionId
@@ -326,6 +334,13 @@ export function createFakeHelmData(
 					},
 				};
 			});
+			return {
+				replaced: replaced && {
+					id: replaced.id,
+					provider: replaced.provider,
+					account: replaced.account,
+				},
+			};
 		},
 		async prepareThread(itemId) {
 			const item = state.items.find((candidate) => candidate.id === itemId);

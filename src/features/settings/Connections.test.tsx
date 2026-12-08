@@ -163,3 +163,48 @@ it("shows the empty state with + Webhook when there is no callback", () => {
 	expect(screen.getByText("Nog geen webhook")).toBeTruthy();
 	expect(screen.getByRole("button", { name: "+ Webhook" })).toBeTruthy();
 });
+
+it("undoes to the callback the last save replaced when switches follow quickly", async () => {
+	// OpenBot marked; T3 and then Derde are turned on before the list shows
+	// T3's save. The toast names T3, and its undo goes back to T3, not to
+	// OpenBot (APP-1209 review).
+	const seed = state();
+	const derde = { ...seed.connections[1], id: "c-derde", account: "Derde" };
+	const fake = createFakeHelm(
+		{ ...seed, connections: [...seed.connections, derde] },
+		{ latencyMs: 0, now: () => NOW },
+	);
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const api: HelmApi = {
+		...fake,
+		setT3Start: async (id, on) => {
+			await gate;
+			return fake.setT3Start(id, on);
+		},
+	};
+	render(
+		<LocaleProvider config={i18nConfig} initialLocale="nl">
+			<SessionProvider value={stubSession()}>
+				<Tab api={api} />
+			</SessionProvider>
+		</LocaleProvider>,
+	);
+	fireEvent.click(
+		screen.getByRole("switch", { name: "T3-start voor Webhook · T3" }),
+	);
+	fireEvent.click(
+		screen.getByRole("switch", { name: "T3-start voor Webhook · Derde" }),
+	);
+	await act(async () => release());
+	expect(marked(fake)).toEqual(["Derde"]);
+	expect(screen.getByRole("status").textContent).toContain(
+		"T3-start is nu Webhook · Derde Webhook · T3 krijgt geen startverzoeken meer.",
+	);
+	await act(async () => {
+		fireEvent.click(screen.getByRole("button", { name: "Ongedaan maken" }));
+	});
+	expect(marked(fake)).toEqual(["T3"]);
+});

@@ -54,7 +54,8 @@ describe("connections.setThreadStart", () => {
 		const marked = await t
 			.withIdentity(ERIC)
 			.mutation(api.connections.setThreadStart, { connectionId: id, on: true });
-		expect(marked.purpose).toBe("threadStart");
+		expect(marked.connection.purpose).toBe("threadStart");
+		expect(marked.replaced).toBeNull();
 		expect(await connected(t)).toBe(true);
 
 		// Turning it on again changes nothing.
@@ -69,7 +70,9 @@ describe("connections.setThreadStart", () => {
 				connectionId: id,
 				on: false,
 			});
-		expect(unmarked.purpose).toBeUndefined();
+		expect(unmarked.connection.purpose).toBeUndefined();
+		// Turning off names this one, so the toast's undo turns it back on.
+		expect(unmarked.replaced?.id).toBe(id);
 		expect(await connected(t)).toBe(false);
 	});
 
@@ -101,6 +104,49 @@ describe("connections.setThreadStart", () => {
 		});
 	});
 
+	it("names the callback it replaced, even when switches follow each other quickly", async () => {
+		// A marked; B and C are turned on before the client sees B's result.
+		// Each call reports the one it took the mark from, so the last toast
+		// names B and its undo goes back to B, not to A (APP-1209 review).
+		const t = setup();
+		const a = await callback(t, "OpenBot");
+		const b = await callback(t, "T3");
+		const c = await callback(t, "Third");
+		const eric = t.withIdentity(ERIC);
+		await eric.mutation(api.connections.setThreadStart, {
+			connectionId: a,
+			on: true,
+		});
+		const toB = await eric.mutation(api.connections.setThreadStart, {
+			connectionId: b,
+			on: true,
+		});
+		const toC = await eric.mutation(api.connections.setThreadStart, {
+			connectionId: c,
+			on: true,
+		});
+		expect(toB.replaced).toMatchObject({ id: a, name: "OpenBot" });
+		expect(toC.replaced).toMatchObject({ id: b, name: "T3" });
+		expect(toC.connection.id).toBe(c);
+	});
+
+	it("reports a move even when no mark was rendered yet", async () => {
+		const t = setup();
+		const b = await callback(t, "OpenBot");
+		const c = await callback(t, "T3");
+		const eric = t.withIdentity(ERIC);
+		const toB = await eric.mutation(api.connections.setThreadStart, {
+			connectionId: b,
+			on: true,
+		});
+		const toC = await eric.mutation(api.connections.setThreadStart, {
+			connectionId: c,
+			on: true,
+		});
+		expect(toB.replaced).toBeNull();
+		expect(toC.replaced?.id).toBe(b);
+	});
+
 	it("refuses a revoked callback, and clears a revoked T3 start once another is chosen", async () => {
 		const t = setup();
 		const first = await callback(t, "OpenBot");
@@ -121,7 +167,7 @@ describe("connections.setThreadStart", () => {
 			}),
 		).rejects.toMatchObject({ data: { code: "invalidInput" } });
 
-		await eric.mutation(api.connections.setThreadStart, {
+		const moved = await eric.mutation(api.connections.setThreadStart, {
 			connectionId: second,
 			on: true,
 		});
@@ -129,6 +175,8 @@ describe("connections.setThreadStart", () => {
 			[first]: undefined,
 			[second]: "threadStart",
 		});
+		// A revoked T3 start was not live: no move toast, nothing to undo to.
+		expect(moved.replaced).toBeNull();
 		expect(await connected(t)).toBe(true);
 	});
 

@@ -1,4 +1,5 @@
 import { useAuth } from "@clerk/expo";
+import { providerName } from "@helm/core/connections";
 import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
 import { useAction, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
@@ -212,10 +213,17 @@ function useActions(): HelmActions {
 				});
 			},
 			async setThreadStart(connectionId, on) {
-				await setThreadStart({
+				const { replaced } = await setThreadStart({
 					connectionId: connectionId as Id<"connections">,
 					on,
 				});
+				return {
+					replaced: replaced && {
+						id: replaced.id,
+						provider: providerName(replaced.provider),
+						account: replaced.account ?? replaced.name,
+					},
+				};
 			},
 			async prepareThread(itemId) {
 				return await requestThread({ itemId: itemId as Id<"items"> });

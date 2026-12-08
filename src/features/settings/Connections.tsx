@@ -16,6 +16,7 @@ import {
 } from "../../components/ui";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { type HelmSnapshot, useHelmApi } from "../../lib/helm";
+import type { T3StartChange } from "../../lib/helm/api";
 import { useI18n } from "../../lib/i18n";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConnectionChooser } from "./ConnectionChooser";
@@ -31,15 +32,18 @@ const HIGHLIGHT_MS = 2000;
 /** "Webhook · OpenBot": the name the T3-start copy uses. */
 function useConnectionName() {
 	const { messages } = useI18n();
-	return (connection: Connection) =>
+	return (connection: Pick<Connection, "provider" | "account">) =>
 		`${messages.providers[connection.provider]} · ${connection.account}`;
 }
 
 /**
  * The "T3-start" switch (APP-1209, design 1A and 2A): turning one on moves
  * the mark in one step, with an undo toast; turning it off asks nothing.
+ * The toast names, and undo restores, the callback the server says it
+ * replaced in that save: other switches stay usable while one saves, so
+ * the list rendered before the save can be out of date.
  */
-function useT3Start(callbacks: Connection[]) {
+function useT3Start() {
 	const { messages } = useI18n();
 	const copy = messages.prefs.connections.t3Start;
 	const api = useHelmApi();
@@ -49,37 +53,28 @@ function useT3Start(callbacks: Connection[]) {
 		queue.notify(copy.failed, undefined, {
 			body: copy.failedBody,
 			tone: "danger",
+			expires: true,
 		});
 	const save = async (connection: Connection, on: boolean) => {
-		const previous = on
-			? callbacks.find(
-					(c) => c.id !== connection.id && c.t3Start && c.status !== "revoked",
-				)
-			: undefined;
+		let replaced: T3StartChange["replaced"];
 		try {
-			await api.setT3Start(connection.id, on);
+			({ replaced } = await api.setT3Start(connection.id, on));
 		} catch {
 			failed();
 			return;
 		}
-		const undo = (id: string) => ({
+		if (!replaced) return;
+		const { id } = replaced;
+		const undo = {
 			label: copy.undo,
 			run: () => void api.setT3Start(id, true).catch(failed),
-		});
-		if (previous)
-			queue.notify(
-				fmt(copy.moved, { name: nameOf(connection) }),
-				undo(previous.id),
-				{
-					body: fmt(copy.movedBody, { previous: nameOf(previous) }),
-					expires: true,
-				},
-			);
-		else if (!on)
-			queue.notify(copy.off, undo(connection.id), {
-				body: copy.offBody,
+		};
+		if (on)
+			queue.notify(fmt(copy.moved, { name: nameOf(connection) }), undo, {
+				body: fmt(copy.movedBody, { previous: nameOf(replaced) }),
 				expires: true,
 			});
+		else queue.notify(copy.off, undo, { body: copy.offBody, expires: true });
 	};
 	return save;
 }
@@ -98,7 +93,7 @@ export function ConnectionsTab({ snapshot }: { snapshot: HelmSnapshot }) {
 	const perItem = snapshot.items.filter((item) => item.hasCallback).length;
 	const callbacks = snapshot.connections.filter((c) => c.kind === "callback");
 	const hasT3Start = callbacks.some((c) => c.t3Start && c.status !== "revoked");
-	const saveT3Start = useT3Start(callbacks);
+	const saveT3Start = useT3Start();
 	const callbacksRef = useRef<HTMLDivElement>(null);
 	const [highlight, setHighlight] = useState(false);
 
