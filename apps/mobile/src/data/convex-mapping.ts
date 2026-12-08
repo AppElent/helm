@@ -18,6 +18,7 @@ import type {
 	NotifyKey,
 } from "@helm/core/notification-settings";
 import { type SourceView, sourceErrorOf } from "@helm/core/sources";
+import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/api";
 
@@ -236,6 +237,7 @@ function toConnection(row: ServerConnection): Connection {
 		syncFailed: row.status === "error",
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
+		t3Start: row.purpose === THREAD_START_PURPOSE ? true : undefined,
 	};
 }
 

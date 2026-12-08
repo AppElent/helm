@@ -81,6 +81,7 @@ function useActions(): HelmActions {
 	const testSource = useAction(api.sources.test);
 	const sourceOptions = useAction(api.sources.options);
 	const removeConnection = useMutation(api.connections.remove);
+	const setThreadStart = useMutation(api.connections.setThreadStart);
 	const requestThread = useAction(api.threadStarts.request);
 	const editIssue = useAction(api.sources.editIssue);
 	// Read at call time, so `actions` stays the same object while these
@@ -210,6 +211,12 @@ function useActions(): HelmActions {
 					connectionId: connectionId as Id<"connections">,
 				});
 			},
+			async setThreadStart(connectionId, on) {
+				await setThreadStart({
+					connectionId: connectionId as Id<"connections">,
+					on,
+				});
+			},
 			async prepareThread(itemId) {
 				return await requestThread({ itemId: itemId as Id<"items"> });
 			},
@@ -231,6 +238,7 @@ function useActions(): HelmActions {
 		testSource,
 		sourceOptions,
 		removeConnection,
+		setThreadStart,
 		requestThread,
 		editIssue,
 	]);

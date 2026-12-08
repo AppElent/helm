@@ -19,7 +19,7 @@ import type {
 	TriageIssue,
 } from "@helm/core/view";
 import type { HelmApi, HelmSnapshot } from "./api";
-import { demoPrompt, type HelmState } from "./seed";
+import { demoPrompt, type HelmState, hasT3Start } from "./seed";
 
 type Options = {
 	/** Simulated round trip, so pending states show. 0 in tests. */
@@ -142,7 +142,7 @@ export function createFakeHelm(
 				if (item.status !== "open") fail("itemClosed");
 				const existing = state.threadStarts.find((s) => s.itemId === itemId);
 				if (existing && existing.state !== "failed") return existing;
-				if (!state.t3Connected) fail("t3NotConnected");
+				if (!hasT3Start(state.connections)) fail("t3NotConnected");
 				const requestedAt = now();
 				const others = state.threadStarts.filter((s) => s.itemId !== itemId);
 				const pending = {
@@ -343,6 +343,22 @@ export function createFakeHelm(
 			call(() => {
 				issuesConnection(connectionId);
 				return FAKE_CATALOG;
+			}),
+		setT3Start: (connectionId, on) =>
+			call(() => {
+				const connection = state.connections.find((c) => c.id === connectionId);
+				if (connection?.kind !== "callback") fail("notFound");
+				if (on && connection.status === "revoked") fail("invalidInput");
+				set({
+					...state,
+					connections: state.connections.map((c) =>
+						c.id === connectionId
+							? { ...c, t3Start: on }
+							: on && c.kind === "callback" && c.t3Start
+								? { ...c, t3Start: false }
+								: c,
+					),
+				});
 			}),
 		removeConnection: (connectionId) =>
 			call(() => {
@@ -568,7 +584,7 @@ function toSnapshot(state: HelmState): HelmSnapshot {
 		threadStarts: Object.fromEntries(
 			state.threadStarts.map((start) => [start.itemId, start]),
 		),
-		t3Connected: state.t3Connected,
+		t3Connected: hasT3Start(state.connections),
 	};
 }
 

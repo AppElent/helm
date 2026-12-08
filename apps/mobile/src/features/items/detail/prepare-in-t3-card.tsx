@@ -19,6 +19,7 @@ import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
 import { useColors } from "../../../ui/theme";
+import { CALLBACKS_FOCUS } from "../../settings/connections/connections-screen";
 import { markThreadOpened } from "./opened-threads";
 
 /**
@@ -146,7 +147,12 @@ export function PrepareInT3Card({ item }: { item: Item }) {
 						<Pressable
 							accessibilityRole="link"
 							hitSlop={10}
-							onPress={() => router.push("/instellingen/verbindingen")}
+							onPress={() =>
+								router.push({
+									pathname: "/instellingen/verbindingen",
+									params: { focus: CALLBACKS_FOCUS },
+								})
+							}
 						>
 							<AppText
 								variant="subheadline"

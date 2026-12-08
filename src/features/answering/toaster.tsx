@@ -1,7 +1,8 @@
 import { fmt } from "@helm/core/i18n";
 import { useNavigate } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { useEffect } from "react";
-import { Button, cx } from "../../components/ui";
+import { Button, cx, Icon } from "../../components/ui";
 import { useMessages } from "../../lib/i18n";
 import { isListSource } from "../inbox/rows";
 import { UNDO_MS, useAnswerQueue } from "./answer-queue";
@@ -18,7 +19,7 @@ export function Toaster() {
 	const { pending, failed, notice } = queue;
 
 	useEffect(() => {
-		if (!notice || notice.action) return;
+		if (!notice || (notice.action && !notice.expires)) return;
 		const id = setTimeout(queue.dismissNotice, 5000);
 		return () => clearTimeout(id);
 	}, [notice, queue.dismissNotice]);
@@ -108,7 +109,15 @@ export function Toaster() {
 	} else if (notice) {
 		content = (
 			<>
-				<span className="min-w-0">{notice.message}</span>
+				{notice.tone === "danger" ? (
+					<Icon icon={CircleAlert} className="shrink-0 text-danger" />
+				) : null}
+				<span className="grid min-w-0 gap-0.5">
+					<span>{notice.message}</span>
+					{notice.body ? (
+						<span className="text-[12.5px] text-[#aab2bd]">{notice.body}</span>
+					) : null}
+				</span>
 				{notice.action ? (
 					<Button
 						size="sm"

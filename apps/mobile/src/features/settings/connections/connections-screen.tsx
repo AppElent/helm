@@ -1,9 +1,22 @@
 import { CONNECTION_KINDS, type Connection } from "@helm/core/connections";
 import { fmt } from "@helm/core/i18n";
 import * as Clipboard from "expo-clipboard";
-import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useConnections, useSources } from "../../../data/helm-data";
+import { useNetworkState } from "expo-network";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import {
+	ActivityIndicator,
+	ScrollView,
+	type ScrollViewInstance,
+	StyleSheet,
+	Switch,
+	View,
+} from "react-native";
+import {
+	useConnections,
+	useHelmActions,
+	useSources,
+} from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
@@ -11,10 +24,17 @@ import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 import { openConnectionsOnWeb } from "../components/connections-web";
+import { type T3StartNotice, T3StartToast } from "./t3-start-toast";
+
+/** The route param card state 7 passes to outline Callbacks (V8). */
+export const CALLBACKS_FOCUS = "callbacks";
+/** How long the Callbacks group stays outlined after that link. */
+const HIGHLIGHT_MS = 2000;
 
 /**
  * Verbindingen (V1): by kind; adding or reconnecting opens Helm on the web.
- * An issues connection opens its page with its sources (V4).
+ * An issues connection opens its page with its sources (V4). Each callback
+ * has a "T3-start" switch row under it (APP-1209, V8).
  */
 export function ConnectionsScreen() {
 	const { messages: t, locale } = useI18n();
@@ -22,8 +42,66 @@ export function ConnectionsScreen() {
 	const router = useRouter();
 	const overview = useConnections();
 	const sources = useSources() ?? [];
+	const actions = useHelmActions();
+	const online = useNetworkState().isConnected !== false;
+	const { focus } = useLocalSearchParams<{ focus?: string }>();
+	const scroll = useRef<ScrollViewInstance>(null);
+	const [highlight, setHighlight] = useState(focus === CALLBACKS_FOCUS);
+	const [saving, setSaving] = useState<Record<string, boolean>>({});
+	const [notice, setNotice] = useState<T3StartNotice | null>(null);
+	useEffect(() => {
+		if (!highlight) return;
+		const timer = setTimeout(() => setHighlight(false), HIGHLIGHT_MS);
+		return () => clearTimeout(timer);
+	}, [highlight]);
 	if (!overview)
 		return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+	const t3 = t.prefs.connections.t3Start;
+	const callbacks = overview.connections.filter((c) => c.kind === "callback");
+	const hasT3Start = callbacks.some((c) => c.t3Start && c.status !== "revoked");
+	const nameOf = (connection: Connection) =>
+		`${connection.provider} · ${connection.account}`;
+	const failed = () =>
+		setNotice({
+			id: Date.now(),
+			title: t3.failed,
+			body: t3.failedBody,
+			danger: true,
+		});
+	const undo = (id: string) => ({
+		label: t3.undo,
+		run: () => void actions.setThreadStart(id, true).catch(failed),
+	});
+	const saveT3Start = async (connection: Connection, on: boolean) => {
+		const previous = on
+			? callbacks.find(
+					(c) => c.id !== connection.id && c.t3Start && c.status !== "revoked",
+				)
+			: undefined;
+		setSaving((s) => ({ ...s, [connection.id]: true }));
+		try {
+			await actions.setThreadStart(connection.id, on);
+		} catch {
+			failed();
+			return;
+		} finally {
+			setSaving((s) => ({ ...s, [connection.id]: false }));
+		}
+		if (previous)
+			setNotice({
+				id: Date.now(),
+				title: fmt(t3.moved, { name: nameOf(connection) }),
+				body: fmt(t3.movedBody, { previous: nameOf(previous) }),
+				undo: undo(previous.id),
+			});
+		else if (!on)
+			setNotice({
+				id: Date.now(),
+				title: t3.off,
+				body: t3.offBody,
+				undo: undo(connection.id),
+			});
+	};
 	const date = (at: number) =>
 		new Date(at).toLocaleString(locale, {
 			day: "numeric",
@@ -53,7 +131,11 @@ export function ConnectionsScreen() {
 		const lines: string[] = [];
 		if (connection.sharedGrant) lines.push(t.connections.viaGithub);
 		if (connection.kind === "code") lines.push(t.connections.codeHint);
-		if (connection.status === "revoked" && connection.revokedAt)
+		if (
+			connection.status === "revoked" &&
+			connection.revokedAt &&
+			!(connection.kind === "callback" && connection.t3Start)
+		)
 			lines.push(
 				fmt(t.connections.revoked, { date: date(connection.revokedAt) }),
 			);
@@ -86,92 +168,221 @@ export function ConnectionsScreen() {
 		return lines.join("\n");
 	};
 
-	return (
-		<ScrollView
-			contentInsetAdjustmentBehavior="automatic"
-			style={{ backgroundColor: colors.bg }}
-			contentContainerStyle={styles.content}
-		>
-			{CONNECTION_KINDS.map((kind) => {
-				const rows = overview.connections.filter(
-					(connection) => connection.kind === kind,
-				);
-				return (
-					<GroupedSection
-						key={kind}
-						header={t.connections.kinds[kind]}
-						headerRight={t.connections.kindHints[kind]}
-						footer={
-							kind === "callback" && overview.perItemCallbacks > 0
-								? fmt(t.connections.perItemCallbacks, {
-										n: overview.perItemCallbacks,
-									})
-								: undefined
-						}
-					>
-						{rows.length === 0 ? (
-							<GroupedRow title={t.connections.add} onPress={openWeb} />
-						) : null}
-						{rows.map((connection) => (
-							<GroupedRow
-								key={connection.id}
-								title={`${connection.provider} · ${connection.account}`}
-								subtitle={subtitle(connection) || undefined}
-								accessory={status(connection)}
-								onPress={
-									connection.kind === "issues"
-										? () =>
-												router.push({
-													pathname: "/instellingen/verbindingen/[connectionId]",
-													params: { connectionId: connection.id },
-												})
-										: undefined
-								}
-							/>
-						))}
-					</GroupedSection>
-				);
-			})}
-
-			<GroupedSection header={t.connections.agents}>
-				{overview.agents.map((agent) => (
-					<GroupedRow
-						key={agent.id}
-						symbol="cpu"
-						title={agent.name}
-						subtitle={fmt(t.connections.agentStats, {
-							n: agent.itemCount,
-							time: date(agent.lastAt),
-						})}
-					/>
-				))}
-				<GroupedRow
-					title={t.connections.linkAgent}
-					subtitle={
-						<AppText variant="footnote" mono tone="text2" selectable>
-							{overview.mcpUrl}
-						</AppText>
-					}
-					accessory={
-						<SmallButton
-							label={t.item.copy}
-							onPress={() => void Clipboard.setStringAsync(overview.mcpUrl)}
-						/>
-					}
-				/>
-			</GroupedSection>
-
-			<View style={styles.add}>
-				<SmallButton label={t.connections.add} grow onPress={openWeb} />
-				<AppText variant="footnote" tone="text2">
-					{t.connections.addHint}
+	/** The callback's own row: a revoked T3 start says so in red (V8e). */
+	const callbackSubtitle = (connection: Connection) => {
+		const text = subtitle(connection);
+		if (
+			connection.status !== "revoked" ||
+			!connection.t3Start ||
+			!connection.revokedAt
+		)
+			return text || undefined;
+		return (
+			<View>
+				<AppText variant="footnote" tone="danger">
+					{fmt(t3.wasRevoked, { date: date(connection.revokedAt) })}
 				</AppText>
+				{text ? (
+					<AppText variant="footnote" tone="text2">
+						{text}
+					</AppText>
+				) : null}
 			</View>
-		</ScrollView>
+		);
+	};
+
+	/** The indented "T3-start" row under an active callback (V8, V8b, V8f). */
+	const t3Row = (connection: Connection) => {
+		const on = !!connection.t3Start;
+		const busy = !!saving[connection.id];
+		return (
+			<View
+				key={`${connection.id}:t3`}
+				accessible
+				accessibilityRole="switch"
+				accessibilityLabel={t3.label}
+				accessibilityHint={fmt(t3.a11yHint, { name: nameOf(connection) })}
+				accessibilityState={{ checked: on, disabled: busy || !online }}
+				accessibilityActions={[{ name: "activate" }]}
+				onAccessibilityAction={() => {
+					if (!busy && online) void saveT3Start(connection, !on);
+				}}
+				style={[styles.t3Row, !online && styles.offline]}
+			>
+				<View style={styles.flex}>
+					<AppText>{t3.label}</AppText>
+					{on ? (
+						<AppText variant="footnote" tone="accentText">
+							{t3.line}
+						</AppText>
+					) : null}
+				</View>
+				{busy ? <ActivityIndicator /> : null}
+				<Switch
+					value={on}
+					disabled={busy || !online}
+					trackColor={{ true: colors.ok, false: colors.line2 }}
+					onValueChange={(next) => void saveT3Start(connection, next)}
+				/>
+			</View>
+		);
+	};
+
+	const callbackFooter = [
+		callbacks.length > 0 && !hasT3Start ? t3.none : null,
+		overview.perItemCallbacks > 0
+			? fmt(t.connections.perItemCallbacks, { n: overview.perItemCallbacks })
+			: null,
+	]
+		.filter(Boolean)
+		.join("\n\n");
+
+	return (
+		<View style={{ flex: 1, backgroundColor: colors.bg }}>
+			<ScrollView
+				ref={scroll}
+				contentInsetAdjustmentBehavior="automatic"
+				style={{ backgroundColor: colors.bg }}
+				contentContainerStyle={styles.content}
+			>
+				{CONNECTION_KINDS.map((kind) => {
+					const rows = overview.connections.filter(
+						(connection) => connection.kind === kind,
+					);
+					const isCallbacks = kind === "callback";
+					const section = (
+						<GroupedSection
+							key={kind}
+							header={t.connections.kinds[kind]}
+							headerRight={t.connections.kindHints[kind]}
+							footer={isCallbacks ? callbackFooter || undefined : undefined}
+						>
+							{rows.length === 0 && isCallbacks ? (
+								<GroupedRow
+									symbol="apple.terminal"
+									title={t3.emptyTitle}
+									subtitle={t3.emptyBody}
+									accessory={
+										<SmallButton label={t3.emptyActionIos} onPress={openWeb} />
+									}
+								/>
+							) : rows.length === 0 ? (
+								<GroupedRow title={t.connections.add} onPress={openWeb} />
+							) : null}
+							{rows.flatMap((connection) => [
+								<GroupedRow
+									key={connection.id}
+									symbol={isCallbacks ? "apple.terminal" : undefined}
+									title={`${connection.provider} · ${connection.account}`}
+									subtitle={
+										isCallbacks
+											? callbackSubtitle(connection)
+											: subtitle(connection) || undefined
+									}
+									accessory={status(connection)}
+									onPress={
+										connection.kind === "issues"
+											? () =>
+													router.push({
+														pathname:
+															"/instellingen/verbindingen/[connectionId]",
+														params: { connectionId: connection.id },
+													})
+											: undefined
+									}
+								/>,
+								...(isCallbacks && connection.status !== "revoked"
+									? [t3Row(connection)]
+									: []),
+							])}
+						</GroupedSection>
+					);
+					return isCallbacks ? (
+						<View
+							key={kind}
+							onLayout={(event) => {
+								if (focus === CALLBACKS_FOCUS)
+									scroll.current?.scrollTo({
+										y: event.nativeEvent.layout.y,
+										animated: true,
+									});
+							}}
+							style={[
+								styles.focus,
+								highlight && {
+									borderColor: colors.accent,
+									backgroundColor: colors.accentSoft,
+								},
+							]}
+						>
+							{section}
+						</View>
+					) : (
+						section
+					);
+				})}
+
+				<GroupedSection header={t.connections.agents}>
+					{overview.agents.map((agent) => (
+						<GroupedRow
+							key={agent.id}
+							symbol="cpu"
+							title={agent.name}
+							subtitle={fmt(t.connections.agentStats, {
+								n: agent.itemCount,
+								time: date(agent.lastAt),
+							})}
+						/>
+					))}
+					<GroupedRow
+						title={t.connections.linkAgent}
+						subtitle={
+							<AppText variant="footnote" mono tone="text2" selectable>
+								{overview.mcpUrl}
+							</AppText>
+						}
+						accessory={
+							<SmallButton
+								label={t.item.copy}
+								onPress={() => void Clipboard.setStringAsync(overview.mcpUrl)}
+							/>
+						}
+					/>
+				</GroupedSection>
+
+				<View style={styles.add}>
+					<SmallButton label={t.connections.add} grow onPress={openWeb} />
+					<AppText variant="footnote" tone="text2">
+						{t.connections.addHint}
+					</AppText>
+				</View>
+			</ScrollView>
+			{notice ? (
+				<T3StartToast notice={notice} onDone={() => setNotice(null)} />
+			) : null}
+		</View>
 	);
 }
 
 const styles = StyleSheet.create({
 	content: { padding: 16, paddingBottom: 60, gap: 24 },
 	add: { gap: 8, paddingHorizontal: 4 },
+	flex: { flex: 1, gap: 2 },
+	t3Row: {
+		minHeight: 44,
+		paddingLeft: 48,
+		paddingRight: 16,
+		paddingVertical: 10,
+		flexDirection: "row",
+		alignItems: "center",
+		gap: 12,
+	},
+	offline: { opacity: 0.45 },
+	focus: {
+		borderRadius: 14,
+		borderWidth: 2,
+		borderColor: "transparent",
+		margin: -4,
+		padding: 2,
+	},
 });

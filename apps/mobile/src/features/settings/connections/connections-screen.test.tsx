@@ -1,0 +1,127 @@
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import type { FakeScenario } from "../../../data/fake-fixtures";
+import {
+	createFakeHelmData,
+	type FakeHelmData,
+} from "../../../data/fake-helm-data";
+import { HelmDataProvider } from "../../../data/helm-data";
+import { i18nConfig, LocaleProvider } from "../../../i18n";
+import { ConnectionsScreen } from "./connections-screen";
+
+const mockRouter = { push: jest.fn() };
+const mockParams: { focus?: string } = {};
+jest.mock("expo-router", () => ({
+	useRouter: () => mockRouter,
+	useLocalSearchParams: () => mockParams,
+}));
+const mockNetwork = { isConnected: true as boolean | undefined };
+jest.mock("expo-network", () => ({ useNetworkState: () => mockNetwork }));
+jest.mock("expo-clipboard", () => ({
+	setStringAsync: jest.fn(() => Promise.resolve(true)),
+}));
+jest.mock("react-native-safe-area-context", () => ({
+	useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+
+async function setup(scenario: FakeScenario = "default") {
+	const data = createFakeHelmData(scenario);
+	await render(
+		<LocaleProvider config={i18nConfig}>
+			<HelmDataProvider source={data}>
+				<ConnectionsScreen />
+			</HelmDataProvider>
+		</LocaleProvider>,
+	);
+	return data;
+}
+
+/** The callbacks marked "T3 start", by account. */
+const marked = (data: FakeHelmData) =>
+	data
+		.getState()
+		.connections.connections.filter((c) => c.t3Start)
+		.map((c) => c.account);
+
+const t3Switches = () => screen.getAllByRole("switch", { name: "T3 start" });
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	jest.useFakeTimers();
+	mockNetwork.isConnected = true;
+	delete mockParams.focus;
+});
+
+afterEach(() => {
+	jest.useRealTimers();
+});
+
+it("shows a T3 start switch under each callback, on for the marked one", async () => {
+	const data = await setup();
+	expect(marked(data)).toEqual(["T3"]);
+	const [t3, openBot] = t3Switches();
+	expect(t3?.props.accessibilityState).toMatchObject({ checked: true });
+	expect(openBot?.props.accessibilityState).toMatchObject({ checked: false });
+	expect(screen.getByText("Prepare in T3 sends here")).toBeTruthy();
+	expect(screen.queryByText(/Turn on T3 start for the webhook/)).toBeNull();
+});
+
+it("moves the mark in one step, and undo puts it back", async () => {
+	const data = await setup();
+	const openBot = t3Switches()[1];
+	if (!openBot) throw new Error("no OpenBot switch");
+	await act(async () => {
+		fireEvent(openBot, "accessibilityAction", {
+			nativeEvent: { actionName: "activate" },
+		});
+	});
+	expect(marked(data)).toEqual(["OpenBot"]);
+	expect(
+		screen.getByText("The T3 start is now Webhook · OpenBot"),
+	).toBeTruthy();
+	expect(
+		screen.getByText("Webhook · T3 gets no start requests anymore."),
+	).toBeTruthy();
+	await act(async () => {
+		fireEvent.press(screen.getByRole("button", { name: "Undo" }));
+	});
+	expect(marked(data)).toEqual(["T3"]);
+});
+
+it("turns the T3 start off without asking, with the footer and an undo", async () => {
+	const data = await setup();
+	const t3 = t3Switches()[0];
+	if (!t3) throw new Error("no T3 switch");
+	await act(async () => {
+		fireEvent(t3, "accessibilityAction", {
+			nativeEvent: { actionName: "activate" },
+		});
+	});
+	expect(marked(data)).toEqual([]);
+	expect(data.getState().threadStarts.connected).toBe(false);
+	expect(screen.getByText("No T3 start anymore")).toBeTruthy();
+	expect(screen.getByText(/Turn on T3 start for the webhook/)).toBeTruthy();
+	await act(() => jest.advanceTimersByTime(5_000));
+	expect(screen.queryByText("No T3 start anymore")).toBeNull();
+});
+
+it("says so when saving fails, and keeps the mark", async () => {
+	const data = await setup();
+	data.actions.setThreadStart = () => Promise.reject(new Error("offline"));
+	const openBot = t3Switches()[1];
+	if (!openBot) throw new Error("no OpenBot switch");
+	await act(async () => {
+		fireEvent(openBot, "accessibilityAction", {
+			nativeEvent: { actionName: "activate" },
+		});
+	});
+	expect(screen.getByText("Could not save the T3 start.")).toBeTruthy();
+	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+	expect(marked(data)).toEqual(["T3"]);
+});
+
+it("disables the switches offline", async () => {
+	mockNetwork.isConnected = false;
+	await setup();
+	for (const control of t3Switches())
+		expect(control.props.accessibilityState).toMatchObject({ disabled: true });
+});

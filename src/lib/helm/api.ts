@@ -111,6 +111,11 @@ export type HelmApi = {
 	/** Removes a connection with its sources and their rows. */
 	removeConnection(connectionId: string): Promise<void>;
 	/**
+	 * The "T3-start" switch on a callback (APP-1209): on moves the mark here
+	 * from any other callback; undo calls it again for the previous one.
+	 */
+	setT3Start(connectionId: string, on: boolean): Promise<void>;
+	/**
 	 * "Voorbereiden in T3" and "Opnieuw" on a manual item: asks T3 for an
 	 * idle thread with the standard prompt. Idempotent per item. Returns the
 	 * request as the server now has it, so the card waits for that attempt.

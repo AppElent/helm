@@ -8,6 +8,7 @@ import {
 	sourceErrorOf,
 	unsureView,
 } from "@helm/core/sources";
+import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
 import type {
 	Answer,
 	Connection,
@@ -229,6 +230,7 @@ function toViewConnection(
 		lastSyncFailed: row.status === "error",
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
+		t3Start: row.purpose === THREAD_START_PURPOSE,
 		sources: sources.filter((source) => source.connectionId === row.id),
 	};
 }
@@ -652,6 +654,13 @@ export function createConvexHelm(
 			call(async () => {
 				await client.mutation(api.connections.remove, {
 					connectionId: connectionId as Id<"connections">,
+				});
+			}),
+		setT3Start: (connectionId, on) =>
+			call(async () => {
+				await client.mutation(api.connections.setThreadStart, {
+					connectionId: connectionId as Id<"connections">,
+					on,
 				});
 			}),
 

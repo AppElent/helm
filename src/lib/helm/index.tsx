@@ -36,7 +36,12 @@ function seedFromUrl(): HelmState {
 			? emptyState()
 			: ((seed ? sourceScenario(seed, now) : undefined) ?? demoState(now));
 	// `?t3=none`: no T3 start connection, for the card's state 7 (APP-1099).
-	return params.get("t3") === "none" ? { ...state, t3Connected: false } : state;
+	return params.get("t3") === "none"
+		? {
+				...state,
+				connections: state.connections.map((c) => ({ ...c, t3Start: false })),
+			}
+		: state;
 }
 
 export function HelmDataProvider({

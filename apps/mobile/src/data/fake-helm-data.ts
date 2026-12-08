@@ -301,6 +301,32 @@ export function createFakeHelmData(
 				),
 			}));
 		},
+		async setThreadStart(connectionId, on) {
+			const target = state.connections.connections.find(
+				(c) => c.id === connectionId && c.kind === "callback",
+			);
+			if (!target) throw fakeError("notFound");
+			if (on && target.status === "revoked") throw fakeError("invalidInput");
+			set((s) => {
+				const connections = s.connections.connections.map((c) =>
+					c.id === connectionId
+						? { ...c, t3Start: on || undefined }
+						: on && c.kind === "callback" && c.t3Start
+							? { ...c, t3Start: undefined }
+							: c,
+				);
+				return {
+					...s,
+					connections: { ...s.connections, connections },
+					threadStarts: {
+						...s.threadStarts,
+						connected: connections.some(
+							(c) => c.t3Start && c.status !== "revoked",
+						),
+					},
+				};
+			});
+		},
 		async prepareThread(itemId) {
 			const item = state.items.find((candidate) => candidate.id === itemId);
 			if (item?.kind !== "hands" || item.status !== "open")

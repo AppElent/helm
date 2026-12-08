@@ -34,8 +34,14 @@ export type HelmState = {
 	issuesReachable: boolean;
 	/** "Prepare in T3" requests (APP-1099). */
 	threadStarts: ThreadStart[];
-	t3Connected: boolean;
 };
+
+/** Whether a callback marked "T3 start" still counts (not revoked). */
+export function hasT3Start(connections: readonly Connection[]): boolean {
+	return connections.some(
+		(c) => c.kind === "callback" && c.t3Start && c.status !== "revoked",
+	);
+}
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -820,6 +826,7 @@ export function demoState(now: number): HelmState {
 				status: "active",
 				secretLast4: "a91f",
 				lastDeliveryAt: now - 50 * 60_000,
+				t3Start: true,
 				sources: [],
 			},
 		],
@@ -864,7 +871,6 @@ export function demoState(now: number): HelmState {
 				),
 			},
 		],
-		t3Connected: true,
 	};
 }
 
@@ -969,7 +975,6 @@ export function emptyState(): HelmState {
 		devices: [],
 		issuesReachable: true,
 		threadStarts: [],
-		t3Connected: false,
 	};
 }
 

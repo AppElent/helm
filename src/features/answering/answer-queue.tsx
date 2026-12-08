@@ -55,7 +55,16 @@ export type Notice = {
 	id: number;
 	message: string;
 	action?: { label: string; run: () => void };
+	/** A second line under the message. */
+	body?: string;
+	/** `danger`: shown with the alert icon (a save that failed). */
+	tone?: "danger";
+	/** Goes away after 5 seconds even with an action (an undo window). */
+	expires?: boolean;
 };
+
+/** What `notify` takes besides the message and the action. */
+export type NoticeExtra = Pick<Notice, "body" | "tone" | "expires">;
 
 type AnswerQueue = {
 	pending: Pending | null;
@@ -77,7 +86,7 @@ type AnswerQueue = {
 	sendNow(): void;
 	retry(): void;
 	dismissFailed(): void;
-	notify(message: string, action?: Notice["action"]): void;
+	notify(message: string, action?: Notice["action"], extra?: NoticeExtra): void;
 	dismissNotice(): void;
 	/** "+ notitie": pauses the countdown and keeps the item open for its note. */
 	addNote(): void;
@@ -262,8 +271,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			},
 			dismissFailed: () =>
 				setFailures((all) => all.filter((f) => f !== failed)),
-			notify: (message, action) =>
-				setNotice({ id: Date.now(), message, action }),
+			notify: (message, action, extra) =>
+				setNotice({ id: Date.now(), message, action, ...extra }),
 			dismissNotice: () => setNotice(null),
 			addNote() {
 				const current = pendingRef.current;

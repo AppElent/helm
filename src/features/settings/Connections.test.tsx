@@ -1,0 +1,165 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { expect, it } from "vitest";
+import { HelmDataProvider } from "../../lib/helm";
+import type { HelmApi } from "../../lib/helm/api";
+import { createFakeHelm } from "../../lib/helm/fake";
+import { demoState, type HelmState } from "../../lib/helm/seed";
+import { i18nConfig, LocaleProvider } from "../../lib/i18n";
+import { SessionProvider, stubSession } from "../../lib/session";
+import { AnswerQueueProvider, useAnswerQueue } from "../answering/answer-queue";
+import { ConnectionsTab } from "./Connections";
+
+const NOW = Date.UTC(2026, 11, 8, 12);
+
+/** The toast as the Toaster shows it, without the router it needs. */
+function Notice() {
+	const { notice } = useAnswerQueue();
+	if (!notice) return null;
+	return (
+		<div role="status">
+			{notice.message}
+			{notice.body ? ` ${notice.body}` : null}
+			{notice.action ? (
+				<button type="button" onClick={notice.action.run}>
+					{notice.action.label}
+				</button>
+			) : null}
+		</div>
+	);
+}
+
+function Tab({ api }: { api: HelmApi }) {
+	return (
+		<HelmDataProvider api={api}>
+			<AnswerQueueProvider>
+				<Snapshot api={api} />
+				<Notice />
+			</AnswerQueueProvider>
+		</HelmDataProvider>
+	);
+}
+
+function Snapshot({ api }: { api: HelmApi }) {
+	const snapshot = api.getSnapshot();
+	return snapshot ? <ConnectionsTab snapshot={snapshot} /> : null;
+}
+
+/** Only callbacks (other kinds link into the router): OpenBot marked, T3 not, Oud revoked. */
+function state(): HelmState {
+	const seed = demoState(NOW);
+	const openBot = seed.connections.find((c) => c.id === "c-openbot");
+	if (!openBot) throw new Error("seed has no OpenBot callback");
+	return {
+		...seed,
+		items: [],
+		connections: [
+			openBot,
+			{ ...openBot, id: "c-t3", account: "T3", t3Start: false },
+			{
+				...openBot,
+				id: "c-old",
+				account: "Oud",
+				status: "revoked",
+				revokedAt: NOW - 86_400_000,
+				t3Start: false,
+			},
+		],
+	};
+}
+
+function renderTab(seed = state()) {
+	const api = createFakeHelm(seed, { latencyMs: 0, now: () => NOW });
+	const view = render(
+		<LocaleProvider config={i18nConfig} initialLocale="nl">
+			<SessionProvider value={stubSession()}>
+				<Tab api={api} />
+			</SessionProvider>
+		</LocaleProvider>,
+	);
+	api.subscribe(() =>
+		view.rerender(
+			<LocaleProvider config={i18nConfig} initialLocale="nl">
+				<SessionProvider value={stubSession()}>
+					<Tab api={api} />
+				</SessionProvider>
+			</LocaleProvider>,
+		),
+	);
+	return api;
+}
+
+const marked = (api: HelmApi) =>
+	api
+		.getSnapshot()
+		?.connections.filter((c) => c.t3Start)
+		.map((c) => c.account);
+
+it("shows the T3 start on its callback, and a greyed switch on a revoked one", () => {
+	renderTab();
+	const openBot = screen.getByRole("switch", {
+		name: "T3-start voor Webhook · OpenBot",
+	});
+	expect(openBot.getAttribute("aria-checked")).toBe("true");
+	expect(screen.getByText("Voorbereiden in T3 stuurt hierheen")).toBeTruthy();
+	const old = screen.getByRole("switch", {
+		name: "T3-start voor Webhook · Oud",
+	}) as HTMLButtonElement;
+	expect(old.disabled).toBe(true);
+	expect(
+		screen.getByText(/ingetrokken op .*, kan geen T3-start zijn/),
+	).toBeTruthy();
+	expect(screen.queryByText(/Zet T3-start aan bij de webhook/)).toBeNull();
+});
+
+it("moves the mark in one step, with an undo that puts it back", async () => {
+	const api = renderTab();
+	await act(async () => {
+		fireEvent.click(
+			screen.getByRole("switch", { name: "T3-start voor Webhook · T3" }),
+		);
+	});
+	expect(marked(api)).toEqual(["T3"]);
+	expect(screen.getByRole("status").textContent).toContain(
+		"T3-start is nu Webhook · T3 Webhook · OpenBot krijgt geen startverzoeken meer.",
+	);
+	await act(async () => {
+		fireEvent.click(screen.getByRole("button", { name: "Ongedaan maken" }));
+	});
+	expect(marked(api)).toEqual(["OpenBot"]);
+});
+
+it("turns it off without asking, shows the footer and leaves the card without T3", async () => {
+	const api = renderTab();
+	await act(async () => {
+		fireEvent.click(
+			screen.getByRole("switch", { name: "T3-start voor Webhook · OpenBot" }),
+		);
+	});
+	expect(marked(api)).toEqual([]);
+	expect(api.getSnapshot()?.t3Connected).toBe(false);
+	expect(screen.getByRole("status").textContent).toContain(
+		"Geen T3-start meer",
+	);
+	expect(screen.getByText(/Zet T3-start aan bij de webhook/)).toBeTruthy();
+});
+
+it("says so when saving fails, without undo", async () => {
+	const api = renderTab();
+	api.setOffline(true);
+	await act(async () => {
+		fireEvent.click(
+			screen.getByRole("switch", { name: "T3-start voor Webhook · T3" }),
+		);
+	});
+	expect(screen.getByRole("status").textContent).toContain(
+		"T3-start opslaan lukte niet.",
+	);
+	expect(screen.queryByRole("button", { name: "Ongedaan maken" })).toBeNull();
+	expect(marked(api)).toEqual(["OpenBot"]);
+});
+
+it("shows the empty state with + Webhook when there is no callback", () => {
+	renderTab({ ...state(), connections: [] });
+	expect(screen.getByText("Nog geen webhook")).toBeTruthy();
+	expect(screen.getByRole("button", { name: "+ Webhook" })).toBeTruthy();
+});

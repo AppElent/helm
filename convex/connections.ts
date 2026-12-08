@@ -3,10 +3,17 @@ import {
 	type ConnectionKind,
 	LIMITS,
 } from "@helm/core/model";
+import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { action, internalMutation, mutation, query } from "./_generated/server";
+import {
+	action,
+	internalMutation,
+	type MutationCtx,
+	mutation,
+	query,
+} from "./_generated/server";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf } from "./lib/callbackUrl";
 import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
@@ -527,10 +534,65 @@ export const providers = query({
 });
 
 /**
- * Marks a callback connection as the one "Prepare in T3" sends to, or unmarks
- * it (APP-1099). At most one per owner: marking a second one is refused
- * until the first is unmarked. Internal for now: run by hand with
- * `convex run connections:setPurpose` until Verbindingen offers it.
+ * Turns the "T3 start" on or off for one of `owner`'s callback connections
+ * (APP-1099, APP-1209; designs/connections/t3-start_final.md). Turning one on
+ * moves the mark in one step (design 2A): every other callback of the owner
+ * loses `threadStart`, revoked ones included, so a red "was T3-start" goes
+ * away once a new one is chosen. The server keeps at most one per owner. A
+ * revoked callback cannot be turned on; one that is revoked while marked
+ * keeps the mark but no longer counts (`threadStarts.startConnection`).
+ */
+async function applyThreadStart(
+	ctx: MutationCtx,
+	owner: string,
+	connectionId: Id<"connections">,
+	on: boolean,
+) {
+	const row = await ctx.db.get(connectionId);
+	if (!row || row.owner !== owner || row.kind !== "callback")
+		throw appError("notFound");
+	const now = Date.now();
+	if (on) {
+		if (row.status === "revoked") throw appError("invalidInput");
+		const callbacks = await ctx.db
+			.query("connections")
+			.withIndex("by_owner_kind", (q) =>
+				q.eq("owner", owner).eq("kind", "callback"),
+			)
+			.collect();
+		for (const other of callbacks)
+			if (other._id !== row._id && other.purpose === THREAD_START_PURPOSE)
+				await ctx.db.patch(other._id, { purpose: undefined, updatedAt: now });
+		if (row.purpose !== THREAD_START_PURPOSE)
+			await ctx.db.patch(row._id, {
+				purpose: THREAD_START_PURPOSE,
+				updatedAt: now,
+			});
+	} else if (row.purpose !== undefined) {
+		await ctx.db.patch(row._id, { purpose: undefined, updatedAt: now });
+	}
+	const updated = await ctx.db.get(row._id);
+	if (!updated) throw appError("notFound");
+	return publicConnection(updated);
+}
+
+/**
+ * The "T3-start" switch on a callback in Verbindingen (APP-1209): marks the
+ * caller's callback as the one "Prepare in T3" sends to, moving the mark from
+ * any other, or unmarks it. Undo calls it again for the previous callback.
+ */
+export const setThreadStart = mutation({
+	args: { connectionId: v.id("connections"), on: v.boolean() },
+	returns: publicConnectionValidator,
+	handler: async (ctx, { connectionId, on }) => {
+		const caller = await requireAppCaller(ctx);
+		return await applyThreadStart(ctx, caller.userId, connectionId, on);
+	},
+});
+
+/**
+ * `setThreadStart` for a given owner, for `convex run` and tests: the same
+ * rules, the mark moves.
  */
 export const setPurpose = internalMutation({
 	args: {
@@ -539,31 +601,6 @@ export const setPurpose = internalMutation({
 		purpose: v.optional(connectionPurposeValidator),
 	},
 	returns: publicConnectionValidator,
-	handler: async (ctx, { owner, connectionId, purpose }) => {
-		const row = await ctx.db.get(connectionId);
-		if (!row || row.owner !== owner || row.kind !== "callback")
-			throw appError("notFound");
-		if (purpose) {
-			if (row.status === "revoked") throw appError("invalidInput");
-			const callbacks = await ctx.db
-				.query("connections")
-				.withIndex("by_owner_kind", (q) =>
-					q.eq("owner", owner).eq("kind", "callback"),
-				)
-				.collect();
-			if (
-				callbacks.some(
-					(other) =>
-						other._id !== row._id &&
-						other.purpose === purpose &&
-						other.status !== "revoked",
-				)
-			)
-				throw appError("invalidInput");
-		}
-		await ctx.db.patch(row._id, { purpose, updatedAt: Date.now() });
-		const updated = await ctx.db.get(row._id);
-		if (!updated) throw appError("notFound");
-		return publicConnection(updated);
-	},
+	handler: async (ctx, { owner, connectionId, purpose }) =>
+		await applyThreadStart(ctx, owner, connectionId, purpose !== undefined),
 });
