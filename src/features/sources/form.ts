@@ -1,6 +1,13 @@
 import {
+	ageHours,
+	ageParts,
+	changedFields as changedDraftFields,
+	cleanDraft,
+	draftProblems,
+	type GoneKind,
+} from "@helm/core/source-draft";
+import {
 	SOURCE_EXAMPLES,
-	SOURCE_LIMITS,
 	type SourceCatalog,
 	type SourceDraft,
 	type SourceExample,
@@ -13,9 +20,10 @@ import {
 } from "@helm/core/sources";
 
 /**
- * The source form (W8) as the screen edits it, and the rules around it:
- * converting to and from a `SourceDraft`, what changed, and what is invalid
- * on save (W9e). Pure, so the form component only renders.
+ * The source form (W8) as the screen edits it, and its adapter to the
+ * shared rules in `@helm/core/source-draft`: converting to and from a
+ * `SourceDraft`, what changed, and what is invalid on save (W9e). Pure, so
+ * the form component only renders.
  */
 export type SourceForm = {
 	name: string;
@@ -50,7 +58,10 @@ export type SourceForm = {
 	riskGroup: string;
 };
 
-/** The form's fields, in Tab order; validation reports the first one first. */
+/**
+ * The form's fields, in Tab order: the core field names, ordered as this
+ * form shows them. Validation reports the first one first.
+ */
 export const FORM_FIELDS = [
 	"name",
 	"section",
@@ -105,7 +116,7 @@ export function formFromDraft(
 ): SourceForm {
 	const { filter, unsure, fields } = draft;
 	const age = filter.age;
-	const days = age ? age.hours >= 24 && age.hours % 24 === 0 : true;
+	const parts = age ? ageParts(age.hours) : undefined;
 	return {
 		...blankForm(),
 		name: draft.name ?? "",
@@ -119,8 +130,8 @@ export function formFromDraft(
 		assignee: filter.assignee ?? "",
 		ageField: age?.field ?? "",
 		ageOp: age?.op ?? "within",
-		ageAmount: age ? String(days ? age.hours / 24 : age.hours) : "",
-		ageUnit: days ? "days" : "hours",
+		ageAmount: parts ? String(parts.amount) : "",
+		ageUnit: parts?.unit ?? "days",
 		unsureLabelOn: Boolean(unsure?.labels?.length),
 		unsureLabels: [...(unsure?.labels ?? [])],
 		unsureMissingOn: Boolean(unsure?.missing?.length),
@@ -147,25 +158,17 @@ export function formFromExample(
 	return formFromDraft({ ...example, name: name(example.key) });
 }
 
-/** The typed age in hours, or undefined when it is not a whole number above 0. */
-export function ageHours(form: SourceForm): number | undefined {
-	if (!/^\d+$/.test(form.ageAmount.trim())) return undefined;
-	const amount = Number(form.ageAmount.trim());
-	if (amount <= 0) return undefined;
-	const hours = form.ageUnit === "days" ? amount * 24 : amount;
-	return hours <= SOURCE_LIMITS.ageHours ? hours : undefined;
-}
-
 function list(values: string[]): string[] | undefined {
 	return values.length ? [...values] : undefined;
 }
 
 /**
- * What the form saves and tests. Twijfel is only sent for Triaged: the form
- * keeps it while the section is Nieuw, and drops it here.
+ * The form as a draft before the core cleans it: Soort or Risico on
+ * "Labelgroep" without a group stays an empty group, so the save rules can
+ * refuse it.
  */
-export function toSourceDraft(form: SourceForm): SourceDraft {
-	const hours = ageHours(form);
+function editedDraft(form: SourceForm): SourceDraft {
+	const hours = ageHours(form.ageAmount, form.ageUnit);
 	const filter: SourceFilter = {
 		team: form.team || undefined,
 		project: form.project || undefined,
@@ -180,80 +183,68 @@ export function toSourceDraft(form: SourceForm): SourceDraft {
 	};
 	const labels = form.unsureLabelOn ? list(form.unsureLabels) : undefined;
 	const missing = form.unsureMissingOn ? list(form.unsureMissing) : undefined;
-	const unsure =
-		form.section === "triaged" && (labels || missing)
-			? {
-					...(labels ? { labels } : {}),
-					...(missing ? { missing: missing as UnsureMissing[] } : {}),
-				}
-			: undefined;
 	return {
-		name: form.name.trim(),
+		name: form.name,
 		enabled: form.enabled,
 		section: form.section,
-		filter: dropUndefined(filter),
-		unsure,
+		filter,
+		unsure: { labels, missing: missing as UnsureMissing[] | undefined },
 		fields: {
 			app:
 				form.appFrom === "labelPrefix"
 					? { from: "labelPrefix", prefix: form.appPrefix.trim() }
 					: { from: form.appFrom },
-			type:
-				form.typeOn && form.typeGroup
-					? { labelGroup: form.typeGroup }
-					: undefined,
-			risk:
-				form.riskOn && form.riskGroup
-					? { labelGroup: form.riskGroup }
-					: undefined,
+			type: form.typeOn ? { labelGroup: form.typeGroup } : undefined,
+			risk: form.riskOn ? { labelGroup: form.riskGroup } : undefined,
 		},
 	};
 }
 
-function dropUndefined<T extends object>(value: T): T {
-	return Object.fromEntries(
-		Object.entries(value).filter(([, v]) => v !== undefined),
-	) as T;
+/**
+ * What the form saves and tests, cleaned by the core rules. Twijfel is only
+ * sent for Triaged: the form keeps it while the section is Nieuw, and
+ * `cleanDraft` drops it.
+ */
+export function toSourceDraft(form: SourceForm): SourceDraft {
+	return cleanDraft(editedDraft(form));
 }
 
-/** One comparable value per field, as it would be saved. */
-function fieldValues(form: SourceForm): Record<FormField, string> {
-	const draft = toSourceDraft(form);
-	const triaged = form.section === "triaged";
-	return {
-		name: draft.name,
-		section: form.section,
-		enabled: String(form.enabled),
-		team: form.team,
-		project: form.project,
-		labels: form.labels.join(","),
-		excludeLabels: form.excludeLabels.join(","),
-		states: form.states.join(","),
-		assignee: form.assignee,
-		time: form.ageField
-			? `${form.ageField}|${form.ageOp}|${form.ageAmount.trim()}|${form.ageUnit}`
-			: "",
-		unsureLabels:
-			triaged && form.unsureLabelOn ? form.unsureLabels.join(",") : "",
-		unsureMissing:
-			triaged && form.unsureMissingOn ? form.unsureMissing.join(",") : "",
-		app:
-			form.appFrom === "labelPrefix"
-				? `labelPrefix|${form.appPrefix.trim()}`
-				: form.appFrom,
-		type: form.typeOn ? `group|${form.typeGroup}` : "",
-		risk: form.riskOn ? `group|${form.riskGroup}` : "",
-	};
+/** The time rule as typed, so "3 dagen" to "72 uur" or a half-typed amount counts. */
+function typedTime(form: SourceForm): string {
+	return form.ageField
+		? `${form.ageField}|${form.ageOp}|${form.ageAmount.trim()}|${form.ageUnit}`
+		: "";
 }
 
-/** The fields that differ from the form as it opened, in form order. */
+/** "Labelgroep" as chosen, so switching it on before picking a group counts. */
+function typedGroup(on: boolean, group: string): string {
+	return on ? `group|${group}` : "";
+}
+
+/**
+ * The fields that differ from the form as it opened, in form order: the
+ * core comparison of the saved drafts, plus the time as typed (a draft only
+ * holds a valid amount) and Soort and Risico as chosen.
+ */
 export function changedFields(
 	initial: SourceForm,
 	current: SourceForm,
 ): FormField[] {
-	const before = fieldValues(initial);
-	const after = fieldValues(current);
-	return FORM_FIELDS.filter((field) => before[field] !== after[field]);
+	const changed = new Set<FormField>(
+		changedDraftFields(toSourceDraft(initial), toSourceDraft(current)),
+	);
+	if (typedTime(initial) !== typedTime(current)) changed.add("time");
+	if (
+		typedGroup(initial.typeOn, initial.typeGroup) !==
+		typedGroup(current.typeOn, current.typeGroup)
+	)
+		changed.add("type");
+	if (
+		typedGroup(initial.riskOn, initial.riskGroup) !==
+		typedGroup(current.riskOn, current.riskGroup)
+	)
+		changed.add("risk");
+	return FORM_FIELDS.filter((field) => changed.has(field));
 }
 
 export function isDirty(initial: SourceForm, current: SourceForm): boolean {
@@ -268,63 +259,34 @@ export type FormProblem =
 			kind: "gone";
 			/** The ids that no longer exist in the provider. */
 			ids: string[];
-			what: "label" | "team" | "project" | "state" | "user";
+			what: GoneKind;
 	  };
 
 /**
- * Every problem, in form order. Ids are only checked against a loaded
- * catalog: without one (still loading, provider down) nothing is "gone".
+ * Every problem, in form order: the core save problems of the draft, with
+ * gone ids grouped per field, plus a typed time that is not a valid amount.
+ * Ids are only checked against a loaded catalog: without one (still
+ * loading, provider down) nothing is "gone".
  */
 export function validate(
 	form: SourceForm,
 	catalog: SourceCatalog | undefined,
 ): FormProblem[] {
 	const problems: FormProblem[] = [];
-	if (!form.name.trim()) problems.push({ field: "name", kind: "name" });
-	if (catalog) {
-		const has = (list: { id: string }[]) => {
-			const ids = new Set(list.map((entry) => entry.id));
-			return (id: string) => ids.has(id);
-		};
-		const label = has(catalog.labels.filter((l) => !l.isGroup));
-		const group = has(catalog.labels.filter((l) => l.isGroup));
-		const state = has(catalog.states);
-		const gone = (
-			field: FormField,
-			what: "label" | "team" | "project" | "state" | "user",
-			ids: string[],
-			exists: (id: string) => boolean,
-		) => {
-			const missing = ids.filter((id) => id && !exists(id));
-			if (missing.length)
-				problems.push({ field, kind: "gone", ids: missing, what });
-		};
-		gone("team", "team", [form.team], has(catalog.teams));
-		gone("project", "project", [form.project], has(catalog.projects));
-		gone("labels", "label", form.labels, label);
-		gone("excludeLabels", "label", form.excludeLabels, label);
-		gone(
-			"states",
-			"state",
-			form.states.filter((s) => !s.startsWith(STATE_TYPE_PREFIX)),
-			state,
+	for (const problem of draftProblems(editedDraft(form), catalog)) {
+		if (problem.type !== "gone") {
+			problems.push({ field: problem.field, kind: problem.type });
+			continue;
+		}
+		const { field, kind, id } = problem.value;
+		const same = problems.find(
+			(p) => p.kind === "gone" && p.field === field && p.what === kind,
 		);
-		if (form.assignee !== "me" && form.assignee !== "none")
-			gone("assignee", "user", [form.assignee], has(catalog.users));
-		if (form.section === "triaged" && form.unsureLabelOn)
-			gone("unsureLabels", "label", form.unsureLabels, label);
-		if (form.typeOn) gone("type", "label", [form.typeGroup], group);
-		if (form.riskOn) gone("risk", "label", [form.riskGroup], group);
+		if (same?.kind === "gone") same.ids.push(id);
+		else problems.push({ field, kind: "gone", ids: [id], what: kind });
 	}
-	if (form.ageField && ageHours(form) === undefined)
+	if (form.ageField && ageHours(form.ageAmount, form.ageUnit) === undefined)
 		problems.push({ field: "time", kind: "hours" });
-	if (form.appFrom === "labelPrefix" && !form.appPrefix.trim())
-		problems.push({ field: "app", kind: "prefix" });
-	// "Labelgroep" without a group would save as "Niet tonen".
-	if (form.typeOn && !form.typeGroup)
-		problems.push({ field: "type", kind: "group" });
-	if (form.riskOn && !form.riskGroup)
-		problems.push({ field: "risk", kind: "group" });
 	const order = (field: FormField) => FORM_FIELDS.indexOf(field);
 	return problems.sort((a, b) => order(a.field) - order(b.field));
 }

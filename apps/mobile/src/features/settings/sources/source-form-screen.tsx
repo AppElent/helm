@@ -1,4 +1,12 @@
 import { fmt } from "@helm/core/i18n";
+import {
+	changedFields,
+	draftProblem,
+	type GoneValue,
+	goneValues,
+	missingGroups,
+	type SourceDraftField,
+} from "@helm/core/source-draft";
 import type { SourceSection } from "@helm/core/sources";
 import { Stack, useRouter } from "expo-router";
 import { type ComponentRef, useMemo, useRef, useState } from "react";
@@ -20,16 +28,7 @@ import { SegmentedControl } from "../../../ui/segmented-control";
 import { SmallButton } from "../../../ui/small-button";
 import { type as textStyles, useColors } from "../../../ui/theme";
 import { openConnectionsOnWeb } from "../components/connections-web";
-import {
-	changedFields,
-	type DraftField,
-	draftProblem,
-	failureText,
-	type GoneValue,
-	goneValues,
-	missingGroups,
-	withSection,
-} from "./source-draft";
+import { failureText, withSection } from "./source-draft";
 import { showSourceFlash } from "./source-flash";
 import { SourceFormRow } from "./source-form-row";
 import {
@@ -40,8 +39,9 @@ import {
 } from "./source-picker-options";
 import { useSourceEditor } from "./use-source-editor";
 
-function fieldLabel(t: Messages, field: DraftField): string {
+function fieldLabel(t: Messages, field: SourceDraftField): string {
 	const form = t.sources.form;
+	if (field === "unsureLabels" || field === "unsureMissing") return form.unsure;
 	return field === "time" ? form.time : form[field];
 }
 
@@ -74,9 +74,13 @@ export function SourceFormScreen() {
 
 	const cancel = () => {
 		if (!dirty || !draft || !initial) return close();
-		const fields = changedFields(initial, draft)
-			.map((field) => fieldLabel(t, field).toLowerCase())
-			.join(", ");
+		const fields = [
+			...new Set(
+				changedFields(initial, draft).map((field) =>
+					fieldLabel(t, field).toLowerCase(),
+				),
+			),
+		].join(", ");
 		showActionSheet({
 			title: t.sources.leave.title,
 			message: fmt(t.sources.leave.body, { fields }),
@@ -187,20 +191,15 @@ export function SourceFormScreen() {
 	}
 
 	const gone = goneValues(draft, catalog);
-	const missing = checked ? missingGroups(draft) : [];
-	const problemFor = (field: DraftField) => {
+	const missing: SourceDraftField[] = checked ? missingGroups(draft) : [];
+	const problemFor = (field: SourceDraftField) => {
 		const first = gone.find((value) => value.field === field);
 		if (first) return goneText(t, first, provider);
-		return (missing as DraftField[]).includes(field)
-			? t.sources.form.errors.group
-			: undefined;
+		return missing.includes(field) ? t.sources.form.errors.group : undefined;
 	};
 	const open = (field: PickerField) =>
 		router.push({ pathname: "/instellingen/bron/kies", params: { field } });
-	const row = (
-		field: PickerField,
-		problemField: DraftField = field as DraftField,
-	) => (
+	const row = (field: PickerField, problemField: SourceDraftField = field) => (
 		<SourceFormRow
 			key={field}
 			label={pickerTitle(t, field)}
@@ -326,8 +325,9 @@ export function SourceFormScreen() {
 					headerRight={t.sources.form.unsureNote}
 					footer={t.sources.form.unsureHint}
 				>
-					{row("unsureLabels", "unsure")}
-					{row("unsureMissing", "unsure")}
+					{row("unsureLabels")}
+					{/* A gone unsure label shows on both Twijfel rows. */}
+					{row("unsureMissing", "unsureLabels")}
 				</GroupedSection>
 			) : null}
 

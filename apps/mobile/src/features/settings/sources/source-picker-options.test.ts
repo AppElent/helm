@@ -1,8 +1,9 @@
 import { PHONE_MESSAGES } from "@helm/core/messages";
+import { draftProblem, missingGroups } from "@helm/core/source-draft";
 import { type SourceDraft, STATE_TYPE_PREFIX } from "@helm/core/sources";
 import { describe, expect, it } from "vitest";
 import { FAKE_CATALOG } from "../../../data/fake-fixtures";
-import { blankDraft, draftProblem, missingGroups } from "./source-draft";
+import { blankDraft } from "./source-draft";
 import {
 	GROUP_NOT_CHOSEN,
 	isMulti,
