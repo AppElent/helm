@@ -142,6 +142,25 @@ export async function recordSync(
 	});
 }
 
+/**
+ * Whether the row was edited after `since` (Helm's clock): a run that
+ * started before the edit cannot say the issue stopped matching.
+ */
+export async function editedSince(
+	ctx: MutationCtx,
+	itemId: Id<"items">,
+	since: number,
+): Promise<boolean> {
+	const edit = await ctx.db
+		.query("audit")
+		.withIndex("by_item", (q) => q.eq("itemId", itemId))
+		.filter((q) =>
+			q.and(q.eq(q.field("action"), EDITED), q.gte(q.field("at"), since)),
+		)
+		.first();
+	return edit !== null;
+}
+
 /** A snapshot read before the newest one the row already shows. */
 export function stale(history: RowHistory, readAt: number | undefined) {
 	return (

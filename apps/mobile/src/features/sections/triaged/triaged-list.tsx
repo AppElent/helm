@@ -3,6 +3,7 @@ import type { Item, TriageFields } from "@helm/core/items";
 import {
 	appChoices,
 	appEditable,
+	groupEditable,
 	groupLabelNames,
 	type SourceCatalog,
 	type SourceView,
@@ -150,6 +151,9 @@ function TriagedRow({
 	const source = sources?.find((s) => s.id === sourceId);
 	// A source that reads App from the team keeps App read-only (APP-1198).
 	const appLocked = source ? !appEditable(source.fields) : false;
+	// Soort and Risico change only through the source's label group.
+	const typeLocked = source ? !groupEditable(source.fields, "type") : false;
+	const riskLocked = source ? !groupEditable(source.fields, "risk") : false;
 	// Soort and App offer what the source's connection can put on the issue.
 	const catalog = source ? catalogs[source.connectionId] : undefined;
 	const typeGroup = source?.fields?.type?.labelGroup;
@@ -262,6 +266,7 @@ function TriagedRow({
 								key={value}
 								title={t.triage.risks[value]}
 								isOn={item.triage?.risk === value}
+								disabled={riskLocked}
 								onPress={() => void edit({ risk: value }, t.triaged.risk)}
 							/>
 						))}
@@ -273,6 +278,7 @@ function TriagedRow({
 									key={value}
 									title={typeName(t, value) ?? value}
 									isOn={item.triage?.type === value}
+									disabled={typeLocked}
 									onPress={() => void edit({ type: value }, t.triaged.type)}
 								/>
 							),

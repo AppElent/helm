@@ -85,6 +85,18 @@ export function appEditable(fields: SourceFields | undefined): boolean {
 	return (fields?.app?.from ?? "project") !== "team";
 }
 
+/**
+ * Whether Triaged can change Soort or Risico: only through the source's
+ * label group; without one ("Niet tonen") Helm has nothing to put on the
+ * issue.
+ */
+export function groupEditable(
+	fields: SourceFields | undefined,
+	field: "type" | "risk",
+): boolean {
+	return Boolean(fields?.[field]?.labelGroup.trim());
+}
+
 /** The App a prefix label names: `app:helm` with prefix `app:` is "Helm". */
 export function prefixLabelApp(
 	name: string,

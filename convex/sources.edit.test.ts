@@ -845,6 +845,22 @@ describe("overlapping edits of one issue", () => {
 		expect((await row(t, itemId)).status).toBe("resolved");
 	});
 
+	it("does not close a row edited after the run read Linear", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		await edit(t, itemId, "app", "Helm");
+		// The run started before the edit and no longer found the issue.
+		await sync(t, itemId, "low", NOW, { startedAt: NOW - 1, gone: true });
+		expect((await row(t, itemId)).status).toBe("open");
+		// A run that started after the edit and misses it closes the row.
+		await sync(t, itemId, "low", NOW + 5_000, {
+			startedAt: NOW + 1,
+			gone: true,
+		});
+		expect((await row(t, itemId)).status).toBe("resolved");
+	});
+
 	it("leaves two same-time edits to the next sync's read", async () => {
 		const t = setup();
 		const linear = stubLinear();

@@ -265,7 +265,7 @@ function TriageRow({
 		if (issue.unsure === "noApp" && !value("app") && !issue.appLocked) {
 			return { label: triage.chooseApp, run: () => appRef.current?.focus() };
 		}
-		if (issue.unsure === "noType" && !value("type")) {
+		if (issue.unsure === "noType" && !value("type") && !issue.typeLocked) {
 			return { label: triage.chooseType, run: () => typeRef.current?.focus() };
 		}
 		const goAhead = issue.waitsOnUser;
@@ -331,6 +331,7 @@ function TriageRow({
 					onChange={(next) => edit("risk", next)}
 					options={TRIAGE_RISKS.map((r) => [r, triage.risks[r]])}
 					warn={issue.unsure === "riskVsPriority"}
+					disabled={issue.riskLocked}
 				/>
 				<FieldSelect
 					ref={typeRef}
@@ -343,6 +344,7 @@ function TriageRow({
 						choices.typeLabels,
 					).map((type) => [type, typeName(triage.types, type)])}
 					empty={triage.chooseType}
+					disabled={issue.typeLocked}
 				/>
 				<div className="col-span-2 flex justify-end md:col-span-1">
 					<Button

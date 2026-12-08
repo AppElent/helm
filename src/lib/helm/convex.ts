@@ -3,6 +3,7 @@ import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
 import {
 	appEditable,
+	groupEditable,
 	type SourceView,
 	sourceErrorOf,
 	unsureView,
@@ -344,6 +345,8 @@ export function toTriageIssue(
 		waitsOnUser: false,
 		sourceId,
 		appLocked: source ? !appEditable(source.fields) : undefined,
+		typeLocked: source ? !groupEditable(source.fields, "type") : undefined,
+		riskLocked: source ? !groupEditable(source.fields, "risk") : undefined,
 		createdAt: item.waitingSince,
 	};
 }

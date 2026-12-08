@@ -3,6 +3,7 @@ import {
 	appChoices,
 	failingSource,
 	failingSourceKey,
+	groupEditable,
 	groupLabelNames,
 	issueTeamId,
 	prefixLabelApp,
@@ -139,5 +140,19 @@ describe("App choices on a pulled row", () => {
 		expect(
 			appChoices(catalog, { app: { from: "team" } }, "ENG-1", "Engineering"),
 		).toEqual(["Engineering"]);
+	});
+});
+
+describe("groupEditable", () => {
+	it("lets Triaged change Soort and Risico only through a label group", () => {
+		expect(groupEditable(undefined, "type")).toBe(false);
+		expect(groupEditable({}, "risk")).toBe(false);
+		expect(groupEditable({ risk: { labelGroup: " " } }, "risk")).toBe(false);
+		expect(groupEditable({ type: { labelGroup: "g-type" } }, "type")).toBe(
+			true,
+		);
+		expect(groupEditable({ type: { labelGroup: "g-type" } }, "risk")).toBe(
+			false,
+		);
 	});
 });

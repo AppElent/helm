@@ -20,6 +20,7 @@ import {
 	internalQuery,
 } from "./_generated/server";
 import {
+	editedSince,
 	editRule,
 	keepNewerEdits,
 	recordSync,
@@ -548,6 +549,12 @@ export const apply = internalMutation({
 			// A source this run did not cover but that still runs keeps its rows.
 			const source = sources.get(item.origin.sourceId);
 			if (source?.enabled && !ran.has(source._id)) continue;
+			// An edit after the run read Linear may have made it match again.
+			if (
+				startedAt !== undefined &&
+				(await editedSince(ctx, item._id, startedAt))
+			)
+				continue;
 			await closePulled(ctx, item);
 			closed++;
 		}
