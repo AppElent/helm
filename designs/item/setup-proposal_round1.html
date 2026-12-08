@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Instelvoorstel ronde 1</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+/* Layout: a canvas of labelled boards (iPhone, web, alternatives), Helm tokens from helm_final.md */
+:root{
+ --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",sans-serif;
+ --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
+ --page:#E7E9ED;--page-tx:#15181D;--page-tx2:#58616D;--page-card:#fff;--page-line:#D9DDE3;
+ --bg:#F5F6F8;--bg2:#FFFFFF;--surf:#FFFFFF;--surf2:#F1F3F6;--surf3:#E8EBEF;--line:#E6E9ED;--line2:#D6DBE1;
+ --tx:#14171C;--tx2:#57606C;--tx3:#8A929D;--acc:#F2A93B;--acc-tx:#9A5800;--acc-ink:#1C1406;
+ --acc-soft:rgba(242,169,59,.14);--acc-line:rgba(214,140,30,.6);--ok:#1E9A5C;--ok-soft:rgba(30,154,92,.1);
+ --bad:#CF4336;--bad-soft:rgba(207,67,54,.09);--frame:#0A0B0D;--toast:#1F232A;--toast-tx:#ECEEF1;--toast-tx2:#A3ACB8;--scrim:rgba(10,11,13,.38);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#262B33;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--frame:#2A2D33;--toast:#262B33;--scrim:rgba(0,0,0,.55);color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#262B33;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--frame:#2A2D33;--toast:#262B33;--scrim:rgba(0,0,0,.55);color-scheme:dark;
+}
+body{font-family:var(--sans);background:var(--page);color:var(--page-tx);-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+code{font-family:var(--mono);font-size:.92em}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.cv{padding-block:40px 80px;padding-left:max(48px,env(safe-area-inset-left,0px));padding-right:max(48px,env(safe-area-inset-right,0px));max-width:1500px}
+.cv-head h1{font-size:30px;letter-spacing:-.02em;text-wrap:balance}
+.cv-head p{color:var(--page-tx2);max-width:920px;margin-top:6px}
+.cv-head a{color:var(--acc-tx)}
+.sec{margin-top:48px}
+.sec>h2{font-size:21px;letter-spacing:-.01em;margin-bottom:4px}
+.sec>.lede{color:var(--page-tx2);max-width:920px;margin-bottom:20px}
+.choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.ch{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px;min-width:0}
+.ch .k{font-size:11.5px;font-weight:700;color:var(--acc-tx);letter-spacing:.04em;text-transform:uppercase}
+.ch h3{font-size:15.5px;margin:4px 0 8px}
+.ch .op{display:grid;grid-template-columns:22px 1fr;gap:4px 8px;font-size:13.5px;color:var(--page-tx2);margin:6px 0}
+.ch .op strong{color:var(--page-tx)}
+.ch .op .b{width:20px;height:20px;border-radius:6px;background:var(--surf2);font-size:11.5px;font-weight:700;display:grid;place-items:center;color:var(--tx2)}
+.ch .op.rec .b{background:var(--acc);color:var(--acc-ink)}
+.ch .op.rec strong::after{content:"aanbevolen";margin-left:8px;font-size:11px;font-weight:700;color:var(--acc-tx);background:var(--acc-soft);padding:1px 6px;border-radius:5px}
+.ch .why{font-size:13px;color:var(--page-tx2);margin-top:8px;border-top:1px solid var(--page-line);padding-top:8px;background:none;border-radius:0;padding-left:0;padding-right:0}
+.note{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px;font-size:13.5px;color:var(--page-tx2);max-width:1340px}
+.note b{color:var(--page-tx)}
+.note ul{padding-left:18px}.note li{margin:3px 0}
+.row{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:10px;min-width:0}
+.board>.lbl{font-size:12.5px;color:var(--page-tx2);max-width:400px}
+.board>.lbl b{color:var(--page-tx);font-weight:650}
+/* atoms */
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1;padding:4px 7px;border-radius:6px;background:var(--surf2);color:var(--tx2);white-space:nowrap}
+.chip.warn{background:var(--acc-soft);color:var(--acc-tx)}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.g{background:#3FB97A}.l{background:#6A73E8}.p{background:#A46BE0}
+.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em}
+.lab{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;margin-bottom:5px}
+.why{background:var(--surf2);border-radius:12px;padding:12px 14px}
+.spin{width:15px;height:15px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;flex:none;opacity:.8}
+/* phone */
+.phone{width:390px;height:844px;border-radius:54px;position:relative;overflow:hidden;box-shadow:0 0 0 11px #0A0B0D,0 0 0 12px var(--frame),0 24px 60px rgba(20,23,28,.25);font-size:17px;flex:none;background:var(--bg);color:var(--tx);margin:12px 12px 0}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:20px;background:#000;z-index:5}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 40px;font-size:16px;font-weight:650}
+.sb .bat i{width:25px;height:12px;border-radius:4px;border:1.5px solid currentColor;display:inline-block;position:relative}
+.sb .bat i::after{content:"";position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1.5px}
+.nb{position:relative;display:flex;justify-content:space-between;align-items:center;padding:4px 16px;height:44px;color:var(--acc-tx);font-size:17px}
+.pd{padding:0 18px 24px;display:flex;flex-direction:column;gap:14px}
+.pd h2{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.2;text-wrap:balance}
+.pd .q{font-size:19px;font-weight:600;line-height:1.3}
+.pd .why p{font-size:15px}
+.pd .sum{font-size:15px;color:var(--tx2)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pill{height:48px;padding:0 13px;border-radius:12px;background:var(--surf2);color:var(--tx);font-size:16px;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.pill.pri{background:var(--acc);color:var(--acc-ink)}
+.pill.dis{opacity:.45}
+.pill.busy{background:var(--acc);color:var(--acc-ink);opacity:.85}
+.toast{position:absolute;left:12px;right:12px;bottom:34px;background:var(--toast);color:var(--toast-tx);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:6}
+.toast small{display:block;font-size:13px;color:var(--toast-tx2)}
+.toast .act{margin-left:auto;color:#F5B851;font-weight:650}
+.ring{width:22px;height:22px;border-radius:50%;border:2.5px solid #F5B851;border-left-color:rgba(245,184,81,.25);flex:none}
+.offline{margin:0 18px 10px;background:var(--surf2);border-radius:10px;padding:8px 12px;font-size:13.5px;color:var(--tx2);display:flex;gap:8px;align-items:center}
+.callout{border-radius:12px;padding:10px 12px;font-size:14px;display:flex;gap:9px;align-items:flex-start;line-height:1.4}
+.callout.acc{background:var(--acc-soft);color:var(--tx)}
+.callout.acc>svg{color:var(--acc-tx);margin-top:2px}
+.callout.ok{background:var(--ok-soft);color:var(--tx)}
+.callout.ok>svg{color:var(--ok);margin-top:2px}
+.callout.bad{background:var(--bad-soft);color:var(--tx)}
+.callout.bad>svg{color:var(--bad);margin-top:2px}
+.callout a{color:var(--acc-tx);font-weight:600;text-decoration:none}
+/* the diff card (the new part) */
+.df{border:1px solid var(--line2);border-radius:14px;background:var(--surf);overflow:hidden}
+.df .gh{display:flex;justify-content:space-between;align-items:baseline;padding:10px 14px 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);font-weight:650}
+.df .gh span:last-child{text-transform:none;letter-spacing:0;font-weight:500}
+.df .gh+.r{border-top:0}
+.df .r{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:10px 14px;border-top:1px solid var(--line);align-items:start}
+.df .g2{border-top:1px solid var(--line2)}
+.mk{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;margin-top:1px}
+.mk svg{width:13px;height:13px;stroke-width:2.2}
+.mk.add{background:var(--ok-soft);color:var(--ok)}
+.mk.chg{background:var(--acc-soft);color:var(--acc-tx)}
+.mk.off{background:var(--surf2);color:var(--tx2)}
+.df .t{font-size:15.5px;font-weight:650;line-height:1.3;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.df .t .chip{font-weight:600}
+.df .s{font-size:13.5px;color:var(--tx2);margin-top:2px;line-height:1.35;overflow-wrap:anywhere}
+.df .s.mono{font-size:12.5px;color:var(--tx)}
+.df .acts{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.ac{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;line-height:1;padding:5px 7px;border-radius:7px;background:var(--surf2);color:var(--tx2);white-space:nowrap}
+.ac svg{width:12px;height:12px}
+.ac.add{background:var(--ok-soft);color:var(--ok);font-weight:600}
+.ac.del{background:var(--bad-soft);color:var(--bad);text-decoration:line-through}
+.df .more{padding:10px 14px;border-top:1px solid var(--line);font-size:14px;color:var(--acc-tx);font-weight:600;display:flex;gap:6px;align-items:center}
+.df .foot{padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--tx3);display:flex;gap:7px;align-items:center;background:var(--surf2)}
+.df.dim .r{opacity:.55}
+.lnks{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--surf);overflow:hidden}
+.lnks>div{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-top:1px solid var(--line);font-size:15px}
+.lnks>div:first-child{border-top:0}
+.lnks small{display:block;font-size:12.5px;color:var(--tx3)}
+.foottx{font-size:12.5px;color:var(--tx3)}
+/* sheet */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:7}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg2);border-radius:22px 22px 0 0;padding:10px 20px 34px;z-index:8;display:flex;flex-direction:column;gap:14px}
+.sheet .grab{width:38px;height:5px;border-radius:3px;background:var(--line2);margin:0 auto 4px}
+.sheet h3{font-size:20px;letter-spacing:-.01em}
+.sheet p{font-size:15px;color:var(--tx2)}
+.secret{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--surf2);border-radius:12px;padding:12px 12px 12px 14px;font-family:var(--mono);font-size:13.5px;overflow-wrap:anywhere}
+.secret span:last-child{font-family:var(--sans);font-size:15px;font-weight:650;color:var(--acc-tx);display:flex;gap:5px;align-items:center;flex:none}
+.step-of{font-size:13px;color:var(--tx3);font-weight:600}
+/* list row */
+.lrow{display:grid;grid-template-columns:30px 1fr auto;gap:12px;align-items:center;padding:12px 14px;background:var(--surf);border-radius:14px;border:1px solid var(--line)}
+.lrow .tile{width:30px;height:30px;border-radius:8px;background:var(--surf2);color:var(--tx2);display:grid;place-items:center}
+.lrow .tt{font-size:16px;font-weight:650}
+.lrow .ts{font-size:13.5px;color:var(--tx2)}
+/* web */
+.web{width:720px;max-width:100%;background:var(--bg2);color:var(--tx);border-radius:14px;border:1px solid var(--page-line);box-shadow:0 18px 50px rgba(20,23,28,.14);padding:22px 30px;display:flex;flex-direction:column;gap:16px;font-size:14px;position:relative;overflow:hidden}
+.web .crumbs{display:flex;gap:8px;align-items:center;color:var(--tx3);font-size:12.5px}
+.web .crumbs .sp{flex:1}
+.kbd{font:600 10.5px/1 var(--mono);color:var(--tx3);border:1px solid var(--line2);border-radius:4px;padding:2px 4px}
+.web h2{font-size:21px;letter-spacing:-.015em;line-height:1.25}
+.web .q{font-size:17px;font-weight:600}
+.web .why p,.web .sum{font-size:13.5px}
+.web .sum{color:var(--tx2)}
+.web .df .t{font-size:14px}
+.web .df .s,.web .ac{font-size:12px}
+.web .df .s.mono{font-size:11.5px}
+.web .df .r{grid-template-columns:22px 1fr auto;padding:9px 14px}
+.web .df .r .side{font-size:12px;color:var(--tx3);white-space:nowrap}
+.web .mk{width:20px;height:20px}
+.web .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.web .opt{border:1px solid var(--line2);border-radius:12px;padding:10px 12px;background:var(--surf);display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13.5px}
+.web .opt div b{display:block;font-weight:650}
+.web .opt div span{font-size:12px;color:var(--tx2)}
+.web .opt.rec{border-color:var(--acc-line);background:var(--acc-soft)}
+.web .opt.dis{opacity:.45}
+.web .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--surf2);color:var(--tx);font:600 13px/1 var(--sans);white-space:nowrap}
+.web .btn.pri{background:var(--acc);color:var(--acc-ink);border-color:transparent}
+.web .callout{font-size:13px}
+.modal{position:absolute;inset:0;background:var(--scrim);display:grid;place-items:center;z-index:5}
+.modal .box{width:440px;max-width:calc(100% - 32px);background:var(--bg2);border:1px solid var(--line2);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal h3{font-size:17px}
+.modal p{font-size:13.5px;color:var(--tx2)}
+.modal .secret{font-size:12.5px;padding:10px 10px 10px 12px}
+.modal .secret span:last-child{font-size:13px}
+.mcp{width:460px;max-width:100%;background:var(--surf);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;color:var(--tx);display:flex;flex-direction:column;gap:10px}
+.mcp .tt{font-weight:650;font-size:15px}
+.mcp .ts{font-size:13px;color:var(--tx2)}
+@media (max-width:1100px){.choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.cv{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 60px}.choices{grid-template-columns:1fr}.phone{zoom:.8}.web,.mcp{zoom:.55;width:720px;max-width:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+ <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+ <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+ <symbol id="i-hook" viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></symbol>
+ <symbol id="i-msg" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+ <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+ <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+ <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+ <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+ <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+ <symbol id="i-off" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.52"/><path d="M2 8.82a15 15 0 0 1 4.18-2.64"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/></symbol>
+ <symbol id="i-ext" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+ <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+ <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+ <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+</defs></svg>
+
+<div class="cv">
+ <div class="cv-head">
+  <h1>Instelvoorstel · ronde 1</h1>
+  <p>APP-1176. Een agent stelt verbindingen en routes voor als één item; jij keurt goed met één tik en Helm voert het uit als jij. De kaart toont <b>precies wat er verandert</b>: nieuw, gewijzigd, uit. Gebouwd op <a href="../helm_final.md">helm_final.md</a> (item detail, Verbindingen W5b, Routes W6) en de Helm-tokens; licht en donker volgen het systeem. Het datamodel staat ernaast: <a href="APP-1176-data-model.md">APP-1176-data-model.md</a>.</p>
+ </div>
+
+ <div class="sec">
+  <h2>Keuzes voor Eric</h2>
+  <p class="lede">Het voorbeeld: de factory wil dat design, merge, testen en handwerk de T3-factory direct wekken. Eén nieuwe callback, één nieuwe route, drie gewijzigde, één uit.</p>
+  <div class="choices">
+   <div class="ch"><div class="k">Keuze 1</div><h3>Hoe lees je de wijziging?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Gegroepeerde lijst</strong><br>Verbindingen en Routes als blokken; elke rij met teken (nieuw, gewijzigd, uit) en de acties als chips. Wat weggaat is doorgestreept.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Nu | Straks per route</strong><br>Twee kolommen naast elkaar. Volledig, maar krap op de telefoon.</div></div>
+    <div class="op"><span class="b">C</span><div><strong>Zinnen</strong><br>"Mergen wekt ook T3 factory." Leest prettig, maar je ziet minder snel wat blijft.</div></div>
+    <div class="why">A gebruikt dezelfde chips als Routes (W6), dus je herkent wat je straks in Instellingen ziet. Werkt op 390 pt zonder horizontaal scrollen.</div>
+   </div>
+   <div class="ch"><div class="k">Keuze 2</div><h3>Het geheim van een nieuwe callback</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Direct na toepassen</strong><br>Het bekende blad "Webhook toegevoegd" (W5b), één per nieuwe callback. Daarna alleen de laatste 4 tekens.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Later bij Verbindingen</strong><br>Toepassen zonder geheim; jij maakt het geheim zelf bij de verbinding.</div></div>
+    <div class="why">De agent krijgt het geheim nooit. A laat je het meteen kopiëren naar de ontvanger, zonder extra stap. Gemist? "Maak een nieuw geheim" blijft.</div>
+   </div>
+   <div class="ch"><div class="k">Keuze 3</div><h3>Veranderd na het voorstel?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Live melden</strong><br>De kaart ziet het zelf: chip "verouderd", een callout wat er veranderde, Goedkeuren uit. Afwijzen blijft.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Pas bij de tik</strong><br>Goedkeuren weigert met een melding; niets toegepast.</div></div>
+    <div class="why">Zelfde patroon als "head verschoven" bij een merge (G2). De server controleert bij toepassen altijd opnieuw, ook bij A.</div>
+   </div>
+   <div class="ch"><div class="k">Keuze 4</div><h3>Bevestigen</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Gewoon antwoord</strong><br>5 s ongedaan maken, daarna toepassen. Geen Face ID. Alleen in de Helm-app, niet in een andere chat-app.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Zoals mergen</strong><br>Face ID of recent inloggen, net als Mergen en Uitrollen.</div></div>
+    <div class="why">Een callback krijgt alleen "item X heeft een antwoord"; het antwoord zelf haalt de agent op met zijn eigen toegang. Geen OAuth, geheimen, toestellen of instellingen in een voorstel.</div>
+   </div>
+  </div>
+ </div>
+
+ <div class="sec">
+  <h2>iPhone · alle staten (keuzes A)</h2>
+  <p class="lede">Item in Keuzes, kind <code>setup</code>. Volgorde in het detail zoals altijd: titel, vraag, Waarom jij, samenvatting, <b>dan de wijzigingskaart</b>, dan het antwoord. "Goedkeuren" gevuld amber, "Afwijzen" grijs.</p>
+  <div class="row" id="phones"></div>
+ </div>
+
+ <div class="sec">
+  <h2>Web · detail en staten</h2>
+  <p class="lede">Detailkolom, webdichtheid. Sneltoetsen <span class="kbd">1</span> Goedkeuren, <span class="kbd">2</span> Afwijzen. Breed genoeg voor de "was"-kolom naast een gewijzigde route.</p>
+  <div class="row" id="web"></div>
+ </div>
+
+ <div class="sec">
+  <h2>Elders</h2>
+  <p class="lede">In de lijst en in een andere chat-app (MCP-view). Het item is alleen in Helm te beantwoorden.</p>
+  <div class="row" id="else"></div>
+ </div>
+
+ <div class="sec">
+  <h2>Alternatieven voor keuze 1 (niet aanbevolen)</h2>
+  <div class="row" id="alts"></div>
+ </div>
+
+ <div class="sec">
+  <h2>Gedrag</h2>
+  <div class="note"><ul>
+   <li><b>Wat erin mag:</b> callback-verbindingen toevoegen (naam en URL) en routes toevoegen, wijzigen of uitzetten. Nooit OAuth-verbindingen, geheimen, toestellen of instellingen; nooit iets verwijderen of hernoemen. <code>propose_setup</code> weigert de rest.</li>
+   <li><b>De URL staat voluit</b> in de kaart, zodat je ziet waar Helm straks naartoe stuurt. Het geheim maakt Helm pas bij toepassen.</li>
+   <li><b>Toepassen is alles of niets.</b> Klopt er na het voorstel iets niet meer (een route gewijzigd, een verbinding ingetrokken, een naam bezet), dan past Helm niets toe.</li>
+   <li><b>Na toepassen</b> staat het item in Beantwoord als "Toegepast", met links naar Verbindingen en Routes. De agent krijgt het antwoord met de nieuwe namen en ids, nooit het geheim.</li>
+   <li><b>Afwijzen</b> sluit het item; er verandert niets. De agent hoort "afgewezen" met je notitie.</li>
+   <li><b>Lange voorstellen:</b> tot 5 rijen zichtbaar, daarna "Toon alle {n} wijzigingen". Verbindingen staan altijd bovenaan.</li>
+   <li><b>VoiceOver:</b> elke rij leest als één zin: "Nieuw: route Testen, wekt callback T3 factory." Kleur is nooit het enige signaal: elke rij heeft een teken en een woord.</li>
+  </ul></div>
+ </div>
+</div>
+
+<script>
+try{const t=new URLSearchParams(location.search).get("theme");if(t)document.documentElement.dataset.theme=t}catch(e){}
+const I=(id,s)=>`<svg class="i"${s?` style="${s}"`:''}><use href="#i-${id}"/></svg>`;
+const L={
+ nl:{conn:'Verbindingen',routes:'Routes',newC:'1 nieuw',rSum:'1 nieuw · 3 gewijzigd · 1 uit',nieuw:'nieuw',gew:'gewijzigd',uit:'uit',
+  cbName:'Callback T3 factory',secretLater:'Geheim maakt Helm bij goedkeuren. De agent ziet het nooit.',
+  testen:'Testen',testenS:'Sectie Testen',mergen:'Mergen',design:'Design & datamodel',hands:'Met de hand',keuzes:'Keuzes · OpenBot',keuzesS:'Stuurt niet meer naar Callback OpenBot',
+  comment:'Issue-opmerking',designer:'Callback OpenBot Designer',total:'6 wijzigingen',
+  title:'Helm aansluiten op de factory',q:'Deze verbindingen en routes toepassen?',why:'Alleen jij mag verbindingen en routes in Helm wijzigen; ik kan ze alleen voorstellen.',
+  sum:'Eén callback naar de T3-factory, zodat design, merge, testen en handwerk de factory direct wekken. Keuzes gaat niet meer naar OpenBot.',
+  approve:'Goedkeuren',reject:'Afwijzen',answer:'Antwoord',note:'Notitie (mag leeg)',back:'Nu',why_:'Waarom jij',
+  footer:'Gepost door Claude (factory) via MCP · 4 dec 15:02'}
+};
+const T=L.nl;
+const EN={conn:'Connections',routes:'Routes',newC:'1 new',rSum:'1 new · 3 changed · 1 off',nieuw:'new',gew:'changed',uit:'off',cbName:'Callback T3 factory',secretLater:'Helm creates the secret when you approve. The agent never sees it.',testen:'Testing',testenS:'Section Testing',mergen:'Merge',design:'Design & data model',hands:'Hands-on',keuzes:'Choices · OpenBot',keuzesS:'No longer sends to Callback OpenBot',comment:'Issue comment',designer:'Callback OpenBot Designer',total:'6 changes',title:'Helm aansluiten op de factory',q:'Deze verbindingen en routes toepassen?',why:'Alleen jij mag verbindingen en routes in Helm wijzigen; ik kan ze alleen voorstellen.',sum:'Eén callback naar de T3-factory, zodat design, merge, testen en handwerk de factory direct wekken. Keuzes gaat niet meer naar OpenBot.',approve:'Approve',reject:'Reject',answer:'Answer',note:'Note (optional)',back:'Now',why_:'Why you',footer:'Posted by Claude (factory) via MCP · 4 Dec 15:02'};
+
+const mk=(k)=>`<span class="mk ${k}">${I(k==='add'?'plus':k==='chg'?'pen':'power')}</span>`;
+const st=(k,t)=>`<span class="chip ${k==='add'?'ok':k==='chg'?'warn':''}">${k==='add'?t.nieuw:k==='chg'?t.gew:t.uit}</span>`;
+const cb=(n)=>`<span class="ac">${I('hook')}${n}</span>`;
+const cbAdd=(n)=>`<span class="ac add">${I('plus')}${n}</span>`;
+const cbDel=(n)=>`<span class="ac del">${I('hook')}${n}</span>`;
+const lin=(t)=>`<span class="ac"><span class="dot l"></span>${t.comment}</span>`;
+
+function rows(t,{limit,past}={}){
+ const r=[
+  `<div class="r">${mk('add')}<div><div class="t">${t.cbName} ${st('add',t)}</div><div class="s mono">https://t3.appelent.nl/<wbr>hooks/helm/factory</div><div class="s">${past?'Geheim gekopieerd · eindigt op ··7Qx2':t.secretLater}</div></div></div>`,
+ ];
+ const rr=[
+  `<div class="r">${mk('add')}<div><div class="t">${t.testen} ${st('add',t)}</div><div class="s">${t.testenS}</div><div class="acts">${cbAdd('T3 factory')}</div></div></div>`,
+  `<div class="r">${mk('chg')}<div><div class="t">${t.mergen} ${st('chg',t)}</div><div class="acts">${lin(t)}${cbAdd('T3 factory')}</div></div></div>`,
+  `<div class="r">${mk('chg')}<div><div class="t">${t.design} ${st('chg',t)}</div><div class="acts">${cbDel('OpenBot Designer')}${cbAdd('T3 factory')}</div></div></div>`,
+  `<div class="r">${mk('chg')}<div><div class="t">${t.hands} ${st('chg',t)}</div><div class="acts">${lin(t)}${cbAdd('T3 factory')}</div></div></div>`,
+  `<div class="r">${mk('off')}<div><div class="t">${t.keuzes} ${st('off',t)}</div><div class="s">${t.keuzesS}</div></div></div>`,
+ ];
+ const shown=limit?rr.slice(0,limit):rr;
+ return `<div class="gh"><span>${t.conn}</span><span>${t.newC}</span></div>${r.join('')}<div class="gh g2"><span>${t.routes}</span><span>${t.rSum}</span></div>${shown.join('')}${limit&&limit<rr.length?`<div class="more">${I('down')}Toon alle ${rr.length+1} wijzigingen</div>`:''}`;
+}
+const card=(t,o={})=>`<div class="df${o.dim?' dim':''}">${rows(t,o)}${o.foot?`<div class="foot">${o.foot}</div>`:''}</div>`;
+
+function phone({lbl,en,state='open',toast,sheet,offline,chips='',limit,callout,title,scrolled}){
+ const t=en?EN:T;
+ const head=`<div><div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="chip"><span class="dot p"></span>Helm</span><span class="chip">${en?'setup':'instellen'}</span>${chips}<span class="chip">${en?'waiting 12m':'wacht 12m'}</span></div><h2>${title||t.title}</h2></div>`;
+ let ans='';
+ if(state==='open') ans=`<div><div class="lab">${t.answer}</div><div class="grid2"><span class="pill pri">${I('check')}${t.approve}</span><span class="pill">${t.reject}</span></div></div>`;
+ if(state==='busy') ans=`<div><div class="lab">${t.answer}</div><div class="grid2"><span class="pill busy"><span class="spin"></span>Toepassen…</span><span class="pill dis">${t.reject}</span></div></div>`;
+ if(state==='stale') ans=`<div><div class="lab">${t.answer}</div><div class="grid2"><span class="pill pri dis">${I('check')}${t.approve}</span><span class="pill">${t.reject}</span></div></div>`;
+ if(state==='offline') ans=`<div><div class="lab">${t.answer}</div><div class="grid2"><span class="pill pri dis">${I('check')}${t.approve}</span><span class="pill dis">${t.reject}</span></div></div>`;
+ const noteF=(state==='open'||state==='stale'||state==='offline')?`<div class="ta" style="border:1px solid var(--line2);border-radius:10px;background:var(--surf);color:var(--tx3);font-size:15px;padding:0 12px;height:42px;display:flex;align-items:center">${t.note}</div>`:'';
+ const top=(state==='applied'||state==='rejected')?'':`<div class="q">${t.q}</div>`;
+ return `<div class="board"><div class="lbl">${lbl}</div><div class="phone"><div class="island"></div>
+  <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+  <div class="nb"><span style="display:flex;align-items:center;gap:2px">${I('back','width:22px;height:22px')}${state==='applied'||state==='rejected'?(en?'Answered':'Beantwoord'):t.back}</span>${scrolled?`<span style="color:var(--tx);font-weight:600;font-size:16px;position:absolute;left:50%;transform:translateX(-50%);max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.title}</span>`:''}<span></span></div>
+  ${offline?`<div class="offline">${I('off')}Offline. Je ziet de laatste stand.</div>`:''}
+  <div class="pd">
+   ${scrolled?'':head}
+   ${callout||''}
+   ${scrolled?'':top}
+   ${scrolled||state==='applied'||state==='rejected'?'':`<div class="why"><div class="lab">${t.why_}</div><p>${t.why}</p></div><div class="sum">${t.sum}</div>`}
+   ${card(t,{limit:limit??(state==='applied'||state==='rejected'?3:4),dim:state==='stale'||state==='rejected',past:state==='applied'})}
+   ${noteF}${ans}
+  </div>
+  ${toast||''}${sheet||''}
+ </div></div>`;
+}
+
+const undo=`<div class="toast"><span class="ring"></span><div>Goedkeuren · instellen<small>Toepassen over 5 s · tik voor notitie</small></div><span class="act">Ongedaan</span></div>`;
+const raced=`<div class="toast">${I('alert','color:#F0705F')}<div>Niet toegepast<small>Routes zijn net veranderd. Er is niets gewijzigd.</small></div></div>`;
+const secretSheet=`<div class="scrim"></div><div class="sheet"><div class="grab"></div><div style="display:flex;justify-content:space-between;align-items:baseline"><h3>Webhook toegevoegd</h3><span class="step-of">1 van 1</span></div><p><b style="color:var(--tx)">T3 factory</b> · t3.appelent.nl</p><p>Bewaar dit geheim nu; je ziet het maar één keer. Helm ondertekent elk antwoord ermee, zodat de ontvanger kan nagaan dat het van jou komt.</p><div class="secret"><span>whsec_Hk2vR9mPq4LtW8sZ3bNcYd6fJ0aE7Qx2</span><span>${I('copy')}Kopieer</span></div><p style="font-size:13px;color:var(--tx3)">Kwijt? Maak later een nieuw geheim bij Verbindingen.</p><span class="pill pri" style="height:50px">Ik heb het bewaard</span></div>`;
+const appliedCallout=`<div class="callout ok">${I('check')}<div><b>Toegepast</b> op 4 dec om 15:14. 1 verbinding en 5 routes. <a>Verbindingen</a> · <a>Routes</a></div></div>`;
+const rejectedCallout=`<div class="callout" style="background:var(--surf2)">${I('x','color:var(--tx2);margin-top:2px')}<div><b>Afgewezen</b> op 4 dec om 15:14. Er is niets veranderd.</div></div>`;
+const staleCallout=`<div class="callout acc">${I('alert')}<div><b>Routes zijn veranderd na dit voorstel.</b> Mergen is gewijzigd op 4 dec om 15:09. Goedkeuren staat uit tot de agent opnieuw voorstelt.</div></div>`;
+const staleChip=`<span class="chip bad">verouderd</span>`;
+
+document.getElementById('phones').innerHTML=[
+ phone({lbl:'<b>1 · Open voorstel</b> Kaart met 6 wijzigingen; na 5 rijen inklappen.'}),
+ phone({lbl:'<b>2 · Uitgeklapt, gescrold</b> Alle rijen, dan notitie en antwoord. De titel schuift naar de navigatiebalk.',limit:0,scrolled:true}),
+ phone({lbl:'<b>3 · Na "Goedkeuren"</b> 5 s ongedaan maken, zoals elk antwoord. Notitie kan nog.',toast:undo,scrolled:true,limit:0}),
+ phone({lbl:'<b>4 · Toepassen</b> Spinner op de knop, Afwijzen uit. Een tweede tik doet niets.',state:'busy',scrolled:true,limit:0}),
+ phone({lbl:'<b>5 · Geheim (keuze 2A)</b> Hetzelfde blad als bij "+ Verbinding" (W5b). Eén per nieuwe callback ("1 van 2").',state:'busy',sheet:secretSheet,scrolled:true,limit:0}),
+ phone({lbl:'<b>6 · Toegepast</b> In Beantwoord. Wat nu actief is, met links naar Instellingen.',state:'applied',callout:appliedCallout}),
+ phone({lbl:'<b>7 · Verouderd (keuze 3A)</b> Live gezien: chip, callout, Goedkeuren uit. Afwijzen blijft.',state:'stale',chips:staleChip,callout:staleCallout}),
+ phone({lbl:'<b>8 · Geweigerd bij toepassen</b> Iets veranderde in de 5 s: niets toegepast, kaart wordt staat 7.',state:'stale',chips:staleChip,callout:staleCallout,toast:raced,scrolled:true,limit:0}),
+ phone({lbl:'<b>9 · Afgewezen</b> In Beantwoord; de kaart blijft leesbaar, gedimd.',state:'rejected',callout:rejectedCallout}),
+ phone({lbl:'<b>10 · Offline</b> Beide knoppen uit, offline-banner.',state:'offline',offline:true,scrolled:true,limit:0}),
+ phone({lbl:'<b>11 · Lange titel</b> Titel loopt door; de kaart verandert niet.',title:'Helm aansluiten op de factory, de nachtelijke triage en de incidentcheck voor alle zes apps'}),
+ phone({lbl:'<b>12 · English</b> UI text in English. The agent\'s title, question and summary stay as written.',en:true}),
+].join('');
+
+/* web */
+const wRows=()=>`<div class="gh"><span>Verbindingen</span><span>1 nieuw</span></div>
+ <div class="r">${mk('add')}<div><div class="t">Callback T3 factory ${st('add',T)}</div><div class="s mono">https://t3.appelent.nl/<wbr>hooks/helm/factory</div><div class="s">${T.secretLater}</div></div><span class="side"></span></div>
+ <div class="gh g2"><span>Routes</span><span>${T.rSum}</span></div>
+ <div class="r">${mk('add')}<div><div class="t">Testen ${st('add',T)}</div><div class="acts">${cbAdd('T3 factory')}</div></div><span class="side">sectie Testen</span></div>
+ <div class="r">${mk('chg')}<div><div class="t">Mergen ${st('chg',T)}</div><div class="acts">${lin(T)}${cbAdd('T3 factory')}</div></div><span class="side">was: Issue-opmerking</span></div>
+ <div class="r">${mk('chg')}<div><div class="t">Design &amp; datamodel ${st('chg',T)}</div><div class="acts">${cbDel('OpenBot Designer')}${cbAdd('T3 factory')}</div></div><span class="side">was: OpenBot Designer</span></div>
+ <div class="r">${mk('chg')}<div><div class="t">Met de hand ${st('chg',T)}</div><div class="acts">${lin(T)}${cbAdd('T3 factory')}</div></div><span class="side">was: Issue-opmerking</span></div>
+ <div class="r">${mk('off')}<div><div class="t">Keuzes · OpenBot ${st('off',T)}</div><div class="s">${T.keuzesS}</div></div><span class="side">was: aan</span></div>`;
+function web({lbl,state='open',modal,callout,chips=''}){
+ const dim=state==='stale';
+ const opts=state==='applied'?'':`<div><div class="lab">Antwoord</div><div class="ta" style="border:1px solid var(--line2);border-radius:10px;background:var(--surf);color:var(--tx3);font-size:13px;padding:9px 12px;height:52px;margin-bottom:8px">Notitie voor de agent (mag leeg)</div><div class="opts"><div class="opt rec${dim?' dis':''}"><div><b>Goedkeuren</b><span>Helm voert alle 6 wijzigingen uit als jij.</span></div><span class="btn pri">Goedkeuren <span class="kbd" style="color:var(--acc-ink);border-color:rgba(28,20,6,.3)">1</span></span></div><div class="opt"><div><b>Afwijzen</b><span>Er verandert niets.</span></div><span class="btn">Afwijzen <span class="kbd">2</span></span></div></div></div>`;
+ return `<div class="board"><div class="lbl">${lbl}</div><div class="web">
+  <div class="crumbs"><span>${state==='applied'?'Beantwoord':'Keuzes'} › Instellen</span><span class="sp"></span><span class="kbd">K</span><span class="kbd">J</span></div>
+  <div><h2>Helm aansluiten op de factory</h2><div style="display:flex;gap:6px;margin-top:8px"><span class="chip"><span class="dot p"></span>Helm</span><span class="chip">instellen</span>${chips}<span class="chip">wacht 12m</span></div></div>
+  ${callout||''}
+  ${state==='applied'?'':`<div class="q">Deze verbindingen en routes toepassen?</div><div class="why"><div class="lab">Waarom jij</div><p>${T.why}</p></div><div class="sum">${T.sum}</div>`}
+  <div class="df${dim?' dim':''}">${wRows()}</div>
+  ${opts}
+  <div class="foottx">${T.footer}</div>
+  ${modal||''}
+ </div></div>`;
+}
+const webModal=`<div class="modal"><div class="box"><h3>Webhook toegevoegd</h3><p><b style="color:var(--tx)">T3 factory</b> · t3.appelent.nl</p><p>Bewaar dit geheim nu; je ziet het maar één keer. Helm ondertekent elk antwoord ermee, zodat de ontvanger kan nagaan dat het van jou komt.</p><div class="secret"><span>whsec_Hk2vR9mPq4LtW8sZ3bNcYd6fJ0aE7Qx2</span><span>${I('copy','width:14px;height:14px')}Kopieer</span></div><p style="font-size:12px;color:var(--tx3)">Kwijt? Maak later een nieuw geheim.</p><div style="display:flex;justify-content:flex-end"><span class="btn pri">Ik heb het bewaard</span></div></div></div>`;
+document.getElementById('web').innerHTML=[
+ web({lbl:'<b>W1 · Open voorstel</b> Rechts naast een gewijzigde route staat wat er was.'}),
+ web({lbl:'<b>W2 · Geheim na toepassen</b> Modal zoals W5b.',modal:webModal}),
+ web({lbl:'<b>W3 · Verouderd</b> Chip, callout, Goedkeuren uit.',state:'stale',chips:staleChip,callout:staleCallout.replace('callout acc','callout acc')}),
+ web({lbl:'<b>W4 · Toegepast</b> In Beantwoord.',state:'applied',callout:appliedCallout}),
+].join('');
+
+document.getElementById('else').innerHTML=[
+ `<div class="board"><div class="lbl"><b>Lijstrij in Nu en Keuzes</b> Geen één-tik-knop: de rij opent het item, zoals Design en Uitrollen.</div><div style="width:390px;max-width:100%;background:var(--bg);padding:14px;border-radius:18px;display:flex;flex-direction:column;gap:8px;color:var(--tx)">
+  <div class="lrow"><span class="tile">${I('sliders')}</span><div><div class="tt">Helm aansluiten op de factory</div><div class="ts">Helm · 6 wijzigingen · 12m</div></div>${I('chev','color:var(--tx3)')}</div>
+  <div class="lrow"><span class="tile">${I('sliders')}</span><div><div class="tt">Helm aansluiten op de factory</div><div class="ts">Helm · 6 wijzigingen · 12m</div></div><span class="chip bad">verouderd</span></div>
+ </div></div>`,
+ `<div class="board"><div class="lbl"><b>MCP-view (show_item)</b> In een andere chat-app: de samenvatting en "Open in Helm". Daar goedkeuren kan niet.</div><div class="mcp">
+  <div style="display:flex;gap:6px"><span class="chip"><span class="dot p"></span>Helm</span><span class="chip">instellen</span></div>
+  <div class="tt">Helm aansluiten op de factory</div>
+  <div class="ts">1 nieuwe verbinding · 1 nieuwe route · 3 gewijzigd · 1 uit</div>
+  <div class="callout" style="background:var(--surf2);font-size:13px">${I('lock','color:var(--tx2);margin-top:2px')}<div>Instellen keur je goed in de Helm-app.</div></div>
+  <div style="display:flex;justify-content:flex-end"><span class="btn" style="display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--surf2);font:600 13px/1 var(--sans)">${I('ext','width:14px;height:14px')}Open in Helm</span></div>
+ </div></div>`,
+].join('');
+
+/* alternatives */
+const altB=`<div class="df"><div class="gh"><span>Route</span><span>Nu → Straks</span></div>
+ ${[['Mergen','Issue-opmerking','Issue-opmerking, T3 factory'],['Design & datamodel','OpenBot Designer','T3 factory'],['Met de hand','Issue-opmerking','Issue-opmerking, T3 factory'],['Keuzes · OpenBot','aan, OpenBot','uit']].map(([n,a,b])=>`<div class="r" style="grid-template-columns:1fr">
+ <div class="t">${n}</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px"><div style="background:var(--surf2);border-radius:8px;padding:6px 8px;color:var(--tx2)">${a}</div><div style="background:var(--ok-soft);border-radius:8px;padding:6px 8px">${b}</div></div></div>`).join('')}</div>`;
+const altC=`<div class="df"><div class="gh"><span>Wat verandert</span><span></span></div>
+ ${['Helm krijgt een callback <b>T3 factory</b> naar t3.appelent.nl.','<b>Testen</b> wekt voortaan T3 factory.','<b>Mergen</b> wekt ook T3 factory.','<b>Design &amp; datamodel</b> wekt T3 factory in plaats van OpenBot Designer.','<b>Met de hand</b> wekt ook T3 factory.','<b>Keuzes · OpenBot</b> gaat uit.'].map(s=>`<div class="r" style="grid-template-columns:1fr;font-size:15px">${s}</div>`).join('')}</div>`;
+const altPhone=(lbl,inner)=>`<div class="board"><div class="lbl">${lbl}</div><div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div><div class="nb"><span style="display:flex;align-items:center;gap:2px">${I('back','width:22px;height:22px')}Nu</span></div><div class="pd"><div><h2>Helm aansluiten op de factory</h2></div><div class="q">Deze verbindingen en routes toepassen?</div>${inner}<div class="grid2"><span class="pill pri">${I('check')}Goedkeuren</span><span class="pill">Afwijzen</span></div></div></div></div>`;
+document.getElementById('alts').innerHTML=[
+ altPhone('<b>1B · Nu | Straks</b> Volledig, maar elke route kost twee regels en kleine tekst.',altB),
+ altPhone('<b>1C · Zinnen</b> Prettig te lezen; wat blijft staan zie je niet.',altC),
+].join('');
+</script>
+</body>
+</html>
