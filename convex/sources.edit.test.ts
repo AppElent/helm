@@ -265,6 +265,7 @@ async function sync(
 	itemId: Id<"items">,
 	priority: "low" | "high" | "urgent",
 	readAt: number,
+	more: { app?: string; sourceVersion?: number } = {},
 ) {
 	const item = await row(t, itemId);
 	if (item.origin.type !== "pull") throw new Error("pulled row expected");
@@ -280,13 +281,14 @@ async function sync(
 						key: "ENG-1",
 						url: "https://linear.app/acme/issue/ENG-1",
 						title: item.title,
-						app: "Gather",
+						app: more.app ?? "Gather",
 						tier: "low",
 						issue: { priority, type: "Bug", state: "Todo" },
 						sourceCreatedAt: NOW - 60_000,
 						providerUpdatedAt: readAt,
 					},
 				],
+				sourceVersion: more.sourceVersion,
 			},
 		],
 	});
@@ -739,6 +741,82 @@ describe("overlapping edits of one issue", () => {
 		linear.held[0]?.();
 		await helm;
 		expect((await row(t, itemId)).app).toBe("Gather");
+	});
+
+	it("keeps a newer sync when an older one lands after it", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "priority", "urgent");
+		await sync(t, itemId, "high", NOW + 5_000);
+		// Read at NOW + 3s, applied last.
+		await sync(t, itemId, "low", NOW + 3_000);
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("does not reopen a row from a read before the edit that closed it", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "priority", "urgent");
+		// A newer sync no longer matched the issue and closed the row.
+		await t.run((ctx) =>
+			ctx.db.patch(itemId, {
+				status: "resolved",
+				closedAt: NOW,
+				outcome: { type: "obsolete" },
+			}),
+		);
+		await sync(t, itemId, "low", NOW);
+		expect((await row(t, itemId)).status).toBe("resolved");
+		// Read after the edit: the issue matches again.
+		await sync(t, itemId, "urgent", NOW + 5_000);
+		expect((await row(t, itemId)).status).toBe("open");
+	});
+
+	it("ignores a run that read the source's older rule", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) =>
+			ctx.db.patch(sourceId, {
+				fields: { app: { from: "team" } },
+				updatedAt: NOW + 1,
+			}),
+		);
+		await sync(t, itemId, "low", NOW + 5_000, {
+			app: "Engineering",
+			sourceVersion: NOW + 1,
+		});
+		// The run from before the change lands last.
+		await sync(t, itemId, "low", NOW + 6_000, {
+			app: "Helm",
+			sourceVersion: NOW,
+		});
+		expect((await row(t, itemId)).app).toBe("Engineering");
+	});
+
+	it("shows an App edit again when the source reads App its old way again", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		// Linear stamps the edit NOW + 1s.
+		await edit(t, itemId, "app", "Helm");
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const fields = (from: "project" | "team") =>
+			t.run((ctx) => ctx.db.patch(sourceId, { fields: { app: { from } } }));
+		await fields("team");
+		await sync(t, itemId, "low", NOW + 1_000, { app: "Engineering" });
+		expect((await row(t, itemId)).app).toBe("Engineering");
+		await fields("project");
+		// A snapshot stamped like the edit, read before it.
+		await sync(t, itemId, "low", NOW + 1_000, { app: "Gather" });
+		expect((await row(t, itemId)).app).toBe("Helm");
 	});
 
 	it("leaves two same-time edits to the next sync's read", async () => {

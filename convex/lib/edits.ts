@@ -142,6 +142,15 @@ export async function recordSync(
 	});
 }
 
+/** A snapshot read before the newest one the row already shows. */
+export function stale(history: RowHistory, readAt: number | undefined) {
+	return (
+		readAt !== undefined &&
+		history.syncedAt !== undefined &&
+		readAt < history.syncedAt
+	);
+}
+
 type RowFields = Pick<Doc<"items">, "app" | "appKey" | "tier" | "issue">;
 
 /**
@@ -152,7 +161,6 @@ type RowFields = Pick<Doc<"items">, "app" | "appKey" | "tier" | "issue">;
  */
 export function keepNewerEdits<T extends RowFields>(
 	fields: T,
-	existing: RowFields,
 	edits: Map<EditField, LatestEdit>,
 	readAt: number | undefined,
 ): T {
@@ -164,14 +172,15 @@ export function keepNewerEdits<T extends RowFields>(
 			(edit.linearAt > readAt || (edit.linearAt === readAt && !edit.ambiguous))
 		);
 	};
+	// The edit's own value: the row may show another rule's value by now.
+	const value = (field: EditField) => edits.get(field)?.value as string;
 	const kept = { ...fields };
 	if (newer("app")) {
-		kept.app = existing.app;
-		kept.appKey = existing.appKey;
+		kept.app = value("app");
+		kept.appKey = value("app").trim().toLowerCase() || undefined;
 	}
-	if (newer("risk")) kept.tier = existing.tier;
+	if (newer("risk")) kept.tier = value("risk") as RowFields["tier"];
 	for (const field of ["priority", "type"] as const)
-		if (newer(field))
-			kept.issue = { ...kept.issue, [field]: existing.issue?.[field] };
+		if (newer(field)) kept.issue = { ...kept.issue, [field]: value(field) };
 	return kept;
 }

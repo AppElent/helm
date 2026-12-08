@@ -19,7 +19,13 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
-import { editRule, keepNewerEdits, recordSync, rowHistory } from "./lib/edits";
+import {
+	editRule,
+	keepNewerEdits,
+	recordSync,
+	rowHistory,
+	stale,
+} from "./lib/edits";
 import { audit } from "./lib/items";
 import { ProviderError, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
@@ -136,6 +142,7 @@ export const enabledSources = internalQuery({
 			filter: source.filter,
 			unsure: source.unsure,
 			fields: source.fields,
+			version: source.updatedAt,
 		}));
 	},
 });
@@ -160,6 +167,8 @@ const resultValidator = v.object({
 	error: v.optional(v.string()),
 	total: v.optional(v.number()),
 	rows: v.array(pulledRowValidator),
+	/** The source's `updatedAt` the run read its rule at. */
+	sourceVersion: v.optional(v.number()),
 });
 type Result = Infer<typeof resultValidator>;
 
@@ -217,6 +226,7 @@ export const runOwner = internalAction({
 						provider,
 						total,
 						rows: issues.map((issue) => pulledRow(issue, source)),
+						sourceVersion: source.version,
 					};
 				} catch (error) {
 					return {
@@ -302,7 +312,11 @@ export const apply = internalMutation({
 			.map((result) => ({ result, source: sources.get(result.sourceId) }))
 			.filter(
 				(entry): entry is { result: Result; source: Doc<"sources"> } =>
-					entry.source?.enabled === true,
+					entry.source?.enabled === true &&
+					// A run that read an older rule of the source: the run the
+					// change started shows the new one.
+					(entry.result.sourceVersion === undefined ||
+						entry.result.sourceVersion === entry.source.updatedAt),
 			)
 			.sort((a, b) => a.source.createdAt - b.source.createdAt);
 		for (const { result, source } of ordered) {
@@ -412,13 +426,14 @@ export const apply = internalMutation({
 				const history = await rowHistory(ctx, existing._id, (field) =>
 					editRule(source._id, source.fields, field),
 				);
+				// A snapshot older than one the row already shows changes nothing.
+				if (stale(history, row.providerUpdatedAt)) continue;
 				// Also a read that changes nothing outdates an older edit.
 				await recordSync(ctx, existing, row.providerUpdatedAt, history);
 				if (sameRow(existing, want)) continue;
 				// An edit Linear took after this snapshot keeps its value.
 				const kept = keepNewerEdits(
 					fields,
-					existing,
 					history.edits,
 					row.providerUpdatedAt,
 				);
@@ -445,6 +460,20 @@ export const apply = internalMutation({
 				(existing.status === "resolved" &&
 					(existing.outcome?.type === "obsolete" || moved)) ||
 				(existing.status === "answered" && moved);
+			// A snapshot read before a newer sync or an edit does not reopen
+			// the row: the edit may be why it stopped matching.
+			if (reopen) {
+				const history = await rowHistory(ctx, existing._id, (field) =>
+					editRule(source._id, source.fields, field),
+				);
+				const readAt = row.providerUpdatedAt;
+				if (
+					stale(history, readAt) ||
+					(readAt !== undefined &&
+						[...history.edits.values()].some((e) => e.linearAt > readAt))
+				)
+					continue;
+			}
 			if (reopen) {
 				const answers = await ctx.db
 					.query("answers")
