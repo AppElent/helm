@@ -1,4 +1,5 @@
 import type { Connection } from "@helm/core/connections";
+import { cleanDraft, isDirty } from "@helm/core/source-draft";
 import type {
 	SourceCatalog,
 	SourceDraft,
@@ -25,8 +26,6 @@ import {
 	blankDraft,
 	exampleByKey,
 	exampleDraft,
-	isDirty,
-	saveDraft,
 	sourceDraft,
 	testFailure,
 } from "./source-draft";
@@ -129,7 +128,7 @@ export function SourceEditorProvider({
 		const current = latest.current;
 		if (!current) return;
 		const run = ++testRun.current;
-		const rule = saveDraft(current);
+		const rule = cleanDraft(current);
 		setTest({ status: "loading" });
 		actions
 			.testSource({
@@ -172,7 +171,7 @@ export function SourceEditorProvider({
 			async save() {
 				if (!draft) return;
 				await actions.saveSource({
-					...saveDraft(draft),
+					...cleanDraft(draft),
 					sourceId,
 					connectionId,
 				});

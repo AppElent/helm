@@ -8,6 +8,7 @@ import {
 	STRANGER,
 	setup,
 	setupEnv,
+	type T,
 } from "../test/helm";
 import {
 	clearLinearEnv,
@@ -40,6 +41,58 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
+
+/**
+ * An answered Nieuw row whose comment to Linear failed ("Niet aangekomen"),
+ * with a Triaged source ready to match the issue once `triage()` runs.
+ */
+async function answerNotArrived(t: T) {
+	let triaged = false;
+	const linear = stubLinear((filter) =>
+		JSON.stringify(filter).includes("triage") === !triaged ? [issue(1)] : [],
+	);
+	const connectionId = await connectLinear(t);
+	await t.withIdentity(ERIC).mutation(api.routes.save, {
+		name: "Nieuw",
+		match: { section: "new" },
+		actions: [{ type: "issue.comment", connectionId }],
+	});
+	await t.withIdentity(ERIC).mutation(api.sources.save, {
+		connectionId,
+		name: "Onlangs getriaged",
+		section: "triaged",
+		filter: { states: ["type:started"] },
+	});
+	await t
+		.withIdentity(ERIC)
+		.mutation(api.sources.save, { connectionId, ...NIEUW });
+	await settle(t);
+	const [row] = await openRows(t);
+	if (!row) throw new Error("no row");
+	await t.withIdentity(ERIC).mutation(api.items.answer, {
+		itemId: row.id,
+		itemVersion: row.updatedAt,
+		choiceIndex: 0,
+	});
+	const deliveryIds = await t.run(async (ctx) => {
+		const all = await ctx.db.query("deliveries").collect();
+		for (const delivery of all)
+			await ctx.db.patch(delivery._id, {
+				state: "failed",
+				nextAttemptAt: undefined,
+			});
+		return all.map((delivery) => delivery._id);
+	});
+	expect(deliveryIds.length).toBeGreaterThan(0);
+	return {
+		linear,
+		itemId: row.id,
+		deliveryIds,
+		triage: () => {
+			triaged = true;
+		},
+	};
+}
 
 const RULE = {
 	section: "new" as const,
@@ -521,51 +574,53 @@ describe("sync limits and races", () => {
 
 	it("keeps an answered row whose answer did not reach Linear", async () => {
 		const t = setup();
-		let triaged = false;
-		const linear = stubLinear((filter) =>
-			JSON.stringify(filter).includes("triage") === !triaged ? [issue(1)] : [],
-		);
-		const connectionId = await connectLinear(t);
-		await t.withIdentity(ERIC).mutation(api.routes.save, {
-			name: "Nieuw",
-			match: { section: "new" },
-			actions: [{ type: "issue.comment", connectionId }],
-		});
-		await t.withIdentity(ERIC).mutation(api.sources.save, {
-			connectionId,
-			name: "Onlangs getriaged",
-			section: "triaged",
-			filter: { states: ["type:started"] },
-		});
-		await t
-			.withIdentity(ERIC)
-			.mutation(api.sources.save, { connectionId, ...NIEUW });
-		await settle(t);
-		const [row] = await openRows(t);
-		if (!row) throw new Error("no row");
-		await t.withIdentity(ERIC).mutation(api.items.answer, {
-			itemId: row.id,
-			itemVersion: row.updatedAt,
-			choiceIndex: 0,
-		});
-		// The answer did not reach Linear: "Niet aangekomen" must stay.
-		const deliveries = await t.run(async (ctx) => {
-			const all = await ctx.db.query("deliveries").collect();
-			for (const delivery of all)
-				await ctx.db.patch(delivery._id, {
-					state: "failed",
-					nextAttemptAt: undefined,
-				});
-			return all.length;
-		});
-		expect(deliveries).toBeGreaterThan(0);
-		triaged = true;
+		const { linear, triage } = await answerNotArrived(t);
+		triage();
 		await t.mutation(internal.sync.tick, {});
 		await settle(t);
 		expect(await openRows(t)).toHaveLength(0);
 		const answers = await t.run((ctx) => ctx.db.query("answers").collect());
 		expect(answers[0]?.supersededAt).toBeUndefined();
 		expect(linear.calls.some((c) => c.query.includes("SourceIds"))).toBe(true);
+	});
+
+	it('moves that row once "Opnieuw versturen" delivers the answer', async () => {
+		const t = setup();
+		const { triage, deliveryIds } = await answerNotArrived(t);
+		triage();
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(0);
+		for (const deliveryId of deliveryIds)
+			await t.withIdentity(ERIC).mutation(api.deliveries.retry, { deliveryId });
+		await settle(t);
+		const states = await t.run(async (ctx) =>
+			(await ctx.db.query("deliveries").collect()).map((d) => d.state),
+		);
+		expect(states.every((state) => state === "done")).toBe(true);
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(
+			(await openRows(t)).map((r) => [r.refs[0]?.externalId, r.section]),
+		).toEqual([["ENG-1", "triaged"]]);
+		const answers = await t.run((ctx) => ctx.db.query("answers").collect());
+		expect(answers[0]?.supersededAt).toBeDefined();
+	});
+
+	it('moves that row at the next run after "Item heropenen"', async () => {
+		const t = setup();
+		const { triage, itemId } = await answerNotArrived(t);
+		triage();
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(0);
+		await t.withIdentity(ERIC).mutation(api.items.reopen, { itemId });
+		expect((await openRows(t)).map((r) => r.section)).toEqual(["new"]);
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(
+			(await openRows(t)).map((r) => [r.refs[0]?.externalId, r.section]),
+		).toEqual([["ENG-1", "triaged"]]);
 	});
 
 	it("keeps $ patterns in a note as typed", () => {

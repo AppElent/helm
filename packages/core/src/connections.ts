@@ -15,6 +15,19 @@ export const CONNECTION_KINDS = [
 
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
+/** Providers as people write them; the server stores them lower case. */
+export const PROVIDER_NAMES: Readonly<Record<string, string>> = {
+	linear: "Linear",
+	github: "GitHub",
+	sentry: "Sentry",
+	webhook: "Webhook",
+};
+
+/** A provider's name as people write it; an unknown one as given. */
+export function providerName(provider: string): string {
+	return PROVIDER_NAMES[provider.toLowerCase()] ?? provider;
+}
+
 export type ConnectionStatus = "active" | "error" | "revoked";
 
 export type Connection = {
