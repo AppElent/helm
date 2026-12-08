@@ -488,6 +488,22 @@ export function createConvexHelm(
 		for (const listener of listeners) listener();
 	};
 
+	// One watch per item detail opened; the client shares the subscription.
+	const setupWatches = new Map<
+		string,
+		ReturnType<typeof client.watchQuery<typeof api.setupProposals.forItem>>
+	>();
+	const setupWatch = (itemId: string) => {
+		let watch = setupWatches.get(itemId);
+		if (!watch) {
+			watch = client.watchQuery(api.setupProposals.forItem, {
+				itemId: itemId as Id<"items">,
+			});
+			setupWatches.set(itemId, watch);
+		}
+		return watch;
+	};
+
 	let unsubscribers: (() => void)[] = [];
 	const start = () => {
 		unsubscribers = Object.values(watches).map((watch) =>
@@ -690,6 +706,9 @@ export function createConvexHelm(
 			secrets = secrets.filter((s) => s.connectionId !== connectionId);
 			rebuild();
 		},
+
+		getSetup: (itemId) => read(setupWatch(itemId)),
+		watchSetup: (itemId, listener) => setupWatch(itemId).onUpdate(listener),
 
 		reopen: (answerId) =>
 			call(async () => {

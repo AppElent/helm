@@ -20,6 +20,9 @@ import { addSetupSecrets } from "./setup-secrets";
  */
 const SETTLE_MS = 1_500;
 
+/** The signed-in account in the fake: its setup secrets queue for this id. */
+export const FAKE_USER_ID = "user_fake";
+
 /** A failure shaped like a Convex `ConvexError({ code })`. */
 function fakeError(code: ServerErrorCode): Error {
 	return Object.assign(new Error(code), { data: { code } });
@@ -156,6 +159,7 @@ export function createFakeHelmData(
 			},
 		}));
 		addSetupSecrets(
+			FAKE_USER_ID,
 			added.map((c) => ({
 				connectionId: c.id,
 				name: c.name,
@@ -429,7 +433,7 @@ export function createFakeHelmData(
 		useSources: () => use((s) => s.sources),
 		useUnreachableProvider: () => use((s) => s.unreachableProvider),
 		useThreadStarts: () => use((s) => s.threadStarts),
-		useSetup: () => use((s) => s.setup),
+		useSetupProposal: (item) => use((s) => s.setup[item.id] ?? null),
 		useActions: () => actions,
 	};
 }

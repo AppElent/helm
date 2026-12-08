@@ -129,6 +129,8 @@ export type SetupActionChip = {
 	type: RouteActionType;
 	/** The connection's name, or the label or state the action sets. */
 	target?: string;
+	/** The action's own text, in the reader's language; a changed text is a new chip. */
+	template?: string;
 	diff: "kept" | "added" | "removed";
 };
 
@@ -147,6 +149,10 @@ export type SetupRow =
 			key: string;
 			mark: SetupMark;
 			name: string;
+			/** Which items the route takes, after the change ("every item" when unset). */
+			match: string;
+			/** A changed route whose match changed: which items it took before. */
+			matchWas?: string;
 			actions: SetupActionChip[];
 			/** Web's "was: …" column for a changed or disabled route. */
 			was?: string;
@@ -154,25 +160,64 @@ export type SetupRow =
 			noLongerSends?: string;
 	  };
 
-function actionKey(action: {
-	type: string;
+type SetupText = Pick<Messages, "routeActions" | "setup" | "sections">;
+
+type FlatAction = {
+	type: RouteActionType;
 	connection: string;
 	value?: string;
-}) {
-	return `${action.type}|${action.connection}|${action.value ?? ""}`;
+	template?: string;
+};
+
+function actionKey(action: FlatAction) {
+	return `${action.type}|${action.connection}|${action.value ?? ""}|${action.template ?? ""}`;
+}
+
+/** An action's own text in the reader's language, else the other one. */
+function templateText(
+	template: { nl?: string; en?: string } | undefined,
+	locale: Locale,
+): string | undefined {
+	if (!template) return undefined;
+	const other = locale === "nl" ? "en" : "nl";
+	return template[locale] || template[other] || undefined;
+}
+
+function matchKey(match: SetupMatch): string {
+	return [match.section, match.kind, match.origin, match.app]
+		.map((part) => part ?? "")
+		.join("|");
+}
+
+/** Which items a route takes, as one line: "section Merge · app helm", or "every item". */
+export function setupMatchText(m: SetupText, match: SetupMatch): string {
+	const parts = [
+		match.section
+			? fmt(m.setup.matchSection, { value: m.sections[match.section] })
+			: undefined,
+		match.kind ? fmt(m.setup.matchKind, { value: match.kind }) : undefined,
+		match.origin
+			? fmt(m.setup.matchOrigin, { value: match.origin })
+			: undefined,
+		match.app ? fmt(m.setup.matchApp, { value: match.app }) : undefined,
+	].filter((part): part is string => part !== undefined);
+	return parts.length > 0 ? parts.join(" · ") : m.setup.matchAll;
 }
 
 /**
  * The change as the card's rows, Verbindingen first, then Routes in the
  * proposal's order. Names come from `connectionNames` and the proposal's own
- * new connections.
+ * new connections. A route row shows which items it takes (and took, when
+ * that changed), and its actions with their own text, so a change to either
+ * shows in the diff.
  */
 export function setupRows(
 	proposal: Pick<
 		SetupProposal,
 		"change" | "before" | "connectionNames" | "applied"
 	>,
-	describe: (route: SetupRouteBefore) => string,
+	m: SetupText,
+	locale: Locale,
 ): SetupRow[] {
 	const { change, before, connectionNames } = proposal;
 	const refNames = new Map(change.connections.map((c) => [c.ref, c.name]));
@@ -186,6 +231,15 @@ export function setupRows(
 		value?: string,
 	) =>
 		type === "callback.notify" || type === "issue.comment" ? connection : value;
+	const chip = (
+		a: FlatAction,
+		diff: SetupActionChip["diff"],
+	): SetupActionChip => ({
+		type: a.type,
+		target: targetOf(a.type, a.connection, a.value),
+		...(a.template ? { template: a.template } : {}),
+		diff,
+	});
 	const rows: SetupRow[] = change.connections.map((c, index) => ({
 		group: "connections",
 		key: `c:${c.ref}`,
@@ -201,80 +255,94 @@ export function setupRows(
 				key: `r:${index}`,
 				mark: "added",
 				name: op.name,
-				actions: op.actions.map((a) => ({
-					type: a.type,
-					target: targetOf(a.type, nameOf(a.connection), a.value),
-					diff: "added",
-				})),
+				match: setupMatchText(m, op.match),
+				actions: op.actions.map((a) =>
+					chip(
+						{
+							type: a.type,
+							connection: nameOf(a.connection),
+							value: a.value,
+							template: templateText(a.template, locale),
+						},
+						"added",
+					),
+				),
 			});
 			continue;
 		}
 		const was = before.find((b) => b.routeId === op.routeId);
-		const oldActions = (was?.actions ?? []).map((a) => ({
+		const oldActions: FlatAction[] = (was?.actions ?? []).map((a) => ({
 			type: a.type,
 			connection: connectionNames[a.connectionId] ?? "?",
 			value: a.value,
+			template: templateText(a.template, locale),
 		}));
+		const wasText = was
+			? setupWasText(m, was, connectionNames, locale)
+			: undefined;
 		if (op.op === "disable") {
 			rows.push({
 				group: "routes",
 				key: `r:${index}`,
 				mark: "disabled",
 				name: was?.name ?? "?",
-				actions: oldActions.map((a) => ({
-					type: a.type,
-					target: targetOf(a.type, a.connection, a.value),
-					diff: "removed",
-				})),
-				was: was ? describe(was) : undefined,
+				match: was ? setupMatchText(m, was.match) : m.setup.matchAll,
+				actions: oldActions.map((a) => chip(a, "removed")),
+				was: wasText,
 				noLongerSends: [...new Set(oldActions.map((a) => a.connection))].join(
 					", ",
 				),
 			});
 			continue;
 		}
-		const newActions = op.actions
+		const newActions: FlatAction[] = op.actions
 			? op.actions.map((a) => ({
 					type: a.type,
 					connection: nameOf(a.connection),
 					value: a.value,
+					template: templateText(a.template, locale),
 				}))
 			: oldActions;
 		const oldKeys = new Set(oldActions.map(actionKey));
 		const newKeys = new Set(newActions.map(actionKey));
+		const match = op.match ?? was?.match ?? {};
+		const matchChanged =
+			op.match !== undefined &&
+			(!was || matchKey(op.match) !== matchKey(was.match));
 		rows.push({
 			group: "routes",
 			key: `r:${index}`,
 			mark: "changed",
 			name: op.name ?? was?.name ?? "?",
+			match: setupMatchText(m, match),
+			...(matchChanged && was
+				? { matchWas: setupMatchText(m, was.match) }
+				: {}),
 			actions: [
-				...newActions.map((a) => ({
-					type: a.type,
-					target: targetOf(a.type, a.connection, a.value),
-					diff: oldKeys.has(actionKey(a))
-						? ("kept" as const)
-						: ("added" as const),
-				})),
+				...newActions.map((a) =>
+					chip(a, oldKeys.has(actionKey(a)) ? "kept" : "added"),
+				),
 				...oldActions
 					.filter((a) => !newKeys.has(actionKey(a)))
-					.map((a) => ({
-						type: a.type,
-						target: targetOf(a.type, a.connection, a.value),
-						diff: "removed" as const,
-					})),
+					.map((a) => chip(a, "removed")),
 			],
-			was: was ? describe(was) : undefined,
+			was: wasText,
 		});
 	}
 	return rows;
 }
 
-/** A route action's chip text, as Routes (W6) shows it. */
+/** A route action's chip text, as Routes (W6) shows it, with its own text when it has one. */
 export function setupActionLabel(
-	m: Pick<Messages, "routeActions">,
-	action: Pick<SetupActionChip, "type" | "target">,
+	m: Pick<Messages, "routeActions" | "setup">,
+	action: Pick<SetupActionChip, "type" | "target" | "template">,
 ): string {
-	return fmt(m.routeActions[action.type], { target: action.target ?? "" });
+	const label = fmt(m.routeActions[action.type], {
+		target: action.target ?? "",
+	});
+	return action.template
+		? fmt(m.setup.withTemplate, { action: label, text: action.template })
+		: label;
 }
 
 /** A route as the "was: …" column reads it: its actions, or "off". */
@@ -282,6 +350,7 @@ export function setupWasText(
 	m: Pick<Messages, "routeActions" | "setup">,
 	route: SetupRouteBefore,
 	connectionNames: Record<string, string>,
+	locale: Locale,
 ): string {
 	if (!route.enabled) return m.setup.disabled;
 	if (route.actions.length === 0) return m.setup.noActions;
@@ -293,6 +362,7 @@ export function setupWasText(
 					a.type === "callback.notify" || a.type === "issue.comment"
 						? (connectionNames[a.connectionId] ?? "?")
 						: a.value,
+				template: templateText(a.template, locale),
 			}),
 		)
 		.join(", ");
@@ -310,6 +380,7 @@ export function setupRowSentence(
 		return fmt(m.setup.rowRoute, {
 			mark,
 			name: row.name,
+			match: row.match,
 			actions: fmt(m.setup.noLongerSends, {
 				connection: row.noLongerSends ?? "",
 			}),
@@ -325,6 +396,9 @@ export function setupRowSentence(
 	return fmt(m.setup.rowRoute, {
 		mark,
 		name: row.name,
+		match: row.matchWas
+			? fmt(m.setup.matchChanged, { match: row.match, was: row.matchWas })
+			: row.match,
 		actions: parts.length > 0 ? parts.join(", ") : m.setup.noActions,
 	});
 }

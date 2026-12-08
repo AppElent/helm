@@ -11,7 +11,6 @@ import {
 	setupGroupCount,
 	setupRowSentence,
 	setupRows,
-	setupWasText,
 } from "@helm/core/setup";
 import { Link } from "@tanstack/react-router";
 import {
@@ -36,9 +35,7 @@ export function SetupCard({ proposal }: { proposal: SetupProposal }) {
 	const { messages, locale } = useI18n();
 	const [expanded, setExpanded] = useState(false);
 	const state = setupCardState(proposal);
-	const rows = setupRows(proposal, (route) =>
-		setupWasText(messages, route, proposal.connectionNames),
-	);
+	const rows = setupRows(proposal, messages, locale);
 	const shown = expanded ? rows : rows.slice(0, SETUP_COLLAPSED_ROWS);
 	const counts = setupCounts(proposal.change);
 	const groups = [
@@ -166,10 +163,36 @@ function Row({ row, messages }: { row: SetupRow; messages: Messages }) {
 						</span>
 					</>
 				) : (
-					<RouteBody row={row} messages={messages} />
+					<>
+						<MatchLine row={row} messages={messages} />
+						<RouteBody row={row} messages={messages} />
+					</>
 				)}
 			</div>
 		</li>
+	);
+}
+
+/** Which items the route takes; a changed match is accented, with what it was. */
+function MatchLine({
+	row,
+	messages,
+}: {
+	row: Extract<SetupRow, { group: "routes" }>;
+	messages: Messages;
+}) {
+	return (
+		<span className="text-[12.5px] text-ink-2">
+			<span className={cx(row.matchWas && "font-semibold text-accent-text")}>
+				{fmt(messages.setup.matchFor, { match: row.match })}
+			</span>
+			{row.matchWas ? (
+				<span className="text-ink-3">
+					{" · "}
+					{fmt(messages.setup.was, { value: row.matchWas })}
+				</span>
+			) : null}
+		</span>
 	);
 }
 
@@ -196,7 +219,7 @@ function RouteBody({
 				) : (
 					row.actions.map((action) => (
 						<ActionChip
-							key={`${action.type}|${action.target}|${action.diff}`}
+							key={`${action.type}|${action.target}|${action.template}|${action.diff}`}
 							action={action}
 							messages={messages}
 						/>

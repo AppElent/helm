@@ -10,7 +10,6 @@ import {
 	setupGroupCount,
 	setupRowSentence,
 	setupRows,
-	setupWasText,
 } from "@helm/core/setup";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { useState } from "react";
@@ -41,9 +40,7 @@ export function SetupCard({ proposal }: { proposal: SetupProposal }) {
 	const { messages: t, locale } = useI18n();
 	const colors = useColors();
 	const [expanded, setExpanded] = useState(false);
-	const rows = setupRows(proposal, (route) =>
-		setupWasText(t, route, proposal.connectionNames),
-	);
+	const rows = setupRows(proposal, t, locale);
 	const shown = expanded ? rows : rows.slice(0, SETUP_COLLAPSED_ROWS);
 	const counts = setupCounts(proposal.change);
 	const marks: Record<SetupMark, { bg: string; fg: string }> = {
@@ -148,6 +145,7 @@ function Row({
 						</AppText>
 					</View>
 				</View>
+				{row.group === "routes" ? <MatchLine row={row} /> : null}
 				{row.group === "connections" ? (
 					<>
 						<AppText variant="footnote" tone="text2" mono selectable>
@@ -174,7 +172,7 @@ function Row({
 						) : (
 							row.actions.map((action) => (
 								<ActionChip
-									key={`${action.type}|${action.target}|${action.diff}`}
+									key={`${action.type}|${action.target}|${action.template}|${action.diff}`}
 									action={action}
 								/>
 							))
@@ -183,6 +181,27 @@ function Row({
 				)}
 			</View>
 		</View>
+	);
+}
+
+/** Which items the route takes; a changed match is accented, with what it was. */
+function MatchLine({ row }: { row: Extract<SetupRow, { group: "routes" }> }) {
+	const { messages: t } = useI18n();
+	return (
+		<AppText variant="footnote" tone="text2">
+			<AppText
+				variant="footnote"
+				tone={row.matchWas ? "accentText" : "text2"}
+				style={row.matchWas ? styles.bold : undefined}
+			>
+				{fmt(t.setup.matchFor, { match: row.match })}
+			</AppText>
+			{row.matchWas ? (
+				<AppText variant="footnote" tone="text3">
+					{` · ${fmt(t.setup.was, { value: row.matchWas })}`}
+				</AppText>
+			) : null}
+		</AppText>
 	);
 }
 

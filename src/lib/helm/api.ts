@@ -59,7 +59,10 @@ export type HelmSnapshot = {
 	threadStarts: Record<string, ThreadStart>;
 	/** The user has a "T3 start" callback connection. */
 	t3Connected: boolean;
-	/** Setup proposals by item id (APP-1176). */
+	/**
+	 * Recent setup proposals by item id (APP-1176), for the inbox rows. Item
+	 * detail reads its own with `getSetup`, which this list may not hold.
+	 */
 	setup: Record<string, SetupProposal>;
 	/**
 	 * The signing secrets of callbacks an approved setup just added, shown
@@ -74,6 +77,13 @@ export type HelmApi = {
 	getSnapshot(): HelmSnapshot | undefined;
 	/** Test seam: make every call fail as if the network were down. */
 	setOffline(offline: boolean): void;
+	/**
+	 * One item's setup proposal, read by item id (APP-1176), so an older open
+	 * proposal still has its card: `undefined` while it loads, `null` when the
+	 * item has none. `watchSetup` keeps it live and calls `listener` on change.
+	 */
+	getSetup(itemId: string): SetupProposal | null | undefined;
+	watchSetup(itemId: string, listener: () => void): () => void;
 
 	/**
 	 * Answer an item. On a setup item the first option approves and applies

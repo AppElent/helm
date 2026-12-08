@@ -546,6 +546,13 @@ export function createFakeHelm(
 			secrets = secrets.filter((s) => s.connectionId !== connectionId);
 			set(state);
 		},
+		getSetup: (itemId) => state.setup.find((p) => p.itemId === itemId) ?? null,
+		watchSetup: (_itemId, listener) => {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
 		revokeAgent: (id) =>
 			call(() => {
 				set({ ...state, agents: state.agents.filter((a) => a.id !== id) });

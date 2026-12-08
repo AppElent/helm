@@ -75,9 +75,12 @@ function ItemDetail({ item }: { item: Item }) {
 	// Its Links row is tinted until first opened on this phone.
 	const startedOpened = useThreadOpened(startedThread?.id);
 	const pending = queue.pendingFor(item.id);
-	const proposal = useSetupProposal(item.id);
-	// A stale setup proposal can still be rejected, not approved.
-	const staleSetup = proposal?.state === "open" && proposal.stale !== null;
+	const proposal = useSetupProposal(item);
+	// A setup item is approved only from its loaded, open, current change: a
+	// stale proposal can still be rejected, not approved.
+	const setupBlocked =
+		item.kind === "setup" &&
+		(proposal?.state !== "open" || proposal.stale !== null);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
 	const [showDetails, setShowDetails] = useState(false);
 	const [copied, setCopied] = useState<number | null>(null);
@@ -163,7 +166,7 @@ function ItemDetail({ item }: { item: Item }) {
 	const options = item.options.map((option, index) => {
 		const recommended = index === item.recommended;
 		const enabled =
-			optionEnabled(item, index) && !pending && !(staleSetup && index === 0);
+			optionEnabled(item, index) && !pending && !(setupBlocked && index === 0);
 		return { option, index, recommended, enabled };
 	});
 

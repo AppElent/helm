@@ -95,8 +95,13 @@ export type HelmData = {
 	/** Every issue source, in creation order. */
 	useSources(): SourceView[] | undefined;
 	useThreadStarts(): ThreadStarts | undefined;
-	/** Setup proposals by item id (APP-1176). */
-	useSetup(): Record<string, SetupProposal> | undefined;
+	/**
+	 * The setup proposal of one item (APP-1176), read by item id: `undefined`
+	 * while loading, `null` when the item has none.
+	 */
+	useSetupProposal(
+		item: Pick<Item, "id" | "kind">,
+	): SetupProposal | null | undefined;
 	useActions(): HelmActions;
 	/** Name of the issue provider for banners ("Linear"), when one is unreachable. */
 	useUnreachableProvider(): string | null;
@@ -122,11 +127,9 @@ export function useHelmData(): HelmData {
 }
 
 export function useSetupProposal(
-	itemId: string,
+	item: Pick<Item, "id" | "kind">,
 ): SetupProposal | null | undefined {
-	const setup = useHelmData().useSetup();
-	if (setup === undefined) return undefined;
-	return setup[itemId] ?? null;
+	return useHelmData().useSetupProposal(item);
 }
 
 export function useItems() {

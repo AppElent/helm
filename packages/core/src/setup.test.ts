@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { MESSAGES } from "./messages.ts";
 import {
 	type SetupProposal,
+	setupActionLabel,
 	setupCardState,
 	setupCounts,
 	setupGroupCount,
 	setupRowSentence,
 	setupRows,
-	setupWasText,
 } from "./setup.ts";
 
 const nl = MESSAGES.nl;
@@ -54,10 +54,8 @@ const proposal: SetupProposal = {
 	stale: null,
 };
 
-const rows = () =>
-	setupRows(proposal, (route) =>
-		setupWasText(nl, route, proposal.connectionNames),
-	);
+const rows = (locale: "nl" | "en" = "nl") =>
+	setupRows(proposal, MESSAGES[locale], locale);
 
 describe("setup proposal rows", () => {
 	it("lists Verbindingen first, then each route with its mark", () => {
@@ -82,20 +80,108 @@ describe("setup proposal rows", () => {
 	});
 
 	it("reads each row as one sentence", () => {
-		const [connection, added, changed, disabled] = rows();
+		const [connection] = rows();
+		const [, added, changed, disabled] = rows("en");
 		if (!connection || !added || !changed || !disabled) throw new Error();
 		expect(setupRowSentence(nl, connection)).toBe(
 			"Nieuw: verbinding T3 factory, https://t3.example.com/wake.",
 		);
 		expect(setupRowSentence(MESSAGES.en, added)).toBe(
-			"New: route Testen, Callback T3 factory.",
+			"New: route Testen for section Test, Callback T3 factory.",
 		);
 		expect(setupRowSentence(MESSAGES.en, changed)).toBe(
-			"Changed: route Keuzes, Callback T3 factory, no longer Callback OpenBot.",
+			"Changed: route Keuzes for section Decisions, Callback T3 factory, no longer Callback OpenBot.",
 		);
 		expect(setupRowSentence(MESSAGES.en, disabled)).toBe(
-			"Off: route Oud, No longer sends to OpenBot.",
+			"Off: route Oud for every item, No longer sends to OpenBot.",
 		);
+	});
+
+	it("shows a match-only change, with what the route took before", () => {
+		const [row] = setupRows(
+			{
+				...proposal,
+				change: {
+					connections: [],
+					routes: [{ op: "change", routeId: "route_1", match: {} }],
+				},
+				before: [
+					{
+						routeId: "route_1",
+						name: "Helm",
+						match: { app: "helm" },
+						actions: [{ type: "callback.notify", connectionId: "conn_1" }],
+						enabled: true,
+					},
+				],
+			},
+			MESSAGES.en,
+			"en",
+		);
+		expect(row).toMatchObject({
+			mark: "changed",
+			match: "every item",
+			matchWas: "app helm",
+			actions: [{ type: "callback.notify", target: "OpenBot", diff: "kept" }],
+		});
+		if (!row) throw new Error();
+		expect(setupRowSentence(MESSAGES.en, row)).toBe(
+			"Changed: route Helm for every item (was app helm), Callback OpenBot.",
+		);
+	});
+
+	it("shows an action's own text, and a changed text as a new action", () => {
+		const [row] = setupRows(
+			{
+				...proposal,
+				change: {
+					connections: [],
+					routes: [
+						{
+							op: "change",
+							routeId: "route_1",
+							actions: [
+								{
+									type: "callback.notify",
+									connection: { id: "conn_1" },
+									template: { nl: "Nieuw", en: "New" },
+								},
+							],
+						},
+					],
+				},
+				before: [
+					{
+						routeId: "route_1",
+						name: "Keuzes",
+						match: { section: "choice" },
+						actions: [
+							{
+								type: "callback.notify",
+								connectionId: "conn_1",
+								template: { nl: "Oud", en: "Old" },
+							},
+						],
+						enabled: true,
+					},
+				],
+			},
+			MESSAGES.en,
+			"en",
+		);
+		expect(row).toMatchObject({
+			match: "section Decisions",
+			actions: [
+				{ target: "OpenBot", template: "New", diff: "added" },
+				{ target: "OpenBot", template: "Old", diff: "removed" },
+			],
+		});
+		expect(row && "matchWas" in row ? row.matchWas : undefined).toBeUndefined();
+		if (row?.group !== "routes") throw new Error();
+		expect(row.actions.map((a) => setupActionLabel(MESSAGES.en, a))).toEqual([
+			"Callback OpenBot: “New”",
+			"Callback OpenBot: “Old”",
+		]);
 	});
 
 	it("counts the change per group", () => {

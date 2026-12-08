@@ -26,7 +26,7 @@ import {
 	formatWait,
 	useNow,
 } from "../../lib/format";
-import { type HelmSnapshot, useHelm } from "../../lib/helm";
+import { type HelmSnapshot, useHelm, useSetupProposal } from "../../lib/helm";
 import { type Messages, useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
 import { useAnswerQueue } from "../answering/answer-queue";
@@ -94,7 +94,12 @@ function Detail({
 	const id = displayId(item);
 	const open = item.status === "open";
 	const answer = snapshot.answers.find((a) => a.itemId === item.id);
-	const proposal = snapshot.setup[item.id];
+	const proposal = useSetupProposal(item);
+	// A setup item is approved only from its loaded, open, current change: a
+	// stale proposal can still be rejected, not approved.
+	const setupBlocked =
+		item.kind === "setup" &&
+		(proposal?.state !== "open" || proposal.stale != null);
 
 	// Position in the list this item was opened from (K and J).
 	const list = rowsFor(snapshot, from).filter(
@@ -288,12 +293,11 @@ function Detail({
 					<div className="grid gap-2">
 						{item.options.map((option, i) => {
 							const recommended = option.id === item.recommended;
-							// A stale setup proposal can still be rejected, not approved.
-							const staleApprove =
-								proposal?.stale != null && option.id === item.options[0]?.id;
+							const blockedApprove =
+								setupBlocked && option.id === item.options[0]?.id;
 							const off =
 								(moved && isMergeOption(item, option)) ||
-								staleApprove ||
+								blockedApprove ||
 								queue.isSending(item.id);
 							return (
 								<button

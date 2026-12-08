@@ -1,8 +1,10 @@
+import { useAuth } from "@clerk/expo";
 import { fmt } from "@helm/core/i18n";
 import * as Clipboard from "expo-clipboard";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
 import {
+	bindSetupSecrets,
 	dismissSetupSecret,
 	useSetupSecrets,
 } from "../../../data/setup-secrets";
@@ -14,12 +16,18 @@ import { radius, useColors } from "../../../ui/theme";
 /**
  * After an approved setup proposal (APP-1176, choice 2A): a form sheet per
  * new callback ("1 van 2") with its signing secret, shown once. The secret
- * lives only in memory and is dropped on "Ik heb het bewaard".
+ * lives only in memory and is dropped on "Ik heb het bewaard". The queue
+ * follows the signed-in account: signing out or switching accounts empties it.
  */
 export function SetupSecretSheet() {
 	const { messages: t } = useI18n();
 	const colors = useColors();
-	const secrets = useSetupSecrets();
+	const { userId } = useAuth();
+	useEffect(() => {
+		bindSetupSecrets(userId ?? null);
+		return () => bindSetupSecrets(null);
+	}, [userId]);
+	const secrets = useSetupSecrets(userId);
 	const [copied, setCopied] = useState<string | null>(null);
 	// "{i} van {n}" counts the batch: n is the most waiting since it was empty.
 	const batch = useRef(0);

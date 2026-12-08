@@ -36,9 +36,30 @@ it("shows the change grouped, with marks in words and one sentence per row", () 
 	).toBeTruthy();
 	expect(
 		screen.getByText(
-			"Gewijzigd: route Keuzes, Issue-opmerking, Callback T3 factory.",
+			"Gewijzigd: route Keuzes voor sectie Keuzes, Issue-opmerking: “[Helm] {naam}: {keuze}. {notitie}”, Callback T3 factory.",
 		),
 	).toBeTruthy();
+	// Which items each route takes, so a match-only change shows (APP-1176).
+	expect(screen.getByText("Voor sectie Testen")).toBeTruthy();
+});
+
+it("shows a route whose match changed, with what it took before", () => {
+	const proposal = demoSetup();
+	const [, changed] = proposal.change.routes;
+	if (changed?.op !== "change") throw new Error("fixture has no change op");
+	inApp(
+		<SetupCard
+			proposal={{
+				...proposal,
+				change: {
+					...proposal.change,
+					routes: [{ op: "change", routeId: changed.routeId, match: {} }],
+				},
+			}}
+		/>,
+	);
+	expect(screen.getByText("Voor elk item")).toBeTruthy();
+	expect(screen.getByText(/was: sectie Keuzes/)).toBeTruthy();
 });
 
 it("says what changed when the proposal is stale", () => {

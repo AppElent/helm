@@ -205,7 +205,14 @@ export async function checkChange(
 					)
 				)
 					throw appError("nameTaken");
-				actions = op.actions ?? [];
+				// Without `actions` the route keeps its own on apply, so their
+				// connections are checked and snapshotted like proposed ones.
+				actions =
+					op.actions ??
+					route.actions.map((action) => ({
+						type: action.type,
+						connection: { id: action.connectionId },
+					}));
 			}
 		}
 		for (const action of actions) {

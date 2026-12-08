@@ -139,13 +139,16 @@ function useActions(): HelmActions {
 						await rejectSetup({ itemId, comment: input.note });
 						return;
 					}
+					// The account that approved: a response after sign-out or an
+					// account switch is dropped by the secret queue.
+					const owner = userId;
 					const result = await approveSetup({ itemId, comment: input.note });
 					if (!result.applied) {
 						const code =
 							result.reason === "itemClosed" ? "itemClosed" : "setupStale";
 						throw Object.assign(new Error(code), { data: { code } });
 					}
-					addSetupSecrets(result.secrets);
+					addSetupSecrets(owner, result.secrets);
 					return;
 				}
 				await answer({
@@ -321,14 +324,13 @@ export const convexHelmData: HelmData = {
 			[list],
 		);
 	},
-	useSetup() {
-		const list = useQuery(api.setupProposals.list, NO_ARGS);
-		return useMemo(
-			() =>
-				list &&
-				Object.fromEntries(list.map((proposal) => [proposal.itemId, proposal])),
-			[list],
+	// By item id, not from the recent list: an older open proposal still has its card.
+	useSetupProposal(item) {
+		const proposal = useQuery(
+			api.setupProposals.forItem,
+			item.kind === "setup" ? { itemId: item.id as Id<"items"> } : "skip",
 		);
+		return item.kind === "setup" ? proposal : null;
 	},
 	useUnreachableProvider() {
 		const connections = useQuery(api.connections.list, NO_ARGS);

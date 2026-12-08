@@ -395,6 +395,38 @@ describe("setupProposals.approve", () => {
 		).toEqual([expect.objectContaining({ detail: "routeChanged" })]);
 	});
 
+	it("goes stale when a connection a kept action uses is revoked", async () => {
+		const t = setup();
+		const { connection, routeId } = await existing(t);
+		// A match-only change: the route keeps its OpenBot action on apply.
+		const { item } = await propose(
+			t,
+			proposal(routeId, connection.id, {
+				change: {
+					connections: [],
+					routes: [{ op: "change" as const, routeId, match: {} }],
+				},
+			}),
+		);
+		await t.run(async (ctx) => {
+			await ctx.db.patch(connection.id, { status: "revoked" });
+		});
+		const card = await t
+			.withIdentity(ERIC)
+			.query(api.setupProposals.forItem, { itemId: item.id });
+		expect(card?.stale).toMatchObject({
+			reason: "connectionChanged",
+			name: "OpenBot",
+		});
+		const routes = await table(t, "routes");
+		expect(
+			await t
+				.withIdentity(ERIC)
+				.action(api.setupProposals.approve, { itemId: item.id }),
+		).toEqual({ applied: false, reason: "connectionChanged" });
+		expect(await table(t, "routes")).toEqual(routes);
+	});
+
 	it("goes stale when a proposed name is taken after the proposal", async () => {
 		const t = setup();
 		const { connection, routeId } = await existing(t);

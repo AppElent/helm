@@ -271,7 +271,7 @@ export const forItem = query({
 /** How many recent proposals the apps keep live, newest first. */
 const LIST_RECENT = 50;
 
-/** The caller's recent proposals, for the apps' item lists and cards. App only. */
+/** The caller's recent proposals, for the apps' item lists; detail reads `forItem`. App only. */
 export const list = query({
 	args: {},
 	returns: v.array(publicSetupValidator),
