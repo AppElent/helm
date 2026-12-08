@@ -489,6 +489,59 @@ describe("issue comments", () => {
 		expect((await deliveries(t)).map((d) => d.state)).toEqual(["done", "done"]);
 	});
 
+	it("posts its own comment on a retry when another delivery already posted the same text", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const row = await answerIssueRow(t, linear, (connectionId) => [
+			{ type: "issue.comment", connectionId },
+			{ type: "issue.comment", connectionId },
+		]);
+		// Linear is down: both first attempts fail before anything is saved.
+		linear.status = 500;
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		vi.advanceTimersByTime(1);
+		await t.finishInProgressScheduledFunctions();
+		const [a, b] = await deliveries(t);
+		if (!a || !b) throw new Error("two deliveries expected");
+		expect([a.attempts, b.attempts]).toEqual([1, 1]);
+		const aId = await deliveryCommentId(a._id);
+		const bId = await deliveryCommentId(b._id);
+		// Both send the same text, so only the id tells them apart.
+		const bodies = new Set(
+			linear.calls
+				.filter((c) => c.query.includes("commentCreate"))
+				.map((c) => (c.variables.input as { body: string }).body),
+		);
+		expect(bodies.size).toBe(1);
+		// Linear is back: A's retry posts first, then B's retry must still
+		// post its own comment, not count A's as its own.
+		linear.status = undefined;
+		linear.calls.length = 0;
+		await t.action(internal.deliveries.run, { deliveryId: a._id, attempt: 1 });
+		expect([...linear.comments.keys()]).toEqual([aId]);
+		await settle(t);
+		expect(commentCreates(linear)).toEqual([aId, bId]);
+		expect([...linear.comments.keys()]).toEqual([aId, bId]);
+		expect(new Set([...linear.comments.values()].map((c) => c.body))).toEqual(
+			bodies,
+		);
+		const after = await deliveries(t);
+		expect(after.find((d) => d._id === a._id)).toMatchObject({
+			state: "done",
+			attempts: 2,
+			result: `Comment ${aId}`,
+		});
+		expect(after.find((d) => d._id === b._id)).toMatchObject({
+			state: "done",
+			attempts: 2,
+			result: `Comment ${bId}`,
+		});
+	});
+
 	it("still fails at once when Linear does not know the issue", async () => {
 		const t = setup();
 		const row = await answerIssueRow(
