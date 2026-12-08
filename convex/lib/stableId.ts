@@ -1,7 +1,11 @@
 /**
- * Name-based UUIDs (version 5, RFC 9562): the same name always gives the
- * same id. A retried write sends the same id on every attempt, so the
- * provider can refuse the second copy (APP-1196).
+ * Deterministic UUIDs (RFC 9562 UUID v4 layout derived from SHA-256): the
+ * same name always gives the same id. A retried write sends the same id on
+ * every attempt, so the provider can refuse the second copy (APP-1196).
+ *
+ * Linear's `CommentCreateInput.id` schema explicitly requires UUID v4 format,
+ * so version nibble 4 and RFC 4122 variant bits are set on 122 bits of the
+ * SHA-256 digest while keeping the id deterministic with no stored field.
  */
 
 /** Helm's own namespace; changing it changes every derived id. */
@@ -18,8 +22,11 @@ function uuidBytes(uuid: string): Uint8Array {
 	return bytes;
 }
 
-/** The version 5 UUID of `name` in `namespace` (SHA-1, as the RFC names it). */
-export async function uuidV5(
+/**
+ * Deterministic UUID v4-formatted identifier for `name` in `namespace`
+ * (first 16 bytes of SHA-256 with version 4 and RFC 4122/9562 variant bits).
+ */
+export async function stableUuidV4(
 	name: string,
 	namespace = HELM_NAMESPACE,
 ): Promise<string> {
@@ -28,9 +35,9 @@ export async function uuidV5(
 	const input = new Uint8Array(ns.length + text.length);
 	input.set(ns);
 	input.set(text, ns.length);
-	const hash = new Uint8Array(await crypto.subtle.digest("SHA-1", input));
+	const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
 	const bytes = hash.slice(0, 16);
-	bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
+	bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
 	bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
 	const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
 		"",
@@ -40,8 +47,8 @@ export async function uuidV5(
 
 /**
  * The id of the comment one delivery writes: derived from the delivery id
- * only, so every attempt of that delivery sends the same id.
+ * only, so every attempt of that delivery sends the same UUID v4 id.
  */
 export function deliveryCommentId(deliveryId: string): Promise<string> {
-	return uuidV5(`helm-delivery:${deliveryId}`);
+	return stableUuidV4(`helm-delivery:${deliveryId}`);
 }

@@ -114,6 +114,20 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 				issueId: string;
 				body: string;
 			};
+			if (
+				input.id !== undefined &&
+				!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+					input.id,
+				)
+			)
+				return Response.json({
+					errors: [
+						{
+							message: "id must be a UUID v4",
+							extensions: { code: "INVALID_INPUT", type: "invalid input" },
+						},
+					],
+				});
 			const id = input.id ?? `c${linear.comments.size + 1}`;
 			const known = [...seen.values()].some(
 				(one) => one.id === input.issueId || one.identifier === input.issueId,
@@ -123,7 +137,7 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 					errors: [
 						{
 							message: "Entity not found: Issue",
-							extensions: { code: "INVALID_INPUT" },
+							extensions: { code: "INVALID_INPUT", type: "invalid input" },
 						},
 					],
 				});
@@ -132,7 +146,7 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 					errors: [
 						{
 							message: "Entity with this id already exists",
-							extensions: { code: "INVALID_INPUT" },
+							extensions: { code: "INVALID_INPUT", type: "invalid input" },
 						},
 					],
 				});
@@ -148,7 +162,7 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 					errors: [
 						{
 							message: "Entity not found: Comment",
-							extensions: { code: "INVALID_INPUT" },
+							extensions: { code: "INVALID_INPUT", type: "invalid input" },
 						},
 					],
 				});

@@ -40,10 +40,16 @@ export class ProviderError extends Error {
 	}
 }
 
+type GraphQLErrorExtensions = { code?: string; type?: string };
+
 type GraphQLResponse<T> = {
 	data?: T;
-	errors?: { message?: string; extensions?: { code?: string } }[];
+	errors?: { message?: string; extensions?: GraphQLErrorExtensions }[];
 };
+
+function normalizedErrorType(extensions?: GraphQLErrorExtensions): string {
+	return (extensions?.type ?? "").toLowerCase().replace(/[\s_]+/g, "");
+}
 
 export async function linearRequest<T>(
 	token: string,
@@ -69,16 +75,27 @@ export async function linearRequest<T>(
 	if (response.status === 401) throw new ProviderError("revoked");
 	if (response.status === 403) throw new ProviderError("invalidRule");
 	const body = (await response.json().catch(() => ({}))) as GraphQLResponse<T>;
-	const codes = (body.errors ?? []).map((e) => e.extensions?.code ?? "");
-	if (codes.some((code) => code === "AUTHENTICATION_ERROR"))
+	const errors = body.errors ?? [];
+	if (
+		errors.some(
+			(e) =>
+				e.extensions?.code === "AUTHENTICATION_ERROR" ||
+				normalizedErrorType(e.extensions) === "authenticationerror",
+		)
+	)
 		throw new ProviderError("revoked");
 	if (
-		codes.some(
-			(code) =>
+		errors.some((e) => {
+			const code = e.extensions?.code;
+			const type = normalizedErrorType(e.extensions);
+			return (
 				code === "INVALID_INPUT" ||
 				code === "GRAPHQL_VALIDATION_FAILED" ||
-				code === "FORBIDDEN",
-		)
+				code === "FORBIDDEN" ||
+				type === "invalidinput" ||
+				type === "forbidden"
+			);
+		})
 	)
 		throw new ProviderError("invalidRule");
 	if (!response.ok || !body.data) throw new ProviderError("unreachable");
@@ -296,10 +313,11 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 
 /**
  * Route action `issue.comment`: a comment on the issue, by id or key.
- * `commentId` is a UUID every retry of one delivery repeats. When the create
- * fails (a timeout after Linear saved it, or Linear refusing the id because
- * a comment has it already), a comment with that id on this issue means an
- * earlier attempt got through: that counts as posted, never as a second one.
+ * `commentId` is a UUID v4 every retry of one delivery repeats. When the
+ * create fails (a timeout after Linear saved it, Linear returning
+ * `success: false`, or Linear refusing the id because a comment has it
+ * already), a comment with that id on this issue means an earlier attempt
+ * got through: that counts as posted, never as a second one.
  * A check that gets no answer proves nothing either way, so it fails as
  * "unreachable" and the delivery retries rather than failing for good.
  */
@@ -309,26 +327,25 @@ export async function commentOnIssue(
 	body: string,
 	commentId: string,
 ): Promise<string> {
-	let data: {
-		commentCreate: { success: boolean; comment: { id: string } | null };
-	};
 	try {
-		data = await linearRequest(
+		const data = await linearRequest<{
+			commentCreate: { success: boolean; comment: { id: string } | null };
+		}>(
 			token,
 			`mutation Comment($input: CommentCreateInput!) {
 				commentCreate(input: $input) { success comment { id } }
 			}`,
 			{ input: { id: commentId, issueId, body } },
 		);
+		if (!data.commentCreate.success || !data.commentCreate.comment)
+			throw new ProviderError("unreachable");
+		return data.commentCreate.comment.id;
 	} catch (error) {
 		if (!(error instanceof ProviderError) || error.failure === "revoked")
 			throw error;
 		if (await commentExists(token, commentId, issueId)) return commentId;
 		throw error;
 	}
-	if (!data.commentCreate.success || !data.commentCreate.comment)
-		throw new ProviderError("unreachable");
-	return data.commentCreate.comment.id;
 }
 
 /**
