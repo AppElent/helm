@@ -7,6 +7,7 @@ import {
 	type IssuePriority,
 	type PulledIssueFields,
 	prefixLabelApp,
+	riskTier,
 	type SourceFields,
 	type SourceUnsure,
 	UNSURE_MISSING,
@@ -49,15 +50,6 @@ export const PRIORITY_NUMBERS: Record<IssuePriority, number> = {
 	medium: 3,
 	low: 4,
 };
-
-/** Risk label names, in both languages, to a tier. */
-export function riskTier(name: string): Tier | undefined {
-	const n = name.trim().toLowerCase();
-	if (/\b(low|laag)\b/.test(n)) return "low";
-	if (/\b(med|medium|midden|middel)\b/.test(n)) return "med";
-	if (/\b(high|hoog)\b/.test(n)) return "high";
-	return undefined;
-}
 
 function appOf(issue: LinearIssue, fields: SourceFields | undefined) {
 	const from = fields?.app?.from ?? "project";

@@ -1,10 +1,11 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item, TriageFields } from "@helm/core/items";
 import {
-	appChoices,
 	appEditable,
 	groupEditable,
-	groupLabelNames,
+	type PickerChoices,
+	type PickerField,
+	pulledChoices,
 	type SourceCatalog,
 	type SourceView,
 	typeChoices,
@@ -29,15 +30,17 @@ import {
 } from "../../items/row/triage-meta";
 
 /**
- * Each source connection's catalog, loaded once per connection: Soort and
- * App offer what an edit can put on the issue there (APP-1198). A
- * connection whose catalog has not come in, or failed, is left out.
+ * Each source connection's catalog, loaded once per connection: App, Soort
+ * and Risico offer what an edit can put on the issue there (APP-1198,
+ * APP-1327). A connection missing here is still loading.
  */
 function useCatalogs(
 	sources: SourceView[] | undefined,
-): Record<string, SourceCatalog> {
+): Record<string, SourceCatalog | "failed"> {
 	const actions = useHelmActions();
-	const [catalogs, setCatalogs] = useState<Record<string, SourceCatalog>>({});
+	const [catalogs, setCatalogs] = useState<
+		Record<string, SourceCatalog | "failed">
+	>({});
 	const connections = [...new Set((sources ?? []).map((s) => s.connectionId))]
 		.sort()
 		.join(" ");
@@ -49,9 +52,15 @@ function useCatalogs(
 				.then((catalog) => {
 					if (live) setCatalogs((all) => ({ ...all, [id]: catalog }));
 				})
-				// Soort then offers Helm's types and App the row's value; the
-				// edit still checks the name.
-				.catch(() => {});
+				// The pickers then say the choices are not available.
+				.catch(() => {
+					if (live)
+						setCatalogs((all) =>
+							all[id] && all[id] !== "failed"
+								? all
+								: { ...all, [id]: "failed" },
+						);
+				});
 		return () => {
 			live = false;
 		};
@@ -127,8 +136,8 @@ function TriagedRow({
 	/** The Apps Helm shows: a row without a source (the demo) offers these. */
 	apps: string[];
 	sources: SourceView[] | undefined;
-	/** Each connection's catalog, once loaded. */
-	catalogs: Record<string, SourceCatalog>;
+	/** Each connection's catalog, once loaded or failed. */
+	catalogs: Record<string, SourceCatalog | "failed">;
 	now: number;
 }) {
 	const t = useMessages();
@@ -154,24 +163,55 @@ function TriagedRow({
 	// Soort and Risico change only through the source's label group.
 	const typeLocked = source ? !groupEditable(source.fields, "type") : false;
 	const riskLocked = source ? !groupEditable(source.fields, "risk") : false;
-	// Soort and App offer what the source's connection can put on the issue.
-	const catalog = source ? catalogs[source.connectionId] : undefined;
-	const typeGroup = source?.fields?.type?.labelGroup;
-	const typeLabels =
-		catalog && typeGroup ? groupLabelNames(catalog, typeGroup) : undefined;
-	const appOptions = !source
-		? apps
-		: catalog
-			? appChoices(catalog, source.fields, item.displayId, item.app)
-			: item.app
-				? [item.app]
-				: [];
+	// App, Soort and Risico offer only what the source's connection can put
+	// on the issue (APP-1327); the demo offers Helm's own values.
+	const current = {
+		app: item.app,
+		type: item.triage?.type,
+		risk: item.triage?.risk,
+	};
+	const choices: Record<PickerField, PickerChoices> = source
+		? pulledChoices(
+				catalogs[source.connectionId] ?? "loading",
+				source.fields,
+				item.displayId,
+				current,
+			)
+		: {
+				app: { status: "ready", values: apps, selected: current.app },
+				type: {
+					status: "ready",
+					values: typeChoices(TRIAGE_TYPES, current.type),
+					selected: current.type,
+				},
+				risk: {
+					status: "ready",
+					values: [...TRIAGE_RISKS],
+					selected: current.risk,
+				},
+			};
+	const values = (field: PickerField) => {
+		const picker = choices[field];
+		return picker.status === "ready" ? picker.values : [];
+	};
+	// Why a picker has no choices yet: a disabled entry says so.
+	const waiting = (field: PickerField) => {
+		const status = choices[field].status;
+		return status === "loading"
+			? t.triaged.choicesLoading
+			: status === "unavailable"
+				? t.triaged.choicesUnavailable
+				: undefined;
+	};
 	const provider =
 		t.providers[issue?.provider as keyof typeof t.providers] ??
 		issue?.provider ??
 		"";
 	// The row keeps its value until the provider took the edit; a failure
-	// offers the same edit again.
+	// offers the same edit again. Choosing the row's own value changes nothing.
+	const choose = (field: PickerField, value: string, name: string) => {
+		if (value !== choices[field].selected) void edit({ [field]: value }, name);
+	};
 	const edit = (
 		fields: TriageFields & { app?: string },
 		field: string,
@@ -188,10 +228,12 @@ function TriagedRow({
 	const primary =
 		!item.app && !appLocked ? (
 			<SmallButton
-				label={t.triaged.chooseApp}
+				label={waiting("app") ?? t.triaged.chooseApp}
+				// No choices (yet): an alert with only Cancel says nothing.
+				disabled={values("app").length === 0}
 				onPress={() =>
 					Alert.alert(t.triaged.chooseApp, undefined, [
-						...appOptions.map((app) => ({
+						...values("app").map((app) => ({
 							text: app,
 							onPress: () => void edit({ app }, t.triaged.app),
 						})),
@@ -261,39 +303,49 @@ function TriagedRow({
 						))}
 					</Link.Menu>
 					<Link.Menu title={t.triaged.risk} icon="exclamationmark.shield">
-						{TRIAGE_RISKS.map((value) => (
-							<Link.MenuAction
-								key={value}
-								title={t.triage.risks[value]}
-								isOn={item.triage?.risk === value}
-								disabled={riskLocked}
-								onPress={() => void edit({ risk: value }, t.triaged.risk)}
-							/>
-						))}
+						{waiting("risk") ? (
+							<Link.MenuAction title={waiting("risk") ?? ""} disabled />
+						) : (
+							values("risk").map((value) => (
+								<Link.MenuAction
+									key={value}
+									title={riskName(t, value) ?? value}
+									isOn={choices.risk.selected === value}
+									disabled={riskLocked}
+									onPress={() => choose("risk", value, t.triaged.risk)}
+								/>
+							))
+						)}
 					</Link.Menu>
 					<Link.Menu title={t.triaged.type} icon="tag">
-						{typeChoices(TRIAGE_TYPES, item.triage?.type, typeLabels).map(
-							(value) => (
+						{waiting("type") ? (
+							<Link.MenuAction title={waiting("type") ?? ""} disabled />
+						) : (
+							values("type").map((value) => (
 								<Link.MenuAction
 									key={value}
 									title={typeName(t, value) ?? value}
-									isOn={item.triage?.type === value}
+									isOn={choices.type.selected === value}
 									disabled={typeLocked}
-									onPress={() => void edit({ type: value }, t.triaged.type)}
+									onPress={() => choose("type", value, t.triaged.type)}
 								/>
-							),
+							))
 						)}
 					</Link.Menu>
 					<Link.Menu title={t.triaged.app} icon="square.grid.2x2">
-						{appOptions.map((value) => (
-							<Link.MenuAction
-								key={value}
-								title={value}
-								isOn={item.app === value}
-								disabled={appLocked}
-								onPress={() => void edit({ app: value }, t.triaged.app)}
-							/>
-						))}
+						{waiting("app") ? (
+							<Link.MenuAction title={waiting("app") ?? ""} disabled />
+						) : (
+							values("app").map((value) => (
+								<Link.MenuAction
+									key={value}
+									title={value}
+									isOn={choices.app.selected === value}
+									disabled={appLocked}
+									onPress={() => choose("app", value, t.triaged.app)}
+								/>
+							))
+						)}
 					</Link.Menu>
 					{goAhead >= 0 ? (
 						<Link.MenuAction
