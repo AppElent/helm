@@ -1,3 +1,4 @@
+import type { CatalogCache } from "@helm/core/catalog-cache";
 import { fmt } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
 import {
@@ -30,7 +31,12 @@ import {
 	Icon,
 	RowSkeleton,
 } from "../../components/ui";
-import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
+import {
+	type HelmSnapshot,
+	useCatalogCache,
+	useHelm,
+	useHelmApi,
+} from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
 import { useAnswerQueue } from "../answering/answer-queue";
@@ -191,9 +197,10 @@ function appsFor(snapshot: HelmSnapshot): string[] {
 }
 
 /**
- * Each source connection's catalog, loaded once per connection: App, Soort
- * and Risico offer what an edit can put on the issue there (APP-1198,
- * APP-1327). A connection missing from `states` is still loading; `retry`
+ * Each source connection's catalog: App, Soort and Risico offer what an edit
+ * can put on the issue there (APP-1198, APP-1327). Read through the session's
+ * catalog cache, so a remount or section switch reuses it within the TTL
+ * (APP-1328). A connection missing from `states` is still loading; `retry`
  * loads the failed ones again.
  */
 function useCatalogs(sources: SourceView[] | undefined): {
@@ -201,21 +208,25 @@ function useCatalogs(sources: SourceView[] | undefined): {
 	retry: () => void;
 } {
 	const api = useHelmApi();
-	const [states, setStates] = useState<
-		Record<string, SourceCatalog | "failed">
-	>({});
-	const [attempt, setAttempt] = useState(0);
+	const cache = useCatalogCache();
 	const connections = [...new Set((sources ?? []).map((s) => s.connectionId))]
 		.sort()
 		.join(" ");
+	const [states, setStates] = useState<
+		Record<string, SourceCatalog | "failed">
+	>(() => cachedCatalogs(cache, connections));
+	const [attempt, setAttempt] = useState(0);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: retry loads again
 	useEffect(() => {
 		let live = true;
 		for (const id of connections ? connections.split(" ") : [])
-			api
-				.sourceOptions(id)
+			cache
+				.read(id, () => api.sourceOptions(id))
 				.then((catalog) => {
-					if (live) setStates((all) => ({ ...all, [id]: catalog }));
+					if (live)
+						setStates((all) =>
+							all[id] === catalog ? all : { ...all, [id]: catalog },
+						);
 				})
 				.catch(() => {
 					// Keep a catalog an earlier attempt loaded.
@@ -229,7 +240,7 @@ function useCatalogs(sources: SourceView[] | undefined): {
 		return () => {
 			live = false;
 		};
-	}, [api, connections, attempt]);
+	}, [api, cache, connections, attempt]);
 	const retry = () => {
 		setStates((all) =>
 			Object.fromEntries(
@@ -239,6 +250,19 @@ function useCatalogs(sources: SourceView[] | undefined): {
 		setAttempt((n) => n + 1);
 	};
 	return { states, retry };
+}
+
+/** The catalogs the cache already holds, so a repeat visit starts filled. */
+function cachedCatalogs(
+	cache: CatalogCache<SourceCatalog>,
+	connections: string,
+): Record<string, SourceCatalog> {
+	const states: Record<string, SourceCatalog> = {};
+	for (const id of connections ? connections.split(" ") : []) {
+		const catalog = cache.peek(id);
+		if (catalog) states[id] = catalog;
+	}
+	return states;
 }
 
 /** The catalog state of a row's source; undefined for a row without one. */

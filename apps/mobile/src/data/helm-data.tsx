@@ -1,3 +1,7 @@
+import {
+	type CatalogCache,
+	createCatalogCache,
+} from "@helm/core/catalog-cache";
 import type { ConnectionsOverview, Route } from "@helm/core/connections";
 import type {
 	DeviceRegistration,
@@ -14,7 +18,7 @@ import type {
 	SourceView,
 } from "@helm/core/sources";
 import type { ThreadStart } from "@helm/core/thread-start";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 
 /** What "Bewaar" sends: the draft, for a new source or `sourceId`. */
 export type SourceSaveInput = SourceDraft & {
@@ -95,6 +99,7 @@ export type HelmData = {
 };
 
 const Context = createContext<HelmData | null>(null);
+const CatalogContext = createContext<CatalogCache<SourceCatalog> | null>(null);
 
 export function HelmDataProvider({
 	source,
@@ -103,7 +108,27 @@ export function HelmDataProvider({
 	source: HelmData;
 	children: ReactNode;
 }) {
-	return <Context.Provider value={source}>{children}</Context.Provider>;
+	// One catalog cache per signed-in session: `AccessGate` mounts the app
+	// per account, so a sign-out or another user drops it.
+	const [catalogs] = useState(() => createCatalogCache<SourceCatalog>());
+	return (
+		<Context.Provider value={source}>
+			<CatalogContext.Provider value={catalogs}>
+				{children}
+			</CatalogContext.Provider>
+		</Context.Provider>
+	);
+}
+
+/**
+ * This session's source catalogs (APP-1328): Triaged reads through it so a
+ * repeat visit reuses the catalog; the source editor reads fresh instead.
+ */
+export function useCatalogCache(): CatalogCache<SourceCatalog> {
+	const catalogs = useContext(CatalogContext);
+	if (!catalogs)
+		throw new Error("useCatalogCache must be used within HelmDataProvider");
+	return catalogs;
 }
 
 export function useHelmData(): HelmData {
