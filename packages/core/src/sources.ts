@@ -4,6 +4,7 @@
  * approved 4 Dec 2026). Shared by Convex, web and iOS. Nothing here assumes
  * one team, label set or workflow.
  */
+import { LIMITS, TIERS, type Tier } from "./model.ts";
 
 /** The sections a source can fill. */
 export const SOURCE_SECTIONS = ["new", "triaged"] as const;
@@ -146,7 +147,48 @@ export function appChoices(
 						.filter((name): name is string => Boolean(name))
 				: [];
 	const choices = [...new Set(names)].sort((a, b) => a.localeCompare(b));
-	return current && !choices.includes(current)
+	return withCurrent(choices, current, LIMITS.app);
+}
+
+/**
+ * Whether a row's stored value shows this choice: the same, or the choice
+ * cut to the row's limit (a sync and an edit store App cut to
+ * `LIMITS.app`, Soort to `LIMITS.name`).
+ */
+export function showsChoice(
+	stored: string | undefined,
+	choice: string,
+	limit: number,
+): boolean {
+	if (stored === undefined) return false;
+	return (
+		stored === choice ||
+		(choice.length > limit && choice.slice(0, limit) === stored)
+	);
+}
+
+/** The choice a row's stored value stands for: its full name. */
+export function choiceFor(
+	choices: readonly string[],
+	stored: string | undefined,
+	limit: number,
+): string | undefined {
+	return (
+		choices.find((choice) => choice === stored) ??
+		choices.find((choice) => showsChoice(stored, choice, limit))
+	);
+}
+
+/**
+ * The choices with the row's value, so the picker shows it; a value that
+ * stands for one of the choices (cut short) is not added again.
+ */
+function withCurrent(
+	choices: string[],
+	current: string | undefined,
+	limit: number,
+): string[] {
+	return current && !choiceFor(choices, current, limit)
 		? [...choices, current]
 		: choices;
 }
@@ -166,16 +208,117 @@ export function groupLabelNames(
 }
 
 /**
- * Soort's choices on a pulled row: the labels in its source's group once
- * they are loaded, else Helm's own types; the row's value always.
+ * Soort's choices: the labels in the source's group (Helm's own types for a
+ * row without a source), with the row's value.
  */
 export function typeChoices(
-	fixed: readonly string[],
+	base: readonly string[],
 	current: string | undefined,
-	groupLabels?: readonly string[],
 ): string[] {
-	const base = groupLabels?.length ? [...groupLabels] : [...fixed];
-	return current && !base.includes(current) ? [...base, current] : base;
+	return withCurrent([...base], current, LIMITS.name);
+}
+
+/** Risk label names, in both languages, to a tier. */
+export function riskTier(name: string): Tier | undefined {
+	const n = name.trim().toLowerCase();
+	if (/\b(low|laag)\b/.test(n)) return "low";
+	if (/\b(med|medium|midden|middel)\b/.test(n)) return "med";
+	if (/\b(high|hoog)\b/.test(n)) return "high";
+	return undefined;
+}
+
+/**
+ * Risico's choices (APP-1327): the tiers the source's risk group has a label
+ * for, matched as the edit matches them (`riskTier`), in tier order.
+ */
+export function riskChoices(
+	catalog: Pick<SourceCatalog, "labels">,
+	groupId: string,
+): Tier[] {
+	const tiers = groupLabelNames(catalog, groupId).map(riskTier);
+	return TIERS.filter((tier) => tiers.includes(tier));
+}
+
+/** A connection's catalog: loading, loaded, or failed to load. */
+export type CatalogState = SourceCatalog | "loading" | "failed";
+
+/**
+ * A Triaged picker's choices: ready, or why it has none (APP-1327).
+ * `selected` is the choice the row's value stands for (a full name where
+ * the row keeps a cut one), else the row's value.
+ */
+export type PickerChoices =
+	| { status: "ready"; values: string[]; selected?: string }
+	| { status: "loading" | "unavailable"; selected?: string };
+
+export type PickerField = "app" | "type" | "risk";
+
+/**
+ * App, Soort and Risico's choices on a pulled row (APP-1327): only what an
+ * edit to the provider can set. Until the source's catalog is in, or when
+ * it failed, the pickers say so instead of offering values that would fail.
+ * A field Triaged cannot change offers only the row's value.
+ */
+export function pulledChoices(
+	catalog: CatalogState,
+	fields: SourceFields | undefined,
+	issueKey: string,
+	current: Partial<Record<PickerField, string>>,
+): Record<PickerField, PickerChoices> {
+	const fixed = (field: PickerField): PickerChoices => ({
+		status: "ready",
+		values: current[field] ? [current[field]] : [],
+		selected: current[field],
+	});
+	const waiting = (field: PickerField): PickerChoices => ({
+		status: catalog === "loading" ? "loading" : "unavailable",
+		selected: current[field],
+	});
+	const ready = (
+		field: PickerField,
+		values: string[],
+		limit: number,
+	): PickerChoices => ({
+		status: "ready",
+		values,
+		selected: choiceFor(values, current[field], limit) ?? current[field],
+	});
+	const appGroup = appEditable(fields);
+	const typeGroup = fields?.type?.labelGroup.trim();
+	const riskGroup = fields?.risk?.labelGroup.trim();
+	if (typeof catalog === "string")
+		return {
+			app: appGroup ? waiting("app") : fixed("app"),
+			type: typeGroup ? waiting("type") : fixed("type"),
+			risk: riskGroup ? waiting("risk") : fixed("risk"),
+		};
+	return {
+		app: appGroup
+			? ready(
+					"app",
+					appChoices(catalog, fields, issueKey, current.app),
+					LIMITS.app,
+				)
+			: fixed("app"),
+		type: typeGroup
+			? ready(
+					"type",
+					typeChoices(groupLabelNames(catalog, typeGroup), current.type),
+					LIMITS.name,
+				)
+			: fixed("type"),
+		risk: riskGroup
+			? ready(
+					"risk",
+					withCurrent(
+						riskChoices(catalog, riskGroup),
+						current.risk,
+						Number.POSITIVE_INFINITY,
+					),
+					Number.POSITIVE_INFINITY,
+				)
+			: fixed("risk"),
+	};
 }
 
 /** Sync failures, stored in `sources.lastError` and shown in plain words. */

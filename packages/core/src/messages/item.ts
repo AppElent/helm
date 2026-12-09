@@ -182,6 +182,11 @@ const en = {
 		looksRight: "Looks right",
 		goAhead: "Go ahead",
 		editFailed: "Could not change {field} in {provider}.",
+		choicesLoading: "Loading…",
+		choicesUnavailable: "Not available",
+		choicesFailedTitle: "Could not load the choices from {provider}",
+		choicesFailedBody:
+			"App, Type and Risk can be changed once the choices have loaded.",
 		fieldNames: {
 			app: "app",
 			priority: "priority",
@@ -365,6 +370,11 @@ const nl = {
 		looksRight: "Klopt",
 		goAhead: "Ga door",
 		editFailed: "Kon {field} niet aanpassen in {provider}.",
+		choicesLoading: "Laden…",
+		choicesUnavailable: "Niet beschikbaar",
+		choicesFailedTitle: "Kon de keuzes uit {provider} niet laden",
+		choicesFailedBody:
+			"App, Soort en Risico zijn aan te passen zodra de keuzes geladen zijn.",
 		fieldNames: {
 			app: "app",
 			priority: "prio",

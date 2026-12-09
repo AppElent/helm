@@ -1,10 +1,14 @@
 import { fmt } from "@helm/core/i18n";
+import { LIMITS } from "@helm/core/model";
 import {
-	appChoices,
-	groupLabelNames,
+	type CatalogState,
+	type PickerChoices,
+	type PickerField,
+	pulledChoices,
 	type SourceCatalog,
 	type SourceView,
 	sectionHasSource,
+	showsChoice,
 	typeChoices,
 } from "@helm/core/sources";
 import {
@@ -13,6 +17,7 @@ import {
 	TRIAGE_TYPES,
 	type TriageField,
 	type TriageIssue,
+	type TriageRisk,
 	unsureText,
 } from "@helm/core/view";
 import { ExternalLink } from "lucide-react";
@@ -55,6 +60,11 @@ export function TriagedTable({
 	const segmented = scope === "triaged";
 	const shown = segmented && segment === "unsure" ? unsure : triaged;
 	const catalogs = useCatalogs(snapshot?.sources);
+	const catalogFailed =
+		snapshot !== undefined &&
+		triaged.some(
+			(issue) => catalogOf(issue, snapshot, catalogs.states) === "failed",
+		);
 
 	return (
 		<div className="mx-auto grid max-w-[1100px] gap-4 px-4 pt-6 pb-24 sm:px-6">
@@ -86,6 +96,17 @@ export function TriagedTable({
 			) : (
 				<>
 					<SourceFailureBanner snapshot={snapshot} />
+					{catalogFailed ? (
+						<Banner
+							title={fmt(messages.triage.choicesFailedTitle, { provider })}
+							body={messages.triage.choicesFailedBody}
+							actions={
+								<Button size="sm" onClick={catalogs.retry}>
+									{messages.common.retry}
+								</Button>
+							}
+						/>
+					) : null}
 					{segmented ? (
 						<fieldset className="m-0 inline-flex w-fit rounded-[var(--radius-control)] border border-line bg-surface-2 p-0.5">
 							<legend className="sr-only">{messages.triage.filters}</legend>
@@ -147,7 +168,7 @@ export function TriagedTable({
 									<TriageRow
 										key={issue.id}
 										issue={issue}
-										choices={rowChoices(issue, snapshot, catalogs)}
+										choices={rowChoices(issue, snapshot, catalogs.states)}
 									/>
 								))}
 							</ul>
@@ -170,62 +191,119 @@ function appsFor(snapshot: HelmSnapshot): string[] {
 }
 
 /**
- * Each source connection's catalog, loaded once per connection: Soort and
- * App offer what an edit can put on the issue there (APP-1198). A
- * connection whose catalog has not come in, or failed, is left out.
+ * Each source connection's catalog, loaded once per connection: App, Soort
+ * and Risico offer what an edit can put on the issue there (APP-1198,
+ * APP-1327). A connection missing from `states` is still loading; `retry`
+ * loads the failed ones again.
  */
-function useCatalogs(
-	sources: SourceView[] | undefined,
-): Record<string, SourceCatalog> {
+function useCatalogs(sources: SourceView[] | undefined): {
+	states: Record<string, SourceCatalog | "failed">;
+	retry: () => void;
+} {
 	const api = useHelmApi();
-	const [catalogs, setCatalogs] = useState<Record<string, SourceCatalog>>({});
+	const [states, setStates] = useState<
+		Record<string, SourceCatalog | "failed">
+	>({});
+	const [attempt, setAttempt] = useState(0);
 	const connections = [...new Set((sources ?? []).map((s) => s.connectionId))]
 		.sort()
 		.join(" ");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: retry loads again
 	useEffect(() => {
 		let live = true;
 		for (const id of connections ? connections.split(" ") : [])
 			api
 				.sourceOptions(id)
 				.then((catalog) => {
-					if (live) setCatalogs((all) => ({ ...all, [id]: catalog }));
+					if (live) setStates((all) => ({ ...all, [id]: catalog }));
 				})
-				// Soort then offers Helm's types and App the row's value; the
-				// edit still checks the name.
-				.catch(() => {});
+				.catch(() => {
+					// Keep a catalog an earlier attempt loaded.
+					if (live)
+						setStates((all) =>
+							all[id] && all[id] !== "failed"
+								? all
+								: { ...all, [id]: "failed" },
+						);
+				});
 		return () => {
 			live = false;
 		};
-	}, [api, connections]);
-	return catalogs;
+	}, [api, connections, attempt]);
+	const retry = () => {
+		setStates((all) =>
+			Object.fromEntries(
+				Object.entries(all).filter(([, state]) => state !== "failed"),
+			),
+		);
+		setAttempt((n) => n + 1);
+	};
+	return { states, retry };
 }
 
-type RowChoices = {
-	/** The labels in the row's Soort group, once loaded. */
-	typeLabels?: string[];
-	/** Where App can move the issue. */
-	apps: string[];
-};
+/** The catalog state of a row's source; undefined for a row without one. */
+function catalogOf(
+	issue: TriageIssue,
+	snapshot: HelmSnapshot,
+	states: Record<string, SourceCatalog | "failed">,
+): CatalogState | undefined {
+	const source = snapshot.sources?.find((s) => s.id === issue.sourceId);
+	return source ? (states[source.connectionId] ?? "loading") : undefined;
+}
+
+type RowChoices = Record<PickerField, PickerChoices>;
 
 /**
- * A row's Soort and App choices from its source's connection. A row
- * without a source (the demo) offers the Apps Helm already shows.
+ * A row's App, Soort and Risico choices from its source's connection. A
+ * row without a source (the demo) offers the Apps Helm already shows and
+ * Helm's own types and tiers.
  */
 function rowChoices(
 	issue: TriageIssue,
 	snapshot: HelmSnapshot,
-	catalogs: Record<string, SourceCatalog>,
+	states: Record<string, SourceCatalog | "failed">,
 ): RowChoices {
 	const source = snapshot.sources?.find((s) => s.id === issue.sourceId);
-	if (!source) return { apps: appsFor(snapshot) };
-	const catalog = catalogs[source.connectionId];
-	if (!catalog) return { apps: issue.app ? [issue.app] : [] };
-	const group = source.fields?.type?.labelGroup;
-	return {
-		typeLabels: group ? groupLabelNames(catalog, group) : undefined,
-		apps: appChoices(catalog, source.fields, issue.externalId, issue.app),
-	};
+	if (!source)
+		return {
+			app: { status: "ready", values: appsFor(snapshot), selected: issue.app },
+			type: {
+				status: "ready",
+				values: typeChoices(TRIAGE_TYPES, issue.type),
+				selected: issue.type,
+			},
+			risk: {
+				status: "ready",
+				values: [...TRIAGE_RISKS],
+				selected: issue.risk,
+			},
+		};
+	return pulledChoices(
+		states[source.connectionId] ?? "loading",
+		source.fields,
+		issue.externalId,
+		{ app: issue.app, type: issue.type, risk: issue.risk },
+	);
 }
+
+/** How much of a field the row keeps: a sync and an edit cut App and Soort. */
+const STORED_LIMIT: Record<TriageField, number> = {
+	app: LIMITS.app,
+	type: LIMITS.name,
+	priority: Number.POSITIVE_INFINITY,
+	risk: Number.POSITIVE_INFINITY,
+};
+
+/** A choice shown before the row carries it (APP-1327). */
+type Override = {
+	value: string;
+	/** The row's value when the edit was made. */
+	base?: string;
+	/** The provider took the edit. */
+	done: boolean;
+	/** Which edit: a later one on the same field replaces it. */
+	id: number;
+};
 
 function TriageRow({
 	issue,
@@ -239,27 +317,84 @@ function TriageRow({
 	const api = useHelmApi();
 	const queue = useAnswerQueue();
 	const [overrides, setOverrides] = useState<
-		Partial<Record<TriageField, string>>
+		Partial<Record<TriageField, Override>>
 	>({});
+	const edits = useRef(0);
 	const appRef = useRef<HTMLSelectElement>(null);
 	const typeRef = useRef<HTMLSelectElement>(null);
 	const provider = messages.providers[issue.provider];
-	const value = (field: TriageField) => overrides[field] ?? issue[field] ?? "";
+	const value = (field: TriageField) =>
+		overrides[field]?.value ??
+		(field === "priority" ? issue.priority : choices[field].selected) ??
+		"";
 
-	// The choice shows at once; a failure puts the row back as it was and
-	// offers the same edit again.
+	// The choice shows until the row carries it, so the old value never
+	// flashes back between the provider taking the edit and the
+	// subscription showing it. Once the provider took it, any other value
+	// the row gets wins (a later sync, or the provider's own name).
+	// biome-ignore lint/correctness/useExhaustiveDependencies: also when an edit is taken
+	useEffect(() => {
+		setOverrides((all) => {
+			let next = all;
+			for (const field of Object.keys(all) as TriageField[]) {
+				const shown = all[field];
+				const stored = issue[field];
+				if (
+					shown &&
+					(showsChoice(stored, shown.value, STORED_LIMIT[field]) ||
+						(shown.done && stored !== shown.base))
+				) {
+					const { [field]: _shown, ...rest } = next;
+					next = rest;
+				}
+			}
+			return next;
+		});
+	}, [issue, overrides]);
+
+	// A failure puts the row back as it was and offers the same edit again.
 	const edit = (field: TriageField, next: string) => {
-		setOverrides((all) => ({ ...all, [field]: next }));
-		api
-			.editIssue({ issueId: issue.id, field, value: next })
-			.catch(() => {
+		const id = ++edits.current;
+		const mine = (all: Partial<Record<TriageField, Override>>) =>
+			all[field]?.id === id;
+		setOverrides((all) => ({
+			...all,
+			[field]: { value: next, base: issue[field], done: false, id },
+		}));
+		api.editIssue({ issueId: issue.id, field, value: next }).then(
+			() =>
+				setOverrides((all) => {
+					const shown = all[field];
+					return shown && mine(all)
+						? { ...all, [field]: { ...shown, done: true } }
+						: all;
+				}),
+			() => {
+				setOverrides((all) => {
+					if (!mine(all)) return all;
+					const { [field]: _failed, ...rest } = all;
+					return rest;
+				});
 				queue.notify(
 					fmt(triage.editFailed, { field: triage.fieldNames[field], provider }),
 					{ label: messages.answering.retry, run: () => edit(field, next) },
 				);
-			})
-			.finally(() => setOverrides(({ [field]: _done, ...rest }) => rest));
+			},
+		);
 	};
+	const waiting = (picker: PickerChoices) =>
+		picker.status === "loading"
+			? triage.choicesLoading
+			: picker.status === "unavailable"
+				? triage.choicesUnavailable
+				: undefined;
+	// Without choices the picker still names the row's value.
+	const values = (picker: PickerChoices) =>
+		picker.status === "ready"
+			? picker.values
+			: picker.selected
+				? [picker.selected]
+				: [];
 
 	const action = (() => {
 		if (issue.unsure === "noApp" && !value("app") && !issue.appLocked) {
@@ -314,9 +449,10 @@ function TriageRow({
 					label={`${triage.columns.app} ${issue.externalId}`}
 					value={value("app")}
 					onChange={(next) => edit("app", next)}
-					options={choices.apps.map((app) => [app, app])}
+					options={values(choices.app).map((app) => [app, app])}
 					empty={triage.chooseApp}
 					disabled={issue.appLocked}
+					waiting={waiting(choices.app)}
 				/>
 				<FieldSelect
 					label={`${triage.columns.priority} ${issue.externalId}`}
@@ -329,22 +465,26 @@ function TriageRow({
 					label={`${triage.columns.risk} ${issue.externalId}`}
 					value={value("risk")}
 					onChange={(next) => edit("risk", next)}
-					options={TRIAGE_RISKS.map((r) => [r, triage.risks[r]])}
+					options={values(choices.risk).map((r) => [
+						r,
+						triage.risks[r as TriageRisk] ?? r,
+					])}
 					warn={issue.unsure === "riskVsPriority"}
 					disabled={issue.riskLocked}
+					waiting={waiting(choices.risk)}
 				/>
 				<FieldSelect
 					ref={typeRef}
 					label={`${triage.columns.type} ${issue.externalId}`}
 					value={value("type")}
 					onChange={(next) => edit("type", next)}
-					options={typeChoices(
-						TRIAGE_TYPES,
-						issue.type,
-						choices.typeLabels,
-					).map((type) => [type, typeName(triage.types, type)])}
+					options={values(choices.type).map((type) => [
+						type,
+						typeName(triage.types, type),
+					])}
 					empty={triage.chooseType}
 					disabled={issue.typeLocked}
+					waiting={waiting(choices.type)}
 				/>
 				<div className="col-span-2 flex justify-end md:col-span-1">
 					<Button
@@ -368,6 +508,7 @@ function FieldSelect({
 	empty,
 	warn = false,
 	disabled = false,
+	waiting,
 	ref,
 }: {
 	label: string;
@@ -378,8 +519,30 @@ function FieldSelect({
 	warn?: boolean;
 	/** Read-only: the source reads this field from something Helm cannot move. */
 	disabled?: boolean;
+	/**
+	 * Why there are no choices yet ("Laden…", "Niet beschikbaar"): the
+	 * picker shows the row's value, or this, and cannot be changed.
+	 */
+	waiting?: string;
 	ref?: React.Ref<HTMLSelectElement>;
 }) {
+	if (waiting)
+		return (
+			<select
+				ref={ref}
+				aria-label={`${label}: ${waiting}`}
+				title={waiting}
+				value={value}
+				disabled
+				className={cx(SELECT, "cursor-not-allowed border-line text-ink-3")}
+			>
+				<option value={value}>
+					{value
+						? (options.find(([key]) => key === value)?.[1] ?? value)
+						: waiting}
+				</option>
+			</select>
+		);
 	return (
 		<select
 			ref={ref}
@@ -388,14 +551,13 @@ function FieldSelect({
 			disabled={disabled}
 			onChange={(event) => onChange(event.target.value)}
 			className={cx(
-				"min-h-8 w-full min-w-0 rounded-[var(--radius-control)] border bg-surface px-2 text-[13px] text-ink",
+				SELECT,
 				warn ? "border-accent" : "border-line",
 				!value && "text-ink-3",
 				disabled && "cursor-not-allowed bg-transparent text-ink-2",
 			)}
 		>
 			{!value ? <option value="">{empty ?? "—"}</option> : null}
-
 			{options.map(([key, text]) => (
 				<option key={key} value={key}>
 					{text}
@@ -404,6 +566,9 @@ function FieldSelect({
 		</select>
 	);
 }
+
+const SELECT =
+	"min-h-8 w-full min-w-0 rounded-[var(--radius-control)] border bg-surface px-2 text-[13px] text-ink";
 
 /** Helm's own types in the reader's language; a label by its name. */
 function typeName(

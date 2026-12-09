@@ -1,14 +1,21 @@
 import { describe, expect, it } from "vitest";
+import { LIMITS } from "./model.ts";
 import {
 	appChoices,
+	choiceFor,
 	failingSource,
 	failingSourceKey,
 	groupEditable,
 	groupLabelNames,
 	issueTeamId,
 	prefixLabelApp,
+	pulledChoices,
+	riskChoices,
+	riskTier,
+	type SourceCatalog,
 	type SourceView,
 	sectionHasSource,
+	showsChoice,
 	sourceErrorOf,
 	typeChoices,
 } from "./sources.ts";
@@ -63,17 +70,17 @@ describe("Soort choices (APP-1198)", () => {
 	it("offers every label in the source's group, also custom ones", () => {
 		const group = groupLabelNames({ labels }, "g");
 		expect(group).toEqual(["Bug", "Incident"]);
-		expect(typeChoices(FIXED, "Bug", group)).toEqual(["Bug", "Incident"]);
+		expect(typeChoices(group, "Bug")).toEqual(["Bug", "Incident"]);
 	});
 
-	it("falls back to Helm's types until the group is known, keeping the row's value", () => {
+	it("keeps the row's value so the picker shows it", () => {
 		expect(typeChoices(FIXED, "Incident")).toEqual([
 			"feature",
 			"bug",
 			"Incident",
 		]);
-		expect(typeChoices(FIXED, undefined, [])).toEqual(FIXED);
-		expect(typeChoices(FIXED, "Oud", ["Bug"])).toEqual(["Bug", "Oud"]);
+		expect(typeChoices([], undefined)).toEqual([]);
+		expect(typeChoices(["Bug"], "Oud")).toEqual(["Bug", "Oud"]);
 	});
 });
 
@@ -154,5 +161,144 @@ describe("groupEditable", () => {
 		expect(groupEditable({ type: { labelGroup: "g-type" } }, "risk")).toBe(
 			false,
 		);
+	});
+});
+
+describe("Triaged picker choices (APP-1327)", () => {
+	const long = `Platform ${"x".repeat(70)}`;
+	const catalog: SourceCatalog = {
+		viewerId: "me",
+		teams: [{ id: "t-eng", key: "ENG", name: "Engineering" }],
+		projects: [
+			{ id: "p1", name: "Helm", teamIds: ["t-eng"] },
+			{ id: "p2", name: long, teamIds: ["t-eng"] },
+		],
+		labels: [
+			{ id: "g-risk", name: "Risk", color: "", isGroup: true },
+			{
+				id: "r1",
+				name: "risk:low",
+				color: "",
+				isGroup: false,
+				parentId: "g-risk",
+			},
+			{
+				id: "r2",
+				name: "Hoog risico",
+				color: "",
+				isGroup: false,
+				parentId: "g-risk",
+			},
+			{
+				id: "r3",
+				name: "Onbekend",
+				color: "",
+				isGroup: false,
+				parentId: "g-risk",
+			},
+			{ id: "g-type", name: "Type", color: "", isGroup: true },
+			{ id: "y1", name: "Bug", color: "", isGroup: false, parentId: "g-type" },
+			{
+				id: "y2",
+				name: "Incident",
+				color: "",
+				isGroup: false,
+				parentId: "g-type",
+			},
+		],
+		states: [],
+		users: [],
+	};
+	const fields = {
+		app: { from: "project" as const },
+		type: { labelGroup: "g-type" },
+		risk: { labelGroup: "g-risk" },
+	};
+
+	it("reads risk label names in both languages", () => {
+		expect(riskTier("risk:low")).toBe("low");
+		expect(riskTier("Middel")).toBe("med");
+		expect(riskTier("Hoog risico")).toBe("high");
+		expect(riskTier("Onbekend")).toBeUndefined();
+	});
+
+	it("offers only the risk tiers the group has a label for", () => {
+		expect(riskChoices(catalog, "g-risk")).toEqual(["low", "high"]);
+		expect(riskChoices(catalog, "g-type")).toEqual([]);
+		const choices = pulledChoices(catalog, fields, "ENG-1", { risk: "high" });
+		expect(choices.risk).toEqual({
+			status: "ready",
+			values: ["low", "high"],
+			selected: "high",
+		});
+	});
+
+	it("offers no values that would fail before the catalog is in, or when it failed", () => {
+		const current = { app: "Helm", type: "Bug", risk: "low" };
+		const loading = pulledChoices("loading", fields, "ENG-1", current);
+		expect(loading).toEqual({
+			app: { status: "loading", selected: "Helm" },
+			type: { status: "loading", selected: "Bug" },
+			risk: { status: "loading", selected: "low" },
+		});
+		const failed = pulledChoices("failed", fields, "ENG-1", {});
+		expect(failed.app.status).toBe("unavailable");
+		expect(failed.type.status).toBe("unavailable");
+		expect(failed.risk.status).toBe("unavailable");
+		// A field Triaged cannot change needs no catalog: it shows the row's value.
+		const locked = pulledChoices(
+			"loading",
+			{ app: { from: "team" } },
+			"ENG-1",
+			{
+				app: "Engineering",
+				type: "Bug",
+			},
+		);
+		expect(locked.app).toEqual({
+			status: "ready",
+			values: ["Engineering"],
+			selected: "Engineering",
+		});
+		expect(locked.type).toEqual({
+			status: "ready",
+			values: ["Bug"],
+			selected: "Bug",
+		});
+		expect(locked.risk).toEqual({ status: "ready", values: [] });
+	});
+
+	it("offers Soort from the group only, never Helm's fixed types", () => {
+		const choices = pulledChoices(catalog, fields, "ENG-1", {});
+		expect(choices.type).toEqual({
+			status: "ready",
+			values: ["Bug", "Incident"],
+		});
+	});
+
+	it("offers a long project by its full name, not the row's cut value", () => {
+		const cut = long.slice(0, LIMITS.app);
+		const choices = pulledChoices(catalog, fields, "ENG-1", { app: cut });
+		expect(choices.app).toEqual({
+			status: "ready",
+			values: ["Helm", long],
+			selected: long,
+		});
+		expect(appChoices(catalog, fields, "ENG-1", cut)).toEqual(["Helm", long]);
+		expect(choiceFor(["Helm", long], cut, LIMITS.app)).toBe(long);
+		// A value with no project still shows, so the picker names it.
+		expect(appChoices(catalog, fields, "ENG-1", "Oud")).toEqual([
+			"Helm",
+			long,
+			"Oud",
+		]);
+	});
+
+	it("knows when the row shows a choice it keeps cut", () => {
+		const cut = long.slice(0, LIMITS.app);
+		expect(showsChoice(cut, long, LIMITS.app)).toBe(true);
+		expect(showsChoice("Helm", "Helm", LIMITS.app)).toBe(true);
+		expect(showsChoice("Hel", "Helm", LIMITS.app)).toBe(false);
+		expect(showsChoice(undefined, "Helm", LIMITS.app)).toBe(false);
 	});
 });
