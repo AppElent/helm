@@ -76,7 +76,8 @@ function AppGate() {
 			hasProfile={viewer?.status === "allowed" && viewer.profile !== null}
 		>
 			<ClerkSession>
-				<HelmApp>
+				{/* Keyed by account: another user starts with fresh data and caches. */}
+				<HelmApp key={userId}>
 					<Outlet />
 				</HelmApp>
 			</ClerkSession>

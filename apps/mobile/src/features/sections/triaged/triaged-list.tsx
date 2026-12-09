@@ -15,7 +15,12 @@ import { Link } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
-import { useHelmActions, useItems, useSources } from "../../../data/helm-data";
+import {
+	useCatalogCache,
+	useHelmActions,
+	useItems,
+	useSources,
+} from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
@@ -30,27 +35,40 @@ import {
 } from "../../items/row/triage-meta";
 
 /**
- * Each source connection's catalog, loaded once per connection: App, Soort
- * and Risico offer what an edit can put on the issue there (APP-1198,
- * APP-1327). A connection missing here is still loading.
+ * Each source connection's catalog: App, Soort and Risico offer what an edit
+ * can put on the issue there (APP-1198, APP-1327). Read through the session's
+ * catalog cache, so a remount or section switch reuses it within the TTL
+ * (APP-1328). A connection missing here is still loading.
  */
 function useCatalogs(
 	sources: SourceView[] | undefined,
 ): Record<string, SourceCatalog | "failed"> {
 	const actions = useHelmActions();
-	const [catalogs, setCatalogs] = useState<
-		Record<string, SourceCatalog | "failed">
-	>({});
+	const cache = useCatalogCache();
 	const connections = [...new Set((sources ?? []).map((s) => s.connectionId))]
 		.sort()
 		.join(" ");
+	const [catalogs, setCatalogs] = useState<
+		Record<string, SourceCatalog | "failed">
+	>(() => {
+		// What the cache already holds, so a repeat visit starts filled.
+		const held: Record<string, SourceCatalog> = {};
+		for (const id of connections ? connections.split(" ") : []) {
+			const catalog = cache.peek(id);
+			if (catalog) held[id] = catalog;
+		}
+		return held;
+	});
 	useEffect(() => {
 		let live = true;
 		for (const id of connections ? connections.split(" ") : [])
-			actions
-				.sourceOptions(id)
+			cache
+				.read(id, () => actions.sourceOptions(id))
 				.then((catalog) => {
-					if (live) setCatalogs((all) => ({ ...all, [id]: catalog }));
+					if (live)
+						setCatalogs((all) =>
+							all[id] === catalog ? all : { ...all, [id]: catalog },
+						);
 				})
 				// The pickers then say the choices are not available.
 				.catch(() => {
@@ -64,7 +82,7 @@ function useCatalogs(
 		return () => {
 			live = false;
 		};
-	}, [actions, connections]);
+	}, [actions, cache, connections]);
 	return catalogs;
 }
 

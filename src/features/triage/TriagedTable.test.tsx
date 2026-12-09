@@ -266,6 +266,55 @@ it("says the choices are not available when the catalog failed, and loads again 
 	expect(screen.queryByText("Kon de keuzes uit Linear niet laden")).toBeNull();
 });
 
+/** One provider (one session); the table mounts, leaves and comes back. */
+function Switcher({ api, shown }: { api: HelmApi; shown: boolean }) {
+	return (
+		<LocaleProvider config={i18nConfig} initialLocale="nl">
+			<SessionProvider value={stubSession()}>
+				<HelmDataProvider api={api}>
+					<AnswerQueueProvider>
+						{shown ? <TriagedTable /> : null}
+					</AnswerQueueProvider>
+				</HelmDataProvider>
+			</SessionProvider>
+		</LocaleProvider>
+	);
+}
+
+it("reads a connection's catalog once across remounts, and again after a failure (APP-1328)", async () => {
+	const api = createFakeHelm(pulled(RISK_FIELDS), { latencyMs: 0 });
+	let calls = 0;
+	let fail = true;
+	const counting: HelmApi = {
+		...api,
+		sourceOptions: async () => {
+			calls += 1;
+			if (fail) throw new Error("down");
+			return CATALOG;
+		},
+	};
+	const view = render(<Switcher api={counting} shown />);
+	// A failed read shows "not available" and is not kept.
+	expect(
+		await screen.findByLabelText("App APP-832: Niet beschikbaar"),
+	).toBeDisabled();
+	expect(calls).toBe(1);
+	fail = false;
+	view.rerender(<Switcher api={counting} shown={false} />);
+	view.rerender(<Switcher api={counting} shown />);
+	await act(async () => {});
+	expect(screen.getByLabelText("App APP-832")).toBeEnabled();
+	expect(calls).toBe(2);
+	// Later visits reuse it, already filled on the first frame.
+	for (let visit = 0; visit < 3; visit++) {
+		view.rerender(<Switcher api={counting} shown={false} />);
+		view.rerender(<Switcher api={counting} shown />);
+		expect(screen.getByLabelText("App APP-832")).toBeEnabled();
+	}
+	await act(async () => {});
+	expect(calls).toBe(2);
+});
+
 it("offers a long project by its full name, selected for the row's cut value (APP-1327)", async () => {
 	const long = CATALOG.projects[1]?.name ?? "";
 	const api = createFakeHelm(pulled(RISK_FIELDS, long.slice(0, 60)), {
