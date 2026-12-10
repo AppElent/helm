@@ -1,6 +1,7 @@
+import { setupChangesText, setupGroupCount } from "@helm/core/setup";
 import type { App } from "@modelcontextprotocol/ext-apps";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ItemCardResult, ViewItem } from "../types";
+import type { ItemCardResult, ViewItem, ViewSetup } from "../types";
 import { type ViewText, viewText } from "./i18n";
 import { Mark } from "./Mark";
 import { callTool, openRef, openWeb, ToolCallError } from "./ViewRoot";
@@ -41,7 +42,33 @@ export function Eyebrow({
 	);
 }
 
+/** A setup item in brief: the full change and its approval are in Helm. */
+function SetupBrief({ text, setup }: { text: ViewText; setup: ViewSetup }) {
+	const { counts } = setup;
+	return (
+		<div className="why">
+			{setup.summary && <p>{setup.summary}</p>}
+			<p>
+				<span className="label">
+					{setupChangesText(text.locale, text.m, counts.total)}
+				</span>
+				{counts.connectionsAdded > 0 &&
+					` · ${text.m.setup.connections}: ${setupGroupCount(text.m, { added: counts.connectionsAdded })}`}
+				{counts.routesAdded + counts.routesChanged + counts.routesDisabled >
+					0 &&
+					` · ${text.m.setup.routes}: ${setupGroupCount(text.m, {
+						added: counts.routesAdded,
+						changed: counts.routesChanged,
+						disabled: counts.routesDisabled,
+					})}`}
+				{setup.stale && ` · ${text.m.setup.staleChip}`}
+			</p>
+		</div>
+	);
+}
+
 function appOnlyNotice(text: ViewText, item: ViewItem) {
+	if (item.kind === "setup") return text.v.appOnly.setup;
 	return item.kind === "merge" || item.kind === "release"
 		? text.v.appOnly.merge
 		: text.v.appOnly.design;
@@ -197,6 +224,7 @@ export function ItemCard({
 				{item.blocksWork && <span className="chip warn">{v.blocksWork}</span>}
 			</div>
 			{item.question && <p className="question">{item.question}</p>}
+			{result.setup && <SetupBrief text={text} setup={result.setup} />}
 			{item.why && (
 				<p className="why">
 					<span className="label">{text.m.item.whyYou}</span> {item.why}

@@ -19,13 +19,20 @@ import {
 	Icon,
 	SectionLabel,
 } from "../../components/ui";
-import { formatDateTime, formatWait, useNow } from "../../lib/format";
-import { type HelmSnapshot, useHelm } from "../../lib/helm";
+import {
+	formatDate,
+	formatDateTime,
+	formatTime,
+	formatWait,
+	useNow,
+} from "../../lib/format";
+import { type HelmSnapshot, useHelm, useSetupProposal } from "../../lib/helm";
 import { type Messages, useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConfirmCallout } from "../answering/confirm";
 import { type ListSource, rowsFor } from "../inbox/rows";
+import { Outcome, SetupCard } from "../setup/SetupCard";
 import { markThreadOpened, useThreadOpened } from "./opened-threads";
 import { PrepareInT3 } from "./PrepareInT3";
 import { InlineText, RichText } from "./rich-text";
@@ -87,6 +94,12 @@ function Detail({
 	const id = displayId(item);
 	const open = item.status === "open";
 	const answer = snapshot.answers.find((a) => a.itemId === item.id);
+	const proposal = useSetupProposal(item);
+	// A setup item is approved only from its loaded, open, current change: a
+	// stale proposal can still be rejected, not approved.
+	const setupBlocked =
+		item.kind === "setup" &&
+		(proposal?.state !== "open" || proposal.stale != null);
 
 	// Position in the list this item was opened from (K and J).
 	const list = rowsFor(snapshot, from).filter(
@@ -262,6 +275,8 @@ function Detail({
 				</p>
 			) : null}
 
+			{proposal ? <SetupCard proposal={proposal} /> : null}
+
 			{item.details && item.kind === "hands" ? (
 				<section className="grid gap-2">
 					<SectionLabel>{messages.item.steps}</SectionLabel>
@@ -278,8 +293,11 @@ function Detail({
 					<div className="grid gap-2">
 						{item.options.map((option, i) => {
 							const recommended = option.id === item.recommended;
+							const blockedApprove =
+								setupBlocked && option.id === item.options[0]?.id;
 							const off =
 								(moved && isMergeOption(item, option)) ||
+								blockedApprove ||
 								queue.isSending(item.id);
 							return (
 								<button
@@ -315,7 +333,9 @@ function Detail({
 									) : null}
 									<span className="grid min-w-0 flex-1 gap-0.5">
 										<span className="flex flex-wrap items-center gap-2 text-[14.5px] font-semibold text-ink">
-											{option.label}
+											{proposal && i === 0 && queue.isSending(item.id)
+												? messages.setup.applying
+												: option.label}
 											{recommended ? (
 												<Chip tone="accent">{messages.item.recommended}</Chip>
 											) : null}
@@ -343,7 +363,16 @@ function Detail({
 						className="min-h-16 w-full resize-y rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
 					/>
 				</section>
-			) : answer ? (
+			) : proposal?.state === "rejected" && answer ? (
+				<Outcome
+					tone="neutral"
+					title={messages.setup.rejectedTitle}
+					body={fmt(messages.setup.rejected, {
+						date: formatDate(answer.at, locale),
+						time: formatTime(answer.at, locale),
+					})}
+				/>
+			) : proposal?.state === "applied" ? null : answer ? (
 				<p className="m-0 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3 text-sm">
 					{fmt(messages.item.answeredAt, {
 						choice: answer.choice,

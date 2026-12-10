@@ -11,6 +11,7 @@ import type {
 import type { Locale } from "@helm/core/i18n";
 import type { Answer, AnswerInput, Item, TriageFields } from "@helm/core/items";
 import type { NotificationSettings } from "@helm/core/notification-settings";
+import type { SetupProposal } from "@helm/core/setup";
 import type {
 	SourceCatalog,
 	SourceDraft,
@@ -40,7 +41,12 @@ export type SourceTestInput = Pick<
  * Read hooks return `undefined` while loading, like Convex `useQuery`.
  */
 export type HelmActions = {
-	/** Stores the answer; the server starts the deliveries. */
+	/**
+	 * Stores the answer; the server starts the deliveries. On a setup item
+	 * (APP-1176) the first option approves and applies the change (refused
+	 * with `setupStale` when it is out of date, its secrets go to
+	 * `setup-secrets`), the second rejects it.
+	 */
 	answer(input: AnswerInput): Promise<void>;
 	/** Beantwoord › failed: put the question back (with a new head if there is one). */
 	reopen(answerId: string): Promise<void>;
@@ -93,6 +99,13 @@ export type HelmData = {
 	/** Every issue source, in creation order. */
 	useSources(): SourceView[] | undefined;
 	useThreadStarts(): ThreadStarts | undefined;
+	/**
+	 * The setup proposal of one item (APP-1176), read by item id: `undefined`
+	 * while loading, `null` when the item has none.
+	 */
+	useSetupProposal(
+		item: Pick<Item, "id" | "kind">,
+	): SetupProposal | null | undefined;
 	useActions(): HelmActions;
 	/** Name of the issue provider for banners ("Linear"), when one is unreachable. */
 	useUnreachableProvider(): string | null;
@@ -136,6 +149,12 @@ export function useHelmData(): HelmData {
 	if (!value)
 		throw new Error("useHelmData must be used within HelmDataProvider");
 	return value;
+}
+
+export function useSetupProposal(
+	item: Pick<Item, "id" | "kind">,
+): SetupProposal | null | undefined {
+	return useHelmData().useSetupProposal(item);
 }
 
 export function useItems() {

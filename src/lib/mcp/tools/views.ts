@@ -8,6 +8,7 @@ import {
 	waitLabel,
 } from "@helm/core/model";
 import { refUrl, webUrl } from "@helm/core/ref-url";
+import { setupChangesText } from "@helm/core/setup";
 import type { FunctionReturnType } from "convex/server";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
@@ -93,12 +94,22 @@ async function viewBase(context: ToolContext) {
 
 export async function itemCard(
 	context: ToolContext,
-	{ item, answer, deliveries }: ItemWithAnswer,
+	{ item, answer, deliveries, setup }: ItemWithAnswer,
 ): Promise<ItemCardResult> {
 	return {
 		view: "item",
 		...(await viewBase(context)),
 		item: viewItem(item),
+		...(setup
+			? {
+					setup: {
+						summary: item.summary,
+						counts: setup.counts,
+						state: setup.state,
+						stale: setup.stale !== null,
+					},
+				}
+			: {}),
 		answer: answer
 			? {
 					choice: answer.choice,
@@ -114,16 +125,24 @@ export async function itemCard(
 
 /** The plain-text card for hosts without views (design "Text fallback"). */
 export function itemCardText(
-	result: Pick<ItemCardResult, "item" | "answer" | "locale">,
+	result: Pick<ItemCardResult, "item" | "answer" | "locale" | "setup">,
 	url: string,
 ): string {
-	const { item, answer } = result;
+	const { item, answer, setup } = result;
 	const m = MESSAGES[result.locale];
 	const lines = [
 		`${item.title} (${m.sections[item.section]} · ${item.displayId})`,
 	];
 	if (item.question) lines.push(item.question);
 	if (item.why) lines.push(`${m.item.whyYou}: ${item.why}`);
+	if (setup) {
+		if (setup.summary) lines.push(setup.summary);
+		lines.push(
+			setupChangesText(result.locale, m, setup.counts.total) +
+				(setup.stale ? ` · ${m.setup.staleChip}` : ""),
+		);
+		if (item.status === "open") lines.push(m.mcpViews.appOnly.setup);
+	}
 	item.options.forEach((option, index) => {
 		const advice = index === item.recommended ? ` [${m.item.recommended}]` : "";
 		const consequence = option.consequence ? ` — ${option.consequence}` : "";
@@ -176,7 +195,7 @@ export const viewTools = [
 		name: "show_item",
 		title: "Show item",
 		description:
-			'Show one Helm item as a decision card the user can answer in the chat: why them, the question, the options with their consequence and the recommendation. Merge, release, design and datamodel items show "Open in Helm" instead. Use it after posting, or when the user asks about an item. Hosts without views get the same card as text.',
+			'Show one Helm item as a decision card the user can answer in the chat: why them, the question, the options with their consequence and the recommendation. Merge, release, design, datamodel and setup items show "Open in Helm" instead. Use it after posting, or when the user asks about an item. Hosts without views get the same card as text.',
 		access: "read",
 		view: "item",
 		input: { itemId: itemIdInput },

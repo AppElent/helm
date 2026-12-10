@@ -19,6 +19,7 @@ import {
 	unreachableProvider,
 } from "./convex-mapping";
 import type { HelmActions, HelmData, ThreadStarts } from "./helm-data";
+import { addSetupSecrets } from "./setup-secrets";
 
 const TRIAGE_EDIT_FIELDS = ["app", "priority", "risk", "type"] as const;
 
@@ -83,11 +84,14 @@ function useActions(): HelmActions {
 	const removeConnection = useMutation(api.connections.remove);
 	const requestThread = useAction(api.threadStarts.request);
 	const editIssue = useAction(api.sources.editIssue);
+	const approveSetup = useAction(api.setupProposals.approve);
+	const rejectSetup = useMutation(api.setupProposals.reject);
+	const open = useOpenItems();
 	// Read at call time, so `actions` stays the same object while these
 	// queries change: the device registration effect re-runs on `actions`, and
 	// each registration changes `devices.list`.
-	const latest = useRef({ answered, devices, settings });
-	latest.current = { answered, devices, settings };
+	const latest = useRef({ answered, devices, settings, open });
+	latest.current = { answered, devices, settings, open };
 
 	return useMemo<HelmActions>(() => {
 		const answerRow = (answerId: string) => {
@@ -126,6 +130,27 @@ function useActions(): HelmActions {
 
 		return {
 			async answer(input) {
+				const kind = latest.current.open?.find(
+					(item) => item.id === input.itemId,
+				)?.kind;
+				if (kind === "setup") {
+					const itemId = input.itemId as Id<"items">;
+					if (input.choiceIndex !== 0) {
+						await rejectSetup({ itemId, comment: input.note });
+						return;
+					}
+					// The account that approved: a response after sign-out or an
+					// account switch is dropped by the secret queue.
+					const owner = userId;
+					const result = await approveSetup({ itemId, comment: input.note });
+					if (!result.applied) {
+						const code =
+							result.reason === "itemClosed" ? "itemClosed" : "setupStale";
+						throw Object.assign(new Error(code), { data: { code } });
+					}
+					addSetupSecrets(owner, result.secrets);
+					return;
+				}
 				await answer({
 					itemId: input.itemId as Id<"items">,
 					choiceIndex: input.choiceIndex,
@@ -233,6 +258,8 @@ function useActions(): HelmActions {
 		removeConnection,
 		requestThread,
 		editIssue,
+		approveSetup,
+		rejectSetup,
 	]);
 }
 
@@ -296,6 +323,14 @@ export const convexHelmData: HelmData = {
 				},
 			[list],
 		);
+	},
+	// By item id, not from the recent list: an older open proposal still has its card.
+	useSetupProposal(item) {
+		const proposal = useQuery(
+			api.setupProposals.forItem,
+			item.kind === "setup" ? { itemId: item.id as Id<"items"> } : "skip",
+		);
+		return item.kind === "setup" ? proposal : null;
 	},
 	useUnreachableProvider() {
 		const connections = useQuery(api.connections.list, NO_ARGS);

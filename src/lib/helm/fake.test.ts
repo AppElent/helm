@@ -108,6 +108,47 @@ describe("the in-memory Helm backend", () => {
 		expect(api.getSnapshot()?.settings.liveActivity).toBe(true);
 	});
 
+	it("applies an approved setup proposal and shows each new secret once (APP-1176)", async () => {
+		const api = fake();
+		await api.answer({ itemId: "setup-1", optionId: "approve" });
+		const snapshot = api.getSnapshot();
+		expect(snapshot?.setup["setup-1"]?.state).toBe("applied");
+		const [secret] = snapshot?.setupSecrets ?? [];
+		expect(secret).toMatchObject({
+			name: "T3 factory",
+			host: "t3.example.com",
+		});
+		expect(
+			snapshot?.connections.find((c) => c.id === secret?.connectionId),
+		).toMatchObject({ secretLast4: secret?.secret.slice(-4) });
+		api.dismissSetupSecret(secret?.connectionId ?? "");
+		expect(api.getSnapshot()?.setupSecrets).toEqual([]);
+	});
+
+	it("rejects a setup proposal without adding anything, and refuses a stale approval", async () => {
+		const api = fake();
+		const before = api.getSnapshot()?.connections.length;
+		await api.answer({ itemId: "setup-1", optionId: "reject" });
+		expect(api.getSnapshot()?.setup["setup-1"]?.state).toBe("rejected");
+		expect(api.getSnapshot()?.connections.length).toBe(before);
+		expect(api.getSnapshot()?.setupSecrets).toEqual([]);
+
+		const state = demoState(NOW);
+		const stale = createFakeHelm(
+			{
+				...state,
+				setup: state.setup.map((p) => ({
+					...p,
+					stale: { reason: "routeChanged" as const, name: "Keuzes" },
+				})),
+			},
+			{ latencyMs: 0, deliveryMs: 0, now: () => NOW },
+		);
+		expect(
+			await code(stale.answer({ itemId: "setup-1", optionId: "approve" })),
+		).toBe("setupStale");
+	});
+
 	it("shows a webhook secret once and keeps only its last four characters", async () => {
 		const api = fake();
 		const { secret } = await api.addWebhook({

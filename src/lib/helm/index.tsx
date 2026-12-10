@@ -2,11 +2,14 @@ import {
 	type CatalogCache,
 	createCatalogCache,
 } from "@helm/core/catalog-cache";
+import type { SetupProposal } from "@helm/core/setup";
 import type { SourceCatalog } from "@helm/core/sources";
+import type { Item } from "@helm/core/view";
 import { useConvex } from "convex/react";
 import {
 	createContext,
 	type ReactNode,
+	useCallback,
 	useContext,
 	useState,
 	useSyncExternalStore,
@@ -100,4 +103,25 @@ export function useCatalogCache(): CatalogCache<SourceCatalog> {
 export function useHelm(): HelmSnapshot | undefined {
 	const api = useHelmApi();
 	return useSyncExternalStore(api.subscribe, api.getSnapshot, () => undefined);
+}
+
+/**
+ * The setup proposal of one item (APP-1176), read by item id: `undefined`
+ * while it loads, `null` when the item is not a setup item or has none.
+ */
+export function useSetupProposal(
+	item: Pick<Item, "id" | "kind">,
+): SetupProposal | null | undefined {
+	const api = useHelmApi();
+	const itemId = item.kind === "setup" ? item.id : undefined;
+	const subscribe = useCallback(
+		(listener: () => void) =>
+			itemId ? api.watchSetup(itemId, listener) : () => undefined,
+		[api, itemId],
+	);
+	return useSyncExternalStore(
+		subscribe,
+		() => (itemId ? api.getSetup(itemId) : null),
+		() => undefined,
+	);
 }

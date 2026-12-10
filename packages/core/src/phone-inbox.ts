@@ -74,6 +74,8 @@ export function rowAction(item: Item): RowAction {
 		primary === undefined ||
 		!item.options[primary] ||
 		!allowsOneTap(item.section) ||
+		// A setup proposal opens; its change is read before it is approved.
+		item.kind === "setup" ||
 		headMoved(item)
 	) {
 		return { type: "open" };

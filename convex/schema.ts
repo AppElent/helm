@@ -21,6 +21,10 @@ import {
 	routeActionValidator,
 	routeMatchValidator,
 	sectionValidator,
+	setupBeforeValidator,
+	setupChangeValidator,
+	setupSnapshotValidator,
+	setupStateValidator,
 	sourceFieldsValidator,
 	sourceFilterValidator,
 	sourceKindValidator,
@@ -276,6 +280,36 @@ export default defineSchema({
 		readyAt: v.optional(v.number()),
 		/** The connected app that wrote the thread back, for the audit trail. */
 		clientId: v.optional(v.string()),
+		createdAt: v.number(),
+		updatedAt: v.number(),
+	})
+		.index("by_item", ["itemId"])
+		.index("by_owner", ["owner"]),
+
+	/**
+	 * Setup proposals (APP-1176, designs/item/APP-1176-data-model.md,
+	 * approved by Eric on 8 Dec 2026): at most one row per `setup` item, the
+	 * exact change an agent proposed, the snapshot that detects staleness,
+	 * and what approving created. "Stale" is computed live, never stored.
+	 */
+	setupProposals: defineTable({
+		owner: v.string(),
+		itemId: v.id("items"),
+		change: setupChangeValidator,
+		/** Each changed or disabled route as it was at proposal time. */
+		before: v.array(setupBeforeValidator),
+		snapshot: setupSnapshotValidator,
+		state: setupStateValidator,
+		/** What approving created or changed; never a secret. */
+		applied: v.optional(
+			v.object({
+				connectionIds: v.array(v.id("connections")),
+				routeIds: v.array(v.id("routes")),
+				at: v.number(),
+			}),
+		),
+		/** The connected app that proposed it, for the audit trail. */
+		clientId: v.string(),
 		createdAt: v.number(),
 		updatedAt: v.number(),
 	})
