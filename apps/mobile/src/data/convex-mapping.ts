@@ -226,12 +226,22 @@ export function toDevices(
 	}));
 }
 
+/**
+ * What tells a connection from its siblings: the workspace or org, and for a
+ * callback its name (unique), as its `account` is only the URL's host.
+ */
+export function accountOf(
+	row: Pick<ServerConnection, "kind" | "account" | "name">,
+): string {
+	return row.kind === "callback" ? row.name : (row.account ?? row.name);
+}
+
 function toConnection(row: ServerConnection): Connection {
 	return {
 		id: row.id,
 		kind: row.kind,
 		provider: providerName(row.provider),
-		account: row.account ?? row.name,
+		account: accountOf(row),
 		status: row.status,
 		revokedAt: row.status === "revoked" ? row.updatedAt : undefined,
 		syncFailed: row.status === "error",

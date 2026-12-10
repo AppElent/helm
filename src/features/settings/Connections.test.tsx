@@ -272,6 +272,21 @@ it("an undo does nothing, without an error, after a change made elsewhere", asyn
 	expect(screen.queryByText(/T3-start opslaan lukte niet/)).toBeNull();
 });
 
+it("an undo does nothing once the mark moved away and came back elsewhere", async () => {
+	const api = renderTab();
+	await act(async () => {
+		fireEvent.click(t3Switch("T3"));
+	});
+	await act(async () => {
+		await api.setT3Start("c-t3", false);
+		await api.setT3Start("c-t3", true);
+	});
+	await act(async () => {
+		fireEvent.click(screen.getByRole("button", { name: "Ongedaan maken" }));
+	});
+	expect(marked(api)).toEqual(["T3"]);
+});
+
 it("shows a saving switch halfway, busy and deaf to taps, and leaves the others usable", async () => {
 	const fake = createFakeHelm(state(), { latencyMs: 0, now: () => NOW });
 	const saves: string[] = [];

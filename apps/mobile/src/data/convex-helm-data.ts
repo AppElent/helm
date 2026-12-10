@@ -8,6 +8,7 @@ import { api, type Id } from "../convex/api";
 import { useQuery } from "../convex/query-cache";
 import { getInstallationId } from "../features/devices/identity/device-identity";
 import {
+	accountOf,
 	type ServerItem,
 	settingsUpdates,
 	toAnswers,
@@ -238,16 +239,17 @@ function useActions(): HelmActions {
 				});
 			},
 			async setThreadStart(connectionId, on, expect) {
-				const { replaced } = await setThreadStart({
+				const { replaced, mark } = await setThreadStart({
 					connectionId: connectionId as Id<"connections">,
 					on,
-					expect: expect as Id<"connections"> | null | undefined,
+					expect,
 				});
 				return {
+					mark,
 					replaced: replaced && {
 						id: replaced.id,
 						provider: providerName(replaced.provider),
-						account: replaced.account ?? replaced.name,
+						account: accountOf(replaced),
 					},
 				};
 			},

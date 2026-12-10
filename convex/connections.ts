@@ -547,6 +547,26 @@ export const providers = query({
 	},
 });
 
+async function ownerCallbacks(ctx: MutationCtx, owner: string) {
+	return await ctx.db
+		.query("connections")
+		.withIndex("by_owner_kind", (q) =>
+			q.eq("owner", owner).eq("kind", "callback"),
+		)
+		.collect();
+}
+
+/**
+ * Names one state of the owner's T3 start: the live callback and the last
+ * change to any of the owner's callbacks. The id alone would not do: a mark
+ * that moved away and came back would look untouched to an old undo.
+ */
+function threadStartMark(callbacks: Doc<"connections">[]): string {
+	const live = callbacks.find(isLiveThreadStart)?._id ?? "none";
+	const changedAt = Math.max(0, ...callbacks.map((row) => row.updatedAt));
+	return `${live}:${changedAt}`;
+}
+
 /**
  * Turns the "T3 start" on or off for one of `owner`'s callback connections
  * (APP-1099, APP-1209; designs/connections/t3-start_final.md). Turning one on
@@ -562,35 +582,36 @@ export const providers = query({
  * The toast and its undo use `replaced`, never what the client last
  * rendered, so quick switches in a row still undo to the right callback.
  *
- * `expect` is for undo: the live mark the undone save left behind (null for
- * none). When the owner's live mark is another by now, a newer choice was
- * made since, here or on another device: nothing changes and `applied` is
- * false.
+ * `mark` names the state this call left (`threadStartMark`), and `expect` is
+ * for undo: the `mark` of the undone save. When the owner's mark is another
+ * by now, a newer choice was made since, here or on another device, even one
+ * that ended on the same callback: nothing changes and `applied` is false.
  */
 async function applyThreadStart(
 	ctx: MutationCtx,
 	owner: string,
 	connectionId: Id<"connections">,
 	on: boolean,
-	expect?: Id<"connections"> | null,
+	expect?: string,
 ) {
 	const row = await ctx.db.get(connectionId);
 	if (!row || row.owner !== owner || row.kind !== "callback")
 		throw appError("notFound");
-	const callbacks = await ctx.db
-		.query("connections")
-		.withIndex("by_owner_kind", (q) =>
-			q.eq("owner", owner).eq("kind", "callback"),
-		)
-		.collect();
-	const live = callbacks.find(isLiveThreadStart)?._id ?? null;
-	if (expect !== undefined && expect !== live)
+	const callbacks = await ownerCallbacks(ctx, owner);
+	const mark = threadStartMark(callbacks);
+	if (expect !== undefined && expect !== mark)
 		return {
 			applied: false,
+			mark,
 			connection: publicConnection(row),
 			replaced: null,
 		};
-	const now = Date.now();
+	// Later than any callback's last change, also within one millisecond: the
+	// mark after this save must differ from every earlier one.
+	const now = Math.max(
+		Date.now(),
+		...callbacks.map((callback) => callback.updatedAt + 1),
+	);
 	let replaced: Doc<"connections"> | null = null;
 	if (on) {
 		if (row.status === "revoked") throw appError("invalidInput");
@@ -623,6 +644,7 @@ async function applyThreadStart(
 	if (!updated) throw appError("notFound");
 	return {
 		applied: true,
+		mark: threadStartMark(await ownerCallbacks(ctx, owner)),
 		connection: publicConnection(updated),
 		replaced: replaced ? publicConnection(replaced) : null,
 	};
@@ -638,12 +660,14 @@ export const setThreadStart = mutation({
 	args: {
 		connectionId: v.id("connections"),
 		on: v.boolean(),
-		/** Undo only: the live T3 start the undone save left, null for none. */
-		expect: v.optional(v.union(v.id("connections"), v.null())),
+		/** Undo only: the `mark` the undone save returned. */
+		expect: v.optional(v.string()),
 	},
 	returns: v.object({
 		/** False when `expect` no longer holds: nothing changed. */
 		applied: v.boolean(),
+		/** The T3 start as this call left it, for the undo's `expect`. Opaque. */
+		mark: v.string(),
 		connection: publicConnectionValidator,
 		/** The live callback that lost the mark in this call, for the toast and undo. */
 		replaced: v.union(publicConnectionValidator, v.null()),

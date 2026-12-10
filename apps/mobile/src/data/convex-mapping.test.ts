@@ -217,6 +217,33 @@ describe("devices, connections and routes", () => {
 		expect(unreachableProvider(connections)).toBe("Linear");
 	});
 
+	it("names callbacks on one host by their own name", () => {
+		const callback = connections.connections[0];
+		if (!callback) throw new Error("no callback");
+		const overview = toConnections(
+			{
+				...connections,
+				connections: [
+					{ ...callback, name: "T3", account: "hooks.example" },
+					{ ...callback, name: "OpenBot", account: "hooks.example" },
+					{
+						...callback,
+						kind: "issues",
+						name: "Mine",
+						account: "AppElent",
+					},
+				],
+			},
+			[],
+			"https://helm.example/mcp",
+		);
+		expect(overview.connections.map((c) => c.account)).toEqual([
+			"T3",
+			"OpenBot",
+			"AppElent",
+		]);
+	});
+
 	it("shows only routes for exactly one section", () => {
 		const route = (match: ServerRoute["match"]): ServerRoute => ({
 			id: id("route"),

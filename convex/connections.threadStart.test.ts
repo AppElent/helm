@@ -216,7 +216,7 @@ describe("connections.setThreadStart", () => {
 			const set = (
 				connectionId: Id<"connections">,
 				on: boolean,
-				expect?: Id<"connections"> | null,
+				expect?: string,
 			) =>
 				t.withIdentity(ERIC).mutation(api.connections.setThreadStart, {
 					connectionId,
@@ -233,49 +233,71 @@ describe("connections.setThreadStart", () => {
 
 		it("undoes a move and a turn-off while nothing changed since", async () => {
 			const { a, b, set, live } = await three();
-			await set(b, true);
-			expect((await set(a, true, b)).applied).toBe(true);
+			const moved = await set(b, true);
+			expect((await set(a, true, moved.mark)).applied).toBe(true);
 			expect(await live()).toEqual([a]);
-			await set(a, false);
-			expect((await set(a, true, null)).applied).toBe(true);
+			const off = await set(a, false);
+			expect((await set(a, true, off.mark)).applied).toBe(true);
+			expect(await live()).toEqual([a]);
+		});
+
+		it("still undoes after a delivery went out to a callback", async () => {
+			const { t, a, b, set, live } = await three();
+			const moved = await set(b, true);
+			await t.run((ctx) => ctx.db.patch(b, { lastUsedAt: Date.now() }));
+			expect((await set(a, true, moved.mark)).applied).toBe(true);
 			expect(await live()).toEqual([a]);
 		});
 
 		it("changes nothing once a newer save moved the mark", async () => {
 			const { a, b, c, set, live } = await three();
-			await set(b, true);
+			const moved = await set(b, true);
 			await set(c, true);
-			expect(await set(a, true, b)).toMatchObject({
+			expect(await set(a, true, moved.mark)).toMatchObject({
 				applied: false,
 				replaced: null,
 			});
 			expect(await live()).toEqual([c]);
 		});
 
-		it("changes nothing once another was turned on after a turn-off", async () => {
-			const { a, b, set, live } = await three();
-			await set(a, false);
+		it("changes nothing once the mark moved away and came back", async () => {
+			const { a, b, c, set, live } = await three();
+			const moved = await set(b, true);
+			await set(c, true);
 			await set(b, true);
-			expect((await set(a, true, null)).applied).toBe(false);
+			expect((await set(a, true, moved.mark)).applied).toBe(false);
 			expect(await live()).toEqual([b]);
 		});
 
-		it("changes nothing once the mark was turned off after a move", async () => {
+		it("changes nothing after a turn-off once another was turned on, or on and off", async () => {
 			const { a, b, set, live } = await three();
+			const off = await set(a, false);
 			await set(b, true);
+			expect((await set(a, true, off.mark)).applied).toBe(false);
+			expect(await live()).toEqual([b]);
 			await set(b, false);
-			expect((await set(a, true, b)).applied).toBe(false);
+			expect((await set(a, true, off.mark)).applied).toBe(false);
 			expect(await live()).toEqual([]);
 		});
 
-		it("counts a revoked T3 start as no live mark", async () => {
+		it("changes nothing once the mark was turned off, revoked or removed after a move", async () => {
 			const { t, a, b, set, live } = await three();
-			await set(b, true);
-			await revoke(t, b);
-			expect((await set(a, true, b)).applied).toBe(false);
+			const toB = await set(b, true);
+			await set(b, false);
+			expect((await set(a, true, toB.mark)).applied).toBe(false);
+			expect(await live()).toEqual([]);
+
+			await set(a, true);
+			const again = await set(b, true);
+			const at = await updatedAt(t, b);
+			await revoke(t, b, at);
+			expect((await set(a, true, again.mark)).applied).toBe(false);
 			expect(await live()).toEqual([b]);
-			expect((await set(a, true, null)).applied).toBe(true);
-			expect(await live()).toEqual([a]);
+
+			await t.run((ctx) => ctx.db.patch(b, { status: "active" }));
+			await t.run((ctx) => ctx.db.delete(b));
+			expect((await set(a, true, again.mark)).applied).toBe(false);
+			expect(await live()).toEqual([]);
 		});
 	});
 

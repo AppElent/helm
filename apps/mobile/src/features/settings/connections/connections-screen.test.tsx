@@ -70,9 +70,7 @@ it("moves the mark in one step, and undo puts it back", async () => {
 	const openBot = t3Switches()[1];
 	if (!openBot) throw new Error("no OpenBot switch");
 	await act(async () => {
-		fireEvent(openBot, "accessibilityAction", {
-			nativeEvent: { actionName: "activate" },
-		});
+		fireEvent.press(openBot);
 	});
 	expect(marked(data)).toEqual(["OpenBot"]);
 	expect(
@@ -92,9 +90,7 @@ it("turns the T3 start off without asking, with the footer and an undo", async (
 	const t3 = t3Switches()[0];
 	if (!t3) throw new Error("no T3 switch");
 	await act(async () => {
-		fireEvent(t3, "accessibilityAction", {
-			nativeEvent: { actionName: "activate" },
-		});
+		fireEvent.press(t3);
 	});
 	expect(marked(data)).toEqual([]);
 	expect(data.getState().threadStarts.connected).toBe(false);
@@ -111,15 +107,11 @@ it("drops the off notice and its undo when another callback is turned on", async
 	const [t3, openBot] = t3Switches();
 	if (!t3 || !openBot) throw new Error("no T3 or OpenBot switch");
 	await act(async () => {
-		fireEvent(t3, "accessibilityAction", {
-			nativeEvent: { actionName: "activate" },
-		});
+		fireEvent.press(t3);
 	});
 	expect(screen.getByText("No T3 start anymore")).toBeTruthy();
 	await act(async () => {
-		fireEvent(openBot, "accessibilityAction", {
-			nativeEvent: { actionName: "activate" },
-		});
+		fireEvent.press(openBot);
 	});
 	expect(marked(data)).toEqual(["OpenBot"]);
 	expect(screen.queryByText("No T3 start anymore")).toBeNull();
@@ -132,9 +124,7 @@ it("an undo does nothing, without an error, after a change made elsewhere", asyn
 	const t3 = t3Switches()[0];
 	if (!t3) throw new Error("no T3 switch");
 	await act(async () => {
-		fireEvent(t3, "accessibilityAction", {
-			nativeEvent: { actionName: "activate" },
-		});
+		fireEvent.press(t3);
 	});
 	await act(async () => {
 		await data.actions.setThreadStart("c_cb_openbot", true);
@@ -147,15 +137,40 @@ it("an undo does nothing, without an error, after a change made elsewhere", asyn
 	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 });
 
+it("an undo does nothing once the mark moved away and came back elsewhere", async () => {
+	const data = await setup();
+	const openBot = t3Switches()[1];
+	if (!openBot) throw new Error("no OpenBot switch");
+	await act(async () => {
+		fireEvent.press(openBot);
+	});
+	await act(async () => {
+		await data.actions.setThreadStart("c_cb_openbot", false);
+		await data.actions.setThreadStart("c_cb_openbot", true);
+	});
+	await act(async () => {
+		fireEvent.press(screen.getByRole("button", { name: "Undo" }));
+	});
+	expect(marked(data)).toEqual(["OpenBot"]);
+});
+
+it("toggles when the row's text is tapped, not only the native switch", async () => {
+	const data = await setup();
+	const label = screen.getAllByText("T3 start")[1];
+	if (!label) throw new Error("no OpenBot row");
+	await act(async () => {
+		fireEvent.press(label);
+	});
+	expect(marked(data)).toEqual(["OpenBot"]);
+});
+
 it("says so when saving fails, and keeps the mark", async () => {
 	const data = await setup();
 	data.actions.setThreadStart = () => Promise.reject(new Error("offline"));
 	const openBot = t3Switches()[1];
 	if (!openBot) throw new Error("no OpenBot switch");
 	await act(async () => {
-		fireEvent(openBot, "accessibilityAction", {
-			nativeEvent: { actionName: "activate" },
-		});
+		fireEvent.press(openBot);
 	});
 	expect(screen.getByText("Could not save the T3 start.")).toBeTruthy();
 	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -167,11 +182,10 @@ it("names the callback the last save replaced when switches follow quickly", asy
 	// OpenBot's save. The second save moved the mark from OpenBot, so the
 	// toast says so and its undo goes back to OpenBot (APP-1209 review).
 	const data = await setup();
-	const activate = { nativeEvent: { actionName: "activate" } };
 	const marked0 = t3Switches()[0];
 	if (!marked0) throw new Error("no T3 switch");
 	await act(async () => {
-		fireEvent(marked0, "accessibilityAction", activate);
+		fireEvent.press(marked0);
 	});
 	expect(marked(data)).toEqual([]);
 	await act(() => jest.advanceTimersByTime(5_000));
@@ -187,8 +201,8 @@ it("names the callback the last save replaced when switches follow quickly", asy
 	const [t3, openBot] = t3Switches();
 	if (!t3 || !openBot) throw new Error("no T3 start switches");
 	// The second switch is used before the first one's save comes back.
-	await fireEvent(openBot, "accessibilityAction", activate);
-	await fireEvent(t3, "accessibilityAction", activate);
+	await fireEvent.press(openBot);
+	await fireEvent.press(t3);
 	await act(async () => release());
 	expect(marked(data)).toEqual(["T3"]);
 	expect(screen.getByText("The T3 start is now Webhook · T3")).toBeTruthy();

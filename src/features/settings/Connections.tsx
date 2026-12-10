@@ -44,9 +44,9 @@ function useConnectionName() {
  * the mark in one step, with an undo toast; turning it off asks nothing.
  * The toast names, and undo restores, the callback the server says it
  * replaced in that save: other switches stay usable while one saves, so
- * the list rendered before the save can be out of date. The undo also names
- * the T3 start this save left, so the server ignores it once a newer choice
- * was made anywhere: another settings tab and back, or another device.
+ * the list rendered before the save can be out of date. The undo repeats
+ * this save's `mark`, so the server ignores it once a newer choice was made
+ * anywhere: another settings tab and back, or another device.
  */
 function useT3Start() {
 	const { messages } = useI18n();
@@ -62,9 +62,9 @@ function useT3Start() {
 			topic: T3_START_TOPIC,
 		});
 	const save = async (connection: Connection, on: boolean) => {
-		let replaced: T3StartChange["replaced"];
+		let change: T3StartChange;
 		try {
-			({ replaced } = await api.setT3Start(connection.id, on));
+			change = await api.setT3Start(connection.id, on);
 		} catch {
 			failed();
 			return;
@@ -73,12 +73,12 @@ function useT3Start() {
 		// that replaced nothing: its undo would override this newer choice. By
 		// topic, so also one from before this tab was left and opened again.
 		queue.dismissNotice(T3_START_TOPIC);
+		const { replaced, mark } = change;
 		if (!replaced) return;
 		const { id } = replaced;
 		const undo = {
 			label: copy.undo,
-			run: () =>
-				void api.setT3Start(id, true, on ? connection.id : null).catch(failed),
+			run: () => void api.setT3Start(id, true, mark).catch(failed),
 		};
 		queue.notify(
 			on ? fmt(copy.moved, { name: nameOf(connection) }) : copy.off,

@@ -219,7 +219,15 @@ function toViewSettings(settings: ServerSettings): Settings {
 	};
 }
 
-function toViewConnection(
+/**
+ * What tells a connection from its siblings: the workspace or org, and for a
+ * callback its name (unique), as its `account` is only the URL's host.
+ */
+function accountOf(row: Pick<ServerConnection, "kind" | "account" | "name">) {
+	return row.kind === "callback" ? row.name : (row.account ?? row.name);
+}
+
+export function toViewConnection(
 	row: ServerConnection,
 	sources: SourceView[],
 ): Connection {
@@ -227,7 +235,7 @@ function toViewConnection(
 		id: row.id,
 		kind: row.kind,
 		provider: row.provider as Provider,
-		account: row.account ?? row.name,
+		account: accountOf(row),
 		status: row.status,
 		revokedAt: row.status === "revoked" ? row.updatedAt : undefined,
 		lastSyncAt: row.lastUsedAt,
@@ -705,19 +713,20 @@ export function createConvexHelm(
 			}),
 		setT3Start: (connectionId, on, expect) =>
 			call(async () => {
-				const { replaced } = await client.mutation(
+				const { replaced, mark } = await client.mutation(
 					api.connections.setThreadStart,
 					{
 						connectionId: connectionId as Id<"connections">,
 						on,
-						expect: expect as Id<"connections"> | null | undefined,
+						expect,
 					},
 				);
 				return {
+					mark,
 					replaced: replaced && {
 						id: replaced.id,
 						provider: replaced.provider as Provider,
-						account: replaced.account ?? replaced.name,
+						account: accountOf(replaced),
 					},
 				};
 			}),

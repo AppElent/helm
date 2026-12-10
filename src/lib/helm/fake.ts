@@ -46,6 +46,8 @@ export function createFakeHelm(
 	options: Options = {},
 ): HelmApi {
 	const latency = options.latencyMs ?? 250;
+	/** How often the T3 start was saved: its `mark`. */
+	let t3Changes = 0;
 	const deliveryMs = options.deliveryMs ?? 2500;
 	const now = options.now ?? Date.now;
 	let state = initial;
@@ -415,8 +417,9 @@ export function createFakeHelm(
 			call(() => {
 				const connection = state.connections.find((c) => c.id === connectionId);
 				if (connection?.kind !== "callback") fail("notFound");
-				const live = liveT3Start(state.connections)?.id ?? null;
-				if (expect !== undefined && expect !== live) return { replaced: null };
+				if (expect !== undefined && expect !== `${t3Changes}`)
+					return { replaced: null, mark: `${t3Changes}` };
+				const live = liveT3Start(state.connections)?.id;
 				if (on && connection.status === "revoked") fail("invalidInput");
 				const replaced =
 					state.connections.find(
@@ -432,7 +435,9 @@ export function createFakeHelm(
 								: c,
 					),
 				});
+				t3Changes += 1;
 				return {
+					mark: `${t3Changes}`,
 					replaced: replaced && {
 						id: replaced.id,
 						provider: replaced.provider,

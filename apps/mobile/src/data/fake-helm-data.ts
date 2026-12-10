@@ -54,6 +54,8 @@ export function createFakeHelmData(
 	const listeners = new Set<() => void>();
 	let answerSeq = 0;
 	let sourceSeq = 0;
+	/** How often the T3 start was saved: its `mark`. */
+	let t3Changes = 0;
 
 	const set = (next: (current: FakeState) => FakeState) => {
 		state = next(state);
@@ -374,8 +376,8 @@ export function createFakeHelmData(
 			const live = state.connections.connections.find(
 				(c) => c.kind === "callback" && c.t3Start && c.status !== "revoked",
 			);
-			if (expect !== undefined && expect !== (live?.id ?? null))
-				return { replaced: null };
+			if (expect !== undefined && expect !== `${t3Changes}`)
+				return { replaced: null, mark: `${t3Changes}` };
 			if (on && target.status === "revoked") throw fakeError("invalidInput");
 			const replaced = live && on === (live.id !== connectionId) ? live : null;
 			set((s) => {
@@ -397,7 +399,9 @@ export function createFakeHelmData(
 					},
 				};
 			});
+			t3Changes += 1;
 			return {
+				mark: `${t3Changes}`,
 				replaced: replaced && {
 					id: replaced.id,
 					provider: replaced.provider,

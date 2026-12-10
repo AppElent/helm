@@ -78,6 +78,8 @@ export type HelmSnapshot = {
  */
 export type T3StartChange = {
 	replaced: Pick<Connection, "id" | "provider" | "account"> | null;
+	/** The T3 start as this save left it: what its undo passes as `expect`. */
+	mark: string;
 };
 
 export type HelmApi = {
@@ -142,13 +144,13 @@ export type HelmApi = {
 	/**
 	 * The "T3-start" switch on a callback (APP-1209): on moves the mark here
 	 * from any other callback. Undo calls it again for `replaced`, with
-	 * `expect`: the live T3 start the undone save left (null for none). When
-	 * that has changed since, the server changes nothing (no error).
+	 * `expect`: the `mark` of the undone save. When the T3 start has changed
+	 * since, the server changes nothing (no error).
 	 */
 	setT3Start(
 		connectionId: string,
 		on: boolean,
-		expect?: string | null,
+		expect?: string,
 	): Promise<T3StartChange>;
 	/**
 	 * "Voorbereiden in T3" and "Opnieuw" on a manual item: asks T3 for an

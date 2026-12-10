@@ -6,6 +6,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
 	ActivityIndicator,
+	Pressable,
 	ScrollView,
 	type ScrollViewInstance,
 	StyleSheet,
@@ -51,11 +52,13 @@ export function ConnectionsScreen() {
 	const [highlight, setHighlight] = useState(focus === CALLBACKS_FOCUS);
 	const [saving, setSaving] = useState<Record<string, boolean>>({});
 	const [notice, setNotice] = useState<T3StartNotice | null>(null);
+	const loaded = overview !== undefined;
 	useEffect(() => {
-		if (!highlight) return;
+		// The 2 seconds count from when the group shows, not while it loads.
+		if (!highlight || !loaded) return;
 		const timer = setTimeout(() => setHighlight(false), HIGHLIGHT_MS);
 		return () => clearTimeout(timer);
-	}, [highlight]);
+	}, [highlight, loaded]);
 	if (!overview)
 		return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 	const t3 = t.prefs.connections.t3Start;
@@ -70,20 +73,20 @@ export function ConnectionsScreen() {
 			body: t3.failedBody,
 			danger: true,
 		});
-	// `left`: the T3 start the undone save left. The server ignores the undo
-	// once that has changed, here or in another app.
-	const undo = (id: string, left: string | null) => ({
+	// `mark`: the T3 start as the undone save left it. The server ignores the
+	// undo once that has changed, here or in another app.
+	const undo = (id: string, mark: string) => ({
 		label: t3.undo,
-		run: () => void actions.setThreadStart(id, true, left).catch(failed),
+		run: () => void actions.setThreadStart(id, true, mark).catch(failed),
 	});
 	// The toast names, and undo restores, the callback the server says it
 	// replaced in this save: other switches stay usable while one saves, so
 	// the list rendered before the save can be out of date (APP-1209).
 	const saveT3Start = async (connection: Connection, on: boolean) => {
 		setSaving((s) => ({ ...s, [connection.id]: true }));
-		let replaced: T3StartChange["replaced"];
+		let change: T3StartChange;
 		try {
-			({ replaced } = await actions.setThreadStart(connection.id, on));
+			change = await actions.setThreadStart(connection.id, on);
 		} catch {
 			failed();
 			return;
@@ -92,6 +95,7 @@ export function ConnectionsScreen() {
 		}
 		// Every saved change supersedes the previous notice, also one that
 		// replaced nothing: its undo would override this newer choice.
+		const { replaced, mark } = change;
 		if (!replaced) {
 			setNotice(null);
 			return;
@@ -102,13 +106,13 @@ export function ConnectionsScreen() {
 						id: Date.now(),
 						title: fmt(t3.moved, { name: nameOf(connection) }),
 						body: fmt(t3.movedBody, { previous: nameOf(replaced) }),
-						undo: undo(replaced.id, connection.id),
+						undo: undo(replaced.id, mark),
 					}
 				: {
 						id: Date.now(),
 						title: t3.off,
 						body: t3.offBody,
-						undo: undo(replaced.id, null),
+						undo: undo(replaced.id, mark),
 					},
 		);
 	};
@@ -201,22 +205,19 @@ export function ConnectionsScreen() {
 		);
 	};
 
-	/** The indented "T3-start" row under an active callback (V8, V8b, V8f). */
+	/** The indented "T3-start" row, one switch as a whole, under an active callback (V8, V8b, V8f). */
 	const t3Row = (connection: Connection) => {
 		const on = !!connection.t3Start;
 		const busy = !!saving[connection.id];
 		return (
-			<View
+			<Pressable
 				key={`${connection.id}:t3`}
-				accessible
 				accessibilityRole="switch"
 				accessibilityLabel={t3.label}
 				accessibilityHint={fmt(t3.a11yHint, { name: nameOf(connection) })}
 				accessibilityState={{ checked: on, disabled: busy || !online }}
-				accessibilityActions={[{ name: "activate" }]}
-				onAccessibilityAction={() => {
-					if (!busy && online) void saveT3Start(connection, !on);
-				}}
+				disabled={busy || !online}
+				onPress={() => void saveT3Start(connection, !on)}
 				style={[styles.t3Row, !online && styles.offline]}
 			>
 				<View style={styles.flex}>
@@ -234,7 +235,7 @@ export function ConnectionsScreen() {
 					trackColor={{ true: colors.ok, false: colors.line2 }}
 					onValueChange={(next) => void saveT3Start(connection, next)}
 				/>
-			</View>
+			</Pressable>
 		);
 	};
 
