@@ -1,7 +1,7 @@
 // The "T3-start" switch on a callback in Verbindingen (APP-1209,
 // designs/connections/t3-start_final.md): mark, unmark, move, revoked and
 // another owner's connection.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	ANNA,
 	agent,
@@ -16,7 +16,10 @@ import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
 beforeEach(setupEnv);
-afterEach(clearEnv);
+afterEach(() => {
+	vi.useRealTimers();
+	clearEnv();
+});
 
 async function callback(t: T, name: string, who = ERIC) {
 	const { connection } = await t
@@ -298,6 +301,65 @@ describe("connections.setThreadStart", () => {
 			await t.run((ctx) => ctx.db.delete(b));
 			expect((await set(a, true, again.mark)).applied).toBe(false);
 			expect(await live()).toEqual([]);
+		});
+	});
+
+	describe("undo after another change to the callbacks, all in one millisecond", () => {
+		async function pair() {
+			vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+			const t = setup();
+			const eric = t.withIdentity(ERIC);
+			const a = await callback(t, "OpenBot");
+			const b = await callback(t, "T3");
+			const set = (
+				connectionId: Id<"connections">,
+				on: boolean,
+				expect?: string,
+			) =>
+				eric.mutation(api.connections.setThreadStart, {
+					connectionId,
+					on,
+					expect,
+				});
+			await set(a, true);
+			return { t, eric, a, b, set };
+		}
+
+		it("changes nothing once the newest callback was turned on, off and removed", async () => {
+			const { t, eric, a, b, set } = await pair();
+			const off = await set(a, false);
+			await set(b, true);
+			await set(b, false);
+			await eric.mutation(api.connections.remove, { connectionId: b });
+			expect((await set(a, true, off.mark)).applied).toBe(false);
+			expect(await purposes(t)).toEqual({ [a]: undefined });
+		});
+
+		it("keeps a revoked callback's date when another one is removed", async () => {
+			const { t, eric, a, b } = await pair();
+			await revoke(t, a, 1_000);
+			await eric.mutation(api.connections.remove, { connectionId: b });
+			expect(await updatedAt(t, a)).toBe(1_000);
+		});
+
+		it("changes nothing once a callback was renamed, added or got a new secret", async () => {
+			const { t, eric, a, b, set } = await pair();
+			const changes = [
+				() =>
+					eric.mutation(api.connections.rename, {
+						connectionId: b,
+						name: "T3 Code",
+					}),
+				() => callback(t, "Third"),
+				() => eric.action(api.connections.rotateSecret, { connectionId: b }),
+			];
+			for (const change of changes) {
+				await set(a, true);
+				const moved = await set(b, true);
+				await change();
+				expect((await set(a, true, moved.mark)).applied).toBe(false);
+				expect((await purposes(t))[b]).toBe("threadStart");
+			}
 		});
 	});
 
