@@ -83,7 +83,7 @@ Eric does steps 1 to 3; an agent does the rest.
 
 | Issue | Do | Expect |
 | --- | --- | --- |
-| APP-1328 | Start `npx convex logs --success --history 5` in the background; it streams until you stop it. Open Triaged, then switch to another section and back three times | One `sources:options` call per connection in the session, on web and on iOS |
+| APP-1328 | Start `npx convex logs --success --history 5` in the background; it streams until you stop it. Note the time, open Triaged, then switch to another section and back three times, all within 10 minutes and without a reload | One `sources:options` call per connection after that time, on web and on iOS. Ignore earlier calls: `--history` shows old ones, and the connection page (web) and the source form (both) load the catalog without the cache |
 | APP-1323 | Answer "Klopt" on a Nieuw row, then open Beantwoord | The answer says "Verwerkt", and its line says that Nieuw and Triaged write fields directly in the issue. The same on iOS |
 | APP-1277 | Change Soort and Prio on a Triaged row (long-press on iOS) | Linear shows both values, and the row keeps them after the next sync |
 | APP-1277, failed edit | Load Triaged, rename the label `fix` in Linear, then pick `fix` in Helm | The failed-edit message with "Opnieuw". Restore the name; "Opnieuw" then succeeds |
