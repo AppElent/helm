@@ -11,6 +11,7 @@ import {
 	fakeTestRows,
 } from "./fake-fixtures";
 import type { HelmActions, HelmData } from "./helm-data";
+import { addSetupSecrets } from "./setup-secrets";
 
 /**
  * The typed fake behind `HelmData`, for development and simulator proofs
@@ -18,6 +19,9 @@ import type { HelmActions, HelmData } from "./helm-data";
  * an answer closes its item and its deliveries settle a moment later.
  */
 const SETTLE_MS = 1_500;
+
+/** The signed-in account in the fake: its setup secrets queue for this id. */
+export const FAKE_USER_ID = "user_fake";
 
 /** A failure shaped like a Convex `ConvexError({ code })`. */
 function fakeError(code: ServerErrorCode): Error {
@@ -106,6 +110,65 @@ export function createFakeHelmData(
 		);
 	};
 
+	/** Approving adds the proposal's callbacks; rejecting changes nothing. */
+	const applySetup = (itemId: string, approve: boolean, at: number) => {
+		const proposal = state.setup[itemId];
+		if (!proposal) return;
+		if (approve && proposal.stale) throw fakeError("setupStale");
+		const added = approve
+			? proposal.change.connections.map((c, index) => ({
+					id: `c_setup_${at}_${index}`,
+					name: c.name,
+					host: new URL(c.url).host,
+					secret: `whsec_fake${at}${index}`,
+				}))
+			: [];
+		set((s) => ({
+			...s,
+			connections: {
+				...s.connections,
+				connections: [
+					...s.connections.connections,
+					...added.map((c) => ({
+						id: c.id,
+						kind: "callback" as const,
+						provider: "Webhook",
+						account: c.name,
+						status: "active" as const,
+						secretLast4: c.secret.slice(-4),
+					})),
+				],
+			},
+			setup: {
+				...s.setup,
+				[itemId]: {
+					...proposal,
+					state: approve ? "applied" : "rejected",
+					applied: approve
+						? {
+								connections: added.map((c) => ({
+									id: c.id,
+									name: c.name,
+									secretHint: c.secret.slice(-4),
+								})),
+								routes: [],
+								at,
+							}
+						: undefined,
+				},
+			},
+		}));
+		addSetupSecrets(
+			FAKE_USER_ID,
+			added.map((c) => ({
+				connectionId: c.id,
+				name: c.name,
+				host: c.host,
+				secret: c.secret,
+			})),
+		);
+	};
+
 	const actions: HelmActions = {
 		async answer(input) {
 			const item = state.items.find(
@@ -113,6 +176,8 @@ export function createFakeHelmData(
 			);
 			if (item?.status !== "open") throw new Error("Item is no longer open.");
 			const at = clock();
+			if (item.kind === "setup")
+				applySetup(item.id, input.choiceIndex === 0, at);
 			answerSeq += 1;
 			const answer: Answer = {
 				id: `an_fake_${answerSeq}`,
@@ -409,6 +474,7 @@ export function createFakeHelmData(
 		useSources: () => use((s) => s.sources),
 		useUnreachableProvider: () => use((s) => s.unreachableProvider),
 		useThreadStarts: () => use((s) => s.threadStarts),
+		useSetupProposal: (item) => use((s) => s.setup[item.id] ?? null),
 		useActions: () => actions,
 	};
 }

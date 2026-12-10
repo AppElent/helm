@@ -20,7 +20,11 @@ import {
 	TextInput,
 	View,
 } from "react-native";
-import { useItem, useThreadStarts } from "../../../data/helm-data";
+import {
+	useItem,
+	useSetupProposal,
+	useThreadStarts,
+} from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Banner } from "../../../ui/banner";
@@ -33,6 +37,7 @@ import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { openRef } from "./open-ref";
 import { markThreadOpened, useThreadOpened } from "./opened-threads";
 import { PrepareInT3Card } from "./prepare-in-t3-card";
+import { SetupCard } from "./setup-card";
 
 const REF_SYMBOLS: Record<ItemRef["kind"], SymbolViewProps["name"]> = {
 	issue: "smallcircle.filled.circle",
@@ -70,6 +75,12 @@ function ItemDetail({ item }: { item: Item }) {
 	// Its Links row is tinted until first opened on this phone.
 	const startedOpened = useThreadOpened(startedThread?.id);
 	const pending = queue.pendingFor(item.id);
+	const proposal = useSetupProposal(item);
+	// A setup item is approved only from its loaded, open, current change: a
+	// stale proposal can still be rejected, not approved.
+	const setupBlocked =
+		item.kind === "setup" &&
+		(proposal?.state !== "open" || proposal.stale !== null);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
 	const [showDetails, setShowDetails] = useState(false);
 	const [copied, setCopied] = useState<number | null>(null);
@@ -154,7 +165,8 @@ function ItemDetail({ item }: { item: Item }) {
 
 	const options = item.options.map((option, index) => {
 		const recommended = index === item.recommended;
-		const enabled = optionEnabled(item, index) && !pending;
+		const enabled =
+			optionEnabled(item, index) && !pending && !(setupBlocked && index === 0);
 		return { option, index, recommended, enabled };
 	});
 
@@ -227,6 +239,8 @@ function ItemDetail({ item }: { item: Item }) {
 			) : null}
 
 			{item.summary ? <AppText tone="text2">{item.summary}</AppText> : null}
+
+			{proposal ? <SetupCard proposal={proposal} /> : null}
 
 			{steps.length > 0 ? (
 				<GroupedSection header={t.item.steps}>
@@ -346,7 +360,9 @@ function ItemDetail({ item }: { item: Item }) {
 								filled={recommended}
 								label={
 									pending?.input.choiceIndex === index
-										? t.item.sending
+										? proposal && index === 0
+											? t.setup.applying
+											: t.item.sending
 										: option.label
 								}
 								disabled={!enabled}

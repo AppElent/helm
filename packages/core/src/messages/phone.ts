@@ -202,6 +202,8 @@ const en = {
 		type: "Type",
 		app: "App",
 		editFailed: "Could not change {field} in {provider}.",
+		choicesLoading: "Loading…",
+		choicesUnavailable: "Not available",
 	},
 	notifications: {
 		title: "Notifications",
@@ -536,6 +538,8 @@ const nl = {
 		type: "Soort",
 		app: "App",
 		editFailed: "Kon {field} niet aanpassen in {provider}.",
+		choicesLoading: "Laden…",
+		choicesUnavailable: "Niet beschikbaar",
 	},
 	notifications: {
 		title: "Meldingen",

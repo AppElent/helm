@@ -9,6 +9,7 @@ import {
 	ISSUE_PRIORITIES,
 	type IssuePriority,
 	prefixLabelApp,
+	riskTier,
 	SOURCE_LIMITS,
 } from "@helm/core/sources";
 import { type Infer, v } from "convex/values";
@@ -37,7 +38,7 @@ import {
 	setIssueProject,
 	setPrefixLabel,
 } from "./lib/linear";
-import { PRIORITY_NUMBERS, pulledRow, riskTier } from "./lib/pull";
+import { PRIORITY_NUMBERS, pulledRow } from "./lib/pull";
 import { closeSourceItems, nextVersion } from "./lib/sources";
 import { issuesToken } from "./lib/tokens";
 import {

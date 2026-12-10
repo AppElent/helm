@@ -20,6 +20,7 @@ const en = {
 			release:
 				"Releasing needs Face ID or a fresh sign-in, so you answer this one in Helm.",
 			design: "You review a design or data model full screen in Helm.",
+			setup: "You approve setup in the Helm app.",
 		},
 		readOnly: "This connection can only read. Answer in Helm.",
 		undoWindow: "Sending in {seconds}s",
@@ -119,6 +120,7 @@ const nl = {
 			release:
 				"Mergen en uitrollen vragen Face ID of opnieuw inloggen; dit beantwoord je in Helm.",
 			design: "Een ontwerp of datamodel bekijk je op het volle scherm in Helm.",
+			setup: "Instellen keur je goed in de Helm-app.",
 		},
 		readOnly: "Deze verbinding mag alleen lezen. Beantwoord dit in Helm.",
 		undoWindow: "Versturen over {seconds}s",

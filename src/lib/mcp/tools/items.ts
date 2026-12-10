@@ -1,6 +1,7 @@
 import {
 	ACK_OUTCOMES,
 	ITEM_KINDS,
+	type ItemKind,
 	LIMITS,
 	REF_KINDS,
 	RESOLVE_OUTCOMES,
@@ -146,6 +147,11 @@ const content = {
 		.describe("How long answering takes the user, in minutes."),
 };
 
+/** Every kind but setup, which only `propose_setup` posts. */
+const POSTABLE_KINDS = ITEM_KINDS.filter(
+	(kind): kind is Exclude<ItemKind, "setup"> => kind !== "setup",
+) as [Exclude<ItemKind, "setup">, ...Exclude<ItemKind, "setup">[]];
+
 const limit = z.number().int().min(1).max(LIMITS.listPage).optional();
 
 export const itemTools = [
@@ -182,7 +188,7 @@ export const itemTools = [
 		name: "post_item",
 		title: "Post item",
 		description:
-			"Put a decision or hand-off in the user's Helm inbox. Idempotent on dedupeKey: posting the same key with the same content returns the first item (created: false); the same key with other content is refused, so use update_item to change it. Merge, release, design and datamodel items are answered only in the Helm app. Load the post-a-decision skill first.",
+			"Put a decision or hand-off in the user's Helm inbox. Idempotent on dedupeKey: posting the same key with the same content returns the first item (created: false); the same key with other content is refused, so use update_item to change it. Merge, release, design, datamodel and setup items are answered only in the Helm app; propose callbacks and routes with propose_setup. Load the post-a-decision skill first.",
 		access: "write",
 		annotations: { idempotentHint: true },
 		input: {
@@ -193,7 +199,9 @@ export const itemTools = [
 				.describe(
 					"Your stable key for this question, such as merge:AppElent/helm#12.",
 				),
-			kind: z.enum(ITEM_KINDS),
+			kind: z
+				.enum(POSTABLE_KINDS)
+				.describe("A setup item goes through propose_setup."),
 			section: z
 				.enum(SECTIONS)
 				.optional()

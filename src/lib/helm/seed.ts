@@ -1,3 +1,4 @@
+import type { SetupProposal } from "@helm/core/setup";
 import type { ThreadStart } from "@helm/core/thread-start";
 import type {
 	Answer,
@@ -34,6 +35,8 @@ export type HelmState = {
 	issuesReachable: boolean;
 	/** "Prepare in T3" requests (APP-1099). */
 	threadStarts: ThreadStart[];
+	/** Setup proposals (APP-1176). */
+	setup: SetupProposal[];
 };
 
 /** Whether a callback marked "T3 start" still counts (not revoked). */
@@ -458,6 +461,7 @@ export function demoState(now: number): HelmState {
 			refs: [issue("APP-740"), pr("foundry", 233, "77ab02e")],
 			hasCallback: false,
 		},
+		demoSetupItem(now),
 	];
 
 	const issues: TriageIssue[] = [
@@ -871,6 +875,89 @@ export function demoState(now: number): HelmState {
 				),
 			},
 		],
+		setup: [demoSetup()],
+	};
+}
+
+/**
+ * A setup proposal from T3 (APP-1176): one new callback, one new route and
+ * the Keuzes route that also wakes it. Its item is `demoSetupItem`.
+ */
+export function demoSetup(): SetupProposal {
+	return {
+		itemId: "setup-1",
+		state: "open",
+		change: {
+			connections: [
+				{
+					ref: "c1",
+					name: "T3 factory",
+					url: "https://t3.example.com/hooks/helm",
+				},
+			],
+			routes: [
+				{
+					op: "add",
+					name: "Testen naar T3",
+					match: { section: "test" },
+					actions: [{ type: "callback.notify", connection: { ref: "c1" } }],
+				},
+				{
+					op: "change",
+					routeId: "r-choice",
+					actions: [
+						{
+							type: "issue.comment",
+							connection: { id: "c-linear" },
+							template: { ...COMMENT },
+						},
+						{ type: "callback.notify", connection: { ref: "c1" } },
+					],
+				},
+			],
+		},
+		before: [
+			{
+				routeId: "r-choice",
+				name: "Keuzes",
+				match: { section: "choice" },
+				actions: [
+					{
+						type: "issue.comment",
+						connectionId: "c-linear",
+						template: { ...COMMENT },
+					},
+				],
+				enabled: true,
+			},
+		],
+		connectionNames: { "c-linear": "Linear" },
+		stale: null,
+	};
+}
+
+export function demoSetupItem(now: number): Item {
+	return {
+		id: "setup-1",
+		origin: { type: "mcp", client: "T3 Code" },
+		section: "choice",
+		kind: "setup",
+		title: "Helm instellen voor de T3-fabriek",
+		app: "Helm",
+		why: "Alleen jij bepaalt waar antwoorden heen gaan en welke agents Helm wekt.",
+		summary:
+			"Voegt de T3-fabriek toe als callback en laat Testen en Keuzes hem wekken.",
+		options: [
+			{ id: "approve", label: "Goedkeuren" },
+			{ id: "reject", label: "Afwijzen" },
+		],
+		recommended: "approve",
+		links: [],
+		refs: [],
+		hasCallback: false,
+		blocksWork: false,
+		status: "open",
+		createdAt: now - 2 * HOUR,
 	};
 }
 
@@ -975,6 +1062,7 @@ export function emptyState(): HelmState {
 		devices: [],
 		issuesReachable: true,
 		threadStarts: [],
+		setup: [],
 	};
 }
 

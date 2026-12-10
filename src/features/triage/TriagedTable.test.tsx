@@ -1,3 +1,4 @@
+import type { SourceCatalog, SourceFields } from "@helm/core/sources";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
@@ -169,4 +170,177 @@ it("offers App's destinations from the source's connection, also when no row has
 		"Gather",
 		"Helm",
 	]);
+});
+
+/** APP-832 pulled by source s2 with these fields. */
+function pulled(fields: SourceFields, app?: string) {
+	const seed = state();
+	return {
+		...seed,
+		issues: seed.issues.map((issue) =>
+			issue.id === "t-832"
+				? { ...issue, sourceId: "s2", ...(app ? { app } : {}) }
+				: issue,
+		),
+		connections: seed.connections.map((c) => ({
+			...c,
+			sources: c.sources.map((s) => (s.id === "s2" ? { ...s, fields } : s)),
+		})),
+	};
+}
+
+const RISK_FIELDS: SourceFields = {
+	app: { from: "project" },
+	type: { labelGroup: "g-type" },
+	risk: { labelGroup: "g-risk" },
+};
+
+const CATALOG: SourceCatalog = {
+	viewerId: "me",
+	teams: [{ id: "t-app", key: "APP", name: "AppElent" }],
+	projects: [
+		{ id: "p-arcade", name: "Arcade Club", teamIds: ["t-app"] },
+		{ id: "p-long", name: `Platform ${"x".repeat(70)}`, teamIds: ["t-app"] },
+	],
+	labels: [
+		{ id: "g-risk", name: "Risk", color: "", isGroup: true },
+		{ id: "r-low", name: "low", color: "", isGroup: false, parentId: "g-risk" },
+		{
+			id: "r-high",
+			name: "high",
+			color: "",
+			isGroup: false,
+			parentId: "g-risk",
+		},
+		{ id: "g-type", name: "Type", color: "", isGroup: true },
+		{ id: "y-bug", name: "Bug", color: "", isGroup: false, parentId: "g-type" },
+	],
+	states: [],
+	users: [],
+};
+
+const options = (select: HTMLElement) =>
+	[...(select as HTMLSelectElement).options].map((option) => option.value);
+
+it("offers only the risk tiers the source's group has a label for (APP-1327)", async () => {
+	const api = createFakeHelm(pulled(RISK_FIELDS), { latencyMs: 0 });
+	renderTable({ ...api, sourceOptions: async () => CATALOG });
+	await act(async () => {});
+	expect(options(screen.getByLabelText("Risico APP-832"))).toEqual([
+		"low",
+		"high",
+	]);
+});
+
+it("says the choices are loading instead of offering values that fail (APP-1327)", async () => {
+	const api = createFakeHelm(pulled(RISK_FIELDS), { latencyMs: 0 });
+	renderTable({ ...api, sourceOptions: () => new Promise(() => {}) });
+	for (const field of ["App", "Risico", "Soort"]) {
+		const select = await screen.findByLabelText(`${field} APP-832: Laden…`);
+		expect(select).toBeDisabled();
+		expect(options(select)).toHaveLength(1);
+	}
+});
+
+it("says the choices are not available when the catalog failed, and loads again on retry (APP-1327)", async () => {
+	const api = createFakeHelm(pulled(RISK_FIELDS), { latencyMs: 0 });
+	let fail = true;
+	renderTable({
+		...api,
+		sourceOptions: async () => {
+			if (fail) throw new Error("down");
+			return CATALOG;
+		},
+	});
+	expect(
+		await screen.findByLabelText("App APP-832: Niet beschikbaar"),
+	).toBeDisabled();
+	expect(
+		screen.getByText("Kon de keuzes uit Linear niet laden"),
+	).toBeInTheDocument();
+	fail = false;
+	await act(async () => {
+		fireEvent.click(screen.getByRole("button", { name: "Opnieuw proberen" }));
+	});
+	expect(screen.getByLabelText("App APP-832")).toBeEnabled();
+	expect(screen.queryByText("Kon de keuzes uit Linear niet laden")).toBeNull();
+});
+
+/** One provider (one session); the table mounts, leaves and comes back. */
+function Switcher({ api, shown }: { api: HelmApi; shown: boolean }) {
+	return (
+		<LocaleProvider config={i18nConfig} initialLocale="nl">
+			<SessionProvider value={stubSession()}>
+				<HelmDataProvider api={api}>
+					<AnswerQueueProvider>
+						{shown ? <TriagedTable /> : null}
+					</AnswerQueueProvider>
+				</HelmDataProvider>
+			</SessionProvider>
+		</LocaleProvider>
+	);
+}
+
+it("reads a connection's catalog once across remounts, and again after a failure (APP-1328)", async () => {
+	const api = createFakeHelm(pulled(RISK_FIELDS), { latencyMs: 0 });
+	let calls = 0;
+	let fail = true;
+	const counting: HelmApi = {
+		...api,
+		sourceOptions: async () => {
+			calls += 1;
+			if (fail) throw new Error("down");
+			return CATALOG;
+		},
+	};
+	const view = render(<Switcher api={counting} shown />);
+	// A failed read shows "not available" and is not kept.
+	expect(
+		await screen.findByLabelText("App APP-832: Niet beschikbaar"),
+	).toBeDisabled();
+	expect(calls).toBe(1);
+	fail = false;
+	view.rerender(<Switcher api={counting} shown={false} />);
+	view.rerender(<Switcher api={counting} shown />);
+	await act(async () => {});
+	expect(screen.getByLabelText("App APP-832")).toBeEnabled();
+	expect(calls).toBe(2);
+	// Later visits reuse it, already filled on the first frame.
+	for (let visit = 0; visit < 3; visit++) {
+		view.rerender(<Switcher api={counting} shown={false} />);
+		view.rerender(<Switcher api={counting} shown />);
+		expect(screen.getByLabelText("App APP-832")).toBeEnabled();
+	}
+	await act(async () => {});
+	expect(calls).toBe(2);
+});
+
+it("offers a long project by its full name, selected for the row's cut value (APP-1327)", async () => {
+	const long = CATALOG.projects[1]?.name ?? "";
+	const api = createFakeHelm(pulled(RISK_FIELDS, long.slice(0, 60)), {
+		latencyMs: 0,
+	});
+	renderTable({ ...api, sourceOptions: async () => CATALOG });
+	await act(async () => {});
+	const app = screen.getByLabelText("App APP-832") as HTMLSelectElement;
+	expect(options(app)).toEqual(["Arcade Club", long]);
+	expect(app.value).toBe(long);
+});
+
+it("keeps an edit's value until the row carries it (APP-1327)", async () => {
+	const api = createFakeHelm(pulled(RISK_FIELDS), { latencyMs: 0 });
+	// The provider took the edit; the subscription has not shown it yet.
+	renderTable({
+		...api,
+		sourceOptions: async () => CATALOG,
+		editIssue: async () => {},
+	});
+	await act(async () => {});
+	const risk = screen.getByLabelText("Risico APP-832") as HTMLSelectElement;
+	expect(risk.value).toBe("high");
+	await act(async () => {
+		fireEvent.change(risk, { target: { value: "low" } });
+	});
+	await act(async () => {});
+	expect(risk.value).toBe("low");
 });

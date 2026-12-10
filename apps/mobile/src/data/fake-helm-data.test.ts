@@ -1,8 +1,14 @@
 import { serverErrorCode } from "@helm/core/errors";
 import { SOURCE_MAX_ISSUES } from "@helm/core/sources";
-import { describe, expect, it } from "vitest";
-import { FAKE_CATALOG } from "./fake-fixtures";
-import { createFakeHelmData } from "./fake-helm-data";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FAKE_CATALOG, fakeSetup, SETUP_ITEM_ID } from "./fake-fixtures";
+import { createFakeHelmData, FAKE_USER_ID } from "./fake-helm-data";
+import {
+	addSetupSecrets,
+	bindSetupSecrets,
+	dismissSetupSecret,
+	getSetupSecrets,
+} from "./setup-secrets";
 
 const NOW = Date.UTC(2026, 10, 30, 9, 0);
 
@@ -210,5 +216,69 @@ describe("fake issue sources", () => {
 			LINEAR,
 		);
 		expect(state.sources).toEqual([]);
+	});
+});
+
+describe("fake setup proposals (APP-1176)", () => {
+	beforeEach(() => bindSetupSecrets(FAKE_USER_ID));
+	afterEach(() => bindSetupSecrets(null));
+
+	it("approving adds the callbacks and hands their secrets over once", async () => {
+		const { data, actions } = store();
+		const before = data.getState().connections.connections.length;
+		const item = data.getState().items.find((i) => i.id === SETUP_ITEM_ID);
+		if (!item) throw new Error("fixture has no setup item");
+
+		await actions.answer({
+			itemId: item.id,
+			choiceIndex: 0,
+			itemVersion: item.version,
+		});
+
+		const after = data.getState();
+		expect(after.setup[SETUP_ITEM_ID]?.state).toBe("applied");
+		const proposed = fakeSetup().change.connections.map((c) => c.name);
+		expect(after.connections.connections.length).toBe(before + proposed.length);
+		const secrets = getSetupSecrets(FAKE_USER_ID);
+		expect(secrets.map((s) => s.name)).toEqual(proposed);
+		for (const s of secrets) dismissSetupSecret(s.connectionId);
+		expect(getSetupSecrets(FAKE_USER_ID)).toEqual([]);
+	});
+
+	it("rejecting changes nothing", async () => {
+		const { data, actions } = store();
+		const before = data.getState().connections.connections.length;
+		const item = data.getState().items.find((i) => i.id === SETUP_ITEM_ID);
+		if (!item) throw new Error("fixture has no setup item");
+
+		await actions.answer({
+			itemId: item.id,
+			choiceIndex: 1,
+			itemVersion: item.version,
+		});
+
+		const after = data.getState();
+		expect(after.setup[SETUP_ITEM_ID]?.state).toBe("rejected");
+		expect(after.connections.connections.length).toBe(before);
+		expect(getSetupSecrets(FAKE_USER_ID)).toEqual([]);
+	});
+
+	it("keeps secrets only for the signed-in account", () => {
+		const secret = {
+			connectionId: "c1",
+			name: "Hook",
+			host: "example.com",
+			secret: "whsec_1",
+		};
+		addSetupSecrets(FAKE_USER_ID, [secret]);
+		expect(getSetupSecrets(FAKE_USER_ID)).toEqual([secret]);
+		expect(getSetupSecrets("user_other")).toEqual([]);
+
+		// Sign-out empties the queue, and a late approval response is dropped.
+		bindSetupSecrets(null);
+		addSetupSecrets(FAKE_USER_ID, [secret]);
+		bindSetupSecrets("user_other");
+		expect(getSetupSecrets("user_other")).toEqual([]);
+		expect(getSetupSecrets(FAKE_USER_ID)).toEqual([]);
 	});
 });

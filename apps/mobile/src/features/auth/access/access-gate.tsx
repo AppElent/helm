@@ -2,7 +2,7 @@ import { useAuth, useClerk, useUser } from "@clerk/expo";
 import { accessState, CONNECT_TIMEOUT_MS } from "@helm/core/access";
 import { useConvexAuth } from "convex/react";
 import { Redirect } from "expo-router";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { api } from "../../../convex/api";
 import { useQuery } from "../../../convex/query-cache";
 import { useMessages } from "../../../i18n";
@@ -78,7 +78,8 @@ export function AccessGate({ children }: { children: ReactNode }) {
 				</StatusScreen>
 			);
 		case "ready":
-			return children;
+			// Keyed by account: another user starts with fresh data and caches.
+			return <Fragment key={userId}>{children}</Fragment>;
 		default:
 			return <StatusScreen busy />;
 	}

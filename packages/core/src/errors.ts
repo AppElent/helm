@@ -33,6 +33,8 @@ const CODE_LIST = {
 	mergeOptionInvalid: true,
 	providerUnreachable: true,
 	providerRevoked: true,
+	setupNotAllowed: true,
+	setupStale: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));

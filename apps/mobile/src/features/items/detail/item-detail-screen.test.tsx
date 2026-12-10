@@ -59,6 +59,7 @@ const mockStart: ThreadStart = {
 
 jest.mock("../../../data/helm-data", () => ({
 	useItem: () => mockItem,
+	useSetupProposal: () => null,
 	useThreadStarts: () => ({
 		connected: true,
 		starts: { [mockItem.id]: mockStart },

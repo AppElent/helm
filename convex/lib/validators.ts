@@ -13,6 +13,7 @@ import {
 	SOURCE_KINDS,
 	TIERS,
 } from "@helm/core/model";
+import { SETUP_STATES } from "@helm/core/setup";
 import {
 	ISSUE_PRIORITIES,
 	SOURCE_SECTIONS,
@@ -190,3 +191,88 @@ export const itemIssueValidator = v.object({
 	type: v.optional(v.string()),
 	state: v.optional(v.string()),
 });
+
+/**
+ * Setup proposals (APP-1176, designs/item/APP-1176-data-model.md): a route
+ * action whose connection is an existing one, or one the same proposal adds
+ * (`ref`, only for `callback.notify`).
+ */
+export const proposedActionValidator = v.object({
+	type: routeActionTypeValidator,
+	connection: v.union(
+		v.object({ id: v.id("connections") }),
+		v.object({ ref: v.string() }),
+	),
+	template: v.optional(
+		v.object({ nl: v.optional(v.string()), en: v.optional(v.string()) }),
+	),
+	value: v.optional(v.string()),
+});
+
+/** Exactly what approving a setup proposal does; never changes after the post. */
+export const setupChangeValidator = v.object({
+	/** Callback connections to add. Max 5. */
+	connections: v.array(
+		v.object({
+			/** Local key, so routes in the same proposal can point to it: "c1". */
+			ref: v.string(),
+			name: v.string(),
+			url: v.string(),
+		}),
+	),
+	/** Route operations. Max 20. */
+	routes: v.array(
+		v.union(
+			v.object({
+				op: v.literal("add"),
+				name: v.string(),
+				match: routeMatchValidator,
+				actions: v.array(proposedActionValidator),
+				enabled: v.optional(v.boolean()),
+			}),
+			v.object({
+				op: v.literal("change"),
+				routeId: v.id("routes"),
+				name: v.optional(v.string()),
+				match: v.optional(routeMatchValidator),
+				actions: v.optional(v.array(proposedActionValidator)),
+			}),
+			v.object({ op: v.literal("disable"), routeId: v.id("routes") }),
+		),
+	),
+});
+
+/** A changed or disabled route as it was at proposal time. */
+export const setupBeforeValidator = v.object({
+	routeId: v.id("routes"),
+	name: v.string(),
+	match: routeMatchValidator,
+	actions: v.array(routeActionValidator),
+	enabled: v.boolean(),
+});
+
+/** What must still be true to apply a setup proposal. */
+export const setupSnapshotValidator = v.object({
+	/** Every route the change touches, with its updatedAt at proposal time. */
+	routes: v.array(v.object({ routeId: v.id("routes"), updatedAt: v.number() })),
+	/** Every existing connection a proposed action uses, with its status then. */
+	connections: v.array(
+		v.object({
+			connectionId: v.id("connections"),
+			status: connectionStatusValidator,
+		}),
+	),
+});
+
+export const setupStateValidator = literals(SETUP_STATES);
+
+/** Why a setup proposal cannot be applied now (computed live). */
+export const setupStaleValidator = v.union(
+	v.object({
+		reason: v.literal("routeChanged"),
+		name: v.string(),
+		at: v.optional(v.number()),
+	}),
+	v.object({ reason: v.literal("connectionChanged"), name: v.string() }),
+	v.object({ reason: v.literal("nameTaken"), name: v.string() }),
+);

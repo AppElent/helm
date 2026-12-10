@@ -43,6 +43,8 @@ export const ITEM_KINDS = [
 	"test",
 	"hands",
 	"triage",
+	/** A proposed set of callbacks and routes (APP-1176), from `propose_setup`. */
+	"setup",
 ] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
@@ -57,6 +59,7 @@ export const DEFAULT_SECTION: Record<ItemKind, Section> = {
 	test: "test",
 	hands: "hands",
 	triage: "triaged",
+	setup: "choice",
 };
 
 /**
@@ -69,6 +72,7 @@ export const APP_ONLY_KINDS = [
 	"release",
 	"design",
 	"datamodel",
+	"setup",
 ] as const satisfies readonly ItemKind[];
 
 export function isAppOnlyKind(kind: ItemKind): boolean {
@@ -225,7 +229,11 @@ export type AuditAction =
 	| "deliveryFailed"
 	| "acknowledged"
 	| "threadRequested"
-	| "threadAttached";
+	| "threadAttached"
+	| "setupProposed"
+	| "setupApplied"
+	| "setupRejected"
+	| "setupRefused";
 
 /** Limits every writer shares; Convex enforces them. */
 export const LIMITS = {

@@ -1,3 +1,7 @@
+import {
+	type CatalogCache,
+	createCatalogCache,
+} from "@helm/core/catalog-cache";
 import type {
 	Connection,
 	ConnectionsOverview,
@@ -11,6 +15,7 @@ import type {
 import type { Locale } from "@helm/core/i18n";
 import type { Answer, AnswerInput, Item, TriageFields } from "@helm/core/items";
 import type { NotificationSettings } from "@helm/core/notification-settings";
+import type { SetupProposal } from "@helm/core/setup";
 import type {
 	SourceCatalog,
 	SourceDraft,
@@ -18,7 +23,7 @@ import type {
 	SourceView,
 } from "@helm/core/sources";
 import type { ThreadStart } from "@helm/core/thread-start";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 
 /** What "Bewaar" sends: the draft, for a new source or `sourceId`. */
 export type SourceSaveInput = SourceDraft & {
@@ -49,7 +54,12 @@ export type T3StartChange = {
 };
 
 export type HelmActions = {
-	/** Stores the answer; the server starts the deliveries. */
+	/**
+	 * Stores the answer; the server starts the deliveries. On a setup item
+	 * (APP-1176) the first option approves and applies the change (refused
+	 * with `setupStale` when it is out of date, its secrets go to
+	 * `setup-secrets`), the second rejects it.
+	 */
 	answer(input: AnswerInput): Promise<void>;
 	/** Beantwoord › failed: put the question back (with a new head if there is one). */
 	reopen(answerId: string): Promise<void>;
@@ -107,12 +117,20 @@ export type HelmData = {
 	/** Every issue source, in creation order. */
 	useSources(): SourceView[] | undefined;
 	useThreadStarts(): ThreadStarts | undefined;
+	/**
+	 * The setup proposal of one item (APP-1176), read by item id: `undefined`
+	 * while loading, `null` when the item has none.
+	 */
+	useSetupProposal(
+		item: Pick<Item, "id" | "kind">,
+	): SetupProposal | null | undefined;
 	useActions(): HelmActions;
 	/** Name of the issue provider for banners ("Linear"), when one is unreachable. */
 	useUnreachableProvider(): string | null;
 };
 
 const Context = createContext<HelmData | null>(null);
+const CatalogContext = createContext<CatalogCache<SourceCatalog> | null>(null);
 
 export function HelmDataProvider({
 	source,
@@ -121,7 +139,27 @@ export function HelmDataProvider({
 	source: HelmData;
 	children: ReactNode;
 }) {
-	return <Context.Provider value={source}>{children}</Context.Provider>;
+	// One catalog cache per signed-in session: `AccessGate` mounts the app
+	// per account, so a sign-out or another user drops it.
+	const [catalogs] = useState(() => createCatalogCache<SourceCatalog>());
+	return (
+		<Context.Provider value={source}>
+			<CatalogContext.Provider value={catalogs}>
+				{children}
+			</CatalogContext.Provider>
+		</Context.Provider>
+	);
+}
+
+/**
+ * This session's source catalogs (APP-1328): Triaged reads through it so a
+ * repeat visit reuses the catalog; the source editor reads fresh instead.
+ */
+export function useCatalogCache(): CatalogCache<SourceCatalog> {
+	const catalogs = useContext(CatalogContext);
+	if (!catalogs)
+		throw new Error("useCatalogCache must be used within HelmDataProvider");
+	return catalogs;
 }
 
 export function useHelmData(): HelmData {
@@ -129,6 +167,12 @@ export function useHelmData(): HelmData {
 	if (!value)
 		throw new Error("useHelmData must be used within HelmDataProvider");
 	return value;
+}
+
+export function useSetupProposal(
+	item: Pick<Item, "id" | "kind">,
+): SetupProposal | null | undefined {
+	return useHelmData().useSetupProposal(item);
 }
 
 export function useItems() {

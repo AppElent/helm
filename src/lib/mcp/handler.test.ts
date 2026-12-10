@@ -106,6 +106,7 @@ describe("Helm MCP endpoint", () => {
 			"get_profile",
 			"list_answers",
 			"list_open_items",
+			"list_routes",
 			"show_connections",
 			"show_inbox",
 			"show_item",
@@ -125,7 +126,9 @@ describe("Helm MCP endpoint", () => {
 			"get_profile",
 			"list_answers",
 			"list_open_items",
+			"list_routes",
 			"post_item",
+			"propose_setup",
 			"resolve_item",
 			"show_connections",
 			"show_inbox",
@@ -332,6 +335,107 @@ describe("Helm MCP endpoint", () => {
 	});
 });
 
+describe("setup proposals (APP-1176)", () => {
+	const change = {
+		connections: [
+			{ ref: "c1", name: "T3 factory", url: "https://t3.example.com/wake" },
+		],
+		routes: [
+			{
+				op: "add",
+				name: "Testen",
+				match: { section: "test" },
+				actions: [{ type: "callback.notify", connection: { ref: "c1" } }],
+			},
+		],
+	};
+	const proposed = () => ({
+		item: { ...ITEM_SETUP },
+		created: true,
+		counts: {
+			connectionsAdded: 1,
+			routesAdded: 1,
+			routesChanged: 0,
+			routesDisabled: 0,
+			total: 2,
+		},
+	});
+	const ITEM_SETUP = { id: "item_9", title: "Set Helm up", kind: "setup" };
+
+	it("lists routes through Convex for a read-only token", async () => {
+		const backend = fakeBackend({
+			"routes:overview": () => [
+				{ id: "route_1", name: "Keuzes", updatedAt: 0 },
+			],
+		});
+		const out = await callTool(backend, "list_routes", {}, READ);
+		expect(backend.calls[0]).toMatchObject({ name: "routes:overview" });
+		expect(out.structuredContent).toMatchObject({
+			routes: [{ id: "route_1", name: "Keuzes" }],
+		});
+	});
+
+	it("proposes a change and answers with counts, never a secret", async () => {
+		const backend = fakeBackend({ "setupProposals:propose": proposed });
+		const out = await callTool(backend, "propose_setup", {
+			key: "setup:factory",
+			title: "Set Helm up",
+			change,
+		});
+		expect(out.isError).toBeUndefined();
+		expect(backend.calls[0]).toMatchObject({
+			kind: "action",
+			name: "setupProposals:propose",
+			args: { key: "setup:factory", change },
+		});
+		expect(out.structuredContent).toMatchObject({
+			itemId: "item_9",
+			counts: { total: 2 },
+		});
+		expect(out.content[0]?.text).toContain("2 changes");
+		expect(out.content[0]?.text).toContain(
+			"You approve setup in the Helm app.",
+		);
+	});
+
+	it.each([
+		[
+			"an OAuth connection",
+			{ connections: [{ ...change.connections[0], kind: "oauth" }] },
+		],
+		[
+			"a secret",
+			{ connections: [{ ...change.connections[0], secret: "whsec_x" }] },
+		],
+		["a setting", { routes: [], settings: { locale: "en" } }],
+		["deleting a connection", { routes: [], deleteConnections: ["conn_1"] }],
+	])(
+		"refuses %s with setupNotAllowed before calling Convex",
+		async (_, extra) => {
+			const backend = fakeBackend({ "setupProposals:propose": proposed });
+			const out = await callTool(backend, "propose_setup", {
+				key: "k",
+				title: "t",
+				change: { ...change, ...extra },
+			});
+			expect(out.isError).toBe(true);
+			expect(out.content[0]?.text).toContain("(setupNotAllowed)");
+			expect(backend.calls).toEqual([]);
+		},
+	);
+
+	it("keeps setup out of post_item", async () => {
+		const backend = fakeBackend();
+		const out = await callTool(backend, "post_item", {
+			dedupeKey: "k",
+			kind: "setup",
+			title: "t",
+		});
+		expect(out.isError).toBe(true);
+		expect(backend.calls).toEqual([]);
+	});
+});
+
 describe("skills", () => {
 	it("lists write skills only with a write grant", async () => {
 		const read = await skillCatalogFor({ scopes: new Set(READ) });
@@ -344,6 +448,7 @@ describe("skills", () => {
 			"post-a-decision",
 			"process-answers",
 			"set-up-a-callback",
+			"set-up-helm",
 			"triage-feedback",
 			"wait-for-an-answer",
 			"whats-open",

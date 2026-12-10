@@ -1,7 +1,15 @@
+import {
+	type CatalogCache,
+	createCatalogCache,
+} from "@helm/core/catalog-cache";
+import type { SetupProposal } from "@helm/core/setup";
+import type { SourceCatalog } from "@helm/core/sources";
+import type { Item } from "@helm/core/view";
 import { useConvex } from "convex/react";
 import {
 	createContext,
 	type ReactNode,
+	useCallback,
 	useContext,
 	useState,
 	useSyncExternalStore,
@@ -23,6 +31,7 @@ export type { HelmApi, HelmSnapshot };
  * account) and unit tests, which pass their own `api`.
  */
 const HelmContext = createContext<HelmApi | null>(null);
+const CatalogContext = createContext<CatalogCache<SourceCatalog> | null>(null);
 
 function seedFromUrl(): HelmState {
 	const params =
@@ -52,12 +61,18 @@ export function HelmDataProvider({
 	api?: HelmApi;
 	children: ReactNode;
 }) {
-	if (api)
-		return <HelmContext.Provider value={api}>{children}</HelmContext.Provider>;
-	return isE2E ? (
+	// One catalog cache per signed-in session: the app mounts this provider
+	// per account (`_app.tsx` keys it by user), so a sign-out drops it.
+	const [catalogs] = useState(() => createCatalogCache<SourceCatalog>());
+	const data = api ? (
+		<HelmContext.Provider value={api}>{children}</HelmContext.Provider>
+	) : isE2E ? (
 		<FakeData>{children}</FakeData>
 	) : (
 		<ConvexData>{children}</ConvexData>
+	);
+	return (
+		<CatalogContext.Provider value={catalogs}>{data}</CatalogContext.Provider>
 	);
 }
 
@@ -78,8 +93,40 @@ export function useHelmApi(): HelmApi {
 	return api;
 }
 
+/**
+ * This session's source catalogs (APP-1328): Triaged reads through it so a
+ * repeat visit reuses the catalog; the source editors read fresh instead.
+ */
+export function useCatalogCache(): CatalogCache<SourceCatalog> {
+	const catalogs = useContext(CatalogContext);
+	if (!catalogs)
+		throw new Error("useCatalogCache must be used inside HelmDataProvider");
+	return catalogs;
+}
+
 /** The signed-in user's Helm data; `undefined` while it first loads. */
 export function useHelm(): HelmSnapshot | undefined {
 	const api = useHelmApi();
 	return useSyncExternalStore(api.subscribe, api.getSnapshot, () => undefined);
+}
+
+/**
+ * The setup proposal of one item (APP-1176), read by item id: `undefined`
+ * while it loads, `null` when the item is not a setup item or has none.
+ */
+export function useSetupProposal(
+	item: Pick<Item, "id" | "kind">,
+): SetupProposal | null | undefined {
+	const api = useHelmApi();
+	const itemId = item.kind === "setup" ? item.id : undefined;
+	const subscribe = useCallback(
+		(listener: () => void) =>
+			itemId ? api.watchSetup(itemId, listener) : () => undefined,
+		[api, itemId],
+	);
+	return useSyncExternalStore(
+		subscribe,
+		() => (itemId ? api.getSetup(itemId) : null),
+		() => undefined,
+	);
 }

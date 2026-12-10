@@ -230,43 +230,56 @@ export const rotateSecret = action({
 	},
 });
 
-export const insert = internalMutation({
-	args: {
-		owner: v.string(),
-		kind: connectionKindValidator,
-		provider: v.string(),
-		auth: connectionAuthValidator,
-		name: v.string(),
-		account: v.optional(v.string()),
-		scopes: v.optional(v.array(v.string())),
-		urlCipher: v.optional(v.string()),
-		secretCipher: v.optional(v.string()),
-		secretHint: v.optional(v.string()),
-	},
-	returns: publicConnectionValidator,
-	handler: async (ctx, args) => {
-		const sameKind = await ctx.db
-			.query("connections")
-			.withIndex("by_owner_kind", (q) =>
-				q.eq("owner", args.owner).eq("kind", args.kind),
-			)
-			.collect();
-		if (
-			sameKind.some((row) => row.name.toLowerCase() === args.name.toLowerCase())
+const insertArgs = {
+	owner: v.string(),
+	kind: connectionKindValidator,
+	provider: v.string(),
+	auth: connectionAuthValidator,
+	name: v.string(),
+	account: v.optional(v.string()),
+	scopes: v.optional(v.array(v.string())),
+	urlCipher: v.optional(v.string()),
+	secretCipher: v.optional(v.string()),
+	secretHint: v.optional(v.string()),
+};
+
+/**
+ * Inserts a connection whose name is free among the owner's connections of
+ * that kind (`nameTaken` otherwise). Shared by `insert` and an applied setup
+ * proposal (APP-1176), which adds callbacks inside its own mutation.
+ */
+export async function insertConnection(
+	ctx: MutationCtx,
+	args: Infer<ReturnType<typeof v.object<typeof insertArgs>>>,
+): Promise<Doc<"connections">> {
+	const sameKind = await ctx.db
+		.query("connections")
+		.withIndex("by_owner_kind", (q) =>
+			q.eq("owner", args.owner).eq("kind", args.kind),
 		)
-			throw appError("nameTaken");
-		const now = Date.now();
-		const id = await ctx.db.insert("connections", {
-			...args,
-			keyVersion: KEY_VERSION,
-			status: "active",
-			createdAt: now,
-			updatedAt: now,
-		});
-		const row = await ctx.db.get(id);
-		if (!row) throw appError("notFound");
-		return publicConnection(row);
-	},
+		.collect();
+	if (
+		sameKind.some((row) => row.name.toLowerCase() === args.name.toLowerCase())
+	)
+		throw appError("nameTaken");
+	const now = Date.now();
+	const id = await ctx.db.insert("connections", {
+		...args,
+		keyVersion: KEY_VERSION,
+		status: "active",
+		createdAt: now,
+		updatedAt: now,
+	});
+	const row = await ctx.db.get(id);
+	if (!row) throw appError("notFound");
+	return row;
+}
+
+export const insert = internalMutation({
+	args: insertArgs,
+	returns: publicConnectionValidator,
+	handler: async (ctx, args) =>
+		publicConnection(await insertConnection(ctx, args)),
 });
 
 export const replaceSecret = internalMutation({

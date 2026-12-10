@@ -32,7 +32,9 @@ it. The rules every AppElent MCP server follows are in
 | `show_item` | read | yes | The decision card view (M1–M3) |
 | `show_inbox` | read | yes | The inbox view (M4, M5) |
 | `show_connections` | read | yes | Connection status view (M6), with each connection's id for `callback.connectionId` |
+| `list_routes` | read | yes | Each route's id, name, match, actions (with connection id and name), order and enabled; no URLs or secrets (APP-1176) |
 | `post_item`, `update_item`, `resolve_item` | write | yes | Post and manage the agent's own items |
+| `propose_setup` | write | yes | Propose callbacks and routes as one `setup` item the user approves in the Helm app; refuses anything else with `setupNotAllowed` (APP-1176) |
 | `ack_answer` | write | yes | Report back on an answer |
 | `attach_thread` | write | yes | The "Prepare in T3" task writes back the idle thread and prompt of a manual item; needs the webhook's `requestId` (APP-1099) |
 | `ask_item` | write | yes | Ask an item's question as a form (elicitation) |
@@ -41,8 +43,15 @@ it. The rules every AppElent MCP server follows are in
 Agents never answer items. `answer_item` and `ask_item` store the user's own
 pick, through the same `items.answer` mutation as the app, so the app's rules
 hold: one answer per item, a stale card (`itemVersion`) is refused, and merge,
-release, design and datamodel answers are refused for every connected app
-(`openInHelm`).
+release, design, datamodel and setup answers are refused for every connected
+app (`openInHelm`).
+
+A setup item (APP-1176) is posted only through `propose_setup`. Approving it
+runs `setupProposals.approve` in the Helm app: Helm makes the signing secrets,
+then applies every callback and route in one mutation, or nothing when a
+route or connection changed since the proposal (`setupStale`). The secret is
+shown once to the user and never reaches the agent; `get_item` returns
+`setup.state` and the new ids.
 
 ## Views
 
@@ -84,6 +93,7 @@ about writes is listed and readable only with `helm:write`.
 | `post-a-decision` | write |
 | `wait-for-an-answer` | write |
 | `set-up-a-callback` | write |
+| `set-up-helm` | write |
 | `triage-feedback` | write |
 
 Files: `src/lib/mcp/skills/<name>/SKILL.md`. Bump `metadata.version` when a

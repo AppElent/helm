@@ -5,6 +5,7 @@ import { AnswerQueueProvider } from "../../src/features/answer/queue/answer-queu
 import { AccessGate } from "../../src/features/auth/access/access-gate";
 import { useLiveActivity } from "../../src/features/devices/live-activity/use-live-activity";
 import { useDeviceRegistration } from "../../src/features/devices/push/use-device-registration";
+import { SetupSecretSheet } from "../../src/features/items/detail/setup-secret-sheet";
 import { stackOptions } from "../../src/ui/stack-options";
 import { useColors } from "../../src/ui/theme";
 
@@ -25,6 +26,7 @@ export default function AppLayout() {
 			<HelmDataProvider source={convexHelmData}>
 				<AnswerQueueProvider>
 					<DeviceEffects />
+					<SetupSecretSheet />
 					<Stack screenOptions={stackOptions(colors)}>
 						<Stack.Screen name="(tabs)" options={{ headerShown: false }} />
 						<Stack.Screen

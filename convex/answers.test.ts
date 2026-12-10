@@ -149,6 +149,61 @@ describe("audit.forItem", () => {
 			t.withIdentity(ANNA).query(api.audit.forItem, { itemId: item.id }),
 		).rejects.toMatchObject({ data: { code: "notFound" } });
 	});
+
+	it("leaves out synced rows and trims edited rows to field and value", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		await t.run(async (ctx) => {
+			const row = await ctx.db.get(item.id);
+			if (!row) throw new Error("item expected");
+			const at = Date.now();
+			const audit = (action: string, actor: string, detail: object) =>
+				ctx.db.insert("audit", {
+					owner: row.owner,
+					actor,
+					action,
+					itemId: item.id,
+					detail: JSON.stringify(detail),
+					at,
+				});
+			await audit("synced", "helm", { linearAt: 1 });
+			await audit("edited", "user", {
+				field: "type",
+				value: "Bug",
+				linearAt: 2,
+				rule: "src|type|g-type",
+			});
+			await audit("synced", "helm", { linearAt: 3 });
+			await audit("delivered", "helm", { kind: "linear", linearAt: 4 });
+			await ctx.db.insert("audit", {
+				owner: row.owner,
+				actor: "user",
+				action: "edited",
+				itemId: item.id,
+				detail: "not json",
+				at,
+			});
+		});
+		const history = await t
+			.withIdentity(ERIC)
+			.query(api.audit.forItem, { itemId: item.id });
+		expect(
+			history.map(({ actor, action, detail }) => ({ actor, action, detail })),
+		).toEqual([
+			{ actor: "agent:client_t3", action: "posted", detail: undefined },
+			{
+				actor: "user",
+				action: "edited",
+				detail: JSON.stringify({ field: "type", value: "Bug" }),
+			},
+			{
+				actor: "helm",
+				action: "delivered",
+				detail: JSON.stringify({ kind: "linear", linearAt: 4 }),
+			},
+			{ actor: "user", action: "edited", detail: undefined },
+		]);
+	});
 });
 
 describe("answers.list mine", () => {

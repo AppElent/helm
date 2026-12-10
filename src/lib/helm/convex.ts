@@ -1,6 +1,7 @@
 import { providerName } from "@helm/core/connections";
 import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
+import type { SetupSecret } from "@helm/core/setup";
 import {
 	appEditable,
 	groupEditable,
@@ -70,6 +71,7 @@ type ServerRoutes = FunctionReturnType<typeof api.routes.list>;
 type ServerRoute = ServerRoutes[number];
 type ServerSources = FunctionReturnType<typeof api.sources.list>;
 type ServerThreadStarts = FunctionReturnType<typeof api.threadStarts.list>;
+type ServerSetup = FunctionReturnType<typeof api.setupProposals.list>;
 
 /** The raw query results the snapshot is built from. */
 export type ServerState = {
@@ -81,6 +83,7 @@ export type ServerState = {
 	routes: ServerRoutes;
 	sources: ServerSources;
 	threadStarts: ServerThreadStarts;
+	setup: ServerSetup;
 };
 
 /** A failure shaped like a ConvexError, so the UI handles both the same way. */
@@ -97,6 +100,7 @@ const VIEW_KINDS: readonly ItemKind[] = [
 	"feedback",
 	"test",
 	"hands",
+	"setup",
 ];
 
 /** The stored model names options by index; the view by id. */
@@ -376,6 +380,7 @@ export function toViewSource(row: ServerSources[number]): SourceView {
 export function toSnapshot(
 	state: ServerState,
 	dismissedFailures: string[],
+	setupSecrets: SetupSecret[] = [],
 ): HelmSnapshot {
 	const { connections } = state.connections;
 	const sources = state.sources.map(toViewSource);
@@ -414,6 +419,10 @@ export function toSnapshot(
 			state.threadStarts.starts.map((start) => [start.itemId, start]),
 		),
 		t3Connected: state.threadStarts.connected,
+		setup: Object.fromEntries(
+			state.setup.map((proposal) => [proposal.itemId, proposal]),
+		),
+		setupSecrets,
 	};
 }
 
@@ -435,6 +444,7 @@ export function createConvexHelm(
 	const listeners = new Set<() => void>();
 	let offline = false;
 	let dismissed: string[] = [];
+	let secrets: SetupSecret[] = [];
 	let snapshot: HelmSnapshot | undefined;
 	let state: ServerState | undefined;
 
@@ -448,6 +458,7 @@ export function createConvexHelm(
 		routes: client.watchQuery(api.routes.list, {}),
 		sources: client.watchQuery(api.sources.list, {}),
 		threadStarts: client.watchQuery(api.threadStarts.list, {}),
+		setup: client.watchQuery(api.setupProposals.list, {}),
 	};
 
 	const read = <T>(watch: { localQueryResult(): T | undefined }) => {
@@ -470,12 +481,29 @@ export function createConvexHelm(
 			routes: read(watches.routes),
 			sources: read(watches.sources),
 			threadStarts: read(watches.threadStarts),
+			setup: read(watches.setup),
 		};
 		state = Object.values(next).every((value) => value !== undefined)
 			? (next as ServerState)
 			: undefined;
-		snapshot = state ? toSnapshot(state, dismissed) : undefined;
+		snapshot = state ? toSnapshot(state, dismissed, secrets) : undefined;
 		for (const listener of listeners) listener();
+	};
+
+	// One watch per item detail opened; the client shares the subscription.
+	const setupWatches = new Map<
+		string,
+		ReturnType<typeof client.watchQuery<typeof api.setupProposals.forItem>>
+	>();
+	const setupWatch = (itemId: string) => {
+		let watch = setupWatches.get(itemId);
+		if (!watch) {
+			watch = client.watchQuery(api.setupProposals.forItem, {
+				itemId: itemId as Id<"items">,
+			});
+			setupWatches.set(itemId, watch);
+		}
+		return watch;
 	};
 
 	let unsubscribers: (() => void)[] = [];
@@ -573,6 +601,25 @@ export function createConvexHelm(
 			call(async () => {
 				const item = openItem(itemId);
 				if (!item) fail("itemClosed");
+				if (item.kind === "setup") {
+					const comment = note?.trim() || undefined;
+					if (optionIndex(optionId) !== 0) {
+						const answer = await client.mutation(api.setupProposals.reject, {
+							itemId: item.id,
+							comment,
+						});
+						return answer.id;
+					}
+					const result = await client.action(api.setupProposals.approve, {
+						itemId: item.id,
+						comment,
+					});
+					if (!result.applied)
+						fail(result.reason === "itemClosed" ? "itemClosed" : "setupStale");
+					secrets = [...secrets, ...result.secrets];
+					rebuild();
+					return item.id;
+				}
 				const args = {
 					itemId: item.id,
 					choiceIndex: optionIndex(optionId),
@@ -670,6 +717,14 @@ export function createConvexHelm(
 					},
 				};
 			}),
+
+		dismissSetupSecret(connectionId) {
+			secrets = secrets.filter((s) => s.connectionId !== connectionId);
+			rebuild();
+		},
+
+		getSetup: (itemId) => read(setupWatch(itemId)),
+		watchSetup: (itemId, listener) => setupWatch(itemId).onUpdate(listener),
 
 		reopen: (answerId) =>
 			call(async () => {

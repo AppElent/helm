@@ -30,10 +30,19 @@ const ISSUE_LABELS = 20;
 /** Why a provider call failed, in the terms the UI words for the user. */
 export type ProviderFailure = "unreachable" | "revoked" | "invalidRule";
 
+/**
+ * What Linear said behind an "invalidRule" from {@link linearRequest}:
+ * `invalidInput` (INVALID_INPUT, such as an unknown id), `forbidden` (403 or
+ * FORBIDDEN) or `validation` (GRAPHQL_VALIDATION_FAILED). Callers that only
+ * word the failure ignore it; {@link commentExists} needs it.
+ */
+export type ProviderErrorReason = "invalidInput" | "forbidden" | "validation";
+
 export class ProviderError extends Error {
 	constructor(
 		readonly failure: ProviderFailure,
 		message?: string,
+		readonly reason?: ProviderErrorReason,
 	) {
 		super(message ?? failure);
 		this.name = "ProviderError";
@@ -49,6 +58,29 @@ type GraphQLResponse<T> = {
 
 function normalizedErrorType(extensions?: GraphQLErrorExtensions): string {
 	return (extensions?.type ?? "").toLowerCase().replace(/[\s_]+/g, "");
+}
+
+/**
+ * The reason behind an "invalidRule" answer, or undefined when the errors hold
+ * none. Forbidden and validation win over invalid input, so a mixed answer
+ * never reads as a plain unknown id.
+ */
+function invalidRuleReason(
+	errors: NonNullable<GraphQLResponse<unknown>["errors"]>,
+): ProviderErrorReason | undefined {
+	const reasons = errors.map((e): ProviderErrorReason | undefined => {
+		const code = e.extensions?.code;
+		const type = normalizedErrorType(e.extensions);
+		if (code === "FORBIDDEN" || type === "forbidden") return "forbidden";
+		if (code === "GRAPHQL_VALIDATION_FAILED") return "validation";
+		if (code === "INVALID_INPUT" || type === "invalidinput")
+			return "invalidInput";
+		return undefined;
+	});
+	if (reasons.includes("forbidden")) return "forbidden";
+	if (reasons.includes("validation")) return "validation";
+	if (reasons.includes("invalidInput")) return "invalidInput";
+	return undefined;
 }
 
 export async function linearRequest<T>(
@@ -73,7 +105,8 @@ export async function linearRequest<T>(
 	// Only a dead token is "revoked": a 403 or FORBIDDEN on one query means
 	// the rule asks for something this user may not see.
 	if (response.status === 401) throw new ProviderError("revoked");
-	if (response.status === 403) throw new ProviderError("invalidRule");
+	if (response.status === 403)
+		throw new ProviderError("invalidRule", undefined, "forbidden");
 	const body = (await response.json().catch(() => ({}))) as GraphQLResponse<T>;
 	const errors = body.errors ?? [];
 	if (
@@ -84,20 +117,8 @@ export async function linearRequest<T>(
 		)
 	)
 		throw new ProviderError("revoked");
-	if (
-		errors.some((e) => {
-			const code = e.extensions?.code;
-			const type = normalizedErrorType(e.extensions);
-			return (
-				code === "INVALID_INPUT" ||
-				code === "GRAPHQL_VALIDATION_FAILED" ||
-				code === "FORBIDDEN" ||
-				type === "invalidinput" ||
-				type === "forbidden"
-			);
-		})
-	)
-		throw new ProviderError("invalidRule");
+	const reason = invalidRuleReason(errors);
+	if (reason) throw new ProviderError("invalidRule", undefined, reason);
 	if (!response.ok || !body.data) throw new ProviderError("unreachable");
 	return body.data;
 }
@@ -471,8 +492,9 @@ export async function commentOnIssue(
 
 /**
  * Whether the comment with this id exists on this issue (by id or key).
- * Throws a {@link ProviderError} when Linear gives no answer either way:
- * "revoked" for a dead token, "unreachable" for anything else.
+ * Only Linear's INVALID_INPUT (an unknown id) means absent. Throws a
+ * {@link ProviderError} when Linear gives no answer either way: "revoked"
+ * for a dead token, "unreachable" for anything else, a 403 or FORBIDDEN too.
  */
 async function commentExists(
 	token: string,
@@ -495,8 +517,9 @@ async function commentExists(
 		);
 	} catch (error) {
 		// Linear answers an unknown id with INVALID_INPUT: no earlier attempt
-		// landed. A timeout or outage says nothing, so it stays retryable.
-		if (error instanceof ProviderError && error.failure === "invalidRule")
+		// landed. A 403, FORBIDDEN, a validation error, a timeout or an outage
+		// says nothing about the comment, so it stays retryable.
+		if (error instanceof ProviderError && error.reason === "invalidInput")
 			return false;
 		if (error instanceof ProviderError && error.failure === "revoked")
 			throw error;
