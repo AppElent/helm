@@ -29,6 +29,7 @@ import {
 	verifyState,
 } from "./lib/oauth";
 import { closeSourceItems } from "./lib/sources";
+import { isLiveThreadStart } from "./lib/threadStarts";
 import {
 	connectionAuthValidator,
 	connectionKindValidator,
@@ -560,26 +561,39 @@ export const providers = query({
  * names the one it moved from; turning off names this one if it was marked.
  * The toast and its undo use `replaced`, never what the client last
  * rendered, so quick switches in a row still undo to the right callback.
+ *
+ * `expect` is for undo: the live mark the undone save left behind (null for
+ * none). When the owner's live mark is another by now, a newer choice was
+ * made since, here or on another device: nothing changes and `applied` is
+ * false.
  */
 async function applyThreadStart(
 	ctx: MutationCtx,
 	owner: string,
 	connectionId: Id<"connections">,
 	on: boolean,
+	expect?: Id<"connections"> | null,
 ) {
 	const row = await ctx.db.get(connectionId);
 	if (!row || row.owner !== owner || row.kind !== "callback")
 		throw appError("notFound");
+	const callbacks = await ctx.db
+		.query("connections")
+		.withIndex("by_owner_kind", (q) =>
+			q.eq("owner", owner).eq("kind", "callback"),
+		)
+		.collect();
+	const live = callbacks.find(isLiveThreadStart)?._id ?? null;
+	if (expect !== undefined && expect !== live)
+		return {
+			applied: false,
+			connection: publicConnection(row),
+			replaced: null,
+		};
 	const now = Date.now();
 	let replaced: Doc<"connections"> | null = null;
 	if (on) {
 		if (row.status === "revoked") throw appError("invalidInput");
-		const callbacks = await ctx.db
-			.query("connections")
-			.withIndex("by_owner_kind", (q) =>
-				q.eq("owner", owner).eq("kind", "callback"),
-			)
-			.collect();
 		for (const other of callbacks)
 			if (other._id !== row._id && other.purpose === THREAD_START_PURPOSE) {
 				// A revoked callback keeps its `updatedAt`: clients show it as the
@@ -597,13 +611,18 @@ async function applyThreadStart(
 				updatedAt: now,
 			});
 	} else if (row.purpose !== undefined) {
-		if (row.purpose === THREAD_START_PURPOSE && row.status !== "revoked")
+		// As above: a revoked row keeps its revocation date.
+		if (row.status === "revoked")
+			await ctx.db.patch(row._id, { purpose: undefined });
+		else {
 			replaced = row;
-		await ctx.db.patch(row._id, { purpose: undefined, updatedAt: now });
+			await ctx.db.patch(row._id, { purpose: undefined, updatedAt: now });
+		}
 	}
 	const updated = await ctx.db.get(row._id);
 	if (!updated) throw appError("notFound");
 	return {
+		applied: true,
 		connection: publicConnection(updated),
 		replaced: replaced ? publicConnection(replaced) : null,
 	};
@@ -612,18 +631,26 @@ async function applyThreadStart(
 /**
  * The "T3-start" switch on a callback in Verbindingen (APP-1209): marks the
  * caller's callback as the one "Prepare in T3" sends to, moving the mark from
- * any other, or unmarks it. Undo calls it again for the previous callback.
+ * any other, or unmarks it. Undo calls it again for the previous callback,
+ * with `expect` so it never overwrites a newer choice (`applyThreadStart`).
  */
 export const setThreadStart = mutation({
-	args: { connectionId: v.id("connections"), on: v.boolean() },
+	args: {
+		connectionId: v.id("connections"),
+		on: v.boolean(),
+		/** Undo only: the live T3 start the undone save left, null for none. */
+		expect: v.optional(v.union(v.id("connections"), v.null())),
+	},
 	returns: v.object({
+		/** False when `expect` no longer holds: nothing changed. */
+		applied: v.boolean(),
 		connection: publicConnectionValidator,
 		/** The live callback that lost the mark in this call, for the toast and undo. */
 		replaced: v.union(publicConnectionValidator, v.null()),
 	}),
-	handler: async (ctx, { connectionId, on }) => {
+	handler: async (ctx, { connectionId, on, expect }) => {
 		const caller = await requireAppCaller(ctx);
-		return await applyThreadStart(ctx, caller.userId, connectionId, on);
+		return await applyThreadStart(ctx, caller.userId, connectionId, on, expect);
 	},
 });
 

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { expect, it } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
 import type { HelmApi } from "../../lib/helm/api";
@@ -29,10 +30,15 @@ function Notice() {
 }
 
 function Tab({ api }: { api: HelmApi }) {
+	// Settings unmounts a tab when another one is chosen.
+	const [open, setOpen] = useState(true);
 	return (
 		<HelmDataProvider api={api}>
 			<AnswerQueueProvider>
-				<Snapshot api={api} />
+				<button type="button" onClick={() => setOpen(!open)}>
+					tab
+				</button>
+				{open ? <Snapshot api={api} /> : null}
 				<Notice />
 			</AnswerQueueProvider>
 		</HelmDataProvider>
@@ -229,4 +235,77 @@ it("drops the off notice and its undo when another callback is turned on", async
 	expect(marked(api)).toEqual(["T3"]);
 	expect(screen.queryByRole("status")).toBeNull();
 	expect(screen.queryByRole("button", { name: "Ongedaan maken" })).toBeNull();
+});
+
+const t3Switch = (account: string) =>
+	screen.getByRole("switch", { name: `T3-start voor Webhook · ${account}` });
+
+it("drops the off notice also when the tab was left and opened again", async () => {
+	const api = renderTab();
+	await act(async () => {
+		fireEvent.click(t3Switch("OpenBot"));
+	});
+	fireEvent.click(screen.getByRole("button", { name: "tab" }));
+	fireEvent.click(screen.getByRole("button", { name: "tab" }));
+	// Still the last change, so its undo is still offered.
+	expect(screen.getByRole("button", { name: "Ongedaan maken" })).toBeTruthy();
+	await act(async () => {
+		fireEvent.click(t3Switch("T3"));
+	});
+	expect(marked(api)).toEqual(["T3"]);
+	expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("an undo does nothing, without an error, after a change made elsewhere", async () => {
+	const api = renderTab();
+	await act(async () => {
+		fireEvent.click(t3Switch("OpenBot"));
+	});
+	// Another device turns T3 on; this tab never saw that save.
+	await act(async () => {
+		await api.setT3Start("c-t3", true);
+	});
+	await act(async () => {
+		fireEvent.click(screen.getByRole("button", { name: "Ongedaan maken" }));
+	});
+	expect(marked(api)).toEqual(["T3"]);
+	expect(screen.queryByText(/T3-start opslaan lukte niet/)).toBeNull();
+});
+
+it("shows a saving switch halfway, busy and deaf to taps, and leaves the others usable", async () => {
+	const fake = createFakeHelm(state(), { latencyMs: 0, now: () => NOW });
+	const saves: string[] = [];
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const api: HelmApi = {
+		...fake,
+		setT3Start: async (id, on) => {
+			saves.push(id);
+			await gate;
+			return fake.setT3Start(id, on);
+		},
+	};
+	render(
+		<LocaleProvider config={i18nConfig} initialLocale="nl">
+			<SessionProvider value={stubSession()}>
+				<Tab api={api} />
+			</SessionProvider>
+		</LocaleProvider>,
+	);
+	fireEvent.click(t3Switch("T3"));
+	const saving = t3Switch("T3");
+	// The saved state, busy and unavailable: nothing is claimed early.
+	expect(saving.getAttribute("aria-checked")).toBe("false");
+	expect(saving.getAttribute("aria-busy")).toBe("true");
+	expect(saving.getAttribute("aria-disabled")).toBe("true");
+	expect(saving.firstElementChild?.className).toContain("translate-x-[10px]");
+	fireEvent.click(saving);
+	expect(saves).toEqual(["c-t3"]);
+	expect(t3Switch("OpenBot").getAttribute("aria-busy")).toBeNull();
+	fireEvent.click(t3Switch("OpenBot"));
+	expect(saves).toEqual(["c-t3", "c-openbot"]);
+	await act(async () => release());
+	expect(t3Switch("T3").getAttribute("aria-busy")).toBeNull();
 });

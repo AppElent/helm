@@ -39,9 +39,9 @@ export type HelmState = {
 	setup: SetupProposal[];
 };
 
-/** Whether a callback marked "T3 start" still counts (not revoked). */
-export function hasT3Start(connections: readonly Connection[]): boolean {
-	return connections.some(
+/** The callback marked "T3 start" that still counts (not revoked), if any. */
+export function liveT3Start(connections: readonly Connection[]) {
+	return connections.find(
 		(c) => c.kind === "callback" && c.t3Start && c.status !== "revoked",
 	);
 }

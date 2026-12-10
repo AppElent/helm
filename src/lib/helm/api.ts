@@ -141,9 +141,15 @@ export type HelmApi = {
 	removeConnection(connectionId: string): Promise<void>;
 	/**
 	 * The "T3-start" switch on a callback (APP-1209): on moves the mark here
-	 * from any other callback; undo calls it again for `replaced`.
+	 * from any other callback. Undo calls it again for `replaced`, with
+	 * `expect`: the live T3 start the undone save left (null for none). When
+	 * that has changed since, the server changes nothing (no error).
 	 */
-	setT3Start(connectionId: string, on: boolean): Promise<T3StartChange>;
+	setT3Start(
+		connectionId: string,
+		on: boolean,
+		expect?: string | null,
+	): Promise<T3StartChange>;
 	/**
 	 * "Voorbereiden in T3" and "Opnieuw" on a manual item: asks T3 for an
 	 * idle thread with the standard prompt. Idempotent per item. Returns the

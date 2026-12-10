@@ -206,11 +206,18 @@ export function Switch({
 	onChange,
 	label,
 	disabled,
+	pending = false,
 }: {
 	checked: boolean;
 	onChange: (next: boolean) => void;
 	label: string;
 	disabled?: boolean;
+	/**
+	 * Saving: the thumb sits halfway and a tap does nothing. Assistive
+	 * technology still reads the saved state, as busy and unavailable (a
+	 * switch has no "mixed" state), and the switch keeps its focus.
+	 */
+	pending?: boolean;
 }) {
 	return (
 		<button
@@ -218,18 +225,29 @@ export function Switch({
 			role="switch"
 			aria-checked={checked}
 			aria-label={label}
+			aria-busy={pending || undefined}
+			aria-disabled={pending || undefined}
 			disabled={disabled}
-			onClick={() => onChange(!checked)}
+			onClick={() => {
+				if (!pending) onChange(!checked);
+			}}
 			className={cx(
 				"relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-45",
-				checked ? "border-transparent bg-ok" : "border-line-2 bg-surface-3",
+				checked && !pending
+					? "border-transparent bg-ok"
+					: "border-line-2 bg-surface-3",
+				pending && "cursor-default",
 			)}
 		>
 			<span
 				aria-hidden="true"
 				className={cx(
 					"size-[18px] rounded-full bg-white shadow transition-transform",
-					checked ? "translate-x-[19px]" : "translate-x-[2px]",
+					pending
+						? "translate-x-[10px]"
+						: checked
+							? "translate-x-[19px]"
+							: "translate-x-[2px]",
 				)}
 			/>
 		</button>

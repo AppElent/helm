@@ -20,6 +20,7 @@ import {
 } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
+import { Banner } from "../../../ui/banner";
 import { Chip } from "../../../ui/chip";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { SmallButton } from "../../../ui/small-button";
@@ -69,9 +70,11 @@ export function ConnectionsScreen() {
 			body: t3.failedBody,
 			danger: true,
 		});
-	const undo = (id: string) => ({
+	// `left`: the T3 start the undone save left. The server ignores the undo
+	// once that has changed, here or in another app.
+	const undo = (id: string, left: string | null) => ({
 		label: t3.undo,
-		run: () => void actions.setThreadStart(id, true).catch(failed),
+		run: () => void actions.setThreadStart(id, true, left).catch(failed),
 	});
 	// The toast names, and undo restores, the callback the server says it
 	// replaced in this save: other switches stay usable while one saves, so
@@ -99,13 +102,13 @@ export function ConnectionsScreen() {
 						id: Date.now(),
 						title: fmt(t3.moved, { name: nameOf(connection) }),
 						body: fmt(t3.movedBody, { previous: nameOf(replaced) }),
-						undo: undo(replaced.id),
+						undo: undo(replaced.id, connection.id),
 					}
 				: {
 						id: Date.now(),
 						title: t3.off,
 						body: t3.offBody,
-						undo: undo(replaced.id),
+						undo: undo(replaced.id, null),
 					},
 		);
 	};
@@ -252,6 +255,9 @@ export function ConnectionsScreen() {
 				style={{ backgroundColor: colors.bg }}
 				contentContainerStyle={styles.content}
 			>
+				{online ? null : (
+					<Banner symbol="wifi.slash" tone="neutral" body={t.inbox.offline} />
+				)}
 				{CONNECTION_KINDS.map((kind) => {
 					const rows = overview.connections.filter(
 						(connection) => connection.kind === kind,

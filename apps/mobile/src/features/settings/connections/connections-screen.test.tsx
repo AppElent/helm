@@ -126,6 +126,27 @@ it("drops the off notice and its undo when another callback is turned on", async
 	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 });
 
+it("an undo does nothing, without an error, after a change made elsewhere", async () => {
+	// T3 off here; the web then turns OpenBot on, which this screen never saved.
+	const data = await setup();
+	const t3 = t3Switches()[0];
+	if (!t3) throw new Error("no T3 switch");
+	await act(async () => {
+		fireEvent(t3, "accessibilityAction", {
+			nativeEvent: { actionName: "activate" },
+		});
+	});
+	await act(async () => {
+		await data.actions.setThreadStart("c_cb_openbot", true);
+	});
+	await act(async () => {
+		fireEvent.press(screen.getByRole("button", { name: "Undo" }));
+	});
+	expect(marked(data)).toEqual(["OpenBot"]);
+	expect(screen.queryByText("Could not save the T3 start.")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
 it("says so when saving fails, and keeps the mark", async () => {
 	const data = await setup();
 	data.actions.setThreadStart = () => Promise.reject(new Error("offline"));
@@ -182,9 +203,10 @@ it("names the callback the last save replaced when switches follow quickly", asy
 	await act(() => jest.advanceTimersByTime(5_000));
 });
 
-it("disables the switches offline", async () => {
+it("disables the switches offline, under the offline banner", async () => {
 	mockNetwork.isConnected = false;
 	await setup();
+	expect(screen.getByText(/^Offline\. You see the last state/)).toBeTruthy();
 	for (const control of t3Switches())
 		expect(control.props.accessibilityState).toMatchObject({ disabled: true });
 });

@@ -237,10 +237,11 @@ function useActions(): HelmActions {
 					connectionId: connectionId as Id<"connections">,
 				});
 			},
-			async setThreadStart(connectionId, on) {
+			async setThreadStart(connectionId, on, expect) {
 				const { replaced } = await setThreadStart({
 					connectionId: connectionId as Id<"connections">,
 					on,
+					expect: expect as Id<"connections"> | null | undefined,
 				});
 				return {
 					replaced: replaced && {

@@ -703,11 +703,15 @@ export function createConvexHelm(
 					connectionId: connectionId as Id<"connections">,
 				});
 			}),
-		setT3Start: (connectionId, on) =>
+		setT3Start: (connectionId, on, expect) =>
 			call(async () => {
 				const { replaced } = await client.mutation(
 					api.connections.setThreadStart,
-					{ connectionId: connectionId as Id<"connections">, on },
+					{
+						connectionId: connectionId as Id<"connections">,
+						on,
+						expect: expect as Id<"connections"> | null | undefined,
+					},
 				);
 				return {
 					replaced: replaced && {

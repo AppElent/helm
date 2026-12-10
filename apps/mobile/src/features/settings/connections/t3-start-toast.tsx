@@ -1,6 +1,6 @@
 import { SymbolView } from "expo-symbols";
 import { useEffect } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../../ui/app-text";
 import { radius, useColors } from "../../../ui/theme";
@@ -33,6 +33,10 @@ export function T3StartToast({
 	const insets = useSafeAreaInsets();
 	// biome-ignore lint/correctness/useExhaustiveDependencies: restart per notice
 	useEffect(() => {
+		// VoiceOver ignores `accessibilityLiveRegion` (Android only).
+		AccessibilityInfo.announceForAccessibility(
+			[notice.title, notice.body].filter(Boolean).join(" "),
+		);
 		const timer = setTimeout(onDone, T3_TOAST_MS);
 		return () => clearTimeout(timer);
 	}, [notice.id]);

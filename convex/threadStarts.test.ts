@@ -305,6 +305,44 @@ describe("threadStarts.request", () => {
 		expect(calls).toHaveLength(0);
 		expect((await rows(t))[0]).toMatchObject({ state: "failed" });
 	});
+
+	it("still sends to the callback it was asked for when the mark moves after the tap", async () => {
+		const calls = stubFetch();
+		const t = setup();
+		await t3Connection(t);
+		const item = await handsItem(t);
+		const eric = t.withIdentity(ERIC);
+		const { connection: second } = await eric.action(
+			api.connections.createCallback,
+			{ name: "Second", url: "https://second.example.com/hook" },
+		);
+		await eric.action(api.threadStarts.request, { itemId: item.id });
+		await eric.mutation(api.connections.setThreadStart, {
+			connectionId: second.id,
+			on: true,
+		});
+		await runSends(t);
+		expect(calls.map((call) => new URL(call.url).host)).toEqual([
+			"t3.example.com",
+		]);
+		expect((await rows(t))[0]?.state).toBe("pending");
+	});
+
+	it("still sends a request already under way when the T3 start is turned off", async () => {
+		const calls = stubFetch();
+		const t = setup();
+		const connection = await t3Connection(t);
+		const item = await handsItem(t);
+		const eric = t.withIdentity(ERIC);
+		await eric.action(api.threadStarts.request, { itemId: item.id });
+		await eric.mutation(api.connections.setThreadStart, {
+			connectionId: connection.id,
+			on: false,
+		});
+		await runSends(t);
+		expect(calls).toHaveLength(1);
+		expect((await rows(t))[0]?.state).toBe("pending");
+	});
 });
 
 describe("threadStarts.attach", () => {

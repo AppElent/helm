@@ -1,9 +1,6 @@
 import { LIMITS } from "@helm/core/model";
 import { t3ThreadUrl } from "@helm/core/ref-url";
-import {
-	THREAD_START_PURPOSE,
-	THREAD_START_TIMEOUT_MS,
-} from "@helm/core/thread-start";
+import { THREAD_START_TIMEOUT_MS } from "@helm/core/thread-start";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -22,6 +19,7 @@ import { decryptSecret, standardWebhookHeaders } from "./lib/crypto";
 import { appError } from "./lib/errors";
 import { audit, ownItem, requiredText, text } from "./lib/items";
 import {
+	isLiveThreadStart,
 	publicThreadStart,
 	publicThreadStartValidator,
 	threadStartOf,
@@ -52,11 +50,7 @@ async function startConnection(
 			q.eq("owner", owner).eq("kind", "callback"),
 		)
 		.collect();
-	return (
-		callbacks.find(
-			(row) => row.purpose === THREAD_START_PURPOSE && row.status !== "revoked",
-		) ?? null
-	);
+	return callbacks.find(isLiveThreadStart) ?? null;
 }
 
 /** An open manual item of the owner's, or the keyed reason it is not one. */
@@ -214,7 +208,6 @@ export const loadForSend = internalQuery({
 					? {
 							kind: connection.kind,
 							status: connection.status,
-							purpose: connection.purpose,
 							urlCipher: connection.urlCipher,
 							secretCipher: connection.secretCipher,
 						}
@@ -244,10 +237,10 @@ export const send = internalAction({
 				error,
 			});
 		const { connection } = loaded;
-		if (
-			connection?.kind !== "callback" ||
-			connection.purpose !== THREAD_START_PURPOSE
-		) {
+		// The mark is not checked again: a request already under way stays with
+		// the callback `begin` chose, also when the mark has moved since
+		// (APP-1209, "Server behaviour").
+		if (connection?.kind !== "callback") {
 			await fail("The T3 start connection is gone.");
 			return null;
 		}

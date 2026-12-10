@@ -20,7 +20,7 @@ import type {
 	TriageIssue,
 } from "@helm/core/view";
 import type { HelmApi, HelmSnapshot } from "./api";
-import { demoPrompt, type HelmState, hasT3Start } from "./seed";
+import { demoPrompt, type HelmState, liveT3Start } from "./seed";
 
 type Options = {
 	/** Simulated round trip, so pending states show. 0 in tests. */
@@ -203,7 +203,7 @@ export function createFakeHelm(
 				if (item.status !== "open") fail("itemClosed");
 				const existing = state.threadStarts.find((s) => s.itemId === itemId);
 				if (existing && existing.state !== "failed") return existing;
-				if (!hasT3Start(state.connections)) fail("t3NotConnected");
+				if (!liveT3Start(state.connections)) fail("t3NotConnected");
 				const requestedAt = now();
 				const others = state.threadStarts.filter((s) => s.itemId !== itemId);
 				const pending = {
@@ -411,18 +411,16 @@ export function createFakeHelm(
 				issuesConnection(connectionId);
 				return FAKE_CATALOG;
 			}),
-		setT3Start: (connectionId, on) =>
+		setT3Start: (connectionId, on, expect) =>
 			call(() => {
 				const connection = state.connections.find((c) => c.id === connectionId);
 				if (connection?.kind !== "callback") fail("notFound");
+				const live = liveT3Start(state.connections)?.id ?? null;
+				if (expect !== undefined && expect !== live) return { replaced: null };
 				if (on && connection.status === "revoked") fail("invalidInput");
 				const replaced =
 					state.connections.find(
-						(c) =>
-							c.kind === "callback" &&
-							c.t3Start &&
-							c.status !== "revoked" &&
-							(on ? c.id !== connectionId : c.id === connectionId),
+						(c) => c.id === live && on === (c.id !== connectionId),
 					) ?? null;
 				set({
 					...state,
@@ -680,7 +678,7 @@ function toSnapshot(
 		threadStarts: Object.fromEntries(
 			state.threadStarts.map((start) => [start.itemId, start]),
 		),
-		t3Connected: hasT3Start(state.connections),
+		t3Connected: liveT3Start(state.connections) !== undefined,
 		setup: Object.fromEntries(state.setup.map((p) => [p.itemId, p])),
 		setupSecrets,
 	};

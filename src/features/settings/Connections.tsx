@@ -29,6 +29,9 @@ export const CALLBACKS_ANCHOR = "callbacks";
 /** How long the Callbacks group stays outlined after that link. */
 const HIGHLIGHT_MS = 2000;
 
+/** The T3-start notices: a newer save drops the previous one. */
+const T3_START_TOPIC = "t3Start";
+
 /** "Webhook · OpenBot": the name the T3-start copy uses. */
 function useConnectionName() {
 	const { messages } = useI18n();
@@ -41,7 +44,9 @@ function useConnectionName() {
  * the mark in one step, with an undo toast; turning it off asks nothing.
  * The toast names, and undo restores, the callback the server says it
  * replaced in that save: other switches stay usable while one saves, so
- * the list rendered before the save can be out of date.
+ * the list rendered before the save can be out of date. The undo also names
+ * the T3 start this save left, so the server ignores it once a newer choice
+ * was made anywhere: another settings tab and back, or another device.
  */
 function useT3Start() {
 	const { messages } = useI18n();
@@ -49,13 +54,12 @@ function useT3Start() {
 	const api = useHelmApi();
 	const queue = useAnswerQueue();
 	const nameOf = useConnectionName();
-	/** The T3-start notice this hook last showed, with its undo. */
-	const shown = useRef<number | null>(null);
 	const failed = () =>
 		queue.notify(copy.failed, undefined, {
 			body: copy.failedBody,
 			tone: "danger",
 			expires: true,
+			topic: T3_START_TOPIC,
 		});
 	const save = async (connection: Connection, on: boolean) => {
 		let replaced: T3StartChange["replaced"];
@@ -66,21 +70,27 @@ function useT3Start() {
 			return;
 		}
 		// Every saved change supersedes the previous T3-start notice, also one
-		// that replaced nothing: its undo would override this newer choice.
-		if (shown.current !== null) queue.dismissNotice(shown.current);
-		shown.current = null;
+		// that replaced nothing: its undo would override this newer choice. By
+		// topic, so also one from before this tab was left and opened again.
+		queue.dismissNotice(T3_START_TOPIC);
 		if (!replaced) return;
 		const { id } = replaced;
 		const undo = {
 			label: copy.undo,
-			run: () => void api.setT3Start(id, true).catch(failed),
+			run: () =>
+				void api.setT3Start(id, true, on ? connection.id : null).catch(failed),
 		};
-		shown.current = on
-			? queue.notify(fmt(copy.moved, { name: nameOf(connection) }), undo, {
-					body: fmt(copy.movedBody, { previous: nameOf(replaced) }),
-					expires: true,
-				})
-			: queue.notify(copy.off, undo, { body: copy.offBody, expires: true });
+		queue.notify(
+			on ? fmt(copy.moved, { name: nameOf(connection) }) : copy.off,
+			undo,
+			{
+				body: on
+					? fmt(copy.movedBody, { previous: nameOf(replaced) })
+					: copy.offBody,
+				expires: true,
+				topic: T3_START_TOPIC,
+			},
+		);
 	};
 	return save;
 }
@@ -265,10 +275,10 @@ function ConnectionRow({
 						connection.t3Start ? copy.t3Start.wasRevoked : copy.t3Start.revoked,
 						{ date: formatDate(connection.revokedAt, locale) },
 					),
-					danger: !!connection.t3Start,
+					tone: connection.t3Start ? "text-danger" : "text-ink-3",
 				}
 			: t3Start
-				? { text: copy.t3Start.line, danger: false }
+				? { text: copy.t3Start.line, tone: "text-accent-text" }
 				: null
 		: null;
 
@@ -336,12 +346,7 @@ function ConnectionRow({
 						{t3Start ? <Chip tone="accent">{copy.t3Start.label}</Chip> : null}
 					</span>
 					{t3Line ? (
-						<span
-							className={cx(
-								"text-[12.5px] leading-5",
-								t3Line.danger ? "text-danger" : "text-accent-text",
-							)}
-						>
+						<span className={cx("text-[12.5px] leading-5", t3Line.tone)}>
 							{t3Line.text}
 						</span>
 					) : null}
@@ -356,7 +361,7 @@ function ConnectionRow({
 						className={cx(
 							"flex shrink-0 items-center gap-2 text-[12.5px] text-ink-2",
 							"max-sm:w-full max-sm:justify-between max-sm:border-t max-sm:border-dashed max-sm:border-line max-sm:pt-2",
-							revoked && "opacity-40",
+							revoked && "text-ink-3 [&_button:disabled]:opacity-40",
 						)}
 					>
 						<span className="flex items-center gap-1.5">
@@ -367,7 +372,8 @@ function ConnectionRow({
 						</span>
 						<Switch
 							checked={t3Start}
-							disabled={revoked || savingT3}
+							disabled={revoked}
+							pending={savingT3}
 							label={fmt(copy.t3Start.a11yLabel, { name: nameOf(connection) })}
 							onChange={(on) => void toggleT3(on)}
 						/>

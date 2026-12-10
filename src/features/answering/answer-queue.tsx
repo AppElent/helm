@@ -69,10 +69,12 @@ export type Notice = {
 	 * window), and shows over an older failed send (`Toaster`).
 	 */
 	expires?: boolean;
+	/** What it is about, so `dismissNotice` can drop it once it is out of date. */
+	topic?: string;
 };
 
 /** What `notify` takes besides the message and the action. */
-export type NoticeExtra = Pick<Notice, "body" | "tone" | "expires">;
+export type NoticeExtra = Pick<Notice, "body" | "tone" | "expires" | "topic">;
 
 type AnswerQueue = {
 	pending: Pending | null;
@@ -94,14 +96,10 @@ type AnswerQueue = {
 	sendNow(): void;
 	retry(): void;
 	dismissFailed(): void;
-	/** Shows a notice in place of the current one; returns its id. */
-	notify(
-		message: string,
-		action?: Notice["action"],
-		extra?: NoticeExtra,
-	): number;
-	/** Hides the notice, or only notice `id` when given and still shown. */
-	dismissNotice(id?: number): void;
+	/** Shows a notice in place of the current one. */
+	notify(message: string, action?: Notice["action"], extra?: NoticeExtra): void;
+	/** Hides the notice, or with `topic` only a notice about that. */
+	dismissNotice(topic?: string): void;
 	/** "+ notitie": pauses the countdown and keeps the item open for its note. */
 	addNote(): void;
 	/** The item whose note should take focus, once it is on screen. */
@@ -289,13 +287,11 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				setFailures((all) => all.filter((f) => f !== failed)),
 			notify(message, action, extra) {
 				noticeId.current = Math.max(noticeId.current + 1, Date.now());
-				const id = noticeId.current;
-				setNotice({ id, message, action, ...extra });
-				return id;
+				setNotice({ id: noticeId.current, message, action, ...extra });
 			},
-			dismissNotice: (id?: number) =>
+			dismissNotice: (topic?: string) =>
 				setNotice((current) =>
-					id === undefined || current?.id === id ? null : current,
+					topic === undefined || current?.topic === topic ? null : current,
 				),
 			addNote() {
 				const current = pendingRef.current;

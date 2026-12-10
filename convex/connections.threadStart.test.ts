@@ -187,6 +187,98 @@ describe("connections.setThreadStart", () => {
 		expect(await connected(t)).toBe(true);
 	});
 
+	it("keeps the revocation date when a revoked T3 start is turned off", async () => {
+		// The switch was rendered before the callback was revoked.
+		const t = setup();
+		const id = await callback(t, "OpenBot");
+		const eric = t.withIdentity(ERIC);
+		await eric.mutation(api.connections.setThreadStart, {
+			connectionId: id,
+			on: true,
+		});
+		const revokedAt = Date.now() - 86_400_000;
+		await revoke(t, id, revokedAt);
+		const off = await eric.mutation(api.connections.setThreadStart, {
+			connectionId: id,
+			on: false,
+		});
+		expect(off.replaced).toBeNull();
+		expect(await purposes(t)).toEqual({ [id]: undefined });
+		expect(await updatedAt(t, id)).toBe(revokedAt);
+	});
+
+	describe("undo (expect)", () => {
+		async function three() {
+			const t = setup();
+			const a = await callback(t, "OpenBot");
+			const b = await callback(t, "T3");
+			const c = await callback(t, "Third");
+			const set = (
+				connectionId: Id<"connections">,
+				on: boolean,
+				expect?: Id<"connections"> | null,
+			) =>
+				t.withIdentity(ERIC).mutation(api.connections.setThreadStart, {
+					connectionId,
+					on,
+					expect,
+				});
+			const live = async () =>
+				Object.entries(await purposes(t))
+					.filter(([, purpose]) => purpose)
+					.map(([id]) => id);
+			await set(a, true);
+			return { t, a, b, c, set, live };
+		}
+
+		it("undoes a move and a turn-off while nothing changed since", async () => {
+			const { a, b, set, live } = await three();
+			await set(b, true);
+			expect((await set(a, true, b)).applied).toBe(true);
+			expect(await live()).toEqual([a]);
+			await set(a, false);
+			expect((await set(a, true, null)).applied).toBe(true);
+			expect(await live()).toEqual([a]);
+		});
+
+		it("changes nothing once a newer save moved the mark", async () => {
+			const { a, b, c, set, live } = await three();
+			await set(b, true);
+			await set(c, true);
+			expect(await set(a, true, b)).toMatchObject({
+				applied: false,
+				replaced: null,
+			});
+			expect(await live()).toEqual([c]);
+		});
+
+		it("changes nothing once another was turned on after a turn-off", async () => {
+			const { a, b, set, live } = await three();
+			await set(a, false);
+			await set(b, true);
+			expect((await set(a, true, null)).applied).toBe(false);
+			expect(await live()).toEqual([b]);
+		});
+
+		it("changes nothing once the mark was turned off after a move", async () => {
+			const { a, b, set, live } = await three();
+			await set(b, true);
+			await set(b, false);
+			expect((await set(a, true, b)).applied).toBe(false);
+			expect(await live()).toEqual([]);
+		});
+
+		it("counts a revoked T3 start as no live mark", async () => {
+			const { t, a, b, set, live } = await three();
+			await set(b, true);
+			await revoke(t, b);
+			expect((await set(a, true, b)).applied).toBe(false);
+			expect(await live()).toEqual([b]);
+			expect((await set(a, true, null)).applied).toBe(true);
+			expect(await live()).toEqual([a]);
+		});
+	});
+
 	it("touches only the caller's own callbacks", async () => {
 		const t = setup();
 		const erics = await callback(t, "OpenBot");

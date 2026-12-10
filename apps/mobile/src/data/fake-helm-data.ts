@@ -366,20 +366,18 @@ export function createFakeHelmData(
 				),
 			}));
 		},
-		async setThreadStart(connectionId, on) {
+		async setThreadStart(connectionId, on, expect) {
 			const target = state.connections.connections.find(
 				(c) => c.id === connectionId && c.kind === "callback",
 			);
 			if (!target) throw fakeError("notFound");
+			const live = state.connections.connections.find(
+				(c) => c.kind === "callback" && c.t3Start && c.status !== "revoked",
+			);
+			if (expect !== undefined && expect !== (live?.id ?? null))
+				return { replaced: null };
 			if (on && target.status === "revoked") throw fakeError("invalidInput");
-			const replaced =
-				state.connections.connections.find(
-					(c) =>
-						c.kind === "callback" &&
-						c.t3Start &&
-						c.status !== "revoked" &&
-						(on ? c.id !== connectionId : c.id === connectionId),
-				) ?? null;
+			const replaced = live && on === (live.id !== connectionId) ? live : null;
 			set((s) => {
 				const connections = s.connections.connections.map((c) =>
 					c.id === connectionId
