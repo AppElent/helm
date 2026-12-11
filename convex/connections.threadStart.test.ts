@@ -12,7 +12,7 @@ import {
 	setupEnv,
 	type T,
 } from "../test/helm";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
 beforeEach(setupEnv);
@@ -340,6 +340,68 @@ describe("connections.setThreadStart", () => {
 			await revoke(t, a, 1_000);
 			await eric.mutation(api.connections.remove, { connectionId: b });
 			expect(await updatedAt(t, a)).toBe(1_000);
+		});
+
+		// APP-1563: a revoked callback that gets a new secret is active again. Its
+		// revocation and the removal of a newer callback must not bring back a
+		// mark an old undo still holds.
+		const revokeAt = (t: T, id: Id<"connections">, now: number) => {
+			vi.setSystemTime(now);
+			return t.mutation(internal.sync.markRevoked, { connectionId: id });
+		};
+
+		it("changes nothing once the callback was revoked, another removed and the secret replaced", async () => {
+			const { t, eric, a, b, set } = await pair();
+			const off = await set(a, false);
+			const offAt = (await updatedAt(t, a)) ?? 0;
+			await set(b, true);
+			await set(b, false);
+			// The clock catches up to just below the turn-off's stamp.
+			await revokeAt(t, a, offAt - 1);
+			await eric.mutation(api.connections.remove, { connectionId: b });
+			await eric.action(api.connections.rotateSecret, { connectionId: a });
+			expect((await set(a, true, off.mark)).applied).toBe(false);
+			expect(await purposes(t)).toEqual({ [a]: undefined });
+		});
+
+		it("changes nothing when the other callback was removed before the revocation", async () => {
+			const { t, eric, a, b, set } = await pair();
+			const off = await set(a, false);
+			const offAt = (await updatedAt(t, a)) ?? 0;
+			await set(b, true);
+			await set(b, false);
+			await eric.mutation(api.connections.remove, { connectionId: b });
+			await revokeAt(t, a, offAt - 1);
+			await eric.action(api.connections.rotateSecret, { connectionId: a });
+			expect((await set(a, true, off.mark)).applied).toBe(false);
+			expect(await purposes(t)).toEqual({ [a]: undefined });
+		});
+
+		it("changes nothing once a newer callback that carried the mark's date was removed", async () => {
+			// Turning off a revoked T3 start stamps nothing: its mark carries the
+			// date of another callback, which then goes.
+			const { t, eric, a, b, set } = await pair();
+			await revokeAt(t, a, Date.now());
+			await eric.mutation(api.connections.rename, {
+				connectionId: b,
+				name: "T3 Code",
+			});
+			const off = await set(a, false);
+			await eric.mutation(api.connections.remove, { connectionId: b });
+			await eric.action(api.connections.rotateSecret, { connectionId: a });
+			expect((await set(a, true, off.mark)).applied).toBe(false);
+			expect(await purposes(t)).toEqual({ [a]: undefined });
+		});
+
+		it("dates a revocation as it happens, after every earlier change", async () => {
+			const { t, a, b, set } = await pair();
+			await set(b, true);
+			const before = Math.max(
+				(await updatedAt(t, a)) ?? 0,
+				(await updatedAt(t, b)) ?? 0,
+			);
+			await revokeAt(t, a, Date.now());
+			expect(await updatedAt(t, a)).toBe(before + 1);
 		});
 
 		it("changes nothing once a callback was renamed, added or got a new secret", async () => {
