@@ -1,6 +1,6 @@
 # On your behalf: data model (APP-1376)
 
-Draft for Eric's approval, together with [delegation_round1.html](delegation_round1.html). Written against helm `main` at `ec0927e`. It extends Helm's data model v2.1 (APP-1045), the APP-1099 additions and the APP-1176 setup proposals in [convex/schema.ts](../../convex/schema.ts). It assumes the round's recommended choices (1A–5A); where a B choice changes the model, the section says so.
+Approved by Eric on 11 Dec 2026, together with the design in [delegation_final.md](delegation_final.md) (round [delegation_round1.html](delegation_round1.html)). Written against helm `main` at `ec0927e`. It extends Helm's data model v2.1 (APP-1045), the APP-1099 additions and the APP-1176 setup proposals in [convex/schema.ts](../../convex/schema.ts). It follows the approved choices 1A–5A.
 
 ## Summary
 
@@ -113,7 +113,7 @@ One row per `ruleReview` item, like `setupProposals`.
 | `ruleId` | `v.id("delegationRules")` | yes | |
 | `week` | `v.string()` | yes | ISO week, "2026-W49". One suggestion per rule per week. |
 | `stats` | `v.object({ answered: v.number(), reversed: v.number(), quietWeeks: v.number() })` | yes | The numbers on the card, frozen at posting. |
-| `proposal` | `v.union(v.object({ op: v.literal("widen"), match: delegationMatchValidator }), v.object({ op: v.literal("narrow"), match: delegationMatchValidator }))` | yes | The rule's new `match`. With choice 4B this field goes away and the options are generic. |
+| `proposal` | `v.union(v.object({ op: v.literal("widen"), match: delegationMatchValidator }), v.object({ op: v.literal("narrow"), match: delegationMatchValidator }))` | yes | The rule's new `match`. |
 | `ruleUpdatedAt` | `v.number()` | yes | The rule's `updatedAt` at posting. A different value now means "verouderd". |
 | `state` | `v.union(v.literal("open"), v.literal("applied"), v.literal("kept"), v.literal("disabled"))` | yes | |
 | `createdAt`, `updatedAt` | `v.number()` | yes | |
@@ -123,7 +123,7 @@ Indexes: `by_item` (`["itemId"]`), `by_owner_rule_week` (`["owner", "ruleId", "w
 ### Model constants ([packages/core/src/model.ts](../../packages/core/src/model.ts))
 
 - `ITEM_KINDS` gets `ruleReview`; `DEFAULT_SECTION.ruleReview = "choice"`; `ruleReview` goes in `APP_ONLY_KINDS`, not in `RECENT_SIGN_IN_KINDS`.
-- `REVERSE_WINDOW_MS = 24 * 60 * 60 * 1000` (choice 3A). With 3B it becomes `delegationRules.reverseWindowHours` (1, 24 or 168).
+- `REVERSE_WINDOW_MS = 24 * 60 * 60 * 1000` (choice 3A).
 - `DEFAULT_MIN_MINUTES = 30`, `DEFAULT_MAX_MINUTES = 10_080`.
 - `originValidator` gets `v.object({ type: v.literal("helm") })`, posted only by Helm's own internal functions. `routeMatchValidator.origin` gets `"helm"` too, so a route can match it.
 
@@ -177,7 +177,6 @@ Input: `itemId`, `choiceIndex`, `reason` (required), `headSha` (for a merge). On
 - **Ignored:** no matching rule → `ignored: "noRule"`; no `recommended` → `"noRecommendation"`; kind `merge`, `release`, `setup` or `ruleReview` → `"kindNotAllowed"`. The item shows the footnote of state D2.
 - **The job** (`delegation.answerByDefault`, internal mutation): reloads the item; does nothing unless it is still `open`, its `defaultAnswer.jobId` is this job, the rule still exists, is enabled and still matches, and `recommended` is still set. Then it writes the answer with `via: "default"`, `ruleId`, `choiceIndex: recommended`, and goes on as step 6 above (`answeredByDefault`).
 - **The race with the user:** Convex mutations are serializable. Whichever commits first wins; the other finds the item answered and stops. The user's answer cancels the job, but the job's own status check is what makes it safe.
-- With choice 5B, the "item has `defaultAfter`" condition drops out and `decideDefault` also runs for items without it; `defaultAnswer.afterMinutes` becomes optional.
 
 ### Reversing (`answers.reverse`, public mutation, Helm app only)
 
@@ -221,4 +220,4 @@ The existing `reopen` stays for failed deliveries. On a delegate or default answ
 
 - New error codes in [packages/core/src/errors.ts](../../packages/core/src/errors.ts), each with Dutch and English text: `delegateNotAllowed`, `delegateOwnItem`, `reverseClosed`, `recentSignInRequired` (if not already covered by the merge path), `ruleReviewStale`.
 - Whether `answer_for_user` should also accept a `defaultAfter`-style "answer if nobody else did by then". The round says no: a delegate answers now or not at all.
-- The build splits naturally in three PRs, each blocked by the one before: (1) schema, rules screen and the delegate path; (2) default answers; (3) reversal stats and the weekly suggestion.
+- The build splits in three PRs, each blocked by the one before, as [delegation_final.md](delegation_final.md#build-order) says: (1) schema, rules screen and the delegate path; (2) reversal and default answers; (3) stats per rule and the weekly suggestion.
