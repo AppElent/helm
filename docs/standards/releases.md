@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when deciding when a change ships where (web, preview app, production app, store build), or when versioning, tagging, or rolling back a release.
-version: 1.2.0
+version: 2.0.0
 applies_to: [web, backend, mobile]
 ---
 
@@ -20,12 +20,12 @@ Web and backend ship continuously, one merge at a time; the installed apps get e
 | Web production + production Convex | Every merge, right after staging | Staging deploy and smoke passed |
 | Preview app (`preview` channel OTA) | Every merge, after the production backend deployed | Runtime fingerprint matches a preview build |
 | Production app (`production` channel OTA) | Once a day, a batch of everything merged since the last publish | Soaked on preview, see below |
-| Store build (App Store / Play) | Only when the native fingerprint changed, batched | Owner's decision card before submission |
+| Store build (App Store / Play) | Within a few days of a native change, from the app's [first App Store release](#store-builds) on | Owner's decision card before submission |
 
 - **Do not batch web or backend deploys.** Small, single-change deploys are the lowest-risk unit: each one is easy to verify, attribute, and roll back. Batching hides which change broke production.
 - **Production follows staging automatically.** The deploy workflow chains a `production` job after the staging job (`needs`, `environment: production`, ref `main` only) for every app ([deployments](deployments.md)). The gate is the merge: a change that could block installed app builds, or is `high`, waits for the owner's decision card before merging.
 - **Backend changes are backward compatible.** Installed builds call production Convex for weeks. Use expand/contract: add the new function, field, or argument first (optional, with defaults); ship the client; remove the old shape only once no supported build calls it. A change that cannot be split this way is mobile-breaking and waits for the owner.
-- **Keep `main` releasable.** Unfinished user-facing work merges behind a flag (off by default) or stays on its branch. A daily production update ships whatever is on `main`.
+- **Keep `main` releasable.** There are no long-lived branches; the one exception is a short [hotfix branch](#hotfix-branch). Unfinished user-facing work merges behind a flag (off by default) or stays on its branch. A daily production update ships whatever is on `main`.
 
 ### Production app updates (daily)
 
@@ -34,15 +34,24 @@ Web and backend ship continuously, one merge at a time; the installed apps get e
   - the commit it publishes is at least 24 hours old on the `preview` channel, so it soaked on the owner's phone;
   - the production backend deploy for that commit succeeded;
   - an earlier update or a finished build on `production` has the same runtime fingerprint.
-- When the fingerprint differs, the job publishes nothing and reports "store build due" in the run summary.
+- When the fingerprint differs, the job publishes nothing and reports "store build due" in the run summary. Production then gets no updates until the [store build](#store-builds) ships.
 - After a publish, the job moves the `ota-production` tag and the manager checks Sentry for the new release. A regression is rolled back with `eas update:rollback` (or a republish of the previous group) and fixed forward.
 - No decision card per daily update. Native changes, store submissions, and a forced publish on a fingerprint mismatch always wait for the owner.
 
 ### Store builds
 
 - A native change (new native module, config plugin, entitlement, Expo SDK upgrade) collects on `main` as usual; preview gets a new `preview-internal` build.
-- **Default:** bundle native changes into one store build, at most every two weeks unless a fix cannot wait. The manager proposes the release on a decision card that links the version's changelog (see [Changelog](#changelog)); submission happens only after the owner's yes.
+- **Ship a store build within a few days of a native change.** While `main` has a native change that is not in the store, the daily production update publishes nothing, so every other fix waits too.
+- That cadence starts at each app's first App Store release. Until then, a production build goes to TestFlight only on the owner's go.
+- The manager proposes the release on a decision card that links the version's changelog (see [Changelog](#changelog)); submission happens only after the owner's yes.
 - Before building, confirm the production backend matches `main` and serves both the old and the new build.
+- **Promote builds, do not rebuild them.** The production build that was tested on TestFlight is the one released to the App Store. Any build TestFlight still holds can be promoted ([builds expire](mobile-distribution.md#updates)). A preview build cannot: it has its own bundle ID.
+
+### Hotfix branch
+
+- Cut `release/<version>` from the `v<version>` tag only when production needs a JavaScript hotfix while `main` has moved on natively, so an update from `main` no longer fits the store build. In every other case the fix ships from `main`.
+- Publish the production update from that branch, then delete the branch. `main` gets the same fix, or the next store build loses it.
+- This update runs outside the daily job, so it waits for the owner's yes.
 
 ### Android pause
 
@@ -65,13 +74,15 @@ Eric decided on 18 Nov 2026 that nothing is done with Android for now: the apps 
 ### Versioning
 
 - **SemVer** `MAJOR.MINOR.PATCH` per app. The app version in `app.json` (`expo.version`) is the single source; web reads the same value (import it, or mirror it in the web `package.json`).
-- Bump `MINOR` for each store build, `PATCH` for a hotfix store build, `MAJOR` only for a deliberate break (for example dropping support for old builds). OTA updates and web deploys do not bump the version.
+- **A store release is one PR**, titled `chore(release): <App> <version>`, that bumps `expo.version`. Build that PR's merge commit and tag it `v<version>`.
+- The bump does not cut installed builds off from updates: the shared [fingerprint config](mobile-baseline/templates/fingerprint.config.js) skips the version (`ExpoConfigVersions`), so the runtime stays the same.
+- Bump `MINOR` for each store release, `PATCH` for a hotfix store release, `MAJOR` only for a deliberate break (for example dropping support for old builds). OTA updates and web deploys do not bump the version.
 - Build numbers stay with EAS (`appVersionSource: remote`, `autoIncrement`); never set them by hand.
 - Every shipped artefact identifies itself as `<version>+<short sha>`, for example `1.4.0+a1b2c3d`:
   - web: the `/version` endpoint returns `version`, `commit`, `environment`, deploy time, and `convex` (the Convex deployment name the bundle calls, for example `limitless-bulldog-972`); the developer-home `Fleet status` workflow reads it daily;
   - Sentry: release `<app>@<version>+<short sha>` on web, Worker, and OTA uploads, with `environment` set;
   - mobile: the About or Settings screen shows the version, build number, OTA label, and channel (see [OTA label](#ota-label)).
-- Tags: each store build gets `v<version>` on its commit and a GitHub release whose notes are that version's changelog. The daily job moves `ota-production`; CI moves `ota-preview`. Web deploys need no tags, because `/version` and Sentry carry the commit.
+- Tags: the `v<version>` tag of a store release gets a GitHub release whose notes are that version's changelog. The daily job moves `ota-production`; CI moves `ota-preview`. Web deploys need no tags, because `/version` and Sentry carry the commit.
 
 ### OTA label
 
@@ -122,8 +133,8 @@ The developer-home `Changelog` workflow builds `changelog.json` daily from every
 
 ## Migration
 
-From 1.1: copy `.github/pull_request_template.md` from developer-home; the publish steps pass the short sha into the bundle and use the [OTA label](#ota-label) as the update message; About/Settings shows the label; each store build gets a GitHub release with its changelog besides the `v` tag (Eric, 20 Nov 2026).
+From 1.x, at the app's first store release:
 
-1.1 adds the Android pause: apps read `ANDROID_ENABLED` in their OTA and build workflows (Eric, 18 Nov 2026).
-
-New in 1.0. Apps adopt it in their own threads: Foundry, Gather, and Arcade Club move production from `workflow_dispatch` to the chain; all four add `/version`, Sentry releases, and the daily production update job.
+- Confirm the mobile target has the shared [fingerprint config](mobile-baseline/templates/fingerprint.config.js) with `SourceSkips.ExpoConfigVersions`. Without it, the version bump changes the runtime.
+- Open the first release PR with the next `MINOR` after the newest `v` tag (no tag yet: after `expo.version`).
+- Let the production update workflow publish a [hotfix branch](#hotfix-branch). Workflows that publish only commits on `main` refuse it today. Add a `ref` input that accepts `release/<version>` and start the run from `main`, so the `production` Environment stays limited to `main`.

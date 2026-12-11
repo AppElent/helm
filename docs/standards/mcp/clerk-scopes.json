@@ -1,0 +1,17 @@
+{
+  "description": "Every OAuth scope on the shared Clerk production instance. A new app adds its scopes here in the same PR that adds them to Clerk; every CIMD client gets all of them. See standards/mcp.md, \"OAuth with Clerk\".",
+  "instance": {
+    "application": "AppElent",
+    "applicationId": "app_2tTlZgaqNubT8pxmsd8C45M3jkp",
+    "environment": "production",
+    "instanceId": "ins_2tTlvauK4dFch66lByoInHE4SWz",
+    "frontendApi": "clerk.appelent.nl"
+  },
+  "oidcScopes": ["openid", "profile", "email", "offline_access"],
+  "apps": {
+    "foundry": { "name": "Foundry", "scopes": ["foundry:read", "foundry:write"] },
+    "gather": { "name": "Gather", "scopes": ["gather:read", "gather:write"] },
+    "fairway": { "name": "Fairway", "scopes": ["fairway:read", "fairway:write"] },
+    "helm": { "name": "Helm", "scopes": ["helm:read", "helm:write"] }
+  }
+}
