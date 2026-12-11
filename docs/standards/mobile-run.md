@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read before running, driving, or screenshotting an app's mobile build on an iOS simulator.
-version: 2.4.0
+version: 2.5.0
 applies_to: [mobile]
 ---
 
@@ -60,7 +60,19 @@ $R down                                # close session, stop our Metro, release 
 
 ## Dev client
 
-`up` installs the newest `.app` whose `CFBundleIdentifier` is `bundleId`, from Xcode DerivedData (`Debug-iphonesimulator`) or `~/Developer/.builds/<repo>/`. Build one with the app's `expo run:ios` / `devbuild:ios` script, or point at a build with `RUN_MOBILE_APP=/path/App.app`. After native or config-plugin changes, rebuild and run `down` so the next `up` installs the new build.
+`up` installs the newest `.app` whose `CFBundleIdentifier` is `bundleId`, from Xcode DerivedData (`Debug-iphonesimulator`) or `~/Developer/.builds/<repo>/`, or the build `RUN_MOBILE_APP=/path/App.app` names.
+
+Build one with `devbuild:ios`, the script every app copies from the [mobile baseline](mobile-baseline.md#local-ios-builds). Pass the simulator `up` claimed; without `--device` it takes any booted iPhone simulator, which can be another thread's. On a checkout with no build yet, `up` claims the simulator and then stops with "no dev client build"; build, then run `up` again:
+
+```bash
+node scripts/run-mobile.mjs up             # claims the simulator; stops if there is no build
+pnpm --filter ./apps/mobile devbuild:ios --no-bundler --device "$(node scripts/run-mobile.mjs udid)"
+node scripts/run-mobile.mjs up             # installs the new build and opens it
+```
+
+`devbuild:ios` refuses an empty `--device` value, which is what `udid` gives before `up` has claimed a simulator.
+
+Never build with plain `expo run:ios`: in an app with a watch target it picks the watch product or a widget instead of the phone app ([why](mobile-baseline.md#local-ios-builds)). After native or config-plugin changes, rebuild and run `down` so the next `up` installs the new build.
 
 ## Store screenshots
 
@@ -89,7 +101,9 @@ node scripts/store-screenshots.mjs --issue APP-123 --name <app> [--devices iphon
 
 ## Migration
 
-From 2.4: `signin` uses a dev sign-in shortcut when the app shows one (Gather), and `release` hands the simulator to another tool such as T3's device command. Apps only need to sync the script.
+From 2.4: the dev client is built with `devbuild:ios`, from the `devbuild-ios.mjs` template, never with plain `expo run:ios`; adopt it as the [mobile baseline](mobile-baseline.md#migration) describes.
+
+From 2.3: `signin` uses a dev sign-in shortcut when the app shows one (Gather), and `release` hands the simulator to another tool such as T3's device command. Apps only need to sync the script.
 
 From 2.3: `up` waits for its own slow Metro instead of starting a second one, and judges every listener on a port. Apps only need to sync the script.
 

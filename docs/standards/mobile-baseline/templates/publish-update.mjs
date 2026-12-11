@@ -21,13 +21,13 @@
 // - The maps come from the exact `dist/` just published; never rebuild in
 //   between, or the debug IDs no longer match.
 //
-// Production refuses to publish without SENTRY_AUTH_TOKEN. Preview and test publish
+// Production refuses to publish without SENTRY_AUTH_TOKEN. Preview publishes
 // without it and says so, so the pipeline can be tried without the token.
 import { spawnSync } from "node:child_process";
 import { appRoot, fingerprint, PLATFORMS } from "./fingerprint.mjs";
 
-// Channel → EAS environment. `test` builds run on the development backend.
-const ENVIRONMENTS = { preview: "preview", production: "production", test: "development" };
+// Channel → EAS environment.
+const ENVIRONMENTS = { preview: "preview", production: "production" };
 const CHANNELS = Object.keys(ENVIRONMENTS);
 
 const [channel, ...rest] = process.argv.slice(2);

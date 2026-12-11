@@ -131,10 +131,12 @@ function parseReceipt(text, scope) {
   return receipt;
 }
 
+// File contents use the raw type without a JSON suffix: in any JSON content type `gh` rewrites
+// control characters and their JSON escapes, and the hash no longer matches.
 function github(endpoint, raw = false) {
   try {
     return execFileSync('gh', ['api', '--hostname', 'github.com', endpoint, '-H',
-      `Accept: ${raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json'}`],
+      `Accept: ${raw ? 'application/vnd.github.raw' :'application/vnd.github+json'}`],
     { encoding: 'utf8', maxBuffer: 5_000_000, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
   } catch { throw new Error('GitHub read failed. Check gh authentication, repository access, and ref.'); }
 }

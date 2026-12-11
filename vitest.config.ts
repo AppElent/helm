@@ -42,7 +42,10 @@ export default defineConfig({
 				test: {
 					name: "mobile",
 					environment: "node",
-					include: ["apps/mobile/src/**/*.test.ts"],
+					include: [
+						"apps/mobile/src/**/*.test.ts",
+						"apps/mobile/scripts/**/*.test.mjs",
+					],
 					exclude,
 				},
 			},

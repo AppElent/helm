@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing an MCP server, its tools, skills, elicitation, tasks, transport, or client authentication.
-version: 4.2.0
+version: 4.3.0
 applies_to: [web, backend]
 ---
 
@@ -89,9 +89,22 @@ explains a `403 insufficient_scope` on a client that connected: `default_scopes`
 do not apply, because the `401` challenge always sends `scope`.
 
 On a Clerk instance shared by several apps, Claude.ai uses one CIMD client for
-all of them. After you create a new app's scopes, add them to every existing
-CIMD client, or the first connect fails with "Authorization with <name> failed"
-(`invalid_scope`).
+all of them. The [scope registry](mcp/clerk-scopes.json) lists every scope on
+AppElent's shared production instance; every CIMD client there gets all of them.
+
+- **New app:** add its scopes to the registry in the same PR that creates them
+  in Clerk, then add them to every existing CIMD client, or the first connect
+  fails with "Authorization with <name> failed" (`invalid_scope`).
+- **New client:** a CIMD client is saved with the scopes it asked for on its
+  first connect, so connecting Foundry first leaves it without Gather's scopes.
+  Right after a new client's first connect, give it every scope in the
+  registry. The agent that runs or prepares that first connect asks the user
+  for it (in AppElent: one Helm `hands` item with the client's name and the
+  exact scopes to add) and connects the next app only after it is done.
+
+The nightly round runs a read-only check: `pnpm clerk-cimd` in developer-home compares the
+Dashboard's CIMD clients and custom scopes with the registry and names each
+client that misses scopes.
 
 Store MCP idempotency keys with an `mcp:` prefix so they cannot collide with the
 app's own operation IDs.
@@ -231,6 +244,10 @@ where the flow stops:
    page that fails before the callback, such as a Cloudflare error.
 
 ## Migration
+
+From 4.2: on a shared Clerk instance, give each new CIMD client every scope in
+the registry right after its first connect. AppElent apps add new scopes to
+`standards/mcp/clerk-scopes.json` in developer-home.
 
 From 4.1: move workflow guidance from `instructions` into skills listed per scope,
 and add elicitation for inferred writes. Both need SDK 2.x; servers that stay on
