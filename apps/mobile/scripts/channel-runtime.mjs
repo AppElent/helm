@@ -2,7 +2,9 @@
 // an earlier update or a finished EAS build already runs this checkout's
 // runtime fingerprint. Used by the mobile-update workflows.
 //
-// Helm ships iOS only (fingerprint.mjs PLATFORMS).
+// The channel is the install variant (app.config.ts), so the fingerprint is
+// the one a build of that variant records. Helm ships iOS only
+// (fingerprint.mjs PLATFORMS).
 //
 //   node scripts/channel-runtime.mjs <preview|production> [--platform <p>]
 //     [--force] [--summary <file>] [--output <file>]

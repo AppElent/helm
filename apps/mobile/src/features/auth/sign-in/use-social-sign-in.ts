@@ -2,6 +2,7 @@ import { useClerk } from "@clerk/expo";
 import { useSignInWithApple } from "@clerk/expo/apple";
 import { useSSO } from "@clerk/expo/experimental";
 import { useCallback, useRef, useState } from "react";
+import { APP_SCHEME } from "../../../app-scheme";
 import type { Messages } from "../../../i18n";
 import { runSocialSignIn, type SocialProvider } from "./social-sign-in";
 
@@ -34,6 +35,7 @@ export function useSocialSignIn() {
 					signIn: clerk.client?.signIn?.id,
 					signUp: clerk.client?.signUp?.id,
 				},
+				scheme: APP_SCHEME,
 			});
 			running.current = false;
 			if (outcome === "signedIn") return;

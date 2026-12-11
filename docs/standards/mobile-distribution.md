@@ -2,27 +2,27 @@
 type: standard
 kind: capability
 description: Read when getting an iOS build onto a phone, choosing between internal distribution and TestFlight, building in CI, or publishing an over-the-air update.
-version: 2.8.0
+version: 3.0.0
 applies_to: [mobile]
 ---
 
 # Mobile distribution
 
-Your own phone runs a standalone build within minutes of a change, without Apple review; updates reach only builds that can load them, and TestFlight is used only where it earns its setup.
+Your own phone runs a standalone build within minutes of a change, without Apple review; updates reach only builds that can load them, and TestFlight carries the production build to testers.
 
 ## Rules
 
 ### Builds
 
+- **Required:** three variants, each with one build: Development (`development`, a dev client on the development backend), Preview (`preview-internal`, an ad hoc build) and Production (`production`, the store build). Add no other variant or store-distribution profile. A simulator profile that extends `development` is allowed.
 - **Default:** internal first. The owner's daily-driver build is `preview-internal`: an ad hoc (`distribution: "internal"`) build of the Preview variant on the `preview` update channel. JavaScript and asset changes reach it as updates; rebuild only when the runtime fingerprint changes.
-- **Default:** use TestFlight only for testers whose devices you don't want to register, or as the release-candidate gate before an App Store release, through the store-distribution `preview` profile with its own App Store Connect app. An app already on TestFlight keeps it; `preview-internal` stays its daily driver.
+- **Required:** TestFlight takes the `production` build: the same binary goes to internal testers, to external testers or a public link after Beta App Review, and then to the App Store. There is no Preview app in App Store Connect. TestFlight testers follow the `production` update channel.
 - The daily-driver build uses the production backend, because development deployments are reseeded and wiped. The Preview variant (name, bundle ID, icon) always means production: never point a Preview build at a development backend.
-- **Optional:** a Test variant (`APP_VARIANT=test`, profile and update channel `test`) is a bundled, ad hoc build on the development backend and auth test instance, for trying unmerged backend changes away from the Mac. It has its own name (`<App> Test`), scheme, bundle ID suffix (`.test`) and badge (a lilac TEST band), so it installs beside Preview and is never mistaken for it. Its EAS environment is `development`.
-- **Default:** production, preview and development (and test, where used) install side by side. `app.config.ts` picks the name (`<App> Preview`, `<App> Dev`, `<App> Test`), scheme, bundle ID suffix (`.preview`, `.dev`, `.test`) and icon from `APP_VARIANT`, which each `eas.json` profile sets. Unset means development, so a local run never replaces another install. Preview, dev and test icons carry a badge (a blue PREVIEW, orange DEV or lilac TEST band on iOS; a pill inside Android's adaptive-icon safe zone) baked into the image files, because a launcher icon changes only with a rebuild.
-- Native sign-in (for example Sign in with Apple through the auth provider's native API) checks the bundle ID, and in-app-browser SSO returns to `<scheme>://<callback>`. Register each variant's bundle ID and allowlist its callback on the auth instance that variant uses: Preview and production on the live instance; Dev and Test on the test instance. A variant missing there fails social sign-in while email sign-in still works.
+- **Required:** production, preview and development install side by side. `app.config.ts` picks the name (`<App> Preview`, `<App> Dev`), scheme, bundle ID suffix (`.preview`, `.dev`) and icon from `APP_VARIANT`, which each `eas.json` profile sets. Unset means development, so a local run never replaces another install. Preview and dev icons carry a badge (a blue PREVIEW or orange DEV band on iOS; a pill inside Android's adaptive-icon safe zone) baked into the image files, because a launcher icon changes only with a rebuild.
+- Native sign-in (for example Sign in with Apple through the auth provider's native API) checks the bundle ID, and in-app-browser SSO returns to `<scheme>://<callback>`. Register each variant's bundle ID and allowlist its callback on the auth instance that variant uses: Preview and production on the live instance; Dev on the test instance. A variant missing there fails social sign-in while email sign-in still works.
 - Native dependency, config-plugin, entitlement, or runtime changes need a new build. Store submission, signing, production rollout, and device acceptance are separate release tasks.
 - **Default:** build locally (`eas build --local`, or the CI build below) to save EAS Build credits. Use cloud builds when the local toolchain can't build the profile.
-- **Default:** on the owner's Mac, run local builds through the hub's builds tool: `node ~/Developer/developer-home/tools/builds.mjs build <app> <profile> <platform>` (`--submit` sends a store build on to TestFlight). EAS records only cloud builds, so the tool keeps each local binary in `~/Developer/.builds/<app>/<profile>/<platform>/` (the newest five) with a record of its version, build number, channel, runtime fingerprint and commit. `pnpm builds status` in developer-home shows, per app, channel and platform, the newest build, its newest update, and whether main ships as an update or needs a rebuild; it writes `~/Developer/.builds/STATUS.md` and `index.html`. A binary built another way is added with `builds.mjs record`. The tool runs the build under the app's `scripts/env.mjs exec <environment> --only eas`, so Secret-visibility EAS variables such as `SENTRY_AUTH_TOKEN`, which a local build cannot fetch from EAS, come from Infisical; it needs `infisical login`. When the app has `scripts/convex-drift.mjs`, a build that uses the production backend first checks Convex drift as the CI build does (`--allow-convex-drift` skips it). A non-development build also stops when the app's checkout is behind `origin/main`, because a build of an older commit ships native code that later updates from main cannot reach (`--allow-behind` builds it anyway).
+- **Default:** on the owner's Mac, run local builds through the hub's builds tool: `node ~/Developer/developer-home/tools/builds.mjs build <app> <profile> <platform>` (`--submit` sends a production build on to TestFlight and refuses an internal build). EAS records only cloud builds, so the tool keeps each local binary in `~/Developer/.builds/<app>/<profile>/<platform>/` (the newest five) with a record of its version, build number, channel, runtime fingerprint and commit. `pnpm builds status` in developer-home shows, per app, channel and platform, the newest build, its newest update, and whether main ships as an update or needs a rebuild; it writes `~/Developer/.builds/STATUS.md` and `index.html`. A binary built another way is added with `builds.mjs record`. The tool runs the build under the app's `scripts/env.mjs exec <environment> --only eas`, so Secret-visibility EAS variables such as `SENTRY_AUTH_TOKEN`, which a local build cannot fetch from EAS, come from Infisical; it needs `infisical login`. When the app has `scripts/convex-drift.mjs`, a build that uses the production backend first checks Convex drift as the CI build does (`--allow-convex-drift` skips it). A non-development build also stops when the app's checkout is behind `origin/main`, because a build of an older commit ships native code that later updates from main cannot reach (`--allow-behind` builds it anyway).
 - Every profile built on EAS's macOS image sets `SHARP_IGNORE_GLOBAL_LIBVIPS=1` when `sharp` is in the workspace (for example through wrangler or miniflare). The image ships Homebrew libvips, so sharp's install check chooses a from-source build that has no `node-gyp`, and `pnpm install` fails.
 - A profile whose EAS environment has no `SENTRY_AUTH_TOKEN` sets `SENTRY_DISABLE_AUTO_UPLOAD=true`, or the Release build fails at the upload step. Profiles that report errors keep the upload; see [Sentry monitoring](sentry-monitoring.md).
 - **Default:** CI builds are opt-in, through PR labels `build:ios` / `build:android` or a manual run of the [caller](mobile-baseline/templates/mobile-build.yml) and [reusable build](mobile-baseline/templates/eas-local-build.yml) workflows: `eas build --local` on the runner, with the binary as a workflow artifact. Gate each platform at job level so an unlabelled push never starts a macOS runner. The Android job also requires the repository variable `ANDROID_ENABLED` to be `true` ([Android pause](releases.md#android-pause)). Pin `eas-cli` as a dev dependency so CI and local builds match.
@@ -45,9 +45,7 @@ Your own phone runs a standalone build within minutes of a change, without Apple
 | --- | --- | --- | --- |
 | Live reload from the Mac | `development` | internal (dev client) | `devicectl` or EAS link |
 | Own phone, daily use | `preview-internal` | internal (ad hoc) + EAS Update | `devicectl` or EAS link |
-| Own phone, unmerged backend change (optional) | `test` | internal (ad hoc) + EAS Update on `test` | `devicectl` or EAS link |
-| Testers without registered devices; release candidate | `preview` | App Store Connect → TestFlight | TestFlight |
-| Store release | `production` | App Store | App Store |
+| Testers without registered devices; release candidate; store release | `production` | App Store Connect → TestFlight → App Store | TestFlight, then App Store |
 
 - **Internal:** no App Store Connect app, export-compliance step or processing wait; an install takes seconds. Limits: registered devices only (100 per device family per membership year), and the ad hoc profile lasts as long as the distribution certificate (about a year).
 - **TestFlight:** installs on any invited Apple ID, with crash and feedback reports. Costs: about 15–30 minutes of processing per upload, a duplicate-build-number rule on retries, and builds that expire after 90 days.
@@ -80,6 +78,8 @@ Your own phone runs a standalone build within minutes of a change, without Apple
 
 ## Migration
 
+From 2.x: remove the store-distribution `preview` profile and its `submit.preview` entry, and make `preview-internal` self-contained (no `extends`; `channel: "preview"`, `environment: "preview"`, `APP_VARIANT: "preview"`, `distribution: "internal"`). Remove any `test` variant: its profile, channel, `app.config.ts` identity, badged icons, publish-wrapper channel and auth registration. Remove scripts that build or submit the preview profile to TestFlight. Testers on a Preview TestFlight app move to the production TestFlight build; the owner retires the Preview app in App Store Connect. An app without per-variant identities adds `app.config.ts` with the three variants and badged icons; its new Dev and Preview bundle IDs need one interactive build each and registration on their auth instances.
+
 From 2.4: copy the `convex-drift` job and the `allow_convex_drift` input from the build templates, and add `deployments: read` to the caller's build jobs. Add `scripts/eas-build-convex-guard.mjs` (adapt the repository name and `eas.json` path from AppElent/workouts) once production deploys record GitHub deployments in the `production` Environment.
 
 From 2.3: gate the Android build job on `vars.ANDROID_ENABLED == 'true'` ([Android pause](releases.md#android-pause)).
@@ -87,7 +87,5 @@ From 2.3: gate the Android build job on `vars.ANDROID_ENABLED == 'true'` ([Andro
 From 2.2: add the daily production update job from [releases](releases.md).
 
 From 2.1: build locally through the hub's builds tool instead of a bare `eas build --local`.
-
-From 2.0: a profile that builds the Preview variant against a development backend becomes the `test` variant: add the identity and badge to `app.config.ts`, rename the profile and channel to `test`, run one interactive build for the new bundle ID, and register it with the auth test instance. Add `test` to the publish wrapper's channels if you copied it before 2.1.
 
 From 1.x: keep existing profiles and TestFlight, add what this standard lists that the app lacks, and replace raw `eas update` publishing with the wrapper.

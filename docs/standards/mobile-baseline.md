@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing an Expo Router app, its native configuration, or its EAS build profiles.
-version: 3.5.0
+version: 4.1.0
 applies_to: [mobile]
 ---
 
@@ -36,8 +36,14 @@ Expo apps share one stack while preserving native identity and release boundarie
 
 ### EAS profiles
 
-- The starter `eas.json`: development enables a development client and internal distribution, preview is the store-distribution profile on the `preview` channel, `preview-internal` extends it as the internal (ad hoc) build, and production uses remote version ownership. Review them before the first EAS build, add profile-specific environment and channel mappings explicitly, and keep existing release profiles intact.
+- The starter `eas.json`: development enables a development client and internal distribution, `preview-internal` is the internal (ad hoc) build on the `preview` channel, and production uses remote version ownership. There is no store-distribution preview profile: TestFlight takes the production build ([mobile distribution](mobile-distribution.md)). Review them before the first EAS build, add profile-specific environment and channel mappings explicitly, and keep existing release profiles intact.
 - Builds on phones, TestFlight, over-the-air updates, runtime fingerprints, and CI builds: [mobile distribution](mobile-distribution.md).
+
+### Local iOS builds
+
+- `pnpm devbuild:ios` is the iOS dev-client build command, and `pnpm ios` runs the same script: a copy of the [`devbuild-ios.mjs` template](mobile-baseline/templates/devbuild-ios.mjs), whose header explains its flags. It builds, installs and opens the phone app on a simulator or a connected iPhone (`--device`).
+- Never build with plain `expo run:ios`. In an app with a watch target the build also writes watch products, and `@expo/cli` picks the app to install by the shortest build folder and the last product name. It then installs the watch app, or stops because a widget has no `Info.plist`. The template installs the phone app Xcode names instead.
+- Change the script in the template, not in one app: the app copies had drifted before (APP-1306).
 
 ## Implementation
 
@@ -48,7 +54,7 @@ Expo apps share one stack while preserving native identity and release boundarie
    node scripts/baseline-mobile.mjs --path apps/mobile --apply
    ```
 
-   It adds missing Expo run scripts, a starter `eas.json` when absent, and applicable shared repository settings. Existing SDK versions, routes, bundle IDs, Android package IDs, scheme, EAS project ID, profiles, and app config are preserved. Install `expo-dev-client` before using the development-client start command ([development builds](https://docs.expo.dev/develop/development-builds/introduction/)).
+   It adds missing Expo run scripts, `scripts/devbuild-ios.mjs` and a starter `eas.json` when absent, and applicable shared repository settings. Existing SDK versions, routes, bundle IDs, Android package IDs, scheme, EAS project ID, profiles, and app config are preserved. Install `expo-dev-client` before using the development-client start command ([development builds](https://docs.expo.dev/develop/development-builds/introduction/)).
 
 2. On SDK 57+, install Device Hub from the mobile directory:
 
@@ -59,7 +65,9 @@ Expo apps share one stack while preserving native identity and release boundarie
 
    It registers itself; open the URL Metro prints (`/_expo/plugins/expo-device-hub` on the selected port). iOS simulators need macOS and Xcode; Android emulators need the Android SDK with `emulator` and `adb`. Its `node-datachannel` dependency needs its native binary for Android streaming: review that install script and allow it in the workspace's build ledger. Do not disable script checks globally.
 
-3. Local iOS builds (`expo prebuild`, `expo run:ios`, `eas build --local`) run `pod install`. CocoaPods fails with a Ruby `Encoding::CompatibilityError` when the terminal's locale is not UTF-8, so set one first, in the shell or its profile:
+3. Copy the [test example](mobile-baseline/templates/devbuild-ios.example-test.mjs) to `apps/mobile/scripts/devbuild-ios.test.mjs` and include it in the root Vitest suite, not in the mobile Jest suite.
+
+4. Local iOS builds (`devbuild:ios`, `expo prebuild`, `eas build --local`) run `pod install`. CocoaPods fails with a Ruby `Encoding::CompatibilityError` when the terminal's locale is not UTF-8. `devbuild:ios` sets one itself; for the others set one first, in the shell or its profile:
 
    ```sh
    export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8
@@ -75,6 +83,12 @@ Expo apps share one stack while preserving native identity and release boundarie
 - A missing provider credential or untested device path is reported as outstanding work.
 
 ## Migration
+
+From 4.0: iOS dev clients are built with the `devbuild-ios.mjs` template, never with plain `expo run:ios`.
+
+1. Copy the [template](mobile-baseline/templates/devbuild-ios.mjs) to `apps/mobile/scripts/devbuild-ios.mjs` and the [test example](mobile-baseline/templates/devbuild-ios.example-test.mjs) to `devbuild-ios.test.mjs` beside it, over an app's own copies.
+2. Point `ios` and `devbuild:ios` in `apps/mobile/package.json` at `node scripts/devbuild-ios.mjs`.
+3. Replace `expo run:ios` in the app's runbooks.
 
 From 3.4: the `eas-local-build.yml` and `mobile-build.yml` templates check production Convex drift before production-backend CI builds ([mobile distribution](mobile-distribution.md)).
 

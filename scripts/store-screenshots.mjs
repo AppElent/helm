@@ -17,11 +17,12 @@
 // explicit step (`asc screenshots upload`); see standards/mobile-run.md#store-screenshots.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync, inflateSync } from "node:zlib";
+import { findDevClient, repoFolder } from "./run-mobile.mjs";
 
 const SIM = join(homedir(), ".agents/bin/sim");
 
@@ -273,26 +274,6 @@ function parseArgs(argv) {
 	return opts;
 }
 
-function findDevClient(repo, bundleId) {
-	if (process.env.RUN_MOBILE_APP) return process.env.RUN_MOBILE_APP;
-	const candidates = [];
-	const scan = (dir, depth) => {
-		if (depth < 0 || !existsSync(dir)) return;
-		for (const e of readdirSync(dir, { withFileTypes: true })) {
-			if (!e.isDirectory()) continue;
-			const p = join(dir, e.name);
-			if (e.name.endsWith(".app")) candidates.push(p);
-			else scan(p, depth - 1);
-		}
-	};
-	const derived = join(homedir(), "Library/Developer/Xcode/DerivedData");
-	if (existsSync(derived)) for (const d of readdirSync(derived)) scan(join(derived, d, "Build/Products/Debug-iphonesimulator"), 0);
-	scan(join(homedir(), "Developer/.builds", basename(repo)), 4);
-	const matching = candidates.filter((app) => run("plutil", ["-extract", "CFBundleIdentifier", "raw", join(app, "Info.plist")]).stdout.trim() === bundleId);
-	matching.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-	return matching[0] ?? "";
-}
-
 function deviceType(names) {
 	const types = JSON.parse(simctl("list", "devicetypes", "-j").stdout).devicetypes.map((t) => t.name);
 	const found = names.find((n) => types.includes(n));
@@ -414,7 +395,7 @@ async function main(argv) {
 	if (!existsSync(flow) || !existsSync(flowConfigPath)) throw new Error("missing apps/mobile/.maestro/store-screenshots.yaml or .json");
 	const app = findDevClient(repo, bundleId);
 	if (!app) throw new Error(`no dev client build for ${bundleId}; build one or set RUN_MOBILE_APP`);
-	const name = opts.name || basename(repo);
+	const name = opts.name || repoFolder(repo);
 	const out = join(homedir(), "Developer/.screenshots", opts.issue, name);
 	const tmp = join(tmpdir(), `store-screenshots-${process.pid}`);
 	mkdirSync(tmp, { recursive: true });
