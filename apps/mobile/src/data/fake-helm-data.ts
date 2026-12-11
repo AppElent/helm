@@ -54,6 +54,8 @@ export function createFakeHelmData(
 	const listeners = new Set<() => void>();
 	let answerSeq = 0;
 	let sourceSeq = 0;
+	/** How often the T3 start was saved: its `mark`. */
+	let t3Changes = 0;
 
 	const set = (next: (current: FakeState) => FakeState) => {
 		state = next(state);
@@ -365,6 +367,47 @@ export function createFakeHelmData(
 					(source) => source.connectionId !== connectionId,
 				),
 			}));
+		},
+		async setThreadStart(connectionId, on, expect) {
+			const target = state.connections.connections.find(
+				(c) => c.id === connectionId && c.kind === "callback",
+			);
+			if (!target) throw fakeError("notFound");
+			const live = state.connections.connections.find(
+				(c) => c.kind === "callback" && c.t3Start && c.status !== "revoked",
+			);
+			if (expect !== undefined && expect !== `${t3Changes}`)
+				return { replaced: null, mark: `${t3Changes}` };
+			if (on && target.status === "revoked") throw fakeError("invalidInput");
+			const replaced = live && on === (live.id !== connectionId) ? live : null;
+			set((s) => {
+				const connections = s.connections.connections.map((c) =>
+					c.id === connectionId
+						? { ...c, t3Start: on || undefined }
+						: on && c.kind === "callback" && c.t3Start
+							? { ...c, t3Start: undefined }
+							: c,
+				);
+				return {
+					...s,
+					connections: { ...s.connections, connections },
+					threadStarts: {
+						...s.threadStarts,
+						connected: connections.some(
+							(c) => c.t3Start && c.status !== "revoked",
+						),
+					},
+				};
+			});
+			t3Changes += 1;
+			return {
+				mark: `${t3Changes}`,
+				replaced: replaced && {
+					id: replaced.id,
+					provider: replaced.provider,
+					account: replaced.account,
+				},
+			};
 		},
 		async prepareThread(itemId) {
 			const item = state.items.find((candidate) => candidate.id === itemId);

@@ -61,6 +61,7 @@ const connections: ServerConnections = {
 			status: "active",
 			secretHint: "a1b2",
 			lastUsedAt: 50,
+			purpose: "threadStart",
 			createdAt: 1,
 			updatedAt: 2,
 		},
@@ -211,7 +212,36 @@ describe("devices, connections and routes", () => {
 		]);
 		expect(overview.perItemCallbacks).toBe(2);
 		expect(overview.connections[0]?.secretLast4).toBe("a1b2");
+		expect(overview.connections[0]?.t3Start).toBe(true);
+		expect(overview.connections[1]?.t3Start).toBeUndefined();
 		expect(unreachableProvider(connections)).toBe("Linear");
+	});
+
+	it("names callbacks on one host by their own name", () => {
+		const callback = connections.connections[0];
+		if (!callback) throw new Error("no callback");
+		const overview = toConnections(
+			{
+				...connections,
+				connections: [
+					{ ...callback, name: "T3", account: "hooks.example" },
+					{ ...callback, name: "OpenBot", account: "hooks.example" },
+					{
+						...callback,
+						kind: "issues",
+						name: "Mine",
+						account: "AppElent",
+					},
+				],
+			},
+			[],
+			"https://helm.example/mcp",
+		);
+		expect(overview.connections.map((c) => c.account)).toEqual([
+			"T3",
+			"OpenBot",
+			"AppElent",
+		]);
 	});
 
 	it("shows only routes for exactly one section", () => {

@@ -335,6 +335,55 @@ test("Samen afmaken in T3 without a T3 connection links to Verbindingen (APP-109
 	await expect(page).toHaveURL(/instellingen/);
 });
 
+test("the T3-start switch in Verbindingen takes the card past state 7 (APP-1209)", async ({
+	page,
+}) => {
+	const shot = (name: string) =>
+		page.screenshot({
+			path: `e2e/screenshots/app-1209-${name}-${test.info().project.name}.png`,
+		});
+	await page.goto("/i/app-19?t3=none");
+	const card = page.getByRole("group", { name: "Samen afmaken in T3" });
+	await expect(card.getByText("Nog geen T3-verbinding.")).toBeVisible();
+	await card.getByRole("link", { name: "Koppel T3 bij Verbindingen" }).click();
+	await expect(page).toHaveURL(/tab=connections.*#callbacks/);
+	const callbacks = page.locator("#callbacks");
+	await expect(
+		callbacks.getByText(/^Zet T3-start aan bij de webhook/),
+	).toBeVisible();
+	await shot("none");
+
+	const openBot = callbacks.getByRole("switch", {
+		name: "T3-start voor Webhook · OpenBot",
+	});
+	await expect(openBot).toHaveAttribute("aria-checked", "false");
+	await openBot.click();
+	await expect(openBot).toHaveAttribute("aria-checked", "true");
+	await expect(
+		callbacks.getByText("Voorbereiden in T3 stuurt hierheen"),
+	).toBeVisible();
+	await expect(callbacks.getByText(/^Zet T3-start aan/)).toHaveCount(0);
+	await shot("on");
+
+	await openBot.click();
+	await expect(page.getByTestId("toast")).toContainText("Geen T3-start meer");
+	await shot("off-toast");
+	await page
+		.getByTestId("toast")
+		.getByRole("button", { name: "Ongedaan maken" })
+		.click();
+	await expect(openBot).toHaveAttribute("aria-checked", "true");
+
+	await page.goBack();
+	await expect(card).toBeVisible();
+	await expect(card.getByText("Nog geen T3-verbinding.")).toHaveCount(0);
+	await expect(
+		card.getByRole("button", { name: "Voorbereiden in T3" }),
+	).toBeVisible();
+	await card.scrollIntoViewIfNeeded();
+	await shot("card");
+});
+
 test("T prepares in T3 from the keyboard (APP-1099)", async ({ page }) => {
 	test.skip(isPhone(page), "keyboard shortcuts are for desktop");
 	await page.goto("/i/app-19");

@@ -626,6 +626,7 @@ function connections(now: number): ConnectionsOverview {
 				status: "active",
 				secretLast4: "7f2a",
 				lastDeliveryAt: now - 49 * 60_000,
+				t3Start: true,
 			},
 			{
 				id: "c_cb_openbot",
@@ -1013,6 +1014,15 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 			sources: failing("revoked"),
 		};
 	if (scenario === "noT3")
-		return { ...base, threadStarts: { connected: false, starts: {} } };
+		return {
+			...base,
+			connections: {
+				...base.connections,
+				connections: base.connections.connections.map(
+					({ t3Start: _, ...connection }) => connection,
+				),
+			},
+			threadStarts: { connected: false, starts: {} },
+		};
 	return base;
 }

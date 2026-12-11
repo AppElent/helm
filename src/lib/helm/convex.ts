@@ -9,6 +9,7 @@ import {
 	sourceErrorOf,
 	unsureView,
 } from "@helm/core/sources";
+import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
 import type {
 	Answer,
 	Connection,
@@ -218,7 +219,15 @@ function toViewSettings(settings: ServerSettings): Settings {
 	};
 }
 
-function toViewConnection(
+/**
+ * What tells a connection from its siblings: the workspace or org, and for a
+ * callback its name (unique), as its `account` is only the URL's host.
+ */
+function accountOf(row: Pick<ServerConnection, "kind" | "account" | "name">) {
+	return row.kind === "callback" ? row.name : (row.account ?? row.name);
+}
+
+export function toViewConnection(
 	row: ServerConnection,
 	sources: SourceView[],
 ): Connection {
@@ -226,13 +235,14 @@ function toViewConnection(
 		id: row.id,
 		kind: row.kind,
 		provider: row.provider as Provider,
-		account: row.account ?? row.name,
+		account: accountOf(row),
 		status: row.status,
 		revokedAt: row.status === "revoked" ? row.updatedAt : undefined,
 		lastSyncAt: row.lastUsedAt,
 		lastSyncFailed: row.status === "error",
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
+		t3Start: row.purpose === THREAD_START_PURPOSE,
 		sources: sources.filter((source) => source.connectionId === row.id),
 	};
 }
@@ -700,6 +710,25 @@ export function createConvexHelm(
 				await client.mutation(api.connections.remove, {
 					connectionId: connectionId as Id<"connections">,
 				});
+			}),
+		setT3Start: (connectionId, on, expect) =>
+			call(async () => {
+				const { replaced, mark } = await client.mutation(
+					api.connections.setThreadStart,
+					{
+						connectionId: connectionId as Id<"connections">,
+						on,
+						expect,
+					},
+				);
+				return {
+					mark,
+					replaced: replaced && {
+						id: replaced.id,
+						provider: replaced.provider as Provider,
+						account: accountOf(replaced),
+					},
+				};
 			}),
 
 		dismissSetupSecret(connectionId) {

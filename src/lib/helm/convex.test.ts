@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toViewSource } from "./convex";
+import { toViewConnection, toViewSource } from "./convex";
 
 type ServerSource = Parameters<typeof toViewSource>[0];
 
@@ -28,5 +28,25 @@ describe("toViewSource", () => {
 		expect(toViewSource(row({ lastError: "teapot" })).lastError).toBe(
 			"unreachable",
 		);
+	});
+});
+
+describe("toViewConnection", () => {
+	it("names callbacks on one host by their own name", () => {
+		const account = (kind: string, name: string, host: string) =>
+			toViewConnection(
+				{
+					id: "c",
+					kind,
+					provider: "webhook",
+					name,
+					account: host,
+					status: "active",
+				} as unknown as Parameters<typeof toViewConnection>[0],
+				[],
+			).account;
+		expect(account("callback", "T3", "hooks.example")).toBe("T3");
+		expect(account("callback", "OpenBot", "hooks.example")).toBe("OpenBot");
+		expect(account("issues", "Mine", "AppElent")).toBe("AppElent");
 	});
 });

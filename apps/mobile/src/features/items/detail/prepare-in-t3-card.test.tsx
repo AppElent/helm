@@ -128,7 +128,10 @@ it("links to Verbindingen without a T3 connection, with no button", async () => 
 	await fireEvent.press(
 		screen.getByRole("link", { name: "Connect T3 in Connections" }),
 	);
-	expect(mockRouter.push).toHaveBeenCalledWith("/instellingen/verbindingen");
+	expect(mockRouter.push).toHaveBeenCalledWith({
+		pathname: "/instellingen/verbindingen",
+		params: { focus: "callbacks" },
+	});
 });
 
 it("waits for a connection when offline", async () => {

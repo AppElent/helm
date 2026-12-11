@@ -2,7 +2,11 @@ import {
 	type CatalogCache,
 	createCatalogCache,
 } from "@helm/core/catalog-cache";
-import type { ConnectionsOverview, Route } from "@helm/core/connections";
+import type {
+	Connection,
+	ConnectionsOverview,
+	Route,
+} from "@helm/core/connections";
 import type {
 	DeviceRegistration,
 	DeviceSummary,
@@ -25,6 +29,17 @@ import { createContext, type ReactNode, useContext, useState } from "react";
 export type SourceSaveInput = SourceDraft & {
 	sourceId?: string;
 	connectionId: string;
+};
+
+/**
+ * What one T3-start switch did: `replaced` is the live callback that lost the
+ * mark in that same save (the one moved from, or this one when turned off),
+ * so the toast and its undo never rely on a list rendered before it.
+ */
+export type T3StartChange = {
+	replaced: Pick<Connection, "id" | "provider" | "account"> | null;
+	/** The T3 start as this save left it: what its undo passes as `expect`. */
+	mark: string;
 };
 
 /** What "Test" runs: the unsaved rule, nothing is stored. */
@@ -78,6 +93,17 @@ export type HelmActions = {
 	syncNow(): Promise<void>;
 	/** Removes the connection with its sources and their items. */
 	removeConnection(connectionId: string): Promise<void>;
+	/**
+	 * The "T3-start" switch on a callback (APP-1209): on moves the mark here
+	 * from any other callback. Undo calls it again for `replaced`, with
+	 * `expect`: the `mark` of the undone save. When the T3 start has changed
+	 * since, the server changes nothing (no error).
+	 */
+	setThreadStart(
+		connectionId: string,
+		on: boolean,
+		expect?: string,
+	): Promise<T3StartChange>;
 	/** "Voorbereiden in T3": ask the T3 task for an idle thread (APP-1099). */
 	/** Returns the request as the server now has it; the card waits for it. */
 	prepareThread(itemId: string): Promise<ThreadStart>;

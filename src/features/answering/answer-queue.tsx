@@ -60,7 +60,21 @@ export type Notice = {
 	id: number;
 	message: string;
 	action?: { label: string; run: () => void };
+	/** A second line under the message. */
+	body?: string;
+	/** `danger`: shown with the alert icon (a save that failed). */
+	tone?: "danger";
+	/**
+	 * Goes away after 5 seconds of showing, even with an action (an undo
+	 * window), and shows over an older failed send (`Toaster`).
+	 */
+	expires?: boolean;
+	/** What it is about, so `dismissNotice` can drop it once it is out of date. */
+	topic?: string;
 };
+
+/** What `notify` takes besides the message and the action. */
+export type NoticeExtra = Pick<Notice, "body" | "tone" | "expires" | "topic">;
 
 type AnswerQueue = {
 	pending: Pending | null;
@@ -82,8 +96,10 @@ type AnswerQueue = {
 	sendNow(): void;
 	retry(): void;
 	dismissFailed(): void;
-	notify(message: string, action?: Notice["action"]): void;
-	dismissNotice(): void;
+	/** Shows a notice in place of the current one. */
+	notify(message: string, action?: Notice["action"], extra?: NoticeExtra): void;
+	/** Hides the notice, or with `topic` only a notice about that. */
+	dismissNotice(topic?: string): void;
 	/** "+ notitie": pauses the countdown and keeps the item open for its note. */
 	addNote(): void;
 	/** The item whose note should take focus, once it is on screen. */
@@ -102,6 +118,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const [sending, setSending] = useState<string[]>([]);
 	const [confirming, setConfirming] = useState<Choice | null>(null);
 	const [notice, setNotice] = useState<Notice | null>(null);
+	// Unique even for two notices in the same millisecond.
+	const noticeId = useRef(0);
 	const [notes, setNotes] = useState<Record<string, string>>({});
 	const [noteFocusFor, setNoteFocusFor] = useState<string | null>(null);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -267,9 +285,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			},
 			dismissFailed: () =>
 				setFailures((all) => all.filter((f) => f !== failed)),
-			notify: (message, action) =>
-				setNotice({ id: Date.now(), message, action }),
-			dismissNotice: () => setNotice(null),
+			notify(message, action, extra) {
+				noticeId.current = Math.max(noticeId.current + 1, Date.now());
+				setNotice({ id: noticeId.current, message, action, ...extra });
+			},
+			dismissNotice: (topic?: string) =>
+				setNotice((current) =>
+					topic === undefined || current?.topic === topic ? null : current,
+				),
 			addNote() {
 				const current = pendingRef.current;
 				if (!current) return;

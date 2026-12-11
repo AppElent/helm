@@ -1,4 +1,5 @@
 import { useAuth } from "@clerk/expo";
+import { providerName } from "@helm/core/connections";
 import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
 import { useAction, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
@@ -7,6 +8,7 @@ import { api, type Id } from "../convex/api";
 import { useQuery } from "../convex/query-cache";
 import { getInstallationId } from "../features/devices/identity/device-identity";
 import {
+	accountOf,
 	type ServerItem,
 	settingsUpdates,
 	toAnswers,
@@ -82,6 +84,7 @@ function useActions(): HelmActions {
 	const testSource = useAction(api.sources.test);
 	const sourceOptions = useAction(api.sources.options);
 	const removeConnection = useMutation(api.connections.remove);
+	const setThreadStart = useMutation(api.connections.setThreadStart);
 	const requestThread = useAction(api.threadStarts.request);
 	const editIssue = useAction(api.sources.editIssue);
 	const approveSetup = useAction(api.setupProposals.approve);
@@ -235,6 +238,21 @@ function useActions(): HelmActions {
 					connectionId: connectionId as Id<"connections">,
 				});
 			},
+			async setThreadStart(connectionId, on, expect) {
+				const { replaced, mark } = await setThreadStart({
+					connectionId: connectionId as Id<"connections">,
+					on,
+					expect,
+				});
+				return {
+					mark,
+					replaced: replaced && {
+						id: replaced.id,
+						provider: providerName(replaced.provider),
+						account: accountOf(replaced),
+					},
+				};
+			},
 			async prepareThread(itemId) {
 				return await requestThread({ itemId: itemId as Id<"items"> });
 			},
@@ -256,6 +274,7 @@ function useActions(): HelmActions {
 		testSource,
 		sourceOptions,
 		removeConnection,
+		setThreadStart,
 		requestThread,
 		editIssue,
 		approveSetup,

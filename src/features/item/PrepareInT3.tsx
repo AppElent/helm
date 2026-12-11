@@ -16,6 +16,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button, buttonClass, Chip, cx, Icon } from "../../components/ui";
 import { type HelmSnapshot, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
+import { CALLBACKS_ANCHOR } from "../settings/Connections";
 import { markThreadOpened } from "./opened-threads";
 
 /**
@@ -147,6 +148,7 @@ export function PrepareInT3({
 								<Link
 									to="/instellingen"
 									search={{ tab: "connections" }}
+									hash={CALLBACKS_ANCHOR}
 									className="font-semibold text-accent-text"
 								>
 									{t.connect}

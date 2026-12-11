@@ -160,9 +160,9 @@ function NotificationsTab({ snapshot }: { snapshot: HelmSnapshot }) {
 	};
 
 	const setQuiet = (patch: Partial<Prefs["quietHours"]>) =>
-		api
-			.setQuietHours({ ...quietHours, ...patch })
-			.catch(() => queue.notify(copy.saveFailed));
+		api.setQuietHours({ ...quietHours, ...patch }).catch(() => {
+			queue.notify(copy.saveFailed);
+		});
 
 	return (
 		<div className="grid gap-5">

@@ -56,6 +56,11 @@ export type Connection = {
 	lastDeliveryAt?: number;
 	/** True for the second row a shared OAuth grant serves (GitHub Issues + Code). */
 	sharedGrant?: boolean;
+	/**
+	 * Callback: "Prepare in T3" sends here (APP-1209). A revoked one keeps the
+	 * mark ("was T3-start") but no longer counts.
+	 */
+	t3Start?: boolean;
 };
 
 export type AgentClient = {

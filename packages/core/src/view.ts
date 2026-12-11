@@ -234,6 +234,11 @@ export type Connection = {
 	/** Callback: the last four characters of the signing secret. */
 	secretLast4?: string;
 	lastDeliveryAt?: number;
+	/**
+	 * Callback: "Prepare in T3" sends here (APP-1209). A revoked one keeps the
+	 * mark ("was T3-start") but no longer counts.
+	 */
+	t3Start?: boolean;
 	sources: Source[];
 };
 

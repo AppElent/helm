@@ -305,6 +305,44 @@ describe("threadStarts.request", () => {
 		expect(calls).toHaveLength(0);
 		expect((await rows(t))[0]).toMatchObject({ state: "failed" });
 	});
+
+	it("still sends to the callback it was asked for when the mark moves after the tap", async () => {
+		const calls = stubFetch();
+		const t = setup();
+		await t3Connection(t);
+		const item = await handsItem(t);
+		const eric = t.withIdentity(ERIC);
+		const { connection: second } = await eric.action(
+			api.connections.createCallback,
+			{ name: "Second", url: "https://second.example.com/hook" },
+		);
+		await eric.action(api.threadStarts.request, { itemId: item.id });
+		await eric.mutation(api.connections.setThreadStart, {
+			connectionId: second.id,
+			on: true,
+		});
+		await runSends(t);
+		expect(calls.map((call) => new URL(call.url).host)).toEqual([
+			"t3.example.com",
+		]);
+		expect((await rows(t))[0]?.state).toBe("pending");
+	});
+
+	it("still sends a request already under way when the T3 start is turned off", async () => {
+		const calls = stubFetch();
+		const t = setup();
+		const connection = await t3Connection(t);
+		const item = await handsItem(t);
+		const eric = t.withIdentity(ERIC);
+		await eric.action(api.threadStarts.request, { itemId: item.id });
+		await eric.mutation(api.connections.setThreadStart, {
+			connectionId: connection.id,
+			on: false,
+		});
+		await runSends(t);
+		expect(calls).toHaveLength(1);
+		expect((await rows(t))[0]?.state).toBe("pending");
+	});
 });
 
 describe("threadStarts.attach", () => {
@@ -554,22 +592,27 @@ describe("threadStarts.list", () => {
 });
 
 describe("connections.setPurpose", () => {
-	it("marks at most one callback per owner", async () => {
+	it("moves the mark, like the switch, and stays per owner", async () => {
 		const t = setup();
-		await t3Connection(t);
+		const first = await t3Connection(t);
 		const { connection: second } = await t
 			.withIdentity(ERIC)
 			.action(api.connections.createCallback, {
 				name: "Second",
 				url: "https://second.example.com/hook",
 			});
-		await expect(
-			t.mutation(internal.connections.setPurpose, {
-				owner: "user_eric",
-				connectionId: second.id,
-				purpose: "threadStart",
-			}),
-		).rejects.toMatchObject({ data: { code: "invalidInput" } });
+		await t.mutation(internal.connections.setPurpose, {
+			owner: "user_eric",
+			connectionId: second.id,
+			purpose: "threadStart",
+		});
+		const { connections } = await t
+			.withIdentity(ERIC)
+			.query(api.connections.list, {});
+		expect(connections.find((c) => c.id === first.id)?.purpose).toBeUndefined();
+		expect(connections.find((c) => c.id === second.id)?.purpose).toBe(
+			"threadStart",
+		);
 		await expect(
 			t.mutation(internal.connections.setPurpose, {
 				owner: "user_anna",

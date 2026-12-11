@@ -71,6 +71,17 @@ export type HelmSnapshot = {
 	setupSecrets: SetupSecret[];
 };
 
+/**
+ * What one T3-start switch did: `replaced` is the live callback that lost the
+ * mark in that same save (the one moved from, or this one when turned off),
+ * so the toast and its undo never rely on a list rendered before it.
+ */
+export type T3StartChange = {
+	replaced: Pick<Connection, "id" | "provider" | "account"> | null;
+	/** The T3 start as this save left it: what its undo passes as `expect`. */
+	mark: string;
+};
+
 export type HelmApi = {
 	subscribe(listener: () => void): () => void;
 	/** `undefined` until the first load. */
@@ -130,6 +141,17 @@ export type HelmApi = {
 	sourceOptions(connectionId: string): Promise<SourceCatalog>;
 	/** Removes a connection with its sources and their rows. */
 	removeConnection(connectionId: string): Promise<void>;
+	/**
+	 * The "T3-start" switch on a callback (APP-1209): on moves the mark here
+	 * from any other callback. Undo calls it again for `replaced`, with
+	 * `expect`: the `mark` of the undone save. When the T3 start has changed
+	 * since, the server changes nothing (no error).
+	 */
+	setT3Start(
+		connectionId: string,
+		on: boolean,
+		expect?: string,
+	): Promise<T3StartChange>;
 	/**
 	 * "Voorbereiden in T3" and "Opnieuw" on a manual item: asks T3 for an
 	 * idle thread with the standard prompt. Idempotent per item. Returns the

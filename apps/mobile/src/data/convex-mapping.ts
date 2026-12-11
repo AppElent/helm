@@ -18,6 +18,7 @@ import type {
 	NotifyKey,
 } from "@helm/core/notification-settings";
 import { type SourceView, sourceErrorOf } from "@helm/core/sources";
+import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/api";
 
@@ -225,17 +226,28 @@ export function toDevices(
 	}));
 }
 
+/**
+ * What tells a connection from its siblings: the workspace or org, and for a
+ * callback its name (unique), as its `account` is only the URL's host.
+ */
+export function accountOf(
+	row: Pick<ServerConnection, "kind" | "account" | "name">,
+): string {
+	return row.kind === "callback" ? row.name : (row.account ?? row.name);
+}
+
 function toConnection(row: ServerConnection): Connection {
 	return {
 		id: row.id,
 		kind: row.kind,
 		provider: providerName(row.provider),
-		account: row.account ?? row.name,
+		account: accountOf(row),
 		status: row.status,
 		revokedAt: row.status === "revoked" ? row.updatedAt : undefined,
 		syncFailed: row.status === "error",
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
+		t3Start: row.purpose === THREAD_START_PURPOSE ? true : undefined,
 	};
 }
 

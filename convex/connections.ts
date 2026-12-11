@@ -3,6 +3,7 @@ import {
 	type ConnectionKind,
 	LIMITS,
 } from "@helm/core/model";
+import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -28,6 +29,7 @@ import {
 	verifyState,
 } from "./lib/oauth";
 import { closeSourceItems } from "./lib/sources";
+import { isLiveThreadStart } from "./lib/threadStarts";
 import {
 	connectionAuthValidator,
 	connectionKindValidator,
@@ -243,6 +245,15 @@ const insertArgs = {
 };
 
 /**
+ * The `updatedAt` for a change to one of `rows`, the owner's connections of
+ * one kind: later than all of theirs, also within one millisecond. Every
+ * write to a callback uses it, so `threadStartMark` never repeats.
+ */
+function nextStamp(rows: Doc<"connections">[]): number {
+	return Math.max(Date.now(), ...rows.map((row) => row.updatedAt + 1));
+}
+
+/**
  * Inserts a connection whose name is free among the owner's connections of
  * that kind (`nameTaken` otherwise). Shared by `insert` and an applied setup
  * proposal (APP-1176), which adds callbacks inside its own mutation.
@@ -261,7 +272,7 @@ export async function insertConnection(
 		sameKind.some((row) => row.name.toLowerCase() === args.name.toLowerCase())
 	)
 		throw appError("nameTaken");
-	const now = Date.now();
+	const now = nextStamp(sameKind);
 	const id = await ctx.db.insert("connections", {
 		...args,
 		keyVersion: KEY_VERSION,
@@ -296,6 +307,12 @@ export const replaceSecret = internalMutation({
 		const row = await ctx.db.get(args.connectionId);
 		if (!row || row.owner !== args.owner || row.kind !== args.kind)
 			throw appError("notFound");
+		const sameKind = await ctx.db
+			.query("connections")
+			.withIndex("by_owner_kind", (q) =>
+				q.eq("owner", args.owner).eq("kind", args.kind),
+			)
+			.collect();
 		await ctx.db.patch(row._id, {
 			secretCipher: args.secretCipher,
 			secretHint: args.secretHint,
@@ -304,7 +321,7 @@ export const replaceSecret = internalMutation({
 			scopes: args.scopes ?? row.scopes,
 			status: "active",
 			lastError: undefined,
-			updatedAt: Date.now(),
+			updatedAt: nextStamp(sameKind),
 		});
 		const updated = await ctx.db.get(row._id);
 		if (!updated) throw appError("notFound");
@@ -336,7 +353,7 @@ export const rename = mutation({
 			)
 		)
 			throw appError("nameTaken");
-		await ctx.db.patch(row._id, { name, updatedAt: Date.now() });
+		await ctx.db.patch(row._id, { name, updatedAt: nextStamp(sameKind) });
 		const updated = await ctx.db.get(row._id);
 		if (!updated) throw appError("notFound");
 		return publicConnection(updated);
@@ -376,6 +393,18 @@ export const remove = mutation({
 		);
 		for (const source of sources) await ctx.db.delete(source._id);
 		await ctx.db.delete(connectionId);
+		if (row.kind === "callback") {
+			// The removed row may have carried the last change. Another one takes
+			// it over, or an undo from before it would look current again. Not a
+			// revoked one, as that would move its revocation date; with only those
+			// left there is nothing an undo could turn on.
+			const callbacks = await ownerCallbacks(ctx, caller.userId);
+			const heir = callbacks.find((other) => other.status !== "revoked");
+			if (heir)
+				await ctx.db.patch(heir._id, {
+					updatedAt: nextStamp([...callbacks, row]),
+				});
+		}
 		return null;
 	},
 });
@@ -545,11 +574,136 @@ export const providers = query({
 	},
 });
 
+async function ownerCallbacks(ctx: MutationCtx, owner: string) {
+	return await ctx.db
+		.query("connections")
+		.withIndex("by_owner_kind", (q) =>
+			q.eq("owner", owner).eq("kind", "callback"),
+		)
+		.collect();
+}
+
 /**
- * Marks a callback connection as the one "Prepare in T3" sends to, or unmarks
- * it (APP-1099). At most one per owner: marking a second one is refused
- * until the first is unmarked. Internal for now: run by hand with
- * `convex run connections:setPurpose` until Verbindingen offers it.
+ * Names one state of the owner's T3 start: the live callback and the last
+ * change to any of the owner's callbacks. The id alone would not do: a mark
+ * that moved away and came back would look untouched to an old undo. Never
+ * repeats while a callback can be turned on: see `nextStamp` and `remove`.
+ */
+function threadStartMark(callbacks: Doc<"connections">[]): string {
+	const live = callbacks.find(isLiveThreadStart)?._id ?? "none";
+	const changedAt = Math.max(0, ...callbacks.map((row) => row.updatedAt));
+	return `${live}:${changedAt}`;
+}
+
+/**
+ * Turns the "T3 start" on or off for one of `owner`'s callback connections
+ * (APP-1099, APP-1209; designs/connections/t3-start_final.md). Turning one on
+ * moves the mark in one step (design 2A): every other callback of the owner
+ * loses `threadStart`, revoked ones included, so a red "was T3-start" goes
+ * away once a new one is chosen. The server keeps at most one per owner. A
+ * revoked callback cannot be turned on; one that is revoked while marked
+ * keeps the mark but no longer counts (`threadStarts.startConnection`).
+ *
+ * Returns the callback as it now is, and `replaced`: the live (not revoked)
+ * callback that lost the mark in this same transaction, or null. Turning on
+ * names the one it moved from; turning off names this one if it was marked.
+ * The toast and its undo use `replaced`, never what the client last
+ * rendered, so quick switches in a row still undo to the right callback.
+ *
+ * `mark` names the state this call left (`threadStartMark`), and `expect` is
+ * for undo: the `mark` of the undone save. When the owner's mark is another
+ * by now, a newer choice was made since, here or on another device, even one
+ * that ended on the same callback: nothing changes and `applied` is false.
+ */
+async function applyThreadStart(
+	ctx: MutationCtx,
+	owner: string,
+	connectionId: Id<"connections">,
+	on: boolean,
+	expect?: string,
+) {
+	const row = await ctx.db.get(connectionId);
+	if (!row || row.owner !== owner || row.kind !== "callback")
+		throw appError("notFound");
+	const callbacks = await ownerCallbacks(ctx, owner);
+	const mark = threadStartMark(callbacks);
+	if (expect !== undefined && expect !== mark)
+		return {
+			applied: false,
+			mark,
+			connection: publicConnection(row),
+			replaced: null,
+		};
+	const now = nextStamp(callbacks);
+	let replaced: Doc<"connections"> | null = null;
+	if (on) {
+		if (row.status === "revoked") throw appError("invalidInput");
+		for (const other of callbacks)
+			if (other._id !== row._id && other.purpose === THREAD_START_PURPOSE) {
+				// A revoked callback keeps its `updatedAt`: clients show it as the
+				// revocation date.
+				if (other.status === "revoked")
+					await ctx.db.patch(other._id, { purpose: undefined });
+				else {
+					replaced = other;
+					await ctx.db.patch(other._id, { purpose: undefined, updatedAt: now });
+				}
+			}
+		if (row.purpose !== THREAD_START_PURPOSE)
+			await ctx.db.patch(row._id, {
+				purpose: THREAD_START_PURPOSE,
+				updatedAt: now,
+			});
+	} else if (row.purpose !== undefined) {
+		// As above: a revoked row keeps its revocation date.
+		if (row.status === "revoked")
+			await ctx.db.patch(row._id, { purpose: undefined });
+		else {
+			replaced = row;
+			await ctx.db.patch(row._id, { purpose: undefined, updatedAt: now });
+		}
+	}
+	const updated = await ctx.db.get(row._id);
+	if (!updated) throw appError("notFound");
+	return {
+		applied: true,
+		mark: threadStartMark(await ownerCallbacks(ctx, owner)),
+		connection: publicConnection(updated),
+		replaced: replaced ? publicConnection(replaced) : null,
+	};
+}
+
+/**
+ * The "T3-start" switch on a callback in Verbindingen (APP-1209): marks the
+ * caller's callback as the one "Prepare in T3" sends to, moving the mark from
+ * any other, or unmarks it. Undo calls it again for the previous callback,
+ * with `expect` so it never overwrites a newer choice (`applyThreadStart`).
+ */
+export const setThreadStart = mutation({
+	args: {
+		connectionId: v.id("connections"),
+		on: v.boolean(),
+		/** Undo only: the `mark` the undone save returned. */
+		expect: v.optional(v.string()),
+	},
+	returns: v.object({
+		/** False when `expect` no longer holds: nothing changed. */
+		applied: v.boolean(),
+		/** The T3 start as this call left it, for the undo's `expect`. Opaque. */
+		mark: v.string(),
+		connection: publicConnectionValidator,
+		/** The live callback that lost the mark in this call, for the toast and undo. */
+		replaced: v.union(publicConnectionValidator, v.null()),
+	}),
+	handler: async (ctx, { connectionId, on, expect }) => {
+		const caller = await requireAppCaller(ctx);
+		return await applyThreadStart(ctx, caller.userId, connectionId, on, expect);
+	},
+});
+
+/**
+ * `setThreadStart` for a given owner, for `convex run` and tests: the same
+ * rules, the mark moves.
  */
 export const setPurpose = internalMutation({
 	args: {
@@ -558,31 +712,7 @@ export const setPurpose = internalMutation({
 		purpose: v.optional(connectionPurposeValidator),
 	},
 	returns: publicConnectionValidator,
-	handler: async (ctx, { owner, connectionId, purpose }) => {
-		const row = await ctx.db.get(connectionId);
-		if (!row || row.owner !== owner || row.kind !== "callback")
-			throw appError("notFound");
-		if (purpose) {
-			if (row.status === "revoked") throw appError("invalidInput");
-			const callbacks = await ctx.db
-				.query("connections")
-				.withIndex("by_owner_kind", (q) =>
-					q.eq("owner", owner).eq("kind", "callback"),
-				)
-				.collect();
-			if (
-				callbacks.some(
-					(other) =>
-						other._id !== row._id &&
-						other.purpose === purpose &&
-						other.status !== "revoked",
-				)
-			)
-				throw appError("invalidInput");
-		}
-		await ctx.db.patch(row._id, { purpose, updatedAt: Date.now() });
-		const updated = await ctx.db.get(row._id);
-		if (!updated) throw appError("notFound");
-		return publicConnection(updated);
-	},
+	handler: async (ctx, { owner, connectionId, purpose }) =>
+		(await applyThreadStart(ctx, owner, connectionId, purpose !== undefined))
+			.connection,
 });
