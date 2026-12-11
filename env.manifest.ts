@@ -249,6 +249,20 @@ export const ENTRIES = [
 		},
 	},
 	{
+		key: "testUserLinearTeam",
+		infisicalKey: "helm-test-user-linear-team",
+		description:
+			"`<clerk user id>:<linear team id>`: keeps the dev test identity inside its Linear test team (convex/lib/confine.ts). Set it before Linear is connected for that identity. A missing or malformed team id refuses that user every Linear call; a value that is not a pair refuses everyone. Local and dev only (local lands on the shared dev deployment).",
+		optional: true,
+		secret: false,
+		lands: {
+			"convex-functions": {
+				name: "HELM_TEST_USER_LINEAR_TEAM",
+				environments: ["local"],
+			},
+		},
+	},
+	{
 		key: "cloudflareApiToken",
 		infisicalKey: "cloudflare-account-token",
 		description: "Worker deploy token",

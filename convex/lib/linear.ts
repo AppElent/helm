@@ -534,6 +534,30 @@ async function commentExists(
 }
 
 /**
+ * The id of the team the issue (by id or key) is in now, read from Linear
+ * rather than from Helm's copy: the dev test identity's writes check it
+ * first (`confine.ts`), so an issue that moved teams after the last sync is
+ * refused. Null for an issue without a team; an unknown issue fails as
+ * "invalidRule".
+ */
+export async function issueTeamId(
+	token: string,
+	issueId: string,
+): Promise<string | null> {
+	const data = await linearRequest<{
+		issue: { id: string; team: { id: string } | null } | null;
+	}>(
+		token,
+		`query IssueTeam($id: String!) {
+			issue(id: $id) { id team { id } }
+		}`,
+		{ id: issueId },
+	);
+	if (!data.issue) throw new ProviderError("invalidRule");
+	return data.issue.team?.id ?? null;
+}
+
+/**
  * Route action `issue.label`: adds the label with this name, a workspace
  * label or one of the issue's team, matched without case.
  */

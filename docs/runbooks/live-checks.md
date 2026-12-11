@@ -1,7 +1,7 @@
 ---
 type: runbook
 description: Read when a check needs the real web or iOS app on dev, signed in, with live Linear data.
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Live checks on dev
@@ -29,11 +29,15 @@ data is enough. Simulator rules are in [Mobile run](../standards/mobile-run.md).
 | Web | `pnpm dev`, always `http://localhost:3000`: Linear's callback accepts no other local port |
 | Linear team | `Helm test`, the only team this identity may read from or write to |
 | Linear token | Acts as Eric, with `read,write` on the whole workspace |
+| Server limit | `HELM_TEST_USER_LINEAR_TEAM` on shared dev, `<Clerk id>:<team id of Helm test>`. Helm then refuses this identity every source, sync, edit, comment and label outside `Helm test` |
 | Sync | Every 5 minutes, and at once after a source is saved |
 
-Helm does not confine the token to the test team; only the sources and the
-[limits](#limits) do. Treat the test address as a credential: anyone who has it can
-sign in on dev. Keep it out of the repo, PRs, issues and screenshots.
+Helm confines the identity to `Helm test` while the server limit is set
+(APP-1500): it saves and tests only sources of that team, sync pulls nothing
+else, and each edit, comment or label first reads the issue's team from Linear.
+The token itself still reaches the whole workspace, so keep to the
+[limits](#limits) as well. Treat the test address as a credential: anyone who has
+it can sign in on dev. Keep it out of the repo, PRs, issues and screenshots.
 
 ## Limits
 
@@ -44,7 +48,9 @@ sign in on dev. Keep it out of the repo, PRs, issues and screenshots.
   labels, such as its `Kind` labels, are the factory's: never rename or change them.
   Never rename or change the workspace labels either (`Blast radius`, `app:*`).
 - Every source of this identity names the team `Helm test`. Never save one with
-  another team or with no team, not even for a moment.
+  another team or with no team, not even for a moment. Helm refuses it with the
+  server limit set; a refusal you did not expect means the limit is missing:
+  stop and tell Eric.
 - Do not revoke or reconnect the Linear connection: only Eric can authorize it again.
 - Do not add other connections or agents to this identity. The only device it
   may have is the simulator of an iOS check: signing in there registers it on its
@@ -53,29 +59,34 @@ sign in on dev. Keep it out of the repo, PRs, issues and screenshots.
 
 ## One-time setup
 
-Do this in order, because Helm does not yet confine the identity to `Helm test`
-and anyone who knows the test address can sign in on dev:
+Do this in order, because anyone who knows the test address can sign in on dev:
 
-- First APP-1500 merges: Helm confines the test identity to its team.
+- First APP-1500 merges: Helm can confine the test identity to its team.
 - Then APP-1569 makes a new test address. That changes the Clerk id in
-  [Project facts](#project-facts), and so the id that step 1 adds to the
-  allowlist. APP-1569 updates Project facts.
-- Only then does Eric authorize Linear (step 3).
+  [Project facts](#project-facts), and so the id that steps 1 and 3 use.
+  APP-1569 updates Project facts.
+- Only then does Eric authorize Linear (step 4), after the server limit (step 3).
 
-Eric does steps 1 to 3; an agent does the rest.
+Eric does steps 1 to 4; an agent does the rest.
 
 1. Add the test identity's Clerk id to `helm-allowed-user-ids` in Infisical,
    environment `dev`, folder `/helm`, and set the same value as
    `HELM_ALLOWED_USER_IDS` on shared dev. Keep the ids that are there.
 2. Create the Linear team `Helm test`.
-3. On `http://localhost:3000`, sign in as the test identity, open Instellingen ›
+3. Set the server limit: `helm-test-user-linear-team` in Infisical, environment
+   `dev`, folder `/helm`, and the same value as `HELM_TEST_USER_LINEAR_TEAM` on
+   shared dev: the Clerk id, a colon, and the team id of `Helm test` (Linear ›
+   team settings, or the team's `id` in the API). Without a valid team id Helm
+   refuses this identity every Linear call; a value without the colon refuses
+   everyone.
+4. On `http://localhost:3000`, sign in as the test identity, open Instellingen ›
    Verbindingen, add Linear and authorize it with Eric's Linear account.
-4. In the test team, create a single-select label group `Kind` with `build` and
+5. In the test team, create a single-select label group `Kind` with `build` and
    `fix`. The `Kind` group of team APP is not shared; `Blast radius` and the
    `app:*` labels are, because they belong to the workspace.
-5. Create a project `Helm test` in the team and three issues: two in the state the
+6. Create a project `Helm test` in the team and three issues: two in the state the
    Triaged source reads and one in the state the Nieuw source reads.
-6. Add two sources on the connection, both with Team `Helm test`: one into Nieuw,
+7. Add two sources on the connection, both with Team `Helm test`: one into Nieuw,
    one into Triaged. Set Soort to `Kind`, Risico to `Blast radius` and App to Project.
 
 ## Steps
@@ -125,6 +136,8 @@ Eric does steps 1 to 3; an agent does the rest.
 
 - "Nog geen toegang" after signing in: the identity is not on the dev allowlist.
   That is step 1 of the one-time setup, and Eric's to do.
+- Helm refuses a source or edit for `Helm test`: the server limit is missing or
+  has the wrong team id (step 3). Eric's to fix.
 - Linear refuses the callback: the app does not run on `http://localhost:3000`.
 - The connection says it must be reconnected: ask Eric to authorize it again.
 - A new issue does not show up: wait for the 5-minute sync, then check that its
