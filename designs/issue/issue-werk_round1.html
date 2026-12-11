@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issuepagina en Werk · ronde 1</title>
+<meta name="claude:search" content="Ontwerpstudie voor een app: een issuepagina met velden, getypte links en beantwoorde vragen, en een Werk-lijst gegroepeerd naar wie aan zet is. Borden voor web en iPhone in licht en donker, met toestanden en keuzes A of B. Design mock-up, UI study.">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+ --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",sans-serif;
+ --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
+ --page:#E7E9ED;--page-tx:#15181D;--page-tx2:#58616D;--page-card:#fff;--page-line:#D9DDE3;
+ --bg:#F5F6F8;--bg2:#FFFFFF;--surf:#FFFFFF;--surf2:#F1F3F6;--surf3:#E8EBEF;--line:#E6E9ED;--line2:#D6DBE1;
+ --tx:#14171C;--tx2:#57606C;--tx3:#8A929D;--acc:#F2A93B;--acc-tx:#9A5800;--acc-ink:#1C1406;
+ --acc-soft:rgba(242,169,59,.14);--acc-line:rgba(214,140,30,.6);--ok:#1E9A5C;--ok-soft:rgba(30,154,92,.1);
+ --bad:#CF4336;--bad-soft:rgba(207,67,54,.09);--frame:#0A0B0D;--ios-bg:#F2F3F6;--sel:#FFF5E6;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#30363F;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--frame:#2A2D33;--ios-bg:#0E1013;--sel:#1C2027;
+}}
+:root[data-theme="dark"]{
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#30363F;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--frame:#2A2D33;--ios-bg:#0E1013;--sel:#1C2027;
+}
+body{font-family:var(--sans);background:var(--page);color:var(--page-tx);-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+a{color:inherit;text-decoration:none}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+svg.i.s{width:14px;height:14px}svg.i.l{width:18px;height:18px}svg.i.xl{width:22px;height:22px}
+.cv{padding:40px 48px 80px;max-width:1500px}
+.cv-head h1{font-size:30px;letter-spacing:-.02em}
+.cv-head p{color:var(--page-tx2);max-width:940px;margin-top:6px}
+.themes{display:flex;gap:6px;margin-top:14px}
+.themes button{font:600 12.5px var(--sans);padding:6px 10px;border-radius:8px;border:1px solid var(--page-line);background:var(--page-card);color:var(--page-tx);cursor:pointer}
+.sec{margin-top:52px}
+.sec>h2{font-size:21px;letter-spacing:-.01em;margin-bottom:4px}
+.sec>.lede{color:var(--page-tx2);max-width:940px;margin-bottom:20px}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:1140px}
+.ch{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px}
+.ch .k{font-size:11.5px;font-weight:700;color:var(--acc-tx);letter-spacing:.04em;text-transform:uppercase}
+.ch h3{font-size:15.5px;margin:4px 0 8px}
+.ch .op{display:grid;grid-template-columns:22px 1fr;gap:4px 8px;font-size:13.5px;color:var(--page-tx2);margin:6px 0}
+.ch .op strong{color:var(--page-tx)}
+.ch .op .b{width:20px;height:20px;border-radius:6px;background:var(--surf2);font-size:11.5px;font-weight:700;display:grid;place-items:center;color:var(--tx2)}
+.ch .op.rec .b{background:var(--acc);color:var(--acc-ink)}
+.ch .op.rec strong::after{content:"aanbevolen";margin-left:8px;font-size:11px;font-weight:700;color:var(--acc-tx);background:var(--acc-soft);padding:1px 6px;border-radius:5px}
+.ch .why{font-size:13px;color:var(--page-tx2);margin-top:8px;border-top:1px solid var(--page-line);padding-top:8px}
+.note{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px;font-size:13.5px;color:var(--page-tx2);max-width:1140px}
+.note b{color:var(--page-tx)}
+.note ul{padding-left:18px}.note li{margin:3px 0}
+.note table{border-collapse:collapse;width:100%;margin-top:6px;font-size:13px}
+.note td,.note th{border-top:1px solid var(--page-line);padding:6px 8px;text-align:left;vertical-align:top}
+.note th{color:var(--page-tx);font-weight:650}
+.row{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:10px}
+.board>.lbl{font-size:12.5px;color:var(--page-tx2);max-width:440px}
+.board>.lbl b{color:var(--page-tx);font-weight:650}
+/* atoms */
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1;padding:4px 7px;border-radius:6px;background:var(--surf2);color:var(--tx2);white-space:nowrap;font-weight:500}
+.chip.acc{background:var(--acc-soft);color:var(--acc-tx);font-weight:650}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.chip.out{background:transparent;border:1px solid var(--line2)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.d-gather{background:#3FB97A}.d-foundry{background:#E9743A}.d-arcade{background:#9B87F5}.d-fairway{background:#3FA9D6}.d-helm{background:#8A94A3}
+.st{width:10px;height:10px;border-radius:50%;border:1.6px solid var(--tx3);display:inline-block;flex:none}
+.st.prog{border-color:#E0A21A;background:conic-gradient(#E0A21A 0 50%,transparent 50%)}
+.st.todo{border-color:var(--tx3)}
+.st.rev{border-color:#5E8BEF;background:conic-gradient(#5E8BEF 0 75%,transparent 75%)}
+.mono{font-family:var(--mono);font-size:.92em;letter-spacing:-.01em}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--surf2);color:var(--tx);font:600 13px/1 var(--sans);white-space:nowrap}
+.btn.pri{background:var(--acc);color:var(--acc-ink);border-color:transparent}
+.btn.ghost{background:transparent}
+.btn.sm{height:26px;padding:0 9px;font-size:12.5px}
+.tile{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--surf2);color:var(--tx2);flex:none}
+.tile.acc{background:var(--acc-soft);color:var(--acc-tx)}
+.tile.ok{background:var(--ok-soft);color:var(--ok)}
+.tile.bad{background:var(--bad-soft);color:var(--bad)}
+.sk{background:var(--surf2);border-radius:6px;height:11px}
+/* web shell */
+.web{width:1280px;min-height:820px;background:var(--bg);color:var(--tx);border-radius:14px;border:1px solid var(--page-line);box-shadow:0 18px 50px rgba(20,23,28,.14);display:grid;grid-template-columns:228px 492px minmax(0,1fr);overflow:hidden;font-size:14px;position:relative}
+.web.two{grid-template-columns:228px minmax(0,1fr)}
+.side{background:var(--bg2);border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:2px;font-size:13.5px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;padding:2px 8px 14px}
+.brand .mk{width:22px;height:22px;border-radius:6px;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center}
+.nav{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:7px;color:var(--tx2)}
+.nav .n{margin-left:auto;font-size:12px;color:var(--tx3)}
+.nav.on{background:var(--surf2);color:var(--tx);font-weight:600}
+.nav.on .n{color:var(--tx2)}
+.nav.new::after{content:"nieuw";font-size:10px;font-weight:700;color:var(--acc-tx);background:var(--acc-soft);padding:2px 5px;border-radius:4px;margin-left:6px}
+.navh{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--tx3);padding:14px 8px 4px;font-weight:600}
+.side .bot{margin-top:auto}
+.list{border-right:1px solid var(--line);overflow:hidden;display:flex;flex-direction:column}
+.lh{padding:20px 20px 10px}
+.lh h1{font-size:22px;letter-spacing:-.02em;font-weight:650}
+.lh .sub{font-size:13px;color:var(--tx2);margin-top:2px}
+.lh .sub b{color:var(--tx)}
+.tools{display:flex;gap:8px;padding:0 20px 10px}
+.srch{flex:1;height:30px;border:1px solid var(--line2);border-radius:8px;display:flex;align-items:center;gap:7px;padding:0 9px;color:var(--tx3);font-size:13px;background:var(--surf)}
+.srch kbd{margin-left:auto;font:11px var(--mono);border:1px solid var(--line2);border-radius:4px;padding:0 4px}
+.gh{display:flex;align-items:center;gap:8px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--tx3);font-weight:650;padding:14px 20px 6px}
+.gh .c{margin-left:auto;letter-spacing:0}
+.gh.you{color:var(--acc-tx)}
+.wr{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:3px 11px;padding:10px 20px;border-top:1px solid var(--line);align-items:start}
+.wr.sel{background:var(--sel);box-shadow:inset 3px 0 0 var(--acc)}
+.wr .t{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr .q{font-size:12.5px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr .q.acc{color:var(--acc-tx)}
+.wr .m{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--tx3);white-space:nowrap;margin-top:2px}
+.wr .r{font-size:11.5px;color:var(--tx3);white-space:nowrap;text-align:right;padding-top:2px}
+.wr .r .badge{display:inline-grid;place-items:center;min-width:18px;height:18px;border-radius:9px;background:var(--acc);color:var(--acc-ink);font-weight:700;font-size:11px;padding:0 5px}
+.coll{display:flex;align-items:center;gap:8px;padding:10px 20px;border-top:1px solid var(--line);font-size:13px;color:var(--tx2)}
+/* detail */
+.det{background:var(--bg2);overflow:hidden;padding:18px 28px 24px;display:flex;flex-direction:column;gap:16px}
+.crumb{font-size:12.5px;color:var(--tx3);display:flex;align-items:center;gap:6px}
+.crumb .sp{margin-left:auto;display:flex;gap:6px}
+.crumb kbd{font:11px var(--mono);border:1px solid var(--line2);border-radius:4px;padding:0 4px}
+.it-key{font:600 12.5px var(--mono);color:var(--tx3)}
+.det h2{font-size:21px;letter-spacing:-.015em;font-weight:650;line-height:1.25;margin-top:2px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.next{display:grid;grid-template-columns:32px 1fr auto;gap:12px;align-items:center;border:1px solid var(--acc-line);background:var(--acc-soft);border-radius:12px;padding:11px 14px}
+.next .tile{width:32px;height:32px;background:var(--acc);color:var(--acc-ink)}
+.next .k{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--acc-tx);font-weight:700}
+.next .v{font-size:14px;color:var(--tx)}
+.next.neutral{border-color:var(--line);background:var(--surf2)}
+.next.neutral .tile{background:var(--surf3);color:var(--tx2)}
+.next.neutral .k{color:var(--tx3)}
+.desc{font-size:13.5px;color:var(--tx2);line-height:1.5}
+.desc .more{color:var(--acc-tx);font-weight:600}
+.blk-h{display:flex;align-items:baseline;gap:8px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--tx3);font-weight:650;margin-bottom:6px}
+.blk-h small{font-size:12px;text-transform:none;letter-spacing:0;font-weight:400}
+.pn{border:1px solid var(--line);border-radius:12px;background:var(--surf);overflow:hidden}
+.ir{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:2px 11px;padding:10px 14px;border-top:1px solid var(--line);align-items:center}
+.ir:first-child{border-top:0}
+.ir .t{font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ir .s{font-size:12.5px;color:var(--tx2)}
+.ir .s b{color:var(--tx);font-weight:650}
+.ir .nt{font-size:12.5px;color:var(--tx2);font-style:italic;grid-column:2;border-left:2px solid var(--line2);padding-left:8px;margin-top:3px}
+.ir .rt{display:flex;align-items:center;gap:8px;color:var(--tx3);font-size:12px}
+.ir.dim{opacity:.62}
+.lr{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:1px 10px;padding:9px 14px;border-top:1px solid var(--line);align-items:center}
+.lr:first-child{border-top:0}
+.lr .t{font-size:13.5px;font-weight:550}
+.lr .s{font-size:12px;color:var(--tx3)}
+.lr .ic{color:var(--tx2)}
+.lr .rt{display:flex;gap:8px;align-items:center;color:var(--tx3)}
+.ft{font-size:12px;color:var(--tx3);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ft a{color:var(--acc-tx);font-weight:600}
+.ban{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:start;border-radius:10px;padding:10px 12px;font-size:13px;color:var(--tx2);background:var(--surf2);border:1px solid var(--line)}
+.ban b{color:var(--tx)}
+.ban.bad{background:var(--bad-soft);border-color:transparent}
+.ban.bad svg{color:var(--bad)}
+.ban.acc svg{color:var(--acc-tx)}
+.stale{opacity:.7}
+/* mini web card */
+.wcard{width:640px;background:var(--bg2);color:var(--tx);border-radius:14px;border:1px solid var(--page-line);box-shadow:0 18px 50px rgba(20,23,28,.12);padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden}
+.wcard.sm{width:390px;padding:14px 16px 18px}
+.wcard.sm h2{font-size:19px}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:18px;background:#1F232A;color:#ECEEF1;border-radius:12px;padding:10px 12px 10px 14px;display:flex;gap:12px;align-items:center;font-size:13.5px;box-shadow:0 10px 30px rgba(0,0,0,.3);white-space:nowrap}
+.toast small{display:block;font-size:12px;color:#A3ACB8}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden;font-size:13px;font-weight:600}
+.seg span{padding:6px 12px;color:var(--tx2)}
+.seg span.on{background:var(--surf3);color:var(--tx)}
+.menu{position:absolute;background:var(--surf);border:1px solid var(--line2);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:5px;font-size:13px;width:230px;z-index:3}
+.menu div{padding:7px 9px;border-radius:6px;display:flex;gap:8px;align-items:center}
+.menu div.on{background:var(--surf2)}
+.menu small{display:block;color:var(--tx3);font-size:11.5px}
+/* phone */
+.phone{width:390px;height:844px;border-radius:54px;position:relative;overflow:hidden;box-shadow:0 0 0 11px #0A0B0D,0 0 0 12px var(--frame),0 24px 60px rgba(20,23,28,.25);font-size:17px;flex:none;background:var(--ios-bg);color:var(--tx);margin:12px 12px 0}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:20px;background:#000;z-index:5}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 40px;font-size:16px;font-weight:650}
+.sb .bat i{width:25px;height:12px;border-radius:4px;border:1.5px solid currentColor;display:inline-block;position:relative}
+.sb .bat i::after{content:"";position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1.5px}
+.nb{display:flex;justify-content:space-between;align-items:center;padding:4px 12px;height:44px;color:var(--acc-tx);font-size:17px}
+.nb .ttl{color:var(--tx);font-weight:650;font-family:var(--mono);font-size:15px}
+.lt{font-size:32px;font-weight:700;letter-spacing:-.02em;padding:2px 20px 2px}
+.lsub{font-size:15px;color:var(--tx2);padding:0 20px 8px}
+.lsub b{color:var(--tx)}
+.chiprow{display:flex;gap:8px;padding:4px 16px 4px;overflow:hidden}
+.chiprow span{font-size:14px;padding:6px 12px;border-radius:16px;background:var(--surf);color:var(--tx2);white-space:nowrap}
+.chiprow span.on{background:var(--tx);color:var(--bg)}
+.pgh{display:flex;justify-content:space-between;font-size:13px;color:var(--tx3);text-transform:uppercase;letter-spacing:.02em;padding:16px 32px 6px}
+.pgh.you{color:var(--acc-tx);font-weight:600}
+.grp{margin:0 16px;border-radius:12px;background:var(--surf);overflow:hidden}
+.pr{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 14px;min-height:60px;position:relative}
+.pr+.pr::before{content:"";position:absolute;top:0;left:56px;right:0;border-top:.5px solid var(--line2)}
+.pr .tile{width:30px;height:30px}
+.pr .t{font-size:16px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr .s{font-size:13.5px;color:var(--tx3);line-height:1.3;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr .s.acc{color:var(--acc-tx)}
+.pr .s.bad{color:var(--bad)}
+.pr .m{font-size:12.5px;color:var(--tx3);display:flex;gap:6px;align-items:center;margin-top:3px;white-space:nowrap}
+.pr .rt{display:flex;align-items:center;gap:6px;color:var(--tx3);font-size:15px}
+.pr .wrap{white-space:normal}
+.pr .nt{font-size:14px;color:var(--tx2);font-style:italic;margin-top:4px;border-left:2px solid var(--line2);padding-left:8px;white-space:normal}
+.pbody{padding:0 0 100px}
+.ihead{padding:4px 20px 10px}
+.ihead .k{font:600 14px var(--mono);color:var(--tx3)}
+.ihead h1{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.2;margin-top:2px}
+.ihead .chips .chip{font-size:13px;padding:5px 8px}
+.pnext{margin:4px 16px 0;border-radius:12px;background:var(--acc-soft);border:1px solid var(--acc-line);padding:12px 14px;display:grid;grid-template-columns:32px 1fr;gap:12px;align-items:center}
+.pnext .tile{width:32px;height:32px;background:var(--acc);color:var(--acc-ink)}
+.pnext .k{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--acc-tx);font-weight:700}
+.pnext .v{font-size:15px}
+.pdesc{padding:12px 20px 0;font-size:15px;color:var(--tx2);line-height:1.45}
+.pdesc .more{color:var(--acc-tx)}
+.pban{margin:8px 16px 0;border-radius:12px;padding:10px 12px;font-size:14px;color:var(--tx2);background:var(--surf);display:grid;grid-template-columns:20px 1fr;gap:10px}
+.pban b{color:var(--tx)}
+.pban.bad{background:var(--bad-soft)}
+.pban.bad svg{color:var(--bad)}
+.pban .a{color:var(--acc-tx);font-weight:600;display:block;margin-top:4px}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:84px;background:color-mix(in srgb,var(--surf) 88%,transparent);backdrop-filter:blur(14px);border-top:.5px solid var(--line2);display:flex;justify-content:space-around;padding-top:8px;font-size:10.5px;color:var(--tx3)}
+.tabbar div{display:flex;flex-direction:column;align-items:center;gap:3px;position:relative;width:70px}
+.tabbar div.on{color:var(--acc-tx)}
+.tabbar .bd{position:absolute;top:-4px;left:41px;background:#E5484D;color:#fff;font-size:11px;font-weight:600;border-radius:9px;padding:0 5px;line-height:17px}
+.offline{margin:0 16px 6px;background:var(--surf2);border-radius:10px;padding:8px 12px;font-size:13.5px;color:var(--tx2);display:flex;gap:8px;align-items:center}
+.phone.xl .pr .t{font-size:21px;white-space:normal}
+.phone.xl .pr .s{font-size:17px;white-space:normal}
+.phone.xl .ihead h1{font-size:30px}
+.phone.xl .pnext .v{font-size:19px}
+.phone.xl .pgh{font-size:16px}
+.ctx{position:absolute;left:24px;right:70px;background:color-mix(in srgb,var(--surf) 92%,transparent);backdrop-filter:blur(20px);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.3);overflow:hidden;font-size:16px;z-index:4}
+.ctx div{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-top:.5px solid var(--line2)}
+.ctx div:first-child{border-top:0}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.25);backdrop-filter:blur(3px);z-index:3}
+.lift{position:absolute;left:16px;right:16px;z-index:4;border-radius:12px;background:var(--surf);box-shadow:0 10px 30px rgba(0,0,0,.25)}
+/* flows */
+.flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}
+.fb{background:var(--page-card);border:1px solid var(--page-line);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--page-tx)}
+.fb small{display:block;color:var(--page-tx2);font-size:11.5px}
+.fb.acc{border-color:var(--acc-line);box-shadow:0 0 0 3px var(--acc-soft)}
+.fa{color:var(--page-tx2)}
+@media (max-width:560px){.cv{padding:24px 16px 60px}.choices{grid-template-columns:1fr}.phone{zoom:.82}.web{zoom:.29}.wcard{zoom:.55}.wcard.sm{zoom:.85}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+<symbol id="layers" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+<symbol id="inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+<symbol id="pr" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></symbol>
+<symbol id="thread" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+<symbol id="pen" viewBox="0 0 24 24"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z"/><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18"/><path d="m2.3 2.3 7.286 7.286"/><circle cx="11" cy="11" r="2"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+<symbol id="pkg" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><path d="m3.3 7 7.703 4.734a2 2 0 0 0 1.994 0L20.7 7"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+<symbol id="ext" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+<symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="ccheck" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="cr" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="cl" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="cd" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+<symbol id="lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+<symbol id="wifioff" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></symbol>
+<symbol id="merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></symbol>
+<symbol id="sign" viewBox="0 0 24 24"><path d="M12 13v8"/><path d="M12 3v3"/><path d="M18 6a2 2 0 0 1 1.387.56l2.307 2.22a1 1 0 0 1 0 1.44l-2.307 2.22A2 2 0 0 1 18 13H6a2 2 0 0 1-1.387-.56l-2.306-2.22a1 1 0 0 1 0-1.44l2.306-2.22A2 2 0 0 1 6 6z"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+<symbol id="ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+<symbol id="bot" viewBox="0 0 24 24"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></symbol>
+<symbol id="eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="ci" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="table" viewBox="0 0 24 24"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></symbol>
+<symbol id="flask" viewBox="0 0 24 24"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></symbol>
+<symbol id="wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="wheel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v8M12 14v8M2 12h8M14 12h8"/></symbol>
+<symbol id="dots" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></symbol>
+</svg>
+
+<div class="cv">
+<header class="cv-head">
+ <h1>Issuepagina en Werk · ronde 1</h1>
+ <p>APP-1377. Eén pagina per issue: de velden, de getypte links (origin, ontwerp, thread, run, PR, build, overig) en alle Helm-vragen en -taken over dat issue, ook beantwoorde, met keuze, notitie en datum. Daarnaast <b>Werk</b>: actieve issues, gegroepeerd naar wie de volgende zet heeft. Het issue is een record in Helm zelf; Linear is een optionele bron (scope-wijziging 11 dec). Gebouwd op de goedgekeurde Helm-companion (<code>helm_final.md</code>) en de Helm-tokens; geen nieuwe tokens.</p>
+ <div class="themes"><button onclick="document.documentElement.dataset.theme='light'">Licht</button><button onclick="document.documentElement.dataset.theme='dark'">Donker</button><button onclick="delete document.documentElement.dataset.theme">Systeem</button></div>
+</header>
+
+<section class="sec">
+ <h2>Keuzes voor jou</h2>
+ <p class="lede">Vijf keuzes. Elke aanbeveling staat getekend op de borden hieronder; het alternatief staat ernaast waar het verschil zichtbaar is.</p>
+ <div class="choices">
+  <div class="ch"><div class="k">Keuze 1</div><h3>Waar staat Werk?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Eigen plek, direct onder Nu</strong><br>Web: zijbalk "Werk" onder "Nu". iOS: tweede tab "Werk" (Nu · Werk · Secties · Beantwoord).</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Als sectie onder Bekijken</strong><br>Naast Nieuw en Triaged; op iOS in de Secties-tab.</div></div>
+   <div class="why">Werk is een tweede manier om naar al je werk te kijken (per issue in plaats van per vraag), geen soort vraag. Onder Bekijken zou het tussen de triage-lijsten verdwijnen.</div></div>
+  <div class="ch"><div class="k">Keuze 2</div><h3>Hoe groepeert Werk?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Per volgende zet</strong><br>Jij · Geblokkeerd · Wacht op CI · Wacht op review · Agent bezig, daarna de rest per status (In Progress, Todo).</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Per status, met een zet-chip per rij</strong><br>In Progress · Todo, en op elke rij "jij", "CI", "agent" (bord W20k).</div></div>
+   <div class="why">Helm's vraag is "wat wacht op mij". A zet jouw issues bovenaan en laat de rest zien als "loopt vanzelf". Helm leidt de zet af uit generieke feiten (open item, blokkerend issue, PR- en run-status), dus het werkt voor elke Linear-gebruiker.</div></div>
+  <div class="ch"><div class="k">Keuze 3</div><h3>Waar opent de issuepagina op web?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>In het detailpaneel naast de lijst</strong><br>Zoals een item: Werk links, het issue rechts, <code>J</code>/<code>K</code> naar het volgende issue. Een item op de issuepagina opent als item (<code>/i/…</code>) met "‹ APP-1402" terug.</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Eigen pagina over de volle breedte</strong><br>Meer ruimte voor links en beschrijving (bord W20l), maar geen lijst ernaast.</div></div>
+   <div class="why">A houdt het drie-kolommen-patroon van de companion aan, en door Werk lopen is dan hetzelfde als door Nu lopen. <code>/issue/&lt;key&gt;</code> werkt in beide.</div></div>
+  <div class="ch"><div class="k">Keuze 4</div><h3>Waar kies je de issuetracker?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Instellingen › Verbindingen › Issues</strong><br>Bovenaan de groep: "Issues in Helm volgen: Geen · Linear (AppElent)".</div></div>
+   <div class="op"><span class="b">B</span><div><strong>Instellingen › Account</strong><br>Naast Taal.</div></div>
+   <div class="why">De keuze hangt aan een Issues-verbinding; zonder verbinding is alleen "Geen" mogelijk. Daar zie je ze samen.</div></div>
+  <div class="ch"><div class="k">Keuze 5</div><h3>Welke sleutel krijgt een issue zonder tracker?</h3>
+   <div class="op rec"><span class="b">A</span><div><strong>Helm geeft <code>H-{n}</code>, tenzij de agent er een meegeeft</strong><br>Een agent die al een sleutel heeft (bijvoorbeeld uit GitHub) geeft die mee; anders telt Helm per gebruiker door: H-1, H-2 …</div></div>
+   <div class="op"><span class="b">B</span><div><strong>De agent moet altijd een sleutel meegeven</strong><br>Helm weigert een issue zonder sleutel.</div></div>
+   <div class="why">A maakt "een issue alleen in Helm" echt mogelijk (scope 11 dec) zonder dat een agent een nummering hoeft te verzinnen. De route blijft <code>/issue/H-14</code>.</div></div>
+  <div class="ch"><div class="k">Vast, geen keuze</div><h3>Hoe Helm de volgende zet bepaalt</h3>
+   <div style="font-size:13px;color:var(--page-tx2)">In deze volgorde, de eerste die klopt:<br>
+   1. <b>Jij</b>: een open Helm-item van jou op dit issue.<br>
+   2. <b>Geblokkeerd</b>: een open issue dat dit blokkeert.<br>
+   3. <b>Wacht op CI</b>: een PR-link met CI loopt of faalt.<br>
+   4. <b>Wacht op review</b>: een open PR, CI groen, nog niet gemerged.<br>
+   5. <b>Agent bezig</b>: een thread- of run-link met status "loopt".<br>
+   6. Anders: de status van het issue.</div>
+   <div class="why">Links zonder status (zoals bijlagen van een collega) tellen niet mee en staan als "Overig".</div></div>
+ </div>
+</section>
+
+<section class="sec">
+ <h2>Routes naar de issuepagina</h2>
+ <p class="lede">Elke route komt uit op dezelfde pagina. Vanaf de issuepagina open je een item; terug brengt je naar het issue.</p>
+ <div class="note">
+  <div class="flow"><span class="fb">Item › Links › <b>Issue APP-1402</b><small>tik op de rij; ↗ opent Linear</small></span><span class="fa">→</span><span class="fb acc">Issuepagina<small>/issue/APP-1402</small></span><span class="fa">→</span><span class="fb">Item<small>"‹ APP-1402" terug</small></span></div>
+  <div class="flow"><span class="fb">Werk › rij</span><span class="fa">→</span><span class="fb acc">Issuepagina</span><span class="fa">→</span><span class="fb">"Open in Linear ↗"<small>alleen met Linear als bron</small></span></div>
+  <div class="flow"><span class="fb">Nieuw / Triaged › ID of lang drukken › "Issuepagina"</span><span class="fa">→</span><span class="fb acc">Issuepagina</span></div>
+  <div class="flow"><span class="fb">Deep link <code>/issue/APP-1402</code><small>web, en <code>helm://issue/APP-1402</code> op iOS</small></span><span class="fa">→</span><span class="fb acc">Issuepagina</span><span class="fa">of</span><span class="fb">Twee issues met deze sleutel<small>kies er een (W20h)</small></span><span class="fa">of</span><span class="fb">Niet gevonden<small>W20i</small></span></div>
+ </div>
+</section>
+
+<!-- ============ WEB ============ -->
+<section class="sec">
+ <h2>Web</h2>
+ <p class="lede">W20: Werk in de lijstkolom, het geselecteerde issue in het detailpaneel (keuzes 1A, 2A, 3A). Realistische data van een gebruiker met Linear als tracker.</p>
+ <div class="row"><div class="board"><div class="lbl"><b>W20 · Werk en issuepagina</b> · 1280 · issue met een open ontwerpvraag, drie beantwoorde items en zeven links</div>
+ <div class="web">
+  <aside class="side">
+   <div class="brand"><span class="mk"><svg class="i s"><use href="#wheel"/></svg></span>Helm</div>
+   <a class="nav"><svg class="i"><use href="#inbox"/></svg>Nu<span class="n">9</span></a>
+   <a class="nav on new"><svg class="i"><use href="#layers"/></svg>Werk<span class="n">14</span></a>
+   <div class="navh">Beslissen</div>
+   <a class="nav"><svg class="i"><use href="#pen"/></svg>Design &amp; datamodel<span class="n">2</span></a>
+   <a class="nav"><svg class="i"><use href="#merge"/></svg>Mergen<span class="n">1</span></a>
+   <a class="nav"><svg class="i"><use href="#sign"/></svg>Keuzes<span class="n">1</span></a>
+   <div class="navh">Doen</div>
+   <a class="nav"><svg class="i"><use href="#flask"/></svg>Testen<span class="n">1</span></a>
+   <a class="nav"><svg class="i"><use href="#wrench"/></svg>Met de hand<span class="n">2</span></a>
+   <div class="navh">Bekijken</div>
+   <a class="nav"><svg class="i"><use href="#inbox"/></svg>Nieuw<span class="n">1</span></a>
+   <a class="nav"><svg class="i"><use href="#ccheck"/></svg>Triaged<span class="n">1</span></a>
+   <div class="bot">
+    <a class="nav"><svg class="i"><use href="#ccheck"/></svg>Beantwoord</a>
+    <a class="nav"><svg class="i"><use href="#gear"/></svg>Instellingen</a>
+   </div>
+  </aside>
+  <section class="list">
+   <div class="lh"><h1>Werk</h1><div class="sub"><b>14 actief</b> · 3 wachten op jou</div></div>
+   <div class="tools"><div class="srch"><svg class="i s"><use href="#search"/></svg>Zoek op ID of titel<kbd>/</kbd></div><span class="btn">App <svg class="i s"><use href="#cd"/></svg></span></div>
+   <div class="gh you"><svg class="i s"><use href="#user"/></svg>Jij bent aan zet<span class="c">3</span></div>
+   <div class="wr sel"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div><div class="t">Recepten importeren uit een URL</div><div class="q acc">Ontwerp, ronde 2 wacht op je antwoord</div><div class="m"><span class="dot d-gather"></span>Gather<span class="mono">APP-1402</span><span class="st prog"></span>In Progress</div></div><div class="r">6u<br><span class="badge">1</span></div></div>
+   <div class="wr"><span class="tile acc"><svg class="i"><use href="#merge"/></svg></span><div><div class="t">1RM-grafiek per oefening</div><div class="q acc">Mergen #61 · CI groen</div><div class="m"><span class="dot d-foundry"></span>Foundry<span class="mono">APP-1388</span><span class="st rev"></span>In Review</div></div><div class="r">2u<br><span class="badge">1</span></div></div>
+   <div class="wr"><span class="tile acc"><svg class="i"><use href="#flask"/></svg></span><div><div class="t">Live Activity telt stille uren niet mee</div><div class="q acc">Testen op je iPhone · ~10 min</div><div class="m"><span class="dot d-helm"></span>Helm<span class="mono">APP-1371</span><span class="st prog"></span>In Progress</div></div><div class="r">1d<br><span class="badge">1</span></div></div>
+   <div class="gh"><svg class="i s"><use href="#ban"/></svg>Geblokkeerd<span class="c">1</span></div>
+   <div class="wr"><span class="tile"><svg class="i"><use href="#ban"/></svg></span><div><div class="t">Boodschappenlijst delen met huisgenoten</div><div class="q">Wacht op APP-1402</div><div class="m"><span class="dot d-gather"></span>Gather<span class="mono">APP-1395</span><span class="st todo"></span>Todo</div></div><div class="r">3d</div></div>
+   <div class="gh"><svg class="i s"><use href="#ci"/></svg>Wacht op CI<span class="c">1</span></div>
+   <div class="wr"><span class="tile"><svg class="i"><use href="#pr"/></svg></span><div><div class="t">Ritten importeren uit Strava</div><div class="q">PR #63 · CI loopt</div><div class="m"><span class="dot d-foundry"></span>Foundry<span class="mono">APP-1390</span><span class="st prog"></span>In Progress</div></div><div class="r">14 min</div></div>
+   <div class="gh"><svg class="i s"><use href="#bot"/></svg>Agent bezig<span class="c">2</span></div>
+   <div class="wr"><span class="tile"><svg class="i"><use href="#thread"/></svg></span><div><div class="t">Leaderboard per week</div><div class="q">Thread loopt · 22 min</div><div class="m"><span class="dot d-arcade"></span>Arcade Club<span class="mono">APP-1399</span><span class="st prog"></span>In Progress</div></div><div class="r">22 min</div></div>
+   <div class="coll"><svg class="i s"><use href="#cr"/></svg>In Progress · 2<span style="margin-left:auto;color:var(--tx3)">Todo · 5</span></div>
+  </section>
+  <section class="det">
+   <div class="crumb">Werk <svg class="i s"><use href="#cr"/></svg><span class="mono">APP-1402</span><span class="sp"><kbd>K</kbd><kbd>J</kbd></span></div>
+   <div>
+    <div class="it-key">APP-1402</div>
+    <h2>Recepten importeren uit een URL</h2>
+    <div class="chips"><span class="chip"><span class="st prog"></span>In Progress</span><span class="chip"><span class="dot d-gather"></span>Gather</span><span class="chip out">Feature</span><span class="chip out">design</span><span class="chip">Linear · AppElent</span></div>
+   </div>
+   <div class="next"><span class="tile"><svg class="i"><use href="#user"/></svg></span><div><div class="k">Volgende zet · jij</div><div class="v">Ontwerp recepten-import, ronde 2 wacht 6u op je antwoord.</div></div><span class="btn pri sm">Bekijk vraag</span></div>
+   <div class="desc">Plak een link naar een receptsite en Gather maakt er een recept van: titel, ingrediënten als lijst, stappen en de foto. Werkt met schema.org-recepten; andere sites krijgen een leeg recept met alleen de bron-URL… <span class="more">Meer</span></div>
+   <div>
+    <div class="blk-h">Vragen en taken <small>1 open · 3 beantwoord</small></div>
+    <div class="pn">
+     <div class="ir"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div><div class="t">Ontwerp recepten-import, ronde 2</div><div class="s">Design &amp; datamodel · wacht 6u · Claude</div></div><span class="btn sm">Bekijk</span></div>
+     <div class="ir"><span class="tile ok"><svg class="i"><use href="#table"/></svg></span><div><div class="t">Datamodel recepten-import</div><div class="s"><b>Goedkeuren</b> · 9 dec 14:12</div></div><div class="rt"><span class="chip ok">Verwerkt</span><svg class="i s"><use href="#cr"/></svg></div><div class="nt">"Bron-URL ook bewaren, ook als het importeren mislukt."</div></div>
+     <div class="ir"><span class="tile ok"><svg class="i"><use href="#pen"/></svg></span><div><div class="t">Ontwerp recepten-import, ronde 1</div><div class="s"><b>Nog een ronde</b> · 8 dec 10:03</div></div><div class="rt"><span class="chip ok">Verwerkt</span><svg class="i s"><use href="#cr"/></svg></div><div class="nt">"Ingrediënten als lijst, niet als één tekstblok."</div></div>
+     <div class="ir"><span class="tile ok"><svg class="i"><use href="#sign"/></svg></span><div><div class="t">Welke parser: schema.org of eigen scraper?</div><div class="s"><b>schema.org eerst</b> · 5 dec 09:40</div></div><div class="rt"><span class="chip ok">Verwerkt</span><svg class="i s"><use href="#cr"/></svg></div></div>
+    </div>
+   </div>
+   <div>
+    <div class="blk-h">Links <small>7</small></div>
+    <div class="pn">
+     <div class="lr"><svg class="i ic"><use href="#file"/></svg><div><div class="t">Issue APP-1402</div><div class="s">Origin · Linear · In Progress</div></div><span class="rt"><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="lr"><svg class="i ic"><use href="#pen"/></svg><div><div class="t">Ontwerp · ronde 2</div><div class="s">Design · claude.ai</div></div><span class="rt"><span class="chip acc">wacht op jou</span><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="lr"><svg class="i ic"><use href="#thread"/></svg><div><div class="t">Thread · APP-1402 design</div><div class="s">Thread · T3 Code</div></div><span class="rt"><span class="chip">wacht</span><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="lr"><svg class="i ic"><use href="#pr"/></svg><div><div class="t">Pull request #51</div><div class="s">PR · AppElent/gather · parser</div></div><span class="rt"><span class="chip">gemerged</span><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="lr"><svg class="i ic"><use href="#play"/></svg><div><div class="t">Run · brief</div><div class="s">Run · T3 Code</div></div><span class="rt"><span class="chip">loopt</span><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="lr"><svg class="i ic"><use href="#link"/></svg><div><div class="t">Voorbeeldrecepten (spreadsheet)</div><div class="s">Overig · docs.google.com · door Sanne</div></div><span class="rt"><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="lr" style="color:var(--tx3);font-size:12.5px"><span></span><span>+ 1 overig</span><span></span></div>
+    </div>
+   </div>
+   <div class="ft">Uit Linear · velden bijgewerkt 19:41 · <a>Open in Linear ↗</a> · <a>Kopieer ID</a></div>
+  </section>
+ </div></div></div>
+</section>
+
+<section class="sec">
+ <p class="lede" style="margin-bottom:16px"><b>Issuepagina, toestanden.</b> Getekend als detailpaneel (640 breed). De Helm-items staan er altijd, ook als de tracker niet meedoet: Helm bewaart de laatst bekende velden.</p>
+ <div class="row">
+  <div class="board"><div class="lbl"><b>W20a · Alleen in Helm</b> · geen tracker ingesteld (of een issue dat een agent via MCP maakte). Helm is de bron; geen "Open in Linear".</div>
+   <div class="wcard">
+    <div class="crumb">Werk <svg class="i s"><use href="#cr"/></svg><span class="mono">H-14</span></div>
+    <div><div class="it-key">H-14</div><h2>Factuur-export voor de boekhouder</h2>
+     <div class="chips"><span class="chip"><span class="st prog"></span>Bezig</span><span class="chip"><span class="dot d-helm"></span>Developer Home</span><span class="chip">Alleen in Helm</span></div></div>
+    <div class="next neutral"><span class="tile"><svg class="i"><use href="#bot"/></svg></span><div><div class="k">Volgende zet · agent bezig</div><div class="v">Thread "factuur-export" loopt sinds 10:20.</div></div><span></span></div>
+    <div class="desc">Maand-export als CSV met btw per regel, zo dat de boekhouder hem direct kan inlezen.</div>
+    <div><div class="blk-h">Vragen en taken <small>0 open · 1 beantwoord</small></div>
+     <div class="pn"><div class="ir"><span class="tile ok"><svg class="i"><use href="#sign"/></svg></span><div><div class="t">CSV of Excel?</div><div class="s"><b>CSV</b> · 10 dec 09:31</div></div><div class="rt"><span class="chip ok">Verwerkt</span><svg class="i s"><use href="#cr"/></svg></div></div></div></div>
+    <div><div class="blk-h">Links <small>1</small></div>
+     <div class="pn"><div class="lr"><svg class="i ic"><use href="#thread"/></svg><div><div class="t">Thread · factuur-export</div><div class="s">Thread · T3 Code</div></div><span class="rt"><span class="chip">loopt</span><svg class="i s"><use href="#ext"/></svg></span></div></div></div>
+    <div class="ft">Aangemaakt door Claude via MCP · 10 dec 09:12 · Helm is de bron</div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20b · Linear kan dit issue niet lezen</b> · bijvoorbeeld een ander team of een andere workspace. Velden zijn de laatst bekende, gedimd.</div>
+   <div class="wcard">
+    <div class="ban bad"><svg class="i"><use href="#lock"/></svg><div><b>Je Linear-koppeling kan APP-1402 niet lezen.</b> Misschien hoort het bij een team of workspace waar je koppeling niet bij kan. Hieronder de velden van 9 dec 18:31; je Helm-items staan er wel.</div><span></span></div>
+    <div class="stale"><div class="it-key">APP-1402</div><h2>Recepten importeren uit een URL</h2>
+     <div class="chips"><span class="chip"><span class="st prog"></span>In Progress</span><span class="chip"><span class="dot d-gather"></span>Gather</span><span class="chip">Linear · AppElent</span></div></div>
+    <div><div class="blk-h">Vragen en taken <small>1 open · 3 beantwoord</small></div>
+     <div class="pn"><div class="ir"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div><div class="t">Ontwerp recepten-import, ronde 2</div><div class="s">Design &amp; datamodel · wacht 6u</div></div><span class="btn sm">Bekijk</span></div>
+     <div class="ir" style="color:var(--tx3);font-size:12.5px;padding:8px 14px"><span></span><span>+ 3 beantwoord</span><span></span></div></div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20c · Toegang ingetrokken</b> · de Linear-koppeling is ingetrokken.</div>
+   <div class="wcard">
+    <div class="ban bad"><svg class="i"><use href="#warn"/></svg><div><b>Toegang tot Linear ingetrokken op 10 dec.</b> Helm toont de laatst bekende velden en volgt Linear niet meer tot je opnieuw verbindt.</div><span class="btn sm">Opnieuw verbinden</span></div>
+    <div class="stale"><div class="it-key">APP-1402</div><h2>Recepten importeren uit een URL</h2></div>
+    <div class="ft">Velden van 10 dec 08:02</div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20d · Linear antwoordt niet</b> · tijdelijk; Helm probeert het zelf opnieuw bij openen.</div>
+   <div class="wcard">
+    <div class="ban acc"><svg class="i"><use href="#wifioff"/></svg><div><b>Linear antwoordt niet.</b> De velden zijn van 19:12. Je items staan er wel.</div><span class="btn sm">Opnieuw</span></div>
+    <div class="stale"><div class="it-key">APP-1402</div><h2>Recepten importeren uit een URL</h2></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20e · Laden</b> · skelet in de vorm van de pagina; bij verversen blijft de inhoud staan.</div>
+   <div class="wcard">
+    <div class="sk" style="width:70px"></div><div class="sk" style="width:70%;height:20px"></div>
+    <div style="display:flex;gap:6px"><div class="sk" style="width:80px;height:20px"></div><div class="sk" style="width:60px;height:20px"></div><div class="sk" style="width:90px;height:20px"></div></div>
+    <div class="sk" style="height:54px;border-radius:12px"></div>
+    <div class="pn"><div class="ir"><span class="tile"></span><div><div class="sk" style="width:60%"></div><div class="sk" style="width:35%;margin-top:6px"></div></div><span></span></div><div class="ir"><span class="tile"></span><div><div class="sk" style="width:50%"></div><div class="sk" style="width:30%;margin-top:6px"></div></div><span></span></div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20f · Leeg issue</b> · nog geen vragen en geen links.</div>
+   <div class="wcard">
+    <div><div class="it-key">APP-1410</div><h2>Donkere modus voor de scorekaart</h2>
+     <div class="chips"><span class="chip"><span class="st todo"></span>Todo</span><span class="chip"><span class="dot d-fairway"></span>Fairway</span><span class="chip">Linear · AppElent</span></div></div>
+    <div class="next neutral"><span class="tile"><svg class="i"><use href="#help"/></svg></span><div><div class="k">Volgende zet</div><div class="v">Niemand is begonnen. Status: Todo.</div></div><span></span></div>
+    <div><div class="blk-h">Vragen en taken</div><div class="pn"><div class="ir"><span></span><div class="s" style="color:var(--tx3)">Nog geen vragen of taken over dit issue.</div><span></span></div></div></div>
+    <div><div class="blk-h">Links</div><div class="pn"><div class="ir"><span></span><div class="s" style="color:var(--tx3)">Nog geen links. Agents voegen ze toe via MCP; bijlagen in Linear verschijnen hier vanzelf.</div><span></span></div></div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20g · Veel beantwoord</b> · na 5 beantwoorde items: "Toon {n} eerdere". Alles blijft vindbaar, hoe oud ook.</div>
+   <div class="wcard">
+    <div class="blk-h">Vragen en taken <small>0 open · 12 beantwoord</small></div>
+    <div class="pn">
+     <div class="ir"><span class="tile ok"><svg class="i"><use href="#merge"/></svg></span><div><div class="t">Mergen #61</div><div class="s"><b>Mergen</b> · vandaag 11:02</div></div><div class="rt"><span class="chip ok">Verwerkt</span></div></div>
+     <div class="ir"><span class="tile bad"><svg class="i"><use href="#flask"/></svg></span><div><div class="t">Test 1RM-grafiek op iPhone</div><div class="s"><b>Probleem</b> · gisteren 21:40</div></div><div class="rt"><span class="chip bad">Niet aangekomen</span></div><div class="nt">"As loopt over bij 3 cijfers."</div></div>
+     <div class="ir dim"><span class="tile ok"><svg class="i"><use href="#pen"/></svg></span><div><div class="t">Ontwerp 1RM-grafiek, ronde 2</div><div class="s"><b>Goedkeuren</b> · 2 dec 16:20</div></div><div class="rt"><span class="chip ok">Verwerkt</span></div></div>
+     <div class="ir" style="padding:9px 14px"><span></span><span class="s" style="color:var(--acc-tx);font-weight:600">Toon 9 eerdere</span><span></span></div>
+    </div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20h · Twee issues met deze sleutel</b> · <code>/issue/APP-12</code> bestaat in twee workspaces. Kies er een; de route wordt daarna <code>/issue/APP-12?bron=…</code>.</div>
+   <div class="wcard">
+    <h2 style="font-size:19px">Twee issues heten APP-12</h2>
+    <div class="desc">Ze komen uit verschillende workspaces. Welke bedoel je?</div>
+    <div class="pn">
+     <div class="lr"><svg class="i ic"><use href="#file"/></svg><div><div class="t">Onboarding-tekst herschrijven</div><div class="s">Linear · AppElent · In Progress</div></div><svg class="i s rt"><use href="#cr"/></svg></div>
+     <div class="lr"><svg class="i ic"><use href="#file"/></svg><div><div class="t">Zolder opruimen</div><div class="s">Linear · Thuis · Todo</div></div><svg class="i s rt"><use href="#cr"/></svg></div>
+    </div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20i · Niet gevonden</b> · Helm en de tracker kennen de sleutel niet, of het issue is van een andere gebruiker (zelfde melding, geen verschil zichtbaar).</div>
+   <div class="wcard">
+    <h2 style="font-size:19px">Geen issue APP-9999</h2>
+    <div class="desc">Helm kent dit issue niet, en je issuetracker ook niet.</div>
+    <div><span class="btn pri">Naar Werk</span></div>
+   </div></div>
+ </div>
+</section>
+
+<section class="sec">
+ <p class="lede" style="margin-bottom:16px"><b>Werk, toestanden, en de routes erheen.</b></p>
+ <div class="row">
+  <div class="board"><div class="lbl"><b>W20j · Werk leeg</b> · geen actieve issues. Zonder tracker: de tweede regel verwijst naar MCP.</div>
+   <div class="wcard" style="width:492px">
+    <div class="lh" style="padding:0"><h1 style="font-size:22px">Werk</h1><div class="sub">Geen actieve issues</div></div>
+    <div style="text-align:center;padding:30px 10px;color:var(--tx2)"><svg class="i xl" style="color:var(--tx3)"><use href="#layers"/></svg><div style="font-weight:650;color:var(--tx);margin-top:8px">Niets in uitvoering</div><div style="font-size:13px;margin-top:4px">Issues uit Linear met status Todo of In Progress komen hier, net als issues die je agents in Helm aanmaken.</div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20k · Keuze 2B, per status</b> · ter vergelijking. De zet staat als chip op de rij; jouw issues staan niet bovenaan.</div>
+   <div class="wcard" style="width:492px;padding:0 0 10px">
+    <div class="gh" style="padding-top:16px"><span class="st prog"></span>In Progress<span class="c">6</span></div>
+    <div class="wr"><span class="tile"><svg class="i"><use href="#file"/></svg></span><div><div class="t">Recepten importeren uit een URL</div><div class="m"><span class="dot d-gather"></span>Gather<span class="mono">APP-1402</span></div></div><div class="r"><span class="chip acc">jij</span></div></div>
+    <div class="wr"><span class="tile"><svg class="i"><use href="#file"/></svg></span><div><div class="t">Ritten importeren uit Strava</div><div class="m"><span class="dot d-foundry"></span>Foundry<span class="mono">APP-1390</span></div></div><div class="r"><span class="chip">CI</span></div></div>
+    <div class="wr"><span class="tile"><svg class="i"><use href="#file"/></svg></span><div><div class="t">Leaderboard per week</div><div class="m"><span class="dot d-arcade"></span>Arcade Club<span class="mono">APP-1399</span></div></div><div class="r"><span class="chip">agent</span></div></div>
+    <div class="gh"><span class="st todo"></span>Todo<span class="c">5</span></div>
+    <div class="wr"><span class="tile"><svg class="i"><use href="#file"/></svg></span><div><div class="t">Boodschappenlijst delen met huisgenoten</div><div class="m"><span class="dot d-gather"></span>Gather<span class="mono">APP-1395</span></div></div><div class="r"><span class="chip">geblokkeerd</span></div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W21 · Vanaf een item</b> · de issue-rij onder Links opent nu de issuepagina; het ↗-knopje opent Linear zoals voorheen.</div>
+   <div class="wcard">
+    <div class="blk-h">Links</div>
+    <div class="pn">
+     <div class="lr" style="background:var(--sel)"><svg class="i ic"><use href="#file"/></svg><div><div class="t">Issue APP-1402</div><div class="s">Linear · In Progress · <span style="color:var(--acc-tx);font-weight:600">Issuepagina</span></div></div><span class="rt"><span class="btn ghost sm" aria-label="Open in Linear"><svg class="i s"><use href="#ext"/></svg></span><svg class="i s"><use href="#cr"/></svg></span></div>
+     <div class="lr"><svg class="i ic"><use href="#pr"/></svg><div><div class="t">Pull request #61</div><div class="s">GitHub · AppElent/foundry · a3f9c21</div></div><span class="rt"><span class="chip ok">CI groen</span><svg class="i s"><use href="#ext"/></svg></span></div>
+    </div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W21a · Vanuit Triaged</b> · het ID in de tabel is een link naar de issuepagina; het rij-menu krijgt "Issuepagina".</div>
+   <div class="wcard" style="padding-bottom:110px">
+    <div class="pn"><div class="ir"><span class="tile"><svg class="i"><use href="#ccheck"/></svg></span><div><div class="t"><span class="mono" style="color:var(--acc-tx);text-decoration:underline">APP-1412</span> Melding bij nieuwe score</div><div class="s">risico ≠ prio · Arcade Club</div></div><span class="btn sm"><svg class="i s"><use href="#dots"/></svg></span></div></div>
+    <div class="menu" style="right:24px;top:70px"><div class="on"><svg class="i s"><use href="#layers"/></svg>Issuepagina</div><div><svg class="i s"><use href="#ext"/></svg>Open in Linear</div><div><svg class="i s"><use href="#copy"/></svg>Kopieer ID</div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W22 · Issuetracker kiezen</b> (keuze 4A) · Instellingen › Verbindingen, bovenaan de groep Issues.</div>
+   <div class="wcard">
+    <div class="blk-h">Issues <small>waar je werk staat</small></div>
+    <div class="pn">
+     <div class="ir" style="grid-template-columns:minmax(0,1fr) auto;padding:12px 14px"><div><div class="t">Issues in Helm volgen</div><div class="s">Met Linear neemt Helm titel, status, labels en bijlagen over. Zonder tracker is Helm de bron; agents maken issues via MCP.</div></div><div class="seg"><span>Geen</span><span class="on">Linear</span></div></div>
+     <div class="ir"><span class="tile" style="background:#5E6AD2;color:#fff;font-weight:800;font-size:11px">L</span><div><div class="t">Linear <span style="font-weight:400;color:var(--tx3)">AppElent</span></div><div class="s">Haalt op → Triaged: team AppElent</div></div><span class="chip ok">Verbonden</span></div>
+    </div>
+    <div class="ft">Wissel je van Linear naar Geen, dan blijven je issues in Helm staan met de laatst bekende velden. Met twee Linear-verbindingen kies je er hier een.</div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20m · Smal (390)</b> · de issuepagina vervangt de lijst; terug-link boven. Links en items blijven volle breedte.</div>
+   <div class="wcard sm">
+    <div class="crumb"><svg class="i s"><use href="#cl"/></svg>Werk</div>
+    <div><div class="it-key">APP-1402</div><h2>Recepten importeren uit een URL</h2>
+     <div class="chips"><span class="chip"><span class="st prog"></span>In Progress</span><span class="chip"><span class="dot d-gather"></span>Gather</span><span class="chip">Linear</span></div></div>
+    <div class="next" style="grid-template-columns:32px 1fr"><span class="tile"><svg class="i"><use href="#user"/></svg></span><div><div class="k">Volgende zet · jij</div><div class="v">Ontwerp, ronde 2 wacht 6u.</div></div></div>
+    <div><div class="blk-h">Vragen en taken <small>1 open · 3 beantwoord</small></div>
+     <div class="pn"><div class="ir"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div><div class="t">Ontwerp recepten-import, ronde 2</div><div class="s">wacht 6u</div></div><svg class="i s" style="color:var(--tx3)"><use href="#cr"/></svg></div>
+     <div class="ir"><span class="tile ok"><svg class="i"><use href="#table"/></svg></span><div><div class="t">Datamodel recepten-import</div><div class="s"><b>Goedkeuren</b> · 9 dec</div></div><svg class="i s" style="color:var(--tx3)"><use href="#cr"/></svg><div class="nt">"Bron-URL ook bewaren, ook als het importeren mislukt."</div></div></div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20n · English</b> · same page in English; labels grow, nothing truncates.</div>
+   <div class="wcard">
+    <div class="crumb">Work <svg class="i s"><use href="#cr"/></svg><span class="mono">APP-1402</span></div>
+    <div><div class="it-key">APP-1402</div><h2>Recepten importeren uit een URL</h2>
+     <div class="chips"><span class="chip"><span class="st prog"></span>In Progress</span><span class="chip"><span class="dot d-gather"></span>Gather</span><span class="chip">Linear · AppElent</span></div></div>
+    <div class="next"><span class="tile"><svg class="i"><use href="#user"/></svg></span><div><div class="k">Next move · you</div><div class="v">Ontwerp recepten-import, ronde 2 has waited 6h for your answer.</div></div><span class="btn pri sm">View question</span></div>
+    <div><div class="blk-h">Questions and tasks <small>1 open · 3 answered</small></div>
+     <div class="pn"><div class="ir"><span class="tile ok"><svg class="i"><use href="#table"/></svg></span><div><div class="t">Datamodel recepten-import</div><div class="s"><b>Goedkeuren</b> · 9 Dec 14:12</div></div><div class="rt"><span class="chip ok">Done</span></div></div></div></div>
+    <div class="ft">From Linear · fields updated 19:41 · <a>Open in Linear ↗</a> · <a>Copy ID</a></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>W20l · Keuze 3B, volle breedte</b> · ter vergelijking: geen lijst ernaast, links en items naast elkaar.</div>
+   <div class="wcard" style="width:900px">
+    <div class="crumb">Werk <svg class="i s"><use href="#cr"/></svg><span class="mono">APP-1402</span></div>
+    <div><div class="it-key">APP-1402</div><h2>Recepten importeren uit een URL</h2></div>
+    <div style="display:grid;grid-template-columns:1.3fr 1fr;gap:16px">
+     <div class="pn"><div class="ir"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div><div class="t">Ontwerp recepten-import, ronde 2</div><div class="s">wacht 6u</div></div><span class="btn sm">Bekijk</span></div><div class="ir"><span class="tile ok"><svg class="i"><use href="#table"/></svg></span><div><div class="t">Datamodel recepten-import</div><div class="s"><b>Goedkeuren</b> · 9 dec 14:12</div></div><span></span></div></div>
+     <div class="pn"><div class="lr"><svg class="i ic"><use href="#file"/></svg><div><div class="t">Issue APP-1402</div><div class="s">Origin · Linear</div></div><span></span></div><div class="lr"><svg class="i ic"><use href="#pen"/></svg><div><div class="t">Ontwerp · ronde 2</div><div class="s">Design</div></div><span></span></div></div>
+    </div>
+   </div></div>
+ </div>
+</section>
+
+<!-- ============ iOS ============ -->
+<section class="sec">
+ <h2>iOS</h2>
+ <p class="lede">V10: tab Werk (keuze 1A). V11: de issuepagina, gepusht vanaf Werk, een item of een deep link <code>helm://issue/APP-1402</code>. Systeem-tabbalk, grouped inset lijsten, SF Symbols.</p>
+ <div class="row">
+  <div class="board"><div class="lbl"><b>V10 · Werk</b> · groepen per zet; tik opent het issue, lang drukken geeft het menu (V10c).</div>
+   <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span></span><svg class="i l"><use href="#search"/></svg></div>
+    <div class="lt">Werk</div><div class="lsub"><b>14 actief</b> · 3 wachten op jou</div>
+    <div class="chiprow"><span class="on">Alles 14</span><span>Gather 5</span><span>Foundry 4</span><span>Helm 3</span></div>
+    <div class="pgh you"><span>Jij bent aan zet</span><span>3</span></div>
+    <div class="grp">
+     <div class="pr"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div style="min-width:0"><div class="t">Recepten importeren uit een URL</div><div class="s acc">Ontwerp, ronde 2 wacht op je antwoord</div><div class="m"><span class="dot d-gather"></span>Gather · <span class="mono">APP-1402</span> · 6u</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+     <div class="pr"><span class="tile acc"><svg class="i"><use href="#merge"/></svg></span><div style="min-width:0"><div class="t">1RM-grafiek per oefening</div><div class="s acc">Mergen #61 · CI groen</div><div class="m"><span class="dot d-foundry"></span>Foundry · <span class="mono">APP-1388</span> · 2u</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+     <div class="pr"><span class="tile acc"><svg class="i"><use href="#flask"/></svg></span><div style="min-width:0"><div class="t">Live Activity telt stille uren niet mee</div><div class="s acc">Testen op je iPhone · ~10 min</div><div class="m"><span class="dot d-helm"></span>Helm · <span class="mono">APP-1371</span> · 1d</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+    </div>
+    <div class="pgh"><span>Geblokkeerd</span><span>1</span></div>
+    <div class="grp"><div class="pr"><span class="tile"><svg class="i"><use href="#ban"/></svg></span><div style="min-width:0"><div class="t">Boodschappenlijst delen</div><div class="s">Wacht op APP-1402</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div></div>
+    <div class="pgh"><span>Wacht op CI</span><span>1</span></div>
+    <div class="grp"><div class="pr"><span class="tile"><svg class="i"><use href="#pr"/></svg></span><div style="min-width:0"><div class="t">Ritten importeren uit Strava</div><div class="s">PR #63 · CI loopt</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div></div>
+    <div class="tabbar"><div><svg class="i xl"><use href="#inbox"/></svg>Nu<span class="bd">9</span></div><div class="on"><svg class="i xl"><use href="#layers"/></svg>Werk</div><div><svg class="i xl"><use href="#grid"/></svg>Secties</div><div><svg class="i xl"><use href="#ccheck"/></svg>Beantwoord</div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V11 · Issuepagina, boven</b> · zet, beschrijving, en de open vraag als eerste rij.</div>
+   <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i l"><use href="#cl"/></svg>Werk</span><span class="ttl">APP-1402</span><svg class="i l"><use href="#dots"/></svg></div>
+    <div class="pbody">
+     <div class="ihead"><h1>Recepten importeren uit een URL</h1>
+      <div class="chips"><span class="chip"><span class="st prog"></span>In Progress</span><span class="chip"><span class="dot d-gather"></span>Gather</span><span class="chip out">Feature</span><span class="chip">Linear</span></div></div>
+     <div class="pnext"><span class="tile"><svg class="i"><use href="#user"/></svg></span><div><div class="k">Volgende zet · jij</div><div class="v">Ontwerp, ronde 2 wacht 6u op je antwoord.</div></div></div>
+     <div class="pdesc">Plak een link naar een receptsite en Gather maakt er een recept van: titel, ingrediënten als lijst, stappen en de foto… <span class="more">Meer</span></div>
+     <div class="pgh"><span>Vragen en taken</span><span>1 open · 3 beantwoord</span></div>
+     <div class="grp">
+      <div class="pr"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div style="min-width:0"><div class="t">Ontwerp recepten-import, ronde 2</div><div class="s">Design &amp; datamodel · wacht 6u</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+      <div class="pr"><span class="tile ok"><svg class="i"><use href="#table"/></svg></span><div style="min-width:0"><div class="t">Datamodel recepten-import</div><div class="s"><b style="color:var(--tx)">Goedkeuren</b> · 9 dec 14:12</div><div class="nt">"Bron-URL ook bewaren, ook als het importeren mislukt."</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+      <div class="pr"><span class="tile ok"><svg class="i"><use href="#pen"/></svg></span><div style="min-width:0"><div class="t">Ontwerp recepten-import, ronde 1</div><div class="s"><b style="color:var(--tx)">Nog een ronde</b> · 8 dec 10:03</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+     </div>
+    </div>
+    <div class="tabbar"><div><svg class="i xl"><use href="#inbox"/></svg>Nu<span class="bd">9</span></div><div class="on"><svg class="i xl"><use href="#layers"/></svg>Werk</div><div><svg class="i xl"><use href="#grid"/></svg>Secties</div><div><svg class="i xl"><use href="#ccheck"/></svg>Beantwoord</div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V11a · Issuepagina, gescrold</b> · links per soort; tik opent in Safari (of T3 voor een thread). Het ⋯-menu: Open in Linear, Kopieer ID, Deel link.</div>
+   <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i l"><use href="#cl"/></svg>Werk</span><span class="ttl">APP-1402</span><svg class="i l"><use href="#dots"/></svg></div>
+    <div class="grp" style="margin-top:6px">
+     <div class="pr"><span class="tile ok"><svg class="i"><use href="#sign"/></svg></span><div style="min-width:0"><div class="t">Welke parser?</div><div class="s"><b style="color:var(--tx)">schema.org eerst</b> · 5 dec 09:40</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+    </div>
+    <div class="pgh"><span>Links</span><span>7</span></div>
+    <div class="grp">
+     <div class="pr" style="min-height:52px"><span class="tile"><svg class="i"><use href="#file"/></svg></span><div><div class="t">Issue APP-1402</div><div class="s">Origin · Linear · In Progress</div></div><span class="rt"><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="pr" style="min-height:52px"><span class="tile"><svg class="i"><use href="#pen"/></svg></span><div><div class="t">Ontwerp · ronde 2</div><div class="s acc">Design · wacht op jou</div></div><span class="rt"><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="pr" style="min-height:52px"><span class="tile"><svg class="i"><use href="#thread"/></svg></span><div><div class="t">Thread · APP-1402 design</div><div class="s">Thread · wacht</div></div><span class="rt"><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="pr" style="min-height:52px"><span class="tile"><svg class="i"><use href="#pr"/></svg></span><div><div class="t">Pull request #51</div><div class="s">PR · gemerged</div></div><span class="rt"><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="pr" style="min-height:52px"><span class="tile"><svg class="i"><use href="#play"/></svg></span><div><div class="t">Run · brief</div><div class="s">Run · loopt</div></div><span class="rt"><svg class="i s"><use href="#ext"/></svg></span></div>
+     <div class="pr" style="min-height:52px"><span class="tile"><svg class="i"><use href="#link"/></svg></span><div style="min-width:0"><div class="t">Voorbeeldrecepten</div><div class="s">Overig · docs.google.com</div></div><span class="rt"><svg class="i s"><use href="#ext"/></svg></span></div>
+    </div>
+    <div style="font-size:13px;color:var(--tx3);padding:10px 32px">Uit Linear · velden bijgewerkt 19:41</div>
+    <div class="tabbar"><div><svg class="i xl"><use href="#inbox"/></svg>Nu<span class="bd">9</span></div><div class="on"><svg class="i xl"><use href="#layers"/></svg>Werk</div><div><svg class="i xl"><use href="#grid"/></svg>Secties</div><div><svg class="i xl"><use href="#ccheck"/></svg>Beantwoord</div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V10c · Lang drukken op een Werk-rij</b> · elke actie bestaat ook als knop op de issuepagina.</div>
+   <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="lt">Werk</div>
+    <div class="scrim"></div>
+    <div class="lift" style="top:210px"><div class="pr"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div style="min-width:0"><div class="t">Recepten importeren uit een URL</div><div class="s acc">Ontwerp, ronde 2 wacht op je antwoord</div></div><span></span></div></div>
+    <div class="ctx" style="top:300px"><div>Open issue<svg class="i"><use href="#layers"/></svg></div><div>Bekijk open vraag<svg class="i"><use href="#pen"/></svg></div><div>Open in Linear<svg class="i"><use href="#ext"/></svg></div><div>Kopieer ID<svg class="i"><use href="#copy"/></svg></div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V11b · Fouten en offline</b> · boven de velden; de items laden altijd uit Helm. Offline: de laatste stand.</div>
+   <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i l"><use href="#cl"/></svg>Werk</span><span class="ttl">APP-1402</span><svg class="i l"><use href="#dots"/></svg></div>
+    <div class="offline"><svg class="i"><use href="#wifioff"/></svg>Offline. Je ziet de laatste stand.</div>
+    <div class="pban bad"><svg class="i"><use href="#lock"/></svg><div><b>Je Linear-koppeling kan dit issue niet lezen.</b> Hieronder de velden van 9 dec 18:31.</div></div>
+    <div class="pban bad"><svg class="i"><use href="#warn"/></svg><div><b>Toegang tot Linear ingetrokken op 10 dec.</b><span class="a">Opnieuw verbinden op het web</span></div></div>
+    <div class="pban"><svg class="i" style="color:var(--acc-tx)"><use href="#wifioff"/></svg><div><b>Linear antwoordt niet.</b> De velden zijn van 19:12.<span class="a">Opnieuw</span></div></div>
+    <div class="ihead stale" style="margin-top:6px"><h1>Recepten importeren uit een URL</h1></div>
+    <div class="pgh"><span>Vragen en taken</span><span>1 open · 3 beantwoord</span></div>
+    <div class="grp"><div class="pr"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div style="min-width:0"><div class="t">Ontwerp recepten-import, ronde 2</div><div class="s">wacht 6u</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div></div>
+    <div style="font-size:12px;color:var(--tx3);padding:10px 32px">Drie meldingen samen alleen om ze te tonen; in de app staat er hoogstens één.</div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V10d · Werk leeg, en Alleen in Helm</b> · zonder tracker verwijst de tekst naar je agents.</div>
+   <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="lt" style="margin-top:44px">Werk</div><div class="lsub">Geen actieve issues</div>
+    <div style="text-align:center;padding:120px 40px;color:var(--tx2)"><svg class="i xl" style="width:40px;height:40px;color:var(--tx3)"><use href="#layers"/></svg><div style="font-weight:650;color:var(--tx);margin-top:10px;font-size:19px">Niets in uitvoering</div><div style="font-size:15px;margin-top:6px">Je hebt geen issuetracker ingesteld. Issues die je agents in Helm aanmaken komen hier.</div></div>
+    <div class="tabbar"><div><svg class="i xl"><use href="#inbox"/></svg>Nu</div><div class="on"><svg class="i xl"><use href="#layers"/></svg>Werk</div><div><svg class="i xl"><use href="#grid"/></svg>Secties</div><div><svg class="i xl"><use href="#ccheck"/></svg>Beantwoord</div></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V11c · Grotere tekst (Dynamic Type XL)</b> · titels en regels lopen door; de chevron blijft rechts.</div>
+   <div class="phone xl"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i l"><use href="#cl"/></svg>Werk</span><span class="ttl">APP-1402</span><svg class="i l"><use href="#dots"/></svg></div>
+    <div class="ihead"><h1>Recepten importeren uit een URL</h1></div>
+    <div class="pnext"><span class="tile"><svg class="i"><use href="#user"/></svg></span><div><div class="k">Volgende zet · jij</div><div class="v">Ontwerp, ronde 2 wacht 6u op je antwoord.</div></div></div>
+    <div class="pgh"><span>Vragen en taken</span></div>
+    <div class="grp">
+     <div class="pr"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div style="min-width:0"><div class="t">Ontwerp recepten-import, ronde 2</div><div class="s">Design &amp; datamodel · wacht 6u</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+     <div class="pr"><span class="tile ok"><svg class="i"><use href="#table"/></svg></span><div style="min-width:0"><div class="t">Datamodel recepten-import</div><div class="s"><b style="color:var(--tx)">Goedkeuren</b> · 9 dec 14:12</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div>
+    </div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V10e · English</b> · "Work"; group names in English.</div>
+   <div class="phone"><div class="island"></div><div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span></span><svg class="i l"><use href="#search"/></svg></div>
+    <div class="lt">Work</div><div class="lsub"><b>14 active</b> · 3 waiting on you</div>
+    <div class="pgh you"><span>Your move</span><span>3</span></div>
+    <div class="grp"><div class="pr"><span class="tile acc"><svg class="i"><use href="#pen"/></svg></span><div style="min-width:0"><div class="t">Recepten importeren uit een URL</div><div class="s acc">Design, round 2 waits for your answer</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div></div>
+    <div class="pgh"><span>Blocked</span><span>1</span></div>
+    <div class="grp"><div class="pr"><span class="tile"><svg class="i"><use href="#ban"/></svg></span><div style="min-width:0"><div class="t">Boodschappenlijst delen</div><div class="s">Waiting on APP-1402</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div></div>
+    <div class="pgh"><span>Waiting on CI</span><span>1</span></div>
+    <div class="grp"><div class="pr"><span class="tile"><svg class="i"><use href="#pr"/></svg></span><div style="min-width:0"><div class="t">Ritten importeren uit Strava</div><div class="s">PR #63 · CI running</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div></div>
+    <div class="pgh"><span>Agent working</span><span>2</span></div>
+    <div class="grp"><div class="pr"><span class="tile"><svg class="i"><use href="#thread"/></svg></span><div style="min-width:0"><div class="t">Leaderboard per week</div><div class="s">Thread running · 22 min</div></div><span class="rt"><svg class="i s"><use href="#cr"/></svg></span></div></div>
+    <div class="tabbar"><div><svg class="i xl"><use href="#inbox"/></svg>Now<span class="bd">9</span></div><div class="on"><svg class="i xl"><use href="#layers"/></svg>Work</div><div><svg class="i xl"><use href="#grid"/></svg>Sections</div><div><svg class="i xl"><use href="#ccheck"/></svg>Answered</div></div>
+   </div></div>
+ </div>
+</section>
+
+<section class="sec">
+ <h2>Acties, toetsen, toegankelijkheid</h2>
+ <div class="note">
+  <table>
+   <tr><th>Actie</th><th>Web</th><th>iOS</th></tr>
+   <tr><td>Issue openen</td><td>Rij in Werk; <code>Enter</code>; <code>J</code>/<code>K</code> naar volgend/vorig issue</td><td>Tik op rij; lang drukken › "Open issue"</td></tr>
+   <tr><td>Open vraag bekijken</td><td>"Bekijk vraag" in Volgende zet, of de item-rij</td><td>Item-rij; lang drukken › "Bekijk open vraag"</td></tr>
+   <tr><td>Beantwoord item openen</td><td>Rij opent het item (B2-detail: keuze, notitie, leveringen)</td><td>Push naar B2</td></tr>
+   <tr><td>Link openen</td><td>Nieuw tabblad (alle URL's via <code>ref-url</code>)</td><td>Safari-sheet; thread via T3-link</td></tr>
+   <tr><td>Open in Linear / Kopieer ID / Deel link</td><td>Voettekst</td><td>⋯-menu rechtsboven; lang drukken op Werk-rij</td></tr>
+   <tr><td>Zoeken, App-filter</td><td><code>/</code>, App-menu in Werk</td><td>Vergrootglas, app-chips</td></tr>
+   <tr><td>Groepen inklappen</td><td>"In Progress · 2" en "Todo · 5" ingeklapt, klik opent</td><td>Zelfde, als disclosure-rij</td></tr>
+  </table>
+  <p style="margin-top:10px"><b>Toegankelijkheid.</b> Groepkoppen zijn koppen (web <code>h2</code>, iOS header-trait). Een Werk-rij leest: "{titel}, {app}, {sleutel}, {zet-regel}, {wacht}". De zet-kaart heeft geen kleur als enige drager: het label "Volgende zet · jij" staat erbij. Statuscirkels hebben de status als tekst ernaast. Doelen ≥ 44 pt op iOS.</p>
+ </div>
+</section>
+
+<section class="sec">
+ <h2>Wat dit vraagt van het datamodel</h2>
+ <p class="lede">Ter informatie; het datamodel krijgt een eigen ronde en een eigen "Goedkeuren".</p>
+ <div class="note"><ul>
+  <li><b>Tabel <code>issues</code></b>: owner, sleutel, optionele bron (provider, workspace, extern id), titel, beschrijving, status, labels, app, getypte links (origin, design, thread, run, pr, build, other, elk met optionele status), <code>fieldsSyncedAt</code> voor "velden van {tijd}".</li>
+  <li><b>Op <code>items</code></b>: een optionele <code>issueId</code> met een index die met owner begint, zodat "alle items over dit issue" volledig te lezen is.</li>
+  <li><b>Instelling</b>: issuetracker per gebruiker (geen / een Issues-verbinding).</li>
+  <li><b>MCP</b>: agents maken een issue en zetten velden en links (bijvoorbeeld <code>upsert_issue</code>, <code>set_issue_link</code>); <code>post_item</code> krijgt een issue-verwijzing.</li>
+ </ul></div>
+</section>
+
+<section class="sec">
+ <h2>Bronnen</h2>
+ <div class="note">Helm-companion <code>helm_final.md</code>: drie kolommen, rij-anatomie, item-Links per soort, Beantwoord-rijen (B1/B2), statuschips, banners S3 en offline. T3-start-companion: toestandstabel en W/V-bordnummers. Linear's eigen issue-weergave en de "My issues"-indeling van issue-trackers voor de groepering naar wie aan zet is; geen pixels overgenomen.</div>
+</section>
+</div>
+</body>
+</html>
