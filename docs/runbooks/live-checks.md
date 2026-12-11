@@ -23,7 +23,7 @@ data is enough. Simulator rules are in [Mobile run](../standards/mobile-run.md).
 
 | Fact | Value |
 | --- | --- |
-| Test identity | Clerk user `user_3MphqePts5yu1GwwvINSyuRVo2r` on the development instance `calm-cricket-82`. Look up its email address there |
+| Test identity | Clerk user `user_3MphqePts5yu1GwwvINSyuRVo2r` on the development instance `calm-cricket-82`. Look up its email address there. A new test address (APP-1569) is a new Clerk user, and APP-1569 replaces this id |
 | Sign-in code | Clerk's fixed code for `+clerk_test` addresses, `424242`. No mail is sent |
 | Backend | Shared dev, `patient-shrimp-973`. Staging and production use the production Convex: never sign in there |
 | Web | `pnpm dev`, always `http://localhost:3000`: Linear's callback accepts no other local port |
@@ -37,8 +37,10 @@ sign in on dev. Keep it out of the repo, PRs, issues and screenshots.
 
 ## Limits
 
-- Write only to issues in `Helm test`. Before each edit, check that the row's key
-  starts with that team's key and not with `APP-`.
+- Read and write only data of team `Helm test`: its issues, labels, projects and
+  other team data. Before each edit, check that the row's key starts with that
+  team's key and not with `APP-`. Team APP's labels, such as its `Kind` labels,
+  are the factory's: never rename or change them.
 - Every source of this identity names the team `Helm test`. Never save one with
   another team or with no team, not even for a moment.
 - Do not revoke or reconnect the Linear connection: only Eric can authorize it again.
@@ -46,6 +48,14 @@ sign in on dev. Keep it out of the repo, PRs, issues and screenshots.
 - Never change Eric's own account, sources or items to make a check pass.
 
 ## One-time setup
+
+Do this in order, because Helm does not yet confine the identity to `Helm test`
+and anyone who knows the test address can sign in on dev:
+
+- First APP-1500 merges: Helm confines the test identity to its team.
+- Then APP-1569 makes a new test address. That changes the Clerk id in
+  [Project facts](#project-facts) and in step 1, and APP-1569 updates both.
+- Only then does Eric authorize Linear (step 3).
 
 Eric does steps 1 to 3; an agent does the rest.
 
@@ -86,13 +96,15 @@ Eric does steps 1 to 3; an agent does the rest.
 | APP-1328 | Start `npx convex logs --success --history 5` in the background; it streams until you stop it. Note the time, open Triaged, then switch to another section and back three times, all within 10 minutes and without a reload | One `sources:options` call per connection after that time, on web and on iOS. Ignore earlier calls: `--history` shows old ones, and the connection page (web) and the source form (both) load the catalog without the cache |
 | APP-1323 | Answer "Klopt" on a Nieuw row, then open Beantwoord | The answer says "Verwerkt", and its line says that Nieuw and Triaged write fields directly in the issue. The same on iOS |
 | APP-1277 | Change Soort and Prio on a Triaged row (long-press on iOS) | Linear shows both values, and the row keeps them after the next sync |
-| APP-1277, failed edit | Load Triaged, rename the label `fix` in Linear, then pick `fix` in Helm | The failed-edit message with "Opnieuw". Restore the name; "Opnieuw" then succeeds |
+| APP-1277, failed edit | Load Triaged, rename the `fix` label of team `Helm test` in Linear (never team APP's `fix`: the factory uses it), then pick `fix` in Helm | The failed-edit message with "Opnieuw". Restore the name; "Opnieuw" then succeeds |
 | APP-1277, App from Team | Set App to Team on the Triaged source | App is read-only on web and iOS. Set it back to Project |
 | APP-1195 | Open an existing source, change the time rule and a label, and cancel. Then do it again, save and reopen | Cancel asks about unsaved changes. After saving, the form shows the saved values |
 
 ### Clean up
 
-1. Put the two sources and the `Kind` labels back as the one-time setup has them.
+1. Put the two sources and the `Kind` labels of team `Helm test` back as the
+   one-time setup has them. Check that the `fix` label of team `Helm test` has its
+   name back; never touch team APP's `fix`, the factory uses it.
 2. Cancel the `Live check` issues in Linear.
 3. Sign out, stop `pnpm dev` and the log stream, and run
    `node scripts/run-mobile.mjs down`.
