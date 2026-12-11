@@ -38,13 +38,17 @@ sign in on dev. Keep it out of the repo, PRs, issues and screenshots.
 ## Limits
 
 - Read and write only data of team `Helm test`: its issues, labels, projects and
-  other team data. Before each edit, check that the row's key starts with that
-  team's key and not with `APP-`. Team APP's labels, such as its `Kind` labels,
-  are the factory's: never rename or change them.
+  other team data. Before each issue edit, check that the row's key starts with
+  that team's key and not with `APP-`. Labels and projects have no such key:
+  before changing one, check in Linear that it belongs to `Helm test`. Team APP's
+  labels, such as its `Kind` labels, are the factory's: never rename or change them.
+  Never rename or change the workspace labels either (`Blast radius`, `app:*`).
 - Every source of this identity names the team `Helm test`. Never save one with
   another team or with no team, not even for a moment.
 - Do not revoke or reconnect the Linear connection: only Eric can authorize it again.
-- Do not add other connections, agents or devices to this identity.
+- Do not add other connections or agents to this identity. The only device it
+  may have is the simulator of an iOS check: signing in there registers it on its
+  own. Never sign in on a real phone.
 - Never change Eric's own account, sources or items to make a check pass.
 
 ## One-time setup
@@ -54,7 +58,8 @@ and anyone who knows the test address can sign in on dev:
 
 - First APP-1500 merges: Helm confines the test identity to its team.
 - Then APP-1569 makes a new test address. That changes the Clerk id in
-  [Project facts](#project-facts) and in step 1, and APP-1569 updates both.
+  [Project facts](#project-facts), and so the id that step 1 adds to the
+  allowlist. APP-1569 updates Project facts.
 - Only then does Eric authorize Linear (step 3).
 
 Eric does steps 1 to 3; an agent does the rest.
@@ -75,8 +80,9 @@ Eric does steps 1 to 3; an agent does the rest.
 
 ## Steps
 
-1. Start `pnpm dev` in the background. Open `/sign-in`, enter the test address,
-   then the code.
+1. Start `pnpm dev` in the background. It needs port 3000; if another checkout
+   holds it, wait for it to stop rather than stopping it yourself. Open
+   `/sign-in`, enter the test address, then the code.
 2. Open Instellingen › Verbindingen and confirm that every source names
    `Helm test`. If one does not, stop.
 3. Create the issues the check needs in `Helm test`, titled `Live check APP-123`.
@@ -93,7 +99,7 @@ Eric does steps 1 to 3; an agent does the rest.
 
 | Issue | Do | Expect |
 | --- | --- | --- |
-| APP-1328 | Start `npx convex logs --success --history 5` in the background; it streams until you stop it. Note the time, open Triaged, then switch to another section and back three times, all within 10 minutes and without a reload | One `sources:options` call per connection after that time, on web and on iOS. Ignore earlier calls: `--history` shows old ones, and the connection page (web) and the source form (both) load the catalog without the cache |
+| APP-1328 | Start `npx convex logs --success --history 5` in the background; it streams until you stop it. Reload the page (relaunch the app on iOS) so the session's catalog cache is empty, and do not open Nieuw or Triaged before the next step. Note the time, open Triaged, then switch to another section and back three times, all within 10 minutes and without another reload. Run web and iOS one after the other, and do not use Helm as Eric on dev meanwhile: the log shows every user's calls | One `sources:options` call per connection after that time, on web and on iOS. Ignore earlier calls: `--history` shows old ones, and the connection page (web) and the source form (both) load the catalog without the cache |
 | APP-1323 | Answer "Klopt" on a Nieuw row, then open Beantwoord | The answer says "Verwerkt", and its line says that Nieuw and Triaged write fields directly in the issue. The same on iOS |
 | APP-1277 | Change Soort and Prio on a Triaged row (long-press on iOS) | Linear shows both values, and the row keeps them after the next sync |
 | APP-1277, failed edit | Load Triaged, rename the `fix` label of team `Helm test` in Linear (never team APP's `fix`: the factory uses it), then pick `fix` in Helm | The failed-edit message with "Opnieuw". Restore the name; "Opnieuw" then succeeds |
