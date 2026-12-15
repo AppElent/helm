@@ -274,19 +274,29 @@ export const itemTools = [
 		name: "resolve_item",
 		title: "Resolve item",
 		description:
-			"Close an open item without an answer in Helm: answeredElsewhere (the user answered you directly), obsolete, or withdrawn.",
+			"Close your open item without an answer in Helm. Use answeredElsewhere for a direct answer, obsolete or withdrawn. Only a configured operator can retire another agent’s obsolete request on its callback. Pass expectedUpdatedAt and evidence in note.",
 		access: "write",
 		annotations: { idempotentHint: true },
 		input: {
 			itemId,
 			outcome: z.enum(RESOLVE_OUTCOMES),
 			note: z.string().max(LIMITS.comment).optional(),
+			expectedUpdatedAt: z
+				.string()
+				.datetime({ precision: 3 })
+				.optional()
+				.describe(
+					"Copy updatedAt exactly from get_item. A change requires a fresh check.",
+				),
 		},
-		async run({ itemId, ...rest }, { backend }) {
+		async run({ itemId, expectedUpdatedAt, ...rest }, { backend }) {
 			return {
 				item: agentShape(
 					await backend.mutation(api.items.resolve, {
 						itemId: itemId as Id<"items">,
+						...(expectedUpdatedAt
+							? { itemVersion: Date.parse(expectedUpdatedAt) }
+							: {}),
 						...rest,
 					}),
 				),

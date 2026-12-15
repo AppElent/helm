@@ -49,6 +49,8 @@ async function resolveCaller(ctx: Ctx): Promise<Caller | null> {
 	if (!identity) return null;
 	const scopes = connectedAppScopes(identity);
 	if (scopes) {
+		if (typeof identity.client_id !== "string" || !identity.client_id.trim())
+			throw appError("connectedAppNoAccess");
 		if (!scopes.has(MCP_READ_SCOPE) && !scopes.has(MCP_WRITE_SCOPE))
 			throw appError("connectedAppNoAccess");
 		if (canWriteContext(ctx) && !scopes.has(MCP_WRITE_SCOPE))
