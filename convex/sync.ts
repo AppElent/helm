@@ -243,17 +243,13 @@ export const runOwner = internalAction({
 						connection.token,
 						source.filter,
 						now,
+						confinement?.teamId ?? undefined,
 					);
-					// The rule names the team; an issue Linear returns from
-					// another one is still left out.
-					const kept = confinement
-						? issues.filter((issue) => issue.team?.id === confinement.teamId)
-						: issues;
 					return {
 						sourceId: source.id,
 						provider,
 						total,
-						rows: kept.map((issue) => pulledRow(issue, source)),
+						rows: issues.map((issue) => pulledRow(issue, source)),
 						sourceVersion: source.version,
 					};
 				} catch (error) {

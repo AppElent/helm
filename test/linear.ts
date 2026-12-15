@@ -98,7 +98,7 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 			],
 		});
 	const graphql = (query: string, variables: Record<string, unknown>) => {
-		if (query.includes("IssueTeam")) {
+		const currentIssue = () => {
 			const id = String(variables.id);
 			const one = [...seen.values()].find(
 				(i) => i.id === id || i.identifier === id,
@@ -108,10 +108,13 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 				: one
 					? (one.team?.id ?? null)
 					: undefined;
-			if (team === undefined) return notFound();
-			return Response.json({
-				data: { issue: { id, team: team === null ? null : { id: team } } },
-			});
+			return team === undefined
+				? undefined
+				: { id, team: team === null ? null : { id: team } };
+		};
+		if (query.includes("IssueTeam")) {
+			const issue = currentIssue();
+			return issue ? Response.json({ data: { issue } }) : notFound();
 		}
 		if (query.includes("query Catalog")) {
 			const c = linear.catalog;
@@ -148,6 +151,14 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 							team: { id: st.team },
 						})),
 					},
+					team:
+						query.includes("members(") && variables.teamId === c.teams[0]?.id
+							? {
+									members: {
+										nodes: [{ id: "member", name: "Test", active: true }],
+									},
+								}
+							: null,
 					users: { nodes: [{ id: "viewer", name: "Eric", active: true }] },
 				},
 			});
@@ -258,7 +269,7 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 		if (query.includes("issueLabels(first: 50"))
 			return Response.json({
 				data: {
-					issue: { id: variables.id, team: { id: "t1" } },
+					issue: currentIssue() ?? { id: variables.id, team: { id: "t1" } },
 					issueLabels: {
 						nodes: [{ id: "l-ok", isGroup: false, team: null }],
 					},

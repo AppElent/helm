@@ -457,6 +457,30 @@ async function deliverIssueAction(
 				error: `Helm cannot write to ${provider} issues yet.`,
 				final: true,
 			};
+		if (delivery.action === "issue.label") {
+			const label = routeAction?.value?.trim();
+			if (!label)
+				return { ok: false, error: "The route names no label.", final: true };
+			const added = await addLabelToIssue(
+				token,
+				item.issueId,
+				label,
+				confinement?.teamId ?? undefined,
+			);
+			if (added === "outsideTeam")
+				return {
+					ok: false,
+					error: "The issue is outside this account's Linear team.",
+					final: true,
+				};
+			return added === "added"
+				? { ok: true, result: `Label ${label}` }
+				: {
+						ok: false,
+						error: `Label "${label}" does not exist in Linear.`,
+						final: true,
+					};
+		}
 		if (
 			confinement &&
 			(await issueTeamId(token, item.issueId)) !== confinement.teamId
@@ -466,19 +490,6 @@ async function deliverIssueAction(
 				error: "The issue is outside this account's Linear team.",
 				final: true,
 			};
-		if (delivery.action === "issue.label") {
-			const label = routeAction?.value?.trim();
-			if (!label)
-				return { ok: false, error: "The route names no label.", final: true };
-			const added = await addLabelToIssue(token, item.issueId, label);
-			return added === "added"
-				? { ok: true, result: `Label ${label}` }
-				: {
-						ok: false,
-						error: `Label "${label}" does not exist in Linear.`,
-						final: true,
-					};
-		}
 		const template =
 			routeAction?.template?.[profile.locale] ||
 			routeAction?.template?.nl ||

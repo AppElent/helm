@@ -377,12 +377,18 @@ export const test = action({
 			fields: cleanFields(args.fields),
 		};
 		// The dev test identity tests only rules for its test team.
-		if (!teamAllowed(linearConfinement(caller.userId), source.filter.team))
+		const confinement = linearConfinement(caller.userId);
+		if (!teamAllowed(confinement, source.filter.team))
 			throw appError("invalidInput");
 		const token = await linearToken(ctx, caller.userId, args.connectionId);
 		let found: Awaited<ReturnType<typeof searchIssues>>;
 		try {
-			found = await searchIssues(token, source.filter, Date.now());
+			found = await searchIssues(
+				token,
+				source.filter,
+				Date.now(),
+				confinement?.teamId ?? undefined,
+			);
 		} catch (error) {
 			return providerError(error);
 		}
@@ -455,7 +461,7 @@ export const options = action({
 		const token = await linearToken(ctx, caller.userId, connectionId);
 		let found: LinearCatalog;
 		try {
-			found = await catalog(token);
+			found = await catalog(token, confinement?.teamId ?? undefined);
 		} catch (error) {
 			return providerError(error);
 		}

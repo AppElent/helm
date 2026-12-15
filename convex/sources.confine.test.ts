@@ -102,7 +102,7 @@ describe("linearConfinement", () => {
 describe("sources of the test identity", () => {
 	it("saves and tests only a source that names the test team", async () => {
 		const t = setup();
-		const linear = stubLinear(() => [testIssue(1)]);
+		const linear = stubLinear(() => [testIssue(1), otherIssue(2)]);
 		const connectionId = await connectLinear(t, TESTER.subject);
 		const as = t.withIdentity(TESTER);
 		for (const filter of [
@@ -129,6 +129,7 @@ describe("sources of the test identity", () => {
 			section: "new",
 			filter,
 		});
+		expect(tested.total).toBe(1);
 		expect(tested.rows.map((row) => row.key)).toEqual(["TEST-1"]);
 		await as.mutation(api.sources.save, { connectionId, ...NIEUW, filter });
 		await settle(t);
@@ -177,6 +178,7 @@ describe("sources of the test identity", () => {
 		const offered = await t
 			.withIdentity(TESTER)
 			.action(api.sources.options, { connectionId });
+		expect(offered.users.map((x) => x.id)).toEqual(["member"]);
 		expect(offered.teams.map((x) => x.id)).toEqual([TEST_TEAM]);
 		expect(offered.projects).toEqual([
 			{ id: "p-test", name: "Helm test", teamIds: [TEST_TEAM] },
@@ -190,6 +192,7 @@ describe("sources of the test identity", () => {
 		const all = await t
 			.withIdentity(ERIC)
 			.action(api.sources.options, { connectionId: eric });
+		expect(all.users.map((x) => x.id)).toEqual(["viewer"]);
 		expect(all.teams).toHaveLength(2);
 		expect(all.projects).toHaveLength(3);
 	});
