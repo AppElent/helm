@@ -1,13 +1,23 @@
-import { type InboxRow, issueInNow, rowSection } from "@helm/core/inbox";
+import {
+	type InboxLane,
+	type InboxRow,
+	inboxLane,
+	issueInNow,
+	rowSection,
+} from "@helm/core/inbox";
 import type { SectionKey } from "@helm/core/view";
 import type { HelmSnapshot } from "../../lib/helm";
 
 /** Where a list comes from: Nu, or one section. */
-export type ListSource = "now" | SectionKey;
+export type ListSource = InboxLane | SectionKey;
 
+export function isInbox(source: ListSource): source is InboxLane {
+	return source === "now" || source === "actions";
+}
 export function isListSource(value: unknown): value is ListSource {
 	return (
 		value === "now" ||
+		value === "actions" ||
 		value === "design" ||
 		value === "merge" ||
 		value === "release" ||
@@ -20,10 +30,7 @@ export function isListSource(value: unknown): value is ListSource {
 	);
 }
 
-/**
- * The rows of Nu (every open item, Nieuw issues and unsure Triaged issues)
- * or of one section, without hidden sections.
- */
+/** Primary lists contain open requests. Source records stay on their own routes. */
 export function rowsFor(
 	snapshot: HelmSnapshot,
 	source: ListSource,
@@ -39,39 +46,25 @@ export function rowsFor(
 		id: issue.id,
 		issue,
 	}));
-	if (source === "now") {
-		return [
-			...items,
-			...issues.filter((row) => row.type === "issue" && issueInNow(row.issue)),
-		].filter((row) => !hidden.includes(rowSection(row)));
+	if (isInbox(source)) {
+		const requests = items.filter(
+			(row) =>
+				row.type === "item" &&
+				row.item.status === "open" &&
+				inboxLane(row.item.section) === source,
+		);
+		const questions =
+			source === "now"
+				? issues.filter((row) => row.type === "issue" && issueInNow(row.issue))
+				: [];
+		return [...requests, ...questions].filter(
+			(row) => !hidden.includes(rowSection(row)),
+		);
 	}
 	if (source === "new" || source === "triaged") {
 		return issues.filter((row) => rowSection(row) === source);
 	}
 	return items.filter((row) => rowSection(row) === source);
-}
-
-/** Open counts per section for the sidebar; Triaged counts its unsure issues. */
-export function sectionCounts(
-	snapshot: HelmSnapshot,
-): Record<SectionKey, number> {
-	const counts = {
-		design: 0,
-		merge: 0,
-		release: 0,
-		choice: 0,
-		feedback: 0,
-		test: 0,
-		hands: 0,
-		new: 0,
-		triaged: 0,
-	} satisfies Record<SectionKey, number>;
-	for (const item of snapshot.items) counts[item.section] += 1;
-	for (const issue of snapshot.issues ?? []) {
-		if (issue.scope === "new") counts.new += 1;
-		else if (issue.unsure) counts.triaged += 1;
-	}
-	return counts;
 }
 
 export function appsIn(rows: InboxRow[]): string[] {

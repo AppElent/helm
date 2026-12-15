@@ -1,5 +1,5 @@
 import { Stack } from "expo-router";
-import { SectionsScreen } from "../../../../src/features/sections/list/sections-screen";
+import { NowInboxScreen } from "../../../../src/features/now/inbox/now-inbox-screen";
 import { useMessages } from "../../../../src/i18n";
 
 export default function Sections() {
@@ -7,7 +7,7 @@ export default function Sections() {
 	return (
 		<>
 			<Stack.Screen options={{ title: t.tabs.sections }} />
-			<SectionsScreen />
+			<NowInboxScreen lane="actions" />
 		</>
 	);
 }

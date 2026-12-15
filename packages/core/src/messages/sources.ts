@@ -40,7 +40,7 @@ const en = {
 			footer:
 				"Removing the connection also removes its sources and their issues from Helm. Nothing changes in {provider}.",
 			phoneFooter:
-				"Helm fetches every 5 minutes. New shows in Now; Triaged only when unsure.",
+				"Helm fetches every 5 minutes. Only issues flagged as unsure appear in Decisions.",
 			remove: "Remove connection",
 			removeTitle: "Remove {provider}?",
 			removeBody:
@@ -78,7 +78,7 @@ const en = {
 			name: "Name",
 			namePlaceholder: "For example: Not triaged yet",
 			section: "Put issues in",
-			sectionHint: "New always shows in Now. Triaged only when unsure.",
+			sectionHint: "Only issues flagged as unsure appear in Decisions.",
 			which: "Which issues",
 			whichNote: "all must match",
 			team: "Team",
@@ -106,11 +106,11 @@ const en = {
 			timeHint:
 				"An issue that no longer matches leaves {section} at the next fetch.",
 			unsure: "Unsure",
-			unsureNote: "then the issue also shows in Now",
+			unsureNote: "then the issue also shows in Decisions",
 			unsureLabel: "The issue has label",
 			unsureMissing: "A field is empty",
 			unsureHint:
-				'Nothing ticked: Triaged never reaches Now. The reason shows as a chip on the row ("label unsure", "no priority").',
+				'Nothing ticked: Triaged never reaches Decisions. The reason shows as a chip on the row ("label unsure", "no priority").',
 			missing: {
 				priority: "Priority",
 				project: "Project",
@@ -199,7 +199,7 @@ const en = {
 			more: "+ {n} more. Test saves nothing; after Save, Helm fetches every 5 minutes.",
 			under:
 				'Rows show what Helm would show in {section}: unsure reason, priority, App and Type per "Row fields".',
-			unsureGroup: "Unsure · shows in Now",
+			unsureGroup: "Unsure · shows in Decisions",
 			triagedGroup: "Only in Triaged",
 			newGroup: "In New",
 			failedTitle: "{provider} is not responding.",
@@ -229,7 +229,7 @@ const en = {
 		},
 		banner: {
 			title: "New and Triaged cannot load.",
-			body: 'Source "{name}": {error}. Your items in Now are still here.',
+			body: 'Source "{name}": {error}. Your items in Decisions are still here.',
 			view: "View source",
 			hide: "Hide",
 		},
@@ -308,7 +308,7 @@ const nl = {
 			footer:
 				"Verbinding verwijderen haalt ook de bronnen en hun issues uit Helm weg. In {provider} verandert niets.",
 			phoneFooter:
-				"Helm haalt elke 5 minuten op. Nieuw komt in Nu; Triaged alleen bij twijfel.",
+				"Helm haalt elke 5 minuten op. Alleen issues met twijfel komen in Beslissen.",
 			remove: "Verbinding verwijderen",
 			removeTitle: "{provider} verwijderen?",
 			removeBody:
@@ -346,7 +346,7 @@ const nl = {
 			name: "Naam",
 			namePlaceholder: "Bijvoorbeeld: Nog niet getriaged",
 			section: "Zet issues in",
-			sectionHint: "Nieuw komt altijd in Nu. Triaged alleen bij twijfel.",
+			sectionHint: "Alleen issues met twijfel komen in Beslissen.",
 			which: "Welke issues",
 			whichNote: "alles moet kloppen",
 			team: "Team",
@@ -374,11 +374,11 @@ const nl = {
 			timeHint:
 				"Een issue dat niet meer past, verdwijnt bij de volgende ophaalronde uit {section}.",
 			unsure: "Twijfel",
-			unsureNote: "dan staat het issue ook in Nu",
+			unsureNote: "dan staat het issue ook in Beslissen",
 			unsureLabel: "Het issue heeft label",
 			unsureMissing: "Een veld is leeg",
 			unsureHint:
-				'Niets aangevinkt: Triaged komt nooit in Nu. De reden staat als chip op de rij ("label twijfel", "geen prioriteit").',
+				'Niets aangevinkt: Triaged komt nooit in Beslissen. De reden staat als chip op de rij ("label twijfel", "geen prioriteit").',
 			missing: {
 				priority: "Prioriteit",
 				project: "Project",
@@ -467,7 +467,7 @@ const nl = {
 			more: "+ {n} meer. Test bewaart niets; Helm haalt na Opslaan elke 5 minuten op.",
 			under:
 				'Rijen tonen wat Helm in {section} zou laten zien: twijfelreden, prioriteit, App en Soort volgens "Velden op de rij".',
-			unsureGroup: "Twijfel · komt in Nu",
+			unsureGroup: "Twijfel · komt in Beslissen",
 			triagedGroup: "Alleen in Triaged",
 			newGroup: "In Nieuw",
 			failedTitle: "{provider} antwoordt niet.",
@@ -496,7 +496,7 @@ const nl = {
 		},
 		banner: {
 			title: "Nieuw en Triaged kunnen niet laden.",
-			body: 'Bron "{name}": {error}. Je items in Nu staan er wel.',
+			body: 'Bron "{name}": {error}. Je items in Beslissen staan er wel.',
 			view: "Bekijk bron",
 			hide: "Verberg",
 		},

@@ -8,10 +8,11 @@ import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 
 /** S1: nothing waits. */
-export function NowEmpty({ now }: { now: number }) {
+export function NowEmpty({ now, actions }: { now: number; actions: boolean }) {
 	const { messages: t, locale } = useI18n();
 	const colors = useColors();
 	const router = useRouter();
+
 	const time = new Date(now).toLocaleTimeString(locale, {
 		hour: "2-digit",
 		minute: "2-digit",
@@ -20,19 +21,14 @@ export function NowEmpty({ now }: { now: number }) {
 		<View style={styles.empty}>
 			<SymbolView name="checkmark.circle" size={44} tintColor={colors.text3} />
 			<AppText variant="headline" style={styles.center}>
-				{t.now.emptyTitle}
+				{actions ? t.now.noActions : t.now.emptyTitle}
 			</AppText>
 			<AppText variant="subheadline" tone="text2" style={styles.center}>
 				{fmt(t.inbox.updatedAt, { time })}
 			</AppText>
 			<SmallButton
-				label={t.inbox.viewTriaged}
-				onPress={() =>
-					router.push({
-						pathname: "/secties/[section]",
-						params: { section: "triaged" },
-					})
-				}
+				label={t.tabs.answered}
+				onPress={() => router.push("/beantwoord")}
 			/>
 		</View>
 	);

@@ -7,6 +7,7 @@ import { chromium, type FullConfig } from "@playwright/test";
 const ROUTES = [
 	"/",
 	"/i/app-505",
+	"/sectie/actions",
 	"/sectie/triaged",
 	"/beantwoord",
 	"/instellingen?tab=connections",

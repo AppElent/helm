@@ -1,5 +1,5 @@
 import { fmt } from "./i18n.ts";
-import { answerState } from "./inbox.ts";
+import { answerState, SECTION_GROUP } from "./inbox.ts";
 import type { Answer, Item } from "./items.ts";
 import { allowsOneTap, SECTION_KEYS, type SectionKey } from "./sections.ts";
 
@@ -36,10 +36,11 @@ export function waitLabel(createdAt: number, now: number): WaitLabel {
 	};
 }
 
-/** Nu shows every open item, except Triaged items without doubt. */
+/** Nu shows every open item, excluding routine issue updates. */
 export function isInNow(item: Item): boolean {
 	if (item.status !== "open") return false;
-	if (item.section === "triaged") return Boolean(item.uncertainty);
+	if (item.origin.type === "pull" && SECTION_GROUP[item.section] === "review")
+		return Boolean(item.uncertainty);
 	return true;
 }
 
