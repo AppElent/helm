@@ -218,6 +218,10 @@ const en = {
 			invalidRule: "{provider} does not accept the rule any more",
 			unsupported: "Helm cannot read this provider yet",
 		} satisfies Record<SourceError, string>,
+		linearWrite: {
+			denied: "This account may not write to Linear.",
+			outsideTeam: "The issue is outside this account's Linear team.",
+		},
 		/** The Linear comment an answer posts when its route sets no template. */
 		comment: {
 			template: "[Helm] {name}: {choice}. {note}",
@@ -481,6 +485,10 @@ const nl = {
 			revoked: "toegang tot {provider} is ingetrokken",
 			invalidRule: "{provider} accepteert de regel niet meer",
 			unsupported: "Helm kan deze aanbieder nog niet lezen",
+		},
+		linearWrite: {
+			denied: "Dit account mag geen wijzigingen aanbrengen in Linear.",
+			outsideTeam: "Dit issue valt buiten het Linear-team van dit account.",
 		},
 		comment: {
 			template: "[Helm] {name}: {choice}. {note}",

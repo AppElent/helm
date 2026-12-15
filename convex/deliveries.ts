@@ -439,10 +439,11 @@ async function deliverIssueAction(
 	// The dev test identity writes only to issues in its test team now
 	// (`lib/confine.ts`), whichever issue an agent named on the item.
 	const confinement = linearConfinement(delivery.owner);
+	const messages = MESSAGES[profile.locale].sources.linearWrite;
 	if (confinement && !confinement.teamId)
 		return {
 			ok: false,
-			error: "This account may not write to Linear.",
+			error: messages.denied,
 			final: true,
 		};
 	try {
@@ -470,7 +471,7 @@ async function deliverIssueAction(
 			if (added === "outsideTeam")
 				return {
 					ok: false,
-					error: "The issue is outside this account's Linear team.",
+					error: messages.outsideTeam,
 					final: true,
 				};
 			return added === "added"
@@ -487,7 +488,7 @@ async function deliverIssueAction(
 		)
 			return {
 				ok: false,
-				error: "The issue is outside this account's Linear team.",
+				error: messages.outsideTeam,
 				final: true,
 			};
 		const template =

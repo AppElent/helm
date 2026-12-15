@@ -348,13 +348,13 @@ describe("comments and labels of the test identity", () => {
 				action: "issue.comment",
 				state: "failed",
 				attempts: 1,
-				lastError: "The issue is outside this account's Linear team.",
+				lastError: "Dit issue valt buiten het Linear-team van dit account.",
 			}),
 			expect.objectContaining({
 				action: "issue.label",
 				state: "failed",
 				attempts: 1,
-				lastError: "The issue is outside this account's Linear team.",
+				lastError: "Dit issue valt buiten het Linear-team van dit account.",
 			}),
 		]);
 	});
@@ -422,11 +422,11 @@ describe("comments and labels of the test identity", () => {
 		expect(await deliveries(t)).toEqual([
 			expect.objectContaining({
 				state: "failed",
-				lastError: "This account may not write to Linear.",
+				lastError: "Dit account mag geen wijzigingen aanbrengen in Linear.",
 			}),
 			expect.objectContaining({
 				state: "failed",
-				lastError: "This account may not write to Linear.",
+				lastError: "Dit account mag geen wijzigingen aanbrengen in Linear.",
 			}),
 		]);
 	});
