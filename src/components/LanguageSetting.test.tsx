@@ -58,14 +58,14 @@ describe("NowEmpty", () => {
 	it("says nothing is waiting, in the reader's language", () => {
 		renderIn("nl", <NowEmpty />);
 		expect(
-			screen.getByRole("heading", { name: "Niets wacht op jou" }),
+			screen.getByRole("heading", { name: "Geen open beslissingen" }),
 		).toBeInTheDocument();
 	});
 
 	it("reads in English for an English reader", () => {
 		renderIn("en", <NowEmpty />);
 		expect(
-			screen.getByRole("heading", { name: "Nothing is waiting for you" }),
+			screen.getByRole("heading", { name: "No decisions waiting" }),
 		).toBeInTheDocument();
 	});
 });

@@ -458,7 +458,10 @@ export function createConvexHelm(
 
 	const watches = {
 		// The whole inbox, up to the server's scan cap (500), not one page.
-		open: client.watchQuery(api.items.listOpen, { limit: LIMITS.listPage * 5 }),
+		open: client.watchQuery(api.items.listOpen, {
+			prioritizeRequests: true,
+			limit: LIMITS.listPage * 5,
+		}),
 		answered: client.watchQuery(api.items.listAnswered, { limit: 100 }),
 		settings: client.watchQuery(api.settings.get, {}),
 		devices: client.watchQuery(api.devices.list, {}),

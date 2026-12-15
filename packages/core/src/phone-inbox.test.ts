@@ -86,14 +86,20 @@ describe("waitGroup and waitLabel", () => {
 });
 
 describe("isInNow", () => {
-	it("keeps open items and only doubtful Triaged ones", () => {
+	it("keeps open items and only provider items with a question", () => {
 		expect(isInNow(item())).toBe(true);
 		expect(isInNow(item({ status: "answered" }))).toBe(false);
-		expect(isInNow(item({ section: "triaged" }))).toBe(false);
+		expect(isInNow(item({ section: "triaged" }))).toBe(true);
 		expect(isInNow(item({ section: "triaged", uncertainty: "geen app" }))).toBe(
 			true,
 		);
 		expect(isInNow(item({ section: "new" }))).toBe(true);
+		const origin = { type: "pull" as const, provider: "Linear" };
+		expect(isInNow(item({ section: "new", origin }))).toBe(false);
+		expect(isInNow(item({ section: "triaged", origin }))).toBe(false);
+		expect(
+			isInNow(item({ section: "new", origin, uncertainty: "missing scope" })),
+		).toBe(true);
 	});
 });
 
@@ -162,7 +168,11 @@ describe("nowHeader and filters", () => {
 		item({ id: "1", blocksWork: true, createdAt: NOW - 30 * HOUR }),
 		item({ id: "2", section: "merge" }),
 		item({ id: "3", section: "merge" }),
-		item({ id: "4", section: "triaged" }),
+		item({
+			id: "4",
+			section: "triaged",
+			origin: { type: "pull", provider: "Linear" },
+		}),
 	];
 
 	it("counts, finds the oldest and blocking work", () => {

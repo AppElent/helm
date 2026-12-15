@@ -870,6 +870,59 @@ describe("pinned heads and ownership", () => {
 });
 
 describe("items.listOpen app filter", () => {
+	it("finds personal requests beyond the provider scan without changing MCP order", async () => {
+		const t = setup();
+		const now = Date.now();
+		const { item: first } = await postAs(t, WRITE, { dedupeKey: "first" });
+		await t.run(async (ctx) => {
+			const connectionId = await ctx.db.insert("connections", {
+				owner: ERIC.subject,
+				kind: "issues",
+				provider: "linear",
+				auth: "oauth",
+				name: "Linear",
+				status: "active",
+				createdAt: now,
+				updatedAt: now,
+			});
+			const sourceId = await ctx.db.insert("sources", {
+				owner: ERIC.subject,
+				connectionId,
+				kind: "issueQuery",
+				name: "Onlangs getriaged",
+				enabled: true,
+				section: "triaged",
+				filter: {},
+				lastError: "unreachable",
+				createdAt: now,
+				updatedAt: now,
+			});
+
+			const doc = await ctx.db.get(first.id);
+			if (!doc) throw Error("missing");
+			const { _id, _creationTime, ...row } = doc;
+			for (let i = 0; i < 501; i++)
+				await ctx.db.insert("items", {
+					...row,
+					section: "new",
+					dedupeKey: `pull-${i}`,
+					origin: { type: "pull", sourceId, externalId: String(i) },
+				});
+		});
+		const { item: last } = await postAs(t, WRITE, { dedupeKey: "last" });
+		const client = t.withIdentity(ERIC);
+		expect(
+			(
+				await client.query(api.items.listOpen, {
+					limit: 2,
+					prioritizeRequests: true,
+				})
+			).map((i) => i.id),
+		).toEqual([first.id, last.id]);
+		expect(
+			(await client.query(api.items.listOpen, { limit: 2 })).map((i) => i.id),
+		).not.toContain(last.id);
+	});
 	it("finds an app's items behind a backlog of other apps", async () => {
 		const t = setup();
 		const { item: other } = await postAs(t, WRITE, {

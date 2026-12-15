@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFakeHelm } from "../../lib/helm/fake";
 import { demoState } from "../../lib/helm/seed";
-import { isListSource, rowsFor, sectionCounts } from "./rows";
+import { isListSource, rowsFor } from "./rows";
 
 function snapshot() {
 	const api = createFakeHelm(demoState(Date.UTC(2026, 10, 30, 16)), {
@@ -13,19 +13,31 @@ function snapshot() {
 }
 
 describe("inbox rows", () => {
-	it("accepts only Nu and the nine sections as a list", () => {
+	it("accepts both inboxes and the nine sections as a list", () => {
 		expect(isListSource("now")).toBe(true);
+		expect(isListSource("actions")).toBe(true);
 		expect(isListSource("triaged")).toBe(true);
 		expect(isListSource("answered")).toBe(false);
 	});
 
-	it("puts every open item and the new and unsure issues in Nu", () => {
+	it("splits open requests between decisions and actions and omits passive issues", () => {
 		const s = snapshot();
 		const now = rowsFor(s, "now");
-		expect(now.filter((r) => r.type === "item")).toHaveLength(s.items.length);
+		const actions = rowsFor(s, "actions");
+		expect(actions.length).toBeGreaterThan(0);
+		expect(
+			actions.every(
+				(r) => r.type === "item" && ["hands", "test"].includes(r.item.section),
+			),
+		).toBe(true);
+		expect(
+			[...now, ...actions]
+				.filter((r) => r.type === "item")
+				.map((r) => r.id)
+				.sort(),
+		).toEqual(s.items.map((i) => i.id).sort());
 		for (const row of now) {
-			if (row.type === "issue")
-				expect(row.issue.scope === "new" || row.issue.unsure).toBeTruthy();
+			if (row.type === "issue") expect(row.issue.unsure).toBeTruthy();
 		}
 	});
 
@@ -41,15 +53,5 @@ describe("inbox rows", () => {
 			),
 		).toBe(false);
 		expect(rowsFor(hidden, "merge").length).toBeGreaterThan(0);
-	});
-
-	it("counts each section, and only the unsure issues for Triaged", () => {
-		const s = snapshot();
-		const counts = sectionCounts(s);
-		expect(counts.merge).toBe(rowsFor(s, "merge").length);
-		expect(counts.triaged).toBe(
-			(s.issues ?? []).filter((i) => i.scope === "triaged" && i.unsure).length,
-		);
-		expect(counts.triaged).toBeLessThan(rowsFor(s, "triaged").length);
 	});
 });

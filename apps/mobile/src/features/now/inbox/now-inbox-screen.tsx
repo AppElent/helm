@@ -1,4 +1,5 @@
 import { fmt } from "@helm/core/i18n";
+import type { InboxLane } from "@helm/core/inbox";
 import {
 	applyFilter,
 	buildNow,
@@ -28,7 +29,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { radius, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { ItemRow } from "../../items/row/item-row";
-import { useLater } from "../../items/row/later-store";
+import { restoreLater, useLater } from "../../items/row/later-store";
 import { StackRow } from "../../items/row/stack-row";
 import { failingSource, failingSourceKey } from "./failing-source";
 import { NowEmpty } from "./now-empty";
@@ -41,7 +42,7 @@ const dismissed = new Set<string>();
 const hiddenSources = new Set<string>();
 
 /** Nu (P1): everything waiting on you, oldest first, grouped by wait. */
-export function NowInboxScreen() {
+export function NowInboxScreen({ lane = "now" }: { lane?: InboxLane }) {
 	const t = useMessages();
 	const colors = useColors();
 	const router = useRouter();
@@ -58,9 +59,16 @@ export function NowInboxScreen() {
 	const [, setDismissTick] = useState(0);
 
 	const open = useMemo(
-		() => visibleInNow(items ?? [], settings?.hiddenSections ?? [], later),
-		[items, settings, later],
+		() =>
+			visibleInNow(items ?? [], settings?.hiddenSections ?? [], later, lane),
+		[items, settings, later, lane],
 	);
+	const deferred = visibleInNow(
+		items ?? [],
+		settings?.hiddenSections ?? [],
+		new Set(),
+		lane,
+	).filter((item) => later.has(item.id));
 	const header = nowHeader(open);
 	const chips = filterChips(open);
 	// Answering the last item of the chosen chip removes the chip: fall back to Alles.
@@ -201,12 +209,18 @@ export function NowInboxScreen() {
 				</ScrollView>
 			) : null}
 
+			{deferred.length > 0 ? (
+				<SmallButton
+					label={fmt(t.inbox.restoreLater, { n: deferred.length })}
+					onPress={() => restoreLater(deferred.map((item) => item.id))}
+				/>
+			) : null}
 			{items === undefined ? (
 				<NowSkeleton />
 			) : firstRun ? (
 				<OnboardingCard />
 			) : header.count === 0 ? (
-				<NowEmpty now={now} />
+				<NowEmpty now={now} actions={lane === "actions"} />
 			) : (
 				groups.map((group) => (
 					<View key={group.key} style={styles.group}>
