@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExpoConfig } from "expo/config";
 import { afterEach, describe, expect, it } from "vitest";
-import appConfig, { appVariant } from "../app.config";
+import appConfig from "../app.config";
 
 const mobile = join(__dirname, "..");
 const json = (file: string) =>
@@ -76,14 +76,13 @@ describe("app.config.ts", () => {
 		});
 	});
 
-	it("builds development when APP_VARIANT is unset or empty", () => {
+	it("builds development when APP_VARIANT is unset", () => {
 		expect(resolve(undefined).ios?.bundleIdentifier).toBe(
 			"com.appelent.helm.dev",
 		);
-		expect(appVariant("")).toBe("development");
 	});
 
-	it.each(["staging", "test", "Production", "toString"])(
+	it.each(["", "staging", "test", "Production", "toString"])(
 		"stops on an unknown APP_VARIANT %s",
 		(variant) => {
 			expect(() => resolve(variant)).toThrow(

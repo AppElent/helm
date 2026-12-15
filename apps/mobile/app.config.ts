@@ -12,27 +12,12 @@
  */
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-export type AppVariant = "production" | "preview" | "development";
+import APP_VARIANTS from "./variants.json";
 
-/** Every build this app has; also its EAS Update channel, except development. */
-export const APP_VARIANTS = {
-	production: { suffix: "", name: "Helm", scheme: "helm", icon: "" },
-	preview: {
-		suffix: ".preview",
-		name: "Helm Preview",
-		scheme: "helm-preview",
-		icon: "-preview",
-	},
-	development: {
-		suffix: ".dev",
-		name: "Helm Dev",
-		scheme: "helm-dev",
-		icon: "-dev",
-	},
-} as const satisfies Record<AppVariant, object>;
+type AppVariant = keyof typeof APP_VARIANTS;
 
 export function appVariant(value = process.env.APP_VARIANT): AppVariant {
-	if (!value) return "development";
+	if (value === undefined) return "development";
 	if (Object.hasOwn(APP_VARIANTS, value)) return value as AppVariant;
 	throw new Error(
 		`Unknown APP_VARIANT "${value}": use ${Object.keys(APP_VARIANTS).join(", ")}`,
@@ -81,8 +66,7 @@ function withVariantDisplayName(
 }
 
 export default ({ config }: ConfigContext): ExpoConfig => {
-	const { suffix, name, scheme, icon } = APP_VARIANTS[appVariant()];
-	const id = `com.appelent.helm${suffix}`;
+	const { id, name, scheme, icon } = APP_VARIANTS[appVariant()];
 	return {
 		...config,
 		name,

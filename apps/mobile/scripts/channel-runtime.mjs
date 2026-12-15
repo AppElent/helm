@@ -29,7 +29,7 @@ const option = (name) => {
 	return index === -1 ? undefined : args[index + 1];
 };
 const force = args.includes("--force");
-const env = process.env;
+const env = { ...process.env, APP_VARIANT: channel };
 
 /**
  * Parsed JSON from an `eas` command; exits on failure, since a gate must not
@@ -64,25 +64,34 @@ if (only && !PLATFORMS.includes(only)) {
 	console.error(`Unknown platform "${only}"`);
 	process.exit(1);
 }
+// A channel can be remapped. Only count updates on its current branch.
+// A new channel may have no branch yet. Never guess during a rollout.
+const { updateBranches } = eas(
+	["channel:view", channel],
+	{ currentPage: { updateBranches: [] } },
+	/Could not find channel with the name/i,
+).currentPage;
+if (updateBranches.length > 1) {
+	throw new Error(
+		`Multiple branches on ${channel}. Check the rollout before publishing.`,
+	);
+}
+const branch = updateBranches[0]?.name;
 const results = PLATFORMS.filter((p) => !only || p === only).map((platform) => {
 	const runtime = fingerprint(channel, platform).hash;
-	const updates =
-		// The branch only exists after the channel's first update: none yet.
-		(
-			eas(
-				[
-					"update:list",
-					"--branch",
-					channel,
-					"--runtime-version",
-					runtime,
-					"--limit",
-					"50",
-				],
-				{ currentPage: [] },
-				/Could not find branch/i,
-			).currentPage ?? []
-		).filter((group) => String(group.platforms).includes(platform)).length;
+	const updates = branch
+		? eas([
+				"update:list",
+				"--branch",
+				branch,
+				"--runtime-version",
+				runtime,
+				"--limit",
+				"50",
+			]).currentPage.filter((group) =>
+				String(group.platforms).includes(platform),
+			).length
+		: 0;
 	const builds = eas([
 		"build:list",
 		"--platform",

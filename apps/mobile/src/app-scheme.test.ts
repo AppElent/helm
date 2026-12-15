@@ -1,22 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("expo-constants", () => ({
-	default: { expoConfig: { scheme: "helm-preview" } },
+vi.mock("expo-application", () => ({
+	applicationId: "com.appelent.helm.preview",
 }));
 
 const { APP_SCHEME, schemeOf } = await import("./app-scheme");
 
 describe("app scheme", () => {
-	it("is the scheme of the running install's config", () => {
+	it("uses the native install even when Metro serves another variant", () => {
 		expect(APP_SCHEME).toBe("helm-preview");
+		expect(schemeOf("com.appelent.helm.dev")).toBe("helm-dev");
+		expect(schemeOf("com.appelent.helm")).toBe("helm");
 	});
 
-	it("takes the first of several schemes", () => {
-		expect(schemeOf(["helm-dev", "other"])).toBe("helm-dev");
-	});
-
-	it("refuses a config without a scheme", () => {
-		expect(() => schemeOf(undefined)).toThrow("sets no scheme");
-		expect(() => schemeOf([])).toThrow("sets no scheme");
+	it("refuses unknown or missing bundle IDs", () => {
+		expect(() => schemeOf(null)).toThrow("Unrecognized");
+		expect(() => schemeOf("com.appelent.helm.test")).toThrow("Unrecognized");
 	});
 });

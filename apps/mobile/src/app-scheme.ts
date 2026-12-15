@@ -1,16 +1,12 @@
-import Constants from "expo-constants";
+import { applicationId } from "expo-application";
+import variants from "../variants.json";
 
-/**
- * The URL scheme of the install that runs: `helm`, `helm-preview` or
- * `helm-dev` (app.config.ts). Each variant answers only its own scheme, so a
- * sign-in callback or Live Activity link built from it opens this app and
- * never another variant installed beside it. An update carries the scheme of
- * the channel it was published to, which is the same variant.
- */
-export function schemeOf(scheme: string | string[] | undefined): string {
-	const first = Array.isArray(scheme) ? scheme[0] : scheme;
-	if (!first) throw new Error("app.config.ts sets no scheme");
-	return first;
+// A Metro or OTA manifest can describe another variant. The native bundle ID
+// identifies the app that must receive the callback and Live Activity tap.
+export function schemeOf(bundleId: string | null): string {
+	const variant = Object.values(variants).find(({ id }) => id === bundleId);
+	if (!variant) throw new Error("Unrecognized Helm bundle ID");
+	return variant.scheme;
 }
 
-export const APP_SCHEME = schemeOf(Constants.expoConfig?.scheme);
+export const APP_SCHEME = schemeOf(applicationId);
