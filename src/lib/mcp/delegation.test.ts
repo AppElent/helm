@@ -71,7 +71,11 @@ it("marks a delegated design answer and wakes only its asker across two MCP clie
 		allowHighMerge: false,
 	});
 	const reason = "The original name is clearer.";
+	const reviewed = (await review("get_item", { itemId })) as {
+		item: { updatedAt: string };
+	};
 	const saved = await review("answer_for_user", {
+		itemVersion: reviewed.item.updatedAt,
 		itemId,
 		choiceIndex: 0,
 		reason,

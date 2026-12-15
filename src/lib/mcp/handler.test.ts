@@ -142,6 +142,7 @@ describe("Helm MCP endpoint", () => {
 	it("routes delegated decisions through the authenticated action with the reviewed head", async () => {
 		const args = {
 			itemId: "item_1",
+			itemVersion: "2026-12-15T12:34:56.123Z",
 			choiceIndex: 0,
 			reason: "Tests passed.",
 			headSha: "a".repeat(40),
@@ -155,7 +156,11 @@ describe("Helm MCP endpoint", () => {
 		});
 		const out = await callTool(backend, "answer_for_user", args);
 		expect(backend.calls).toEqual([
-			{ kind: "action", name: "delegation:answerForUser", args },
+			{
+				kind: "action",
+				name: "delegation:answerForUser",
+				args: { ...args, itemVersion: Date.parse(args.itemVersion) },
+			},
 		]);
 		expect(out.structuredContent).toEqual({
 			answer: {
@@ -166,13 +171,23 @@ describe("Helm MCP endpoint", () => {
 		});
 	});
 
-	it("rejects missing and blank reasons and reserved kinds before calling Convex", async () => {
+	it("rejects invalid versions, missing and blank reasons, and reserved kinds before calling Convex", async () => {
 		const backend = fakeBackend();
 		for (const reason of [undefined, "  "]) {
 			const out = await callTool(backend, "answer_for_user", {
 				itemId: "item_1",
 				choiceIndex: 0,
+				itemVersion: "2026-12-15T12:34:56.123Z",
 				reason,
+			});
+			expect(out.isError).toBe(true);
+		}
+		for (const itemVersion of [undefined, "invalid", "2026-12-15T12:34:56Z"]) {
+			const out = await callTool(backend, "answer_for_user", {
+				itemId: "item_1",
+				choiceIndex: 0,
+				itemVersion,
+				reason: "Ready.",
 			});
 			expect(out.isError).toBe(true);
 		}
@@ -196,6 +211,7 @@ describe("Helm MCP endpoint", () => {
 		const out = await callTool(backend, "answer_for_user", {
 			itemId: "item_1",
 			choiceIndex: 0,
+			itemVersion: "2026-12-15T12:34:56.123Z",
 			reason: "Ready.",
 		});
 		expect(out.isError).toBe(true);

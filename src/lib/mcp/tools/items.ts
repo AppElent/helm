@@ -353,10 +353,16 @@ export const itemTools = [
 		name: "answer_for_user",
 		title: "Answer on behalf of the user",
 		description:
-			"Answer another agent's open item only under the user's delegation rule. Read get_item first and explain your choice. For a merge, pass the exact headSha you reviewed. Do not retry a refusal. Load the answer-on-behalf skill first.",
+			"Answer another agent's open item only under the user's delegation rule. Read get_item first, copy item.updatedAt into itemVersion and explain your choice. For a merge, pass the exact headSha you reviewed. Do not retry a refusal. Load the answer-on-behalf skill first.",
 		access: "write",
 		input: {
 			itemId,
+			itemVersion: z
+				.string()
+				.datetime({ precision: 3 })
+				.describe(
+					"Exact item.updatedAt from the get_item response you reviewed.",
+				),
 			choiceIndex: z
 				.number()
 				.int()
@@ -370,8 +376,9 @@ export const itemTools = [
 				.optional()
 				.describe("Required for merge items."),
 		},
-		async run({ itemId, ...args }, { backend }) {
+		async run({ itemId, itemVersion, ...args }, { backend }) {
 			const answer = await backend.action(api.delegation.answerForUser, {
+				itemVersion: Date.parse(itemVersion),
 				itemId: itemId as Id<"items">,
 				...args,
 			});

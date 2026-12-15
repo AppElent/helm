@@ -309,6 +309,7 @@ export const remove = mutation({
 });
 
 const answerArgs = {
+	itemVersion: v.number(),
 	itemId: v.id("items"),
 	choiceIndex: v.number(),
 	reason: v.string(),
@@ -378,6 +379,8 @@ export const decide = internalMutation({
 		if (item.status !== "open") return deny("itemClosed");
 		if (item.origin.type === "mcp" && item.origin.clientId === clientId)
 			return deny("delegateOwnItem");
+		// A pinned commit does not pin the question or the order of its options.
+		if (args.itemVersion !== item.updatedAt) return deny("itemChanged");
 		const reason = args.reason.trim();
 		if (!reason || reason.length > LIMITS.comment) return deny("invalidInput");
 		if (!Number.isInteger(args.choiceIndex) || !item.options[args.choiceIndex])

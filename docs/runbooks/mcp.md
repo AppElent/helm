@@ -42,8 +42,9 @@ it. The rules every AppElent MCP server follows are in
 | `answer_item` | write | no (`visibility: ["app"]`) | The card's answer button |
 
 An agent can answer only through `answer_for_user`. Read `get_item` first
-and send the item ID, zero-based choice index, reason and, for a merge,
-the reviewed head SHA. Helm checks the oldest matching enabled rule for
+and copy its exact `item.updatedAt` timestamp into `itemVersion`. Send the
+item ID, zero-based choice index, reason and, for a merge, the reviewed head
+SHA. On `itemChanged`, discard the choice and review the new question. Helm checks the oldest matching enabled rule for
 the caller's OAuth client. High and untiered merges require explicit
 permission. A refusal ends the attempt. Only the user in Helm manages
 rules. An agent cannot answer its own question, setup or rule review.

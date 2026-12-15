@@ -47,7 +47,12 @@ async function fixture(overrides: Record<string, unknown> = {}) {
 		agent: "Studio",
 	});
 	const { item } = await postAs(t, asker, { kind: "design", ...overrides });
-	const args = { itemId: item.id, choiceIndex: 0, reason: "Fits the brief." };
+	const args = {
+		itemId: item.id,
+		itemVersion: item.updatedAt,
+		choiceIndex: 0,
+		reason: "Fits the brief.",
+	};
 	return { t, owner, client, own, item, args };
 }
 
@@ -127,7 +132,11 @@ it("audits refusals, honors the oldest matching rule and keeps deleted-rule hist
 		error("delegateNotAllowed"),
 	);
 	await expect(
-		client.action(rules.answerForUser, { ...args, itemId: own.item.id }),
+		client.action(rules.answerForUser, {
+			...args,
+			itemId: own.item.id,
+			itemVersion: own.item.updatedAt,
+		}),
 	).rejects.toMatchObject(error("delegateOwnItem"));
 	await expect(
 		t
@@ -219,6 +228,50 @@ it("filters by app, asker, tier and section and excludes internal kinds and non-
 	await expect(postAs(t, asker, { kind: "ruleReview" })).rejects.toMatchObject(
 		error("invalidInput"),
 	);
+});
+
+it("rejects reordered merge options even when the reviewed head is unchanged", async () => {
+	const { t, owner, client, args } = await fixture({
+		kind: "merge",
+		tier: "low",
+		refs: [{ kind: "pr", provider: "github", externalId: "A/B#1", headSha }],
+		options: [{ label: "Stop" }, { label: "Merge", merges: true }],
+	});
+	await owner.action(rules.save, {
+		...draft,
+		match: { ...draft.match, sections: ["merge"] },
+		sessionToken: await sessionToken({}),
+	});
+	const { itemId } = args;
+	const reviewed = await client.query(api.items.get, { itemId });
+	const decision = { ...args, headSha, itemVersion: reviewed.item.updatedAt };
+	const changed = await t.withIdentity(asker).mutation(api.items.update, {
+		itemId,
+		patch: { options: [{ label: "Merge", merges: true }, { label: "Stop" }] },
+	});
+	await expect(
+		client.action(rules.answerForUser, decision),
+	).rejects.toMatchObject(error("itemChanged"));
+	expect(await client.query(api.items.get, { itemId })).toMatchObject({
+		item: { status: "open" },
+		answer: null,
+		deliveries: [],
+	});
+	expect(await t.run((ctx) => ctx.db.query("audit").collect())).toContainEqual(
+		expect.objectContaining({
+			action: "delegateRefused",
+			itemId,
+			detail: "itemChanged",
+		}),
+	);
+	expect(changed.updatedAt).toBeGreaterThan(reviewed.item.updatedAt);
+	const answer = await client.action(rules.answerForUser, {
+		...args,
+		headSha,
+		itemVersion: changed.updatedAt,
+		choiceIndex: 1,
+	});
+	expect(answer.choice).toBe("Stop");
 });
 
 it.each(["high", undefined])(
