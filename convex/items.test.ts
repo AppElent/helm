@@ -910,15 +910,29 @@ describe("items.listOpen app filter", () => {
 				});
 		});
 		const { item: last } = await postAs(t, WRITE, { dedupeKey: "last" });
+		const uncertain = await t.run(async (ctx) => {
+			const row = await ctx.db
+				.query("items")
+				.withIndex("by_owner_dedupeKey", (q) =>
+					q.eq("owner", ERIC.subject).eq("dedupeKey", "pull-500"),
+				)
+				.unique();
+			if (!row) throw Error("missing provider row");
+			await ctx.db.patch(row._id, {
+				uncertainty: "Please decide",
+				sourceCreatedAt: now + 60000,
+			});
+			return row._id;
+		});
 		const client = t.withIdentity(ERIC);
 		expect(
 			(
 				await client.query(api.items.listOpen, {
-					limit: 2,
+					limit: 3,
 					prioritizeRequests: true,
 				})
 			).map((i) => i.id),
-		).toEqual([first.id, last.id]);
+		).toEqual([first.id, last.id, uncertain]);
 		expect(
 			(await client.query(api.items.listOpen, { limit: 2 })).map((i) => i.id),
 		).not.toContain(last.id);

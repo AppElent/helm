@@ -761,18 +761,23 @@ export const listOpen = query({
 		);
 		// Reserve the first slots for real requests even when a provider filled the scan.
 		if (args.prioritizeRequests && !args.app && !args.section) {
-			const requests = await ctx.db
-				.query("items")
-				.withIndex("by_owner_status_created", (q) =>
-					q.eq("owner", caller.userId).eq("status", "open"),
-				)
-				.filter((q) =>
-					q.or(
-						q.neq(q.field("origin.type"), "pull"),
-						q.neq(q.field("uncertainty"), undefined),
-					),
-				)
-				.take(MAX_OPEN_SCAN);
+			const batches = await Promise.all(
+				(["app", "mcp", "pull"] as const).map((type) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_origin_uncertainty", (q) => {
+							const origin = q
+								.eq("owner", caller.userId)
+								.eq("status", "open")
+								.eq("origin.type", type);
+							return type === "pull"
+								? origin.gt("uncertainty", undefined)
+								: origin;
+						})
+						.take(limit),
+				),
+			);
+			const requests = batches.flat();
 			const ids = new Set(requests.map((item) => item._id));
 			return [
 				...requests.sort(
