@@ -408,13 +408,39 @@ export const resolve = mutation({
 		itemId: v.id("items"),
 		outcome: resolveOutcomeValidator,
 		note: v.optional(v.string()),
+		itemVersion: v.optional(v.number()),
 	},
 	returns: publicItemValidator,
-	handler: async (ctx, { itemId, outcome, note }) => {
+	handler: async (ctx, { itemId, outcome, note, itemVersion }) => {
 		const caller = await requireCaller(ctx);
 		const item = await ownItem(ctx, caller.userId, itemId);
-		requirePostedByCaller(caller, item);
+		// Only the server can designate a cleanup client. Never trust a display
+		// name, a supplied callback or a thread reference as proof of authority.
+		if (
+			caller.clientId &&
+			item.origin.type === "mcp" &&
+			item.origin.clientId !== caller.clientId &&
+			item.kind !== "setup" &&
+			outcome === "obsolete" &&
+			item.callback?.connectionId &&
+			process.env.HELM_CLEANUP_OPERATOR ===
+				`${item.callback.connectionId}:${caller.clientId}`
+		) {
+			const callback = await ctx.db.get(item.callback.connectionId);
+			if (
+				callback?.owner !== caller.userId ||
+				callback.kind !== "callback" ||
+				callback.status !== "active"
+			)
+				throw appError("notFound");
+			if (itemVersion === undefined || !note?.trim())
+				throw appError("invalidInput");
+		} else {
+			requirePostedByCaller(caller, item);
+		}
 		if (item.status !== "open") throw appError("itemClosed");
+		if (itemVersion !== undefined && itemVersion !== item.updatedAt)
+			throw appError("itemChanged");
 		const now = Date.now();
 		await ctx.db.patch(item._id, {
 			status: outcome === "withdrawn" ? "withdrawn" : "resolved",

@@ -223,6 +223,31 @@ describe("Helm MCP endpoint", () => {
 		}
 	});
 
+	it("passes an exact get_item timestamp to resolve and rejects malformed versions", async () => {
+		const backend = fakeBackend();
+		const args = {
+			itemId: "item_1",
+			outcome: "obsolete",
+			note: "Replaced by #58",
+		};
+		const expectedUpdatedAt = "2026-12-11T19:43:30.738Z";
+		const output = await callTool(backend, "resolve_item", {
+			...args,
+			expectedUpdatedAt,
+		});
+		expect(output.isError).toBeFalsy();
+		expect(backend.calls[0]).toMatchObject({
+			name: "items:resolve",
+			args: { ...args, itemVersion: Date.parse(expectedUpdatedAt) },
+		});
+		const invalid = await callTool(backend, "resolve_item", {
+			...args,
+			expectedUpdatedAt: "yesterday",
+		});
+		expect(invalid.isError).toBe(true);
+		expect(backend.calls).toHaveLength(1);
+	});
+
 	it("passes update, resolve and ack through to Convex", async () => {
 		const backend = fakeBackend();
 		await callTool(backend, "update_item", {
