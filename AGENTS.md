@@ -32,15 +32,6 @@ A worktree without a Convex project runs on a local anonymous backend:
 
 ## Factory workflow
 
-The [factory runbook](https://github.com/AppElent/developer-home/blob/main/RUNBOOK.md) (on the Mac: `~/Developer/developer-home/RUNBOOK.md`) owns this process; where this section differs, the runbook wins.
+Follow the [factory runbook](https://github.com/AppElent/developer-home/blob/main/RUNBOOK.md) at `~/Developer/developer-home/RUNBOOK.md` for ownership, delivery, review and approvals.
 
-Linear is the source of truth: workspace `appelent`, team AppElent, key `APP`, label `app:helm`. Every issue has the app label and a blast radius. Track work in Linear, never as GitHub Issues.
-
-Work in a worktree from `origin/main`, on a branch named `<type>/app-123-short-slug`. The PR description needs:
-
-- `Fixes APP-123`.
-- A `Risk: low|med|high` line with one line on why.
-- The matching `blast-radius:*` label on the PR.
-
-Use the factory runbook for review, merge and approval. Attach UI evidence.
-Never read production secrets or approve production deployments.
+Linear team `APP`, `app:helm`. Use `<type>/app-123-short-slug`. Link the issue in the PR, explain the risk and match the `blast-radius:*` label. Attach UI evidence when relevant. Never read production secrets or approve production deployments.
