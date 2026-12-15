@@ -2,7 +2,7 @@
 name: process-answers
 description: Use when Helm woke you with a callback, or to check which of the user's answers you still have to act on. Covers reading answers, acting on them and reporting back with ack_answer.
 metadata:
-  version: "1"
+  version: "2"
   access: read
 ---
 
@@ -14,7 +14,9 @@ metadata:
    - Otherwise call `list_answers` with `mine: true` for the answers to items
      you posted that no agent acknowledged yet.
 2. For each answer, do what the chosen option (`choice`, `choiceIndex`) says.
-   Read the user's `comment` first: it can change what they meant.
+   Read the `comment` first. For `via: "delegate"`, it explains the choice
+   made by `delegate` under the user's rule. Check any separate requirement
+   for personal approval before acting.
 3. Report back with `ack_answer`: `done` with a short `result` ("Merged as
    abc123"), or `failed` with why. The user sees it in Helm. Each answer is
    acknowledged once. A read-only connection cannot acknowledge; tell the

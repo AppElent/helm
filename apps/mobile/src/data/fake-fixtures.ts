@@ -12,7 +12,7 @@ import {
 	type SourceView,
 	STATE_TYPE_PREFIX,
 } from "@helm/core/sources";
-import type { ThreadStarts } from "./helm-data";
+import type { Rule, ThreadStarts } from "./helm-data";
 
 /**
  * Dev-only sample data for the typed fake (fake-helm-data.ts), shaped like
@@ -28,6 +28,7 @@ export type FakeState = {
 	devices: DeviceSummary[];
 	connections: ConnectionsOverview;
 	routes: Route[];
+	rules: Rule[];
 	unreachableProvider: string | null;
 	/** Issue sources (APP-1096), in creation order. */
 	sources: SourceView[];
@@ -539,6 +540,8 @@ function answers(now: number): Answer[] {
 			},
 			choice: "Akkoord",
 			note: "Graag met een QR-code.",
+			delegate: { clientId: "ag_t3", name: "T3 Code" },
+			rule: { id: "rule_design", name: "Ontwerp voor Helm" },
 			at: now - DAY - 2 * HOUR,
 			deliveries: [
 				{
@@ -983,6 +986,21 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 		],
 		connections: connections(now),
 		routes: routes(),
+		rules:
+			scenario === "empty"
+				? []
+				: [
+						{
+							_id: "rule_design" as Rule["_id"],
+							name: "Ontwerp voor Helm",
+							answerer: { type: "agent", clientId: "ag_t3", name: "T3 Code" },
+							match: { sections: ["design"], maxTier: "high", apps: ["Helm"] },
+							allowHighMerge: false,
+							enabled: true,
+							createdAt: now - 5 * DAY,
+							updatedAt: now - 5 * DAY,
+						},
+					],
 		unreachableProvider: null,
 		sources: sources(now),
 		threadStarts: { connected: true, starts: {} },

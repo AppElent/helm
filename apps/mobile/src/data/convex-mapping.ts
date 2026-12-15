@@ -149,6 +149,8 @@ export function toAnswers(
 					app: item.app,
 				},
 				choice: row.answer.choice,
+				delegate: row.answer.delegate,
+				rule: row.answer.rule,
 				note: row.answer.comment,
 				headSha: row.answer.headSha,
 				at: row.answer.at,

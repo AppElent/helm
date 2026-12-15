@@ -15,6 +15,7 @@ import {
 	SlidersHorizontal,
 	Table,
 	TriangleAlert,
+	UserRoundCheck,
 	Wrench,
 } from "lucide-react";
 import {
@@ -145,7 +146,7 @@ export function AppDot({ app }: { app: string }) {
 }
 
 export const SECTION_ICONS: Record<
-	SectionKey | "datamodel" | "setup" | "unsure",
+	SectionKey | "datamodel" | "setup" | "ruleReview" | "unsure",
 	LucideIcon
 > = {
 	new: Inbox,
@@ -153,6 +154,7 @@ export const SECTION_ICONS: Record<
 	design: PenTool,
 	datamodel: Table,
 	setup: SlidersHorizontal,
+	ruleReview: UserRoundCheck,
 	merge: GitMerge,
 	test: FlaskConical,
 	release: ArrowUpToLine,
@@ -435,12 +437,14 @@ export function Modal({
 	labelledBy,
 	children,
 	dismissable = true,
+	side = false,
 }: {
 	open: boolean;
 	onClose: () => void;
 	labelledBy: string;
 	children: ReactNode;
 	dismissable?: boolean;
+	side?: boolean;
 }) {
 	const ref = useRef<HTMLDialogElement>(null);
 	useEffect(() => {
@@ -461,7 +465,12 @@ export function Modal({
 				if (dismissable && event.target === ref.current) onClose();
 			}}
 			onKeyDown={() => undefined}
-			className="m-auto w-[min(480px,calc(100vw-32px))] rounded-[var(--radius-panel)] border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/45"
+			className={cx(
+				"border border-line bg-surface p-0 text-ink shadow-2xl backdrop:bg-black/45",
+				side
+					? "m-0 ml-auto h-dvh max-h-dvh w-[min(460px,100vw)] max-w-full"
+					: "m-auto w-[min(480px,calc(100vw-32px))] rounded-[var(--radius-panel)]",
+			)}
 		>
 			{open ? <div className="grid gap-4 p-6">{children}</div> : null}
 		</dialog>

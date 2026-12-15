@@ -29,6 +29,7 @@ import {
 import { type HelmSnapshot, useHelm, useSetupProposal } from "../../lib/helm";
 import { type Messages, useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
+import { DelegateAnswer, DelegateMark } from "../answered/DelegateAnswer";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConfirmCallout } from "../answering/confirm";
 import { type ListSource, rowsFor } from "../inbox/rows";
@@ -198,6 +199,7 @@ function Detail({
 						</Chip>
 					) : null}
 					<Chip>{messages.sections[item.section]}</Chip>
+					{answer?.delegate ? <DelegateMark /> : null}
 					{item.kind === "datamodel" ? (
 						<Chip tone="accent">{messages.item.dataModel}</Chip>
 					) : null}
@@ -374,7 +376,9 @@ function Detail({
 						time: formatTime(answer.at, locale),
 					})}
 				/>
-			) : proposal?.state === "applied" ? null : answer ? (
+			) : proposal?.state === "applied" ? null : answer?.delegate ? (
+				<DelegateAnswer answer={answer} />
+			) : answer ? (
 				<p className="m-0 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3 text-sm">
 					{fmt(messages.item.answeredAt, {
 						choice: answer.choice,

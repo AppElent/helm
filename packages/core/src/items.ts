@@ -19,7 +19,8 @@ export type ItemKind =
 	| "feedback"
 	| "triage"
 	/** A setup proposal: callbacks and routes an agent proposes (APP-1176). */
-	| "setup";
+	| "setup"
+	| "ruleReview";
 
 export type ItemStatus = "open" | "answered" | "resolved" | "withdrawn";
 
@@ -123,6 +124,8 @@ export type Delivery = {
 };
 
 export type Answer = {
+	delegate?: { clientId: string; name: string };
+	rule?: { id: string; name: string };
 	id: string;
 	itemId: string;
 	item: Pick<Item, "title" | "displayId" | "section" | "app">;

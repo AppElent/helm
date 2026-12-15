@@ -8,6 +8,7 @@ import { SETTINGS_TABS, type SettingsTab } from "./Settings";
 const TAB_BY_SLUG: Record<string, SettingsTab> = {
 	meldingen: "notifications",
 	verbindingen: "connections",
+	"namens-jou": "delegation",
 	secties: "sections",
 	account: "account",
 };

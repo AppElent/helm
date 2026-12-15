@@ -19,7 +19,7 @@ import type {
 	TriageField,
 	TriageIssue,
 } from "@helm/core/view";
-import type { HelmApi, HelmSnapshot } from "./api";
+import type { HelmApi, HelmSnapshot, Rule } from "./api";
 import { demoPrompt, type HelmState, liveT3Start } from "./seed";
 
 type Options = {
@@ -51,6 +51,8 @@ export function createFakeHelm(
 	const deliveryMs = options.deliveryMs ?? 2500;
 	const now = options.now ?? Date.now;
 	let state = initial;
+	let rules: Rule[] = [];
+	let nextRule = 0;
 	let offline = false;
 	let snapshot: HelmSnapshot = toSnapshot(state);
 	const listeners = new Set<() => void>();
@@ -194,6 +196,66 @@ export function createFakeHelm(
 			return () => listeners.delete(listener);
 		},
 		getSnapshot: () => snapshot,
+		watchDelegation(listener) {
+			const refresh = () =>
+				listener({
+					rules,
+					agents: state.agents.map(({ id, client }) => ({
+						clientId: id,
+						name: client,
+					})),
+					apps: [
+						...new Set(
+							state.items.flatMap((item) => (item.app ? [item.app] : [])),
+						),
+					],
+				});
+			listeners.add(refresh);
+			refresh();
+			return () => listeners.delete(refresh);
+		},
+		saveRule: ({ id, updatedAt, ...draft }) =>
+			call(() => {
+				if (rules.some((rule) => rule.name === draft.name && rule._id !== id))
+					fail("nameTaken");
+				const at = now();
+				if (id)
+					rules = rules.map((rule) =>
+						rule._id === id ? { ...rule, ...draft, updatedAt: at } : rule,
+					);
+				else
+					rules = [
+						...rules,
+						{
+							...draft,
+							_id: String(++nextRule) as Rule["_id"],
+							enabled: true,
+							createdAt: at,
+							updatedAt: at,
+						},
+					];
+				set(state);
+			}),
+		setRuleEnabled: ({ _id }, enabled) =>
+			call(() => {
+				const at = now();
+				rules = rules.map((rule) =>
+					rule._id === _id
+						? {
+								...rule,
+								enabled,
+								disabledAt: enabled ? undefined : at,
+								updatedAt: at,
+							}
+						: rule,
+				);
+				set(state);
+			}),
+		removeRule: ({ _id }) =>
+			call(() => {
+				rules = rules.filter((rule) => rule._id !== _id);
+				set(state);
+			}),
 		setOffline(value) {
 			offline = value;
 		},

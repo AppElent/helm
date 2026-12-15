@@ -25,6 +25,7 @@ import {
 import { useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { useAnswerQueue } from "../answering/answer-queue";
+import { DelegateAnswer, DelegateMark } from "./DelegateAnswer";
 
 /**
  * Beantwoord (designs/helm_final.md "Beantwoord", B1 and B2): your answers,
@@ -219,6 +220,14 @@ function AnswerRow({
 					{answer.item.title}
 				</Link>
 				<span className="text-[12.5px] text-ink-3">
+					{answer.delegate ? (
+						<>
+							{fmt(messages.delegationWeb.markAgent, {
+								agent: answer.delegate.name,
+							})}{" "}
+							·{" "}
+						</>
+					) : null}
 					{fmt(messages.answered.rowMeta, {
 						choice: answer.choice,
 						time: formatTime(answer.at, locale),
@@ -288,30 +297,35 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 					<Chip tone={STATE_TONE[state]}>
 						{messages.answered.states[state]}
 					</Chip>
+					{answer.delegate ? <DelegateMark /> : null}
 					{answer.item.app ? <Chip>{answer.item.app}</Chip> : null}
 				</div>
 				<h1 className="m-0 text-[22px] leading-7 font-semibold text-balance">
 					{answer.item.title}
 				</h1>
 			</header>
-			<section className="grid gap-2">
-				<SectionLabel>{messages.answered.yourAnswer}</SectionLabel>
-				<div className="grid gap-1 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3">
-					<span className="text-[15px] font-semibold">{answer.choice}</span>
-					{answer.note ? (
-						<p className="m-0 text-sm leading-6 text-ink-2">{answer.note}</p>
-					) : null}
-					<span className="text-[12.5px] text-ink-3">
-						{formatDateTime(answer.at, locale)}
-						{answer.headSha ? (
-							<>
-								{" · "}
-								<code className="font-mono">{answer.headSha}</code>
-							</>
+			{answer.delegate ? (
+				<DelegateAnswer answer={answer} />
+			) : (
+				<section className="grid gap-2">
+					<SectionLabel>{messages.answered.yourAnswer}</SectionLabel>
+					<div className="grid gap-1 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3">
+						<span className="text-[15px] font-semibold">{answer.choice}</span>
+						{answer.note ? (
+							<p className="m-0 text-sm leading-6 text-ink-2">{answer.note}</p>
 						) : null}
-					</span>
-				</div>
-			</section>
+						<span className="text-[12.5px] text-ink-3">
+							{formatDateTime(answer.at, locale)}
+							{answer.headSha ? (
+								<>
+									{" · "}
+									<code className="font-mono">{answer.headSha}</code>
+								</>
+							) : null}
+						</span>
+					</div>
+				</section>
+			)}
 			<section className="grid gap-2">
 				<SectionLabel>
 					{fmt(messages.answered.whatHelmDid, {

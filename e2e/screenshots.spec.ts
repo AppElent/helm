@@ -15,6 +15,7 @@ const SCREENS = [
 	{ name: "beantwoord", path: "/beantwoord?a=ans-343" },
 	{ name: "verbindingen", path: "/instellingen?tab=connections" },
 	{ name: "routes", path: "/instellingen?tab=routes" },
+	{ name: "delegation", path: "/instellingen?tab=delegation" },
 	{ name: "onboarding", path: "/?seed=empty" },
 ];
 

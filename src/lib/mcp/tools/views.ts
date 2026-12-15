@@ -1,4 +1,4 @@
-import { plural } from "@helm/core/i18n";
+import { fmt, plural } from "@helm/core/i18n";
 import { MESSAGES } from "@helm/core/messages";
 import {
 	isAppOnlyKind,
@@ -117,6 +117,8 @@ export async function itemCard(
 					comment: answer.comment,
 					at: answer.at,
 					via: answer.via,
+					delegate: answer.delegate,
+					rule: answer.rule,
 					actions: [...new Set(deliveries.map((d) => d.action))],
 				}
 			: undefined,
@@ -148,7 +150,21 @@ export function itemCardText(
 		const consequence = option.consequence ? ` — ${option.consequence}` : "";
 		lines.push(`${index + 1}. ${option.label}${advice}${consequence}`);
 	});
-	if (answer) lines.push(`${m.item.answer}: ${answer.choice}`);
+	if (answer?.delegate) {
+		const v = m.mcpViews;
+		lines.push(
+			`${v.behalf} · ${new Date(answer.at).toISOString()}`,
+			fmt(v.delegateChoice, {
+				agent: answer.delegate.name,
+				choice: answer.choice,
+			}),
+			answer.rule?.name
+				? fmt(v.delegateRule, { rule: answer.rule.name })
+				: v.ruleDeleted,
+		);
+		if (answer.comment)
+			lines.push(fmt(v.delegateReason, { reason: answer.comment }));
+	} else if (answer) lines.push(`${m.item.answer}: ${answer.choice}`);
 	else if (item.status !== "open")
 		lines.push(
 			item.status === "withdrawn" ? m.mcpViews.withdrawn : m.mcpViews.closed,
@@ -195,7 +211,7 @@ export const viewTools = [
 		name: "show_item",
 		title: "Show item",
 		description:
-			'Show one Helm item as a decision card the user can answer in the chat: why them, the question, the options with their consequence and the recommendation. Merge, release, design, datamodel and setup items show "Open in Helm" instead. Use it after posting, or when the user asks about an item. Hosts without views get the same card as text.',
+			'Show one Helm item as a decision card the user can answer in the chat: why them, the question, the options with their consequence and the recommendation. Merge, release, design, datamodel, setup and rule review items show "Open in Helm" instead. Use it after posting, or when the user asks about an item. Hosts without views get the same card as text.',
 		access: "read",
 		view: "item",
 		input: { itemId: itemIdInput },

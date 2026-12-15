@@ -2,7 +2,7 @@
 name: post-a-decision
 description: Use when you need the user to decide, approve, test or hand something back, and they are not answering you in chat. Covers writing a good Helm item and posting it with post_item.
 metadata:
-  version: "4"
+  version: "5"
   access: write
 ---
 
@@ -11,9 +11,8 @@ metadata:
 1. Call `get_profile` once. Write the item in its `locale` (`nl` or `en`).
 2. Pick the `kind`:
    - `choice`: pick one of a few options.
-   - `merge` or `release`: approve shipping. Answered only in the Helm app,
-     after the user confirmed it is them.
-   - `design` or `datamodel`: approve a design or data model. App only.
+   - `merge` or `release`: approve shipping.
+   - `design` or `datamodel`: approve a design or data model.
    - `feedback`, `test`, `hands` (the user has to do something by hand),
      `triage`.
 3. Call `post_item` with:

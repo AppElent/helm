@@ -15,7 +15,7 @@ export const SETUP_LIMITS = { connections: 5, routes: 20 } as const;
 export type SetupMatch = {
 	section?: Section;
 	kind?: ItemKind;
-	origin?: "mcp" | "pull" | "app";
+	origin?: "mcp" | "pull" | "app" | "helm";
 	app?: string;
 };
 

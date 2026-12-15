@@ -18,6 +18,7 @@ import { followsSystemLocale, markSystemLocale } from "../../lib/i18n/system";
 import { useSession } from "../../lib/session";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConnectionsTab } from "./Connections";
+import { DelegationTab } from "./Delegation";
 import { ReportProblem } from "./ReportProblem";
 import { RoutesTab } from "./Routes";
 
@@ -25,6 +26,7 @@ export const SETTINGS_TABS = [
 	"notifications",
 	"connections",
 	"routes",
+	"delegation",
 	"sections",
 	"account",
 ] as const;
@@ -61,7 +63,9 @@ export function Settings({ tab }: { tab: SettingsTab }) {
 								: "border-transparent text-ink-2 hover:text-ink",
 						)}
 					>
-						{messages.prefs.tabs[key]}
+						{key === "delegation"
+							? messages.delegationWeb.title
+							: messages.prefs.tabs[key]}
 					</Link>
 				))}
 			</nav>
@@ -73,6 +77,8 @@ export function Settings({ tab }: { tab: SettingsTab }) {
 				<ConnectionsTab snapshot={snapshot} />
 			) : tab === "routes" ? (
 				<RoutesTab snapshot={snapshot} />
+			) : tab === "delegation" ? (
+				<DelegationTab />
 			) : tab === "sections" ? (
 				<SectionsTab snapshot={snapshot} />
 			) : (

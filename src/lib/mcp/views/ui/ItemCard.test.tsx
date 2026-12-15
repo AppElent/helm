@@ -102,6 +102,32 @@ describe("ItemCard view", () => {
 		expect(screen.getByText("Gepost door T3")).toBeTruthy();
 	});
 
+	it("retains the delegate mark and reason after rule deletion without offering a pick", () => {
+		const result = answered(0);
+		render(
+			<ItemCard
+				app={stubApp(vi.fn())}
+				result={{
+					...result,
+					answer: {
+						choice: "Helm",
+						choiceIndex: 0,
+						via: "delegate",
+						at: NOW,
+						actions: [],
+						delegate: { clientId: "client_2", name: "Agent B" },
+						comment: "Korter.",
+					},
+				}}
+			/>,
+		);
+		expect(screen.getByText("namens jou")).toBeTruthy();
+		expect(screen.getByText("Agent B koos Helm")).toBeTruthy();
+		expect(screen.getByText(/regel verwijderd/)).toBeTruthy();
+		expect(screen.getByText("Reden: Korter.")).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /Kies/ })).toBeNull();
+	});
+
 	it("holds a pick for five seconds, then answers once and tells the model", async () => {
 		const call = vi.fn().mockResolvedValue(ok(answered(1)));
 		const app = stubApp(call);

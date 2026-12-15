@@ -33,7 +33,7 @@ export const elicitTools = [
 		name: "ask_item",
 		title: "Ask item in chat",
 		description:
-			"Ask the user one open Helm item's question right here, as a form, when this client can ask the user (form elicitation). The user's pick is stored as their answer in Helm, as if they answered in the app. Not for merge, release, design or datamodel items (answered in Helm), and nothing is asked when the client cannot: then use show_item.",
+			"Ask the user one open Helm item's question right here, as a form, when this client can ask the user (form elicitation). The user's pick is stored as their answer in Helm, as if they answered in the app. Use show_item instead for merge, release, design, datamodel, setup or rule review items, or when the client cannot ask.",
 		access: "write",
 		input: { itemId: itemIdInput },
 		async run({ itemId }, context, request) {

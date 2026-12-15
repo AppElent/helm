@@ -158,7 +158,9 @@ export function ItemRow({
 			<SectionTile
 				icon={
 					SECTION_ICONS[
-						item.kind === "datamodel" || item.kind === "setup"
+						item.kind === "datamodel" ||
+						item.kind === "setup" ||
+						item.kind === "ruleReview"
 							? item.kind
 							: item.section
 					]

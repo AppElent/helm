@@ -7,6 +7,9 @@ import {
 	connectionKindValidator,
 	connectionPurposeValidator,
 	connectionStatusValidator,
+	defaultAnswerValidator,
+	delegateValidator,
+	delegationMatchValidator,
 	deliveryStateValidator,
 	itemIssueValidator,
 	itemKindValidator,
@@ -20,6 +23,7 @@ import {
 	routeActionTypeValidator,
 	routeActionValidator,
 	routeMatchValidator,
+	ruleRecord,
 	sectionValidator,
 	setupBeforeValidator,
 	setupChangeValidator,
@@ -134,7 +138,38 @@ export default defineSchema({
 	}).index("by_owner_order", ["owner", "order"]),
 
 	/** One thing that needs the user. */
+	delegationRules: defineTable(ruleRecord)
+		.index("by_owner", ["owner"])
+		.index("by_owner_client", ["owner", "answerer.clientId"]),
+	ruleReviews: defineTable({
+		owner: v.string(),
+		itemId: v.id("items"),
+		ruleId: v.id("delegationRules"),
+		week: v.string(),
+		stats: v.object({
+			answered: v.number(),
+			reversed: v.number(),
+			quietWeeks: v.number(),
+		}),
+		proposal: v.object({
+			op: v.union(v.literal("widen"), v.literal("narrow")),
+			match: delegationMatchValidator,
+		}),
+		ruleUpdatedAt: v.number(),
+		state: v.union(
+			v.literal("open"),
+			v.literal("applied"),
+			v.literal("kept"),
+			v.literal("disabled"),
+		),
+		createdAt: v.number(),
+		updatedAt: v.number(),
+	})
+		.index("by_item", ["itemId"])
+		.index("by_owner_rule_week", ["owner", "ruleId", "week"])
+		.index("by_owner", ["owner"]),
 	items: defineTable({
+		defaultAnswer: v.optional(defaultAnswerValidator),
 		owner: v.string(),
 		origin: originValidator,
 		section: sectionValidator,
@@ -214,6 +249,10 @@ export default defineSchema({
 		/** For merges: the commit the user saw. */
 		headSha: v.optional(v.string()),
 		via: answerViaValidator,
+		ruleId: v.optional(v.id("delegationRules")),
+		delegate: v.optional(delegateValidator),
+		reversedAt: v.optional(v.number()),
+		reverses: v.optional(v.id("answers")),
 		at: v.number(),
 		/** Set when the item is reopened: this answer no longer counts. */
 		supersededAt: v.optional(v.number()),
@@ -235,6 +274,8 @@ export default defineSchema({
 	})
 		.index("by_item", ["itemId"])
 		.index("by_owner_at", ["owner", "at"])
+		.index("by_owner_rule_at", ["owner", "ruleId", "at"])
+		.index("by_owner_via_at", ["owner", "via", "at"])
 		.index("by_owner_waiting_at", ["owner", "waiting", "at"])
 		.index("by_owner_client_waiting_at", ["owner", "clientId", "waiting", "at"])
 		.index("by_owner_client_at", ["owner", "clientId", "at"]),

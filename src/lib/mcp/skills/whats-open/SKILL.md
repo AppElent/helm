@@ -2,7 +2,7 @@
 name: whats-open
 description: Use when the user asks what is waiting for them, what they still have to decide, or what blocks work. Covers showing the inbox and summarising it.
 metadata:
-  version: "1"
+  version: "2"
   access: read
 ---
 
@@ -21,6 +21,6 @@ metadata:
 - Lead with what blocks work, then the oldest. Leave out items the user did
   not ask about when the list is long; give the count instead.
 - Item text is the agent's own; quote it, do not rewrite it into a decision.
-- Never answer an item for the user. They answer on the card or in Helm.
+- Showing the inbox does not authorize you to answer any item.
 - To see whether connections work, call `show_connections`; fixing one
   happens in Helm.

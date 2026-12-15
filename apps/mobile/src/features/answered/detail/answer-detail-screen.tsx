@@ -32,6 +32,7 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 		);
 	}
 	const state = answerState(answer);
+	const d = t.delegationMobile;
 	const at = (time: number) =>
 		new Date(time).toLocaleString(locale, {
 			day: "numeric",
@@ -71,22 +72,54 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 				</AppText>
 				<View style={styles.chips}>
 					<Chip label={answer.item.displayId} mono />
+					{answer.delegate ? <Chip label={d.mark} /> : null}
 					{answer.item.app ? <Chip label={answer.item.app} /> : null}
 					<Chip label={t.answered.states[state]} tone={STATE_TONE[state]} />
 				</View>
 			</View>
 
-			<GroupedSection header={t.answered.yourAnswer}>
-				<GroupedRow
-					title={answer.choice}
-					subtitle={
-						answer.headSha
-							? `${at(answer.at)} · ${answer.headSha}`
-							: at(answer.at)
-					}
-				/>
-				{answer.note ? <GroupedRow title={answer.note} /> : null}
-			</GroupedSection>
+			{answer.delegate ? (
+				<GroupedSection header={d.title}>
+					<GroupedRow
+						symbol="person.crop.circle.badge.checkmark"
+						title={
+							<AppText variant="headline">
+								{fmt(d.byAgent, {
+									agent: answer.delegate.name,
+									answer: answer.choice,
+								})}
+							</AppText>
+						}
+						subtitle={[
+							answer.rule
+								? fmt(d.meta, { when: at(answer.at), rule: answer.rule.name })
+								: [at(answer.at), d.ruleDeleted].join(" · "),
+							answer.headSha,
+						]
+							.filter(Boolean)
+							.join(" · ")}
+					/>
+					{answer.note ? (
+						<GroupedRow
+							title={
+								<AppText>{fmt(d.reason, { reason: answer.note })}</AppText>
+							}
+						/>
+					) : null}
+				</GroupedSection>
+			) : (
+				<GroupedSection header={t.answered.yourAnswer}>
+					<GroupedRow
+						title={answer.choice}
+						subtitle={
+							answer.headSha
+								? `${at(answer.at)} · ${answer.headSha}`
+								: at(answer.at)
+						}
+					/>
+					{answer.note ? <GroupedRow title={answer.note} /> : null}
+				</GroupedSection>
+			)}
 
 			<GroupedSection
 				header={fmt(t.answered.whatHelmDid, {

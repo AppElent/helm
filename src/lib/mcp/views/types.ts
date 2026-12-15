@@ -66,7 +66,7 @@ export type ViewItem = {
 	waitingSince: number;
 	/** The version an answer must name (`items.answer` `itemVersion`). */
 	updatedAt: number;
-	/** Kinds answered only in the Helm app (merge, release, design, datamodel, setup). */
+	/** Kinds that cannot be answered from the card. */
 	appOnly: boolean;
 	outcome?: "answeredElsewhere" | "obsolete" | "withdrawn";
 };
@@ -77,6 +77,8 @@ export type ViewAnswer = {
 	comment?: string;
 	at: number;
 	via: string;
+	delegate?: { clientId: string; name: string };
+	rule?: { id: string; name: string };
 	/** The route actions and callbacks this answer goes to. */
 	actions: RouteActionType[];
 };

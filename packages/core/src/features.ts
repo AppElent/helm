@@ -159,6 +159,13 @@ export const FEATURES = defineFeatures([
 		},
 	},
 	{
+		id: "delegation",
+		kind: "product",
+		status: "parity",
+		platforms: ["web", "mobile"],
+		routes: { mobile: ["(app)/instellingen/namens-jou/*"] },
+	},
+	{
 		id: "answer-routes",
 		kind: "product",
 		status: "parity",

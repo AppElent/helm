@@ -101,6 +101,7 @@ const VIEW_KINDS: readonly ItemKind[] = [
 	"test",
 	"hands",
 	"setup",
+	"ruleReview",
 ];
 
 /** The stored model names options by index; the view by id. */
@@ -198,6 +199,8 @@ function toViewAnswer(
 		},
 		choice: row.answer.choice,
 		note: row.answer.comment,
+		delegate: row.answer.delegate,
+		rule: row.answer.rule,
 		headSha: row.answer.headSha,
 		at: row.answer.at,
 		deliveries,
@@ -595,6 +598,43 @@ export function createConvexHelm(
 			};
 		},
 		getSnapshot: () => snapshot,
+		watchDelegation(listener) {
+			const rules = client.watchQuery(api.delegation.list, {});
+			const options = client.watchQuery(api.delegation.options, {});
+			const refresh = () => {
+				try {
+					const rows = rules.localQueryResult();
+					const choices = options.localQueryResult();
+					if (rows && choices) listener({ rules: rows, ...choices });
+				} catch {
+					listener(null);
+				}
+			};
+			const stopRules = rules.onUpdate(refresh);
+			const stopOptions = options.onUpdate(refresh);
+			refresh();
+			return () => {
+				stopRules();
+				stopOptions();
+			};
+		},
+		saveRule: (draft, sessionToken) =>
+			call(async () => {
+				await client.action(api.delegation.save, { ...draft, sessionToken });
+			}),
+		setRuleEnabled: ({ _id: id, updatedAt }, enabled, sessionToken) =>
+			call(async () => {
+				await client.action(api.delegation.setEnabled, {
+					id,
+					updatedAt,
+					enabled,
+					sessionToken,
+				});
+			}),
+		removeRule: ({ _id: id }) =>
+			call(async () => {
+				await client.mutation(api.delegation.remove, { id });
+			}),
 		setOffline(value) {
 			offline = value;
 		},

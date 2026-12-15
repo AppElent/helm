@@ -33,6 +33,22 @@ export default function SettingsStack() {
 				options={{ title: t.routes.title, headerLargeTitle: false }}
 			/>
 			<Stack.Screen
+				name="namens-jou/index"
+				options={{ title: t.delegationMobile.title }}
+			/>
+			<Stack.Screen
+				name="namens-jou/[id]"
+				options={{ title: t.delegationMobile.title, headerLargeTitle: false }}
+			/>
+			<Stack.Screen
+				name="namens-jou/regel"
+				options={{
+					presentation: "modal",
+					headerLargeTitle: false,
+					title: t.delegationMobile.newTitle,
+				}}
+			/>
+			<Stack.Screen
 				name="secties"
 				options={{ title: t.sectionSettings.title }}
 			/>

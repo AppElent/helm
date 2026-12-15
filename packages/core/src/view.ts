@@ -28,7 +28,8 @@ export type ItemKind =
 	| "test"
 	| "hands"
 	/** A setup proposal: callbacks and routes an agent proposes (APP-1176). */
-	| "setup";
+	| "setup"
+	| "ruleReview";
 
 export type RefKind = "issue" | "pr" | "thread" | "design" | "error";
 
@@ -139,6 +140,8 @@ export type Delivery = {
 };
 
 export type Answer = {
+	delegate?: { clientId: string; name: string };
+	rule?: { id: string; name: string };
 	id: string;
 	itemId: string;
 	/** A snapshot, so Beantwoord still reads after the item is resolved. */

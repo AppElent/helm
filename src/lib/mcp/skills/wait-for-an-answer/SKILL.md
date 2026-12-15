@@ -2,7 +2,7 @@
 name: wait-for-an-answer
 description: Use after posting a Helm item when your work depends on the answer. Covers waiting without polling the user, picking up the answer, and what to do when the user answers in chat instead.
 metadata:
-  version: "1"
+  version: "2"
   access: write
 ---
 
@@ -29,5 +29,5 @@ metadata:
   `answeredElsewhere`.
 - Changing the item with `update_item` while the user is looking makes their
   answer fail so they look again. Change it only when the facts changed.
-- A merge, release, design or datamodel item is answered only in the Helm
-  app; `show_item` sends the user there.
+- For merge, release, design and datamodel, `show_item` directs the user
+  to Helm. Their rule may also let another agent answer on their behalf.

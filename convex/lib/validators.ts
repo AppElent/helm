@@ -80,6 +80,7 @@ export const linkValidator = v.object({ label: v.string(), url: v.string() });
 
 /** Who put an item in: an agent through MCP, or a source Helm pulls from. */
 export const originValidator = v.union(
+	v.object({ type: v.literal("helm") }),
 	v.object({
 		type: v.literal("mcp"),
 		/** The OAuth client id of the agent's connection. */
@@ -116,7 +117,12 @@ export const routeMatchValidator = v.object({
 	kind: v.optional(itemKindValidator),
 	/** `mcp`, `pull` or `app`. */
 	origin: v.optional(
-		v.union(v.literal("mcp"), v.literal("pull"), v.literal("app")),
+		v.union(
+			v.literal("mcp"),
+			v.literal("pull"),
+			v.literal("app"),
+			v.literal("helm"),
+		),
 	),
 	app: v.optional(v.string()),
 });
@@ -133,6 +139,8 @@ export const routeActionValidator = v.object({
 });
 
 export const answerViaValidator = v.union(
+	v.literal("delegate"),
+	v.literal("default"),
 	v.literal("app"),
 	v.literal("device"),
 	v.literal("view"),
@@ -276,3 +284,66 @@ export const setupStaleValidator = v.union(
 	v.object({ reason: v.literal("connectionChanged"), name: v.string() }),
 	v.object({ reason: v.literal("nameTaken"), name: v.string() }),
 );
+
+export const answererValidator = v.union(
+	v.object({
+		type: v.literal("agent"),
+		/** The OAuth client id of the delegate's MCP connection (Caller.clientId). */
+		clientId: v.string(),
+		/** The name shown in Helm, from the agent's last post or chosen by the user. */
+		name: v.string(),
+	}),
+	v.object({
+		type: v.literal("default"),
+		/** Minutes an item must wait unanswered. Min 30, max 10 080 (7 days). */
+		afterMinutes: v.number(),
+	}),
+);
+
+export const delegationMatchValidator = v.object({
+	/** At least one. A `default` rule may not name `merge` or `release`. */
+	sections: v.array(sectionValidator),
+	/** The highest tier it covers. An item without a tier counts as "high". */
+	maxTier: tierValidator,
+	/** App tags (`items.appKey`); absent means every app. */
+	apps: v.optional(v.array(v.string())),
+	/** Asker client ids (`items.origin.clientId`); absent means every agent. Pulled and app items never match. */
+	askers: v.optional(v.array(v.string())),
+});
+
+export const defaultAnswerValidator = v.object({
+	/** What the poster asked, in minutes. */
+	afterMinutes: v.number(),
+	/** When Helm will answer, or absent when it will not. */
+	at: v.optional(v.number()),
+	ruleId: v.optional(v.id("delegationRules")),
+	/** Why Helm will not answer by default ("Gevraagd, niet toegestaan"). */
+	ignored: v.optional(
+		v.union(
+			v.literal("noRule"),
+			v.literal("noRecommendation"),
+			v.literal("kindNotAllowed"),
+		),
+	),
+	/** The scheduled job, so a new decision cancels the old one. */
+	jobId: v.optional(v.id("_scheduled_functions")),
+});
+
+export const delegateValidator = v.object({
+	clientId: v.string(),
+	name: v.string(),
+});
+export const ruleFields = {
+	name: v.string(),
+	answerer: answererValidator,
+	match: delegationMatchValidator,
+	allowHighMerge: v.boolean(),
+};
+export const ruleRecord = {
+	...ruleFields,
+	owner: v.string(),
+	enabled: v.boolean(),
+	createdAt: v.number(),
+	updatedAt: v.number(),
+	disabledAt: v.optional(v.number()),
+};

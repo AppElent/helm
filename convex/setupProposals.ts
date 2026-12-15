@@ -633,6 +633,6 @@ export const reject = mutation({
 		await scheduleDeliveries(ctx, { ...item, status: "answered" }, answerId);
 		const stored = await ctx.db.get(answerId);
 		if (!stored) throw appError("notFound");
-		return publicAnswer(stored);
+		return await publicAnswer(ctx, stored);
 	},
 });

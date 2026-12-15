@@ -10,7 +10,7 @@ import {
 	fakeState,
 	fakeTestRows,
 } from "./fake-fixtures";
-import type { HelmActions, HelmData } from "./helm-data";
+import type { HelmActions, HelmData, Rule } from "./helm-data";
 import { addSetupSecrets } from "./setup-secrets";
 
 /**
@@ -54,6 +54,7 @@ export function createFakeHelmData(
 	const listeners = new Set<() => void>();
 	let answerSeq = 0;
 	let sourceSeq = 0;
+	let ruleSeq = 0;
 	/** How often the T3 start was saved: its `mark`. */
 	let t3Changes = 0;
 
@@ -409,6 +410,57 @@ export function createFakeHelmData(
 				},
 			};
 		},
+		async saveRule({ id, name, match, allowHighMerge, answerer }) {
+			if (
+				state.rules.some(
+					(r) => r.name.toLowerCase() === name.toLowerCase() && r._id !== id,
+				)
+			)
+				throw fakeError("nameTaken");
+			const current = state.rules.find((r) => r._id === id);
+			const rule: Rule = {
+				enabled: true,
+				createdAt: clock(),
+				...current,
+				_id: id ?? (`rule_${++ruleSeq}` as Rule["_id"]),
+				updatedAt: clock(),
+				name,
+				answerer,
+				match,
+				allowHighMerge,
+			};
+			set((s) => ({
+				...s,
+				rules: id
+					? s.rules.map((r) => (r._id === id ? rule : r))
+					: [...s.rules, rule],
+			}));
+			return true;
+		},
+		async enableRule(rule, enabled) {
+			set((s) => ({
+				...s,
+				rules: s.rules.map((r) =>
+					r._id === rule._id
+						? {
+								...r,
+								enabled,
+								updatedAt: clock(),
+								disabledAt: enabled ? undefined : clock(),
+							}
+						: r,
+				),
+			}));
+		},
+		async removeRule(id) {
+			set((s) => ({
+				...s,
+				rules: s.rules.filter((r) => r._id !== id),
+				answers: s.answers.map((a) =>
+					a.rule?.id === id ? { ...a, rule: undefined } : a,
+				),
+			}));
+		},
 		async prepareThread(itemId) {
 			const item = state.items.find((candidate) => candidate.id === itemId);
 			if (item?.kind !== "hands" || item.status !== "open")
@@ -472,6 +524,18 @@ export function createFakeHelmData(
 		useSettings: () => use((s) => s.settings),
 		useDevices: () => use((s) => s.devices),
 		useConnections: () => use((s) => s.connections),
+		useRules: () => use((s) => s.rules),
+		useRuleOptions: () => ({
+			agents: use((s) => s.connections.agents).map(({ id, name }) => ({
+				clientId: id,
+				name,
+			})),
+			apps: [
+				...new Set(
+					use((s) => s.items).flatMap((item) => (item.app ? [item.app] : [])),
+				),
+			],
+		}),
 		useRoutes: () => use((s) => s.routes),
 		useSources: () => use((s) => s.sources),
 		useUnreachableProvider: () => use((s) => s.unreachableProvider),

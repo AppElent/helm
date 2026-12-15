@@ -38,13 +38,24 @@ it. The rules every AppElent MCP server follows are in
 | `ack_answer` | write | yes | Report back on an answer |
 | `attach_thread` | write | yes | The "Prepare in T3" task writes back the idle thread and prompt of a manual item; needs the webhook's `requestId` (APP-1099) |
 | `ask_item` | write | yes | Ask an item's question as a form (elicitation) |
+| `answer_for_user` | write | yes | Answer another agent's question under the user's delegation rule |
 | `answer_item` | write | no (`visibility: ["app"]`) | The card's answer button |
 
-Agents never answer items. `answer_item` and `ask_item` store the user's own
-pick, through the same `items.answer` mutation as the app, so the app's rules
-hold: one answer per item, a stale card (`itemVersion`) is refused, and merge,
-release, design, datamodel and setup answers are refused for every connected
-app (`openInHelm`).
+An agent can answer only through `answer_for_user`. Read `get_item` first
+and send the item ID, zero-based choice index, reason and, for a merge,
+the reviewed head SHA. Helm checks the oldest matching enabled rule for
+the caller's OAuth client. High and untiered merges require explicit
+permission. A refusal ends the attempt. Only the user in Helm manages
+rules. An agent cannot answer its own question, setup or rule review.
+
+`get_item` and `list_answers` identify delegated answers by `via: "delegate"`.
+The agent name survives a rename, the rule disappears from the response
+after deletion, and `comment` holds the reason. The asking connection still
+receives the callback and owns the acknowledgement.
+
+`answer_item` and `ask_item` store the user's own pick through `items.answer`.
+They refuse stale cards and cannot answer merge, release, design, datamodel,
+setup or rule review items (`openInHelm`).
 
 A setup item (APP-1176) is posted only through `propose_setup`. Approving it
 runs `setupProposals.approve` in the Helm app: Helm makes the signing secrets,
@@ -107,6 +118,7 @@ about writes is listed and readable only with `helm:write`.
 | `whats-open` | read |
 | `process-answers` | read |
 | `post-a-decision` | write |
+| `answer-on-behalf` | write |
 | `wait-for-an-answer` | write |
 | `set-up-a-callback` | write |
 | `set-up-helm` | write |

@@ -76,11 +76,19 @@ export function AnsweredScreen({ section }: { section?: string }) {
 							<GroupedRow
 								key={answer.id}
 								title={answer.item.title}
-								subtitle={fmt(t.answered.row, {
-									choice: answer.choice,
-									time,
-									id: answer.item.displayId,
-								})}
+								subtitle={[
+									fmt(t.answered.row, {
+										choice: answer.choice,
+										time,
+										id: answer.item.displayId,
+									}),
+									answer.delegate &&
+										fmt(t.delegationMobile.markAgent, {
+											agent: answer.delegate.name,
+										}),
+								]
+									.filter(Boolean)
+									.join(" · ")}
 								accessory={
 									<Chip
 										label={t.answered.states[state]}

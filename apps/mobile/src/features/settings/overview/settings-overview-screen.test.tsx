@@ -10,6 +10,9 @@ import {
 } from "../../../observability/shake-to-report";
 import { SettingsOverviewScreen } from "./settings-overview-screen";
 
+jest.mock("../../../data/helm-data", () => ({
+	useHelmData: () => ({ useRules: () => [] }),
+}));
 const mockRouter = { push: jest.fn(), back: jest.fn() };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
 jest.mock("../language/language-setting", () => ({
