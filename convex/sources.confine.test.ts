@@ -174,9 +174,14 @@ describe("sources of the test identity", () => {
 		]);
 	});
 
-	it("offers the test team and what belongs to it in the pickers", async () => {
+	it("offers only the test team’s options even after 250 other states", async () => {
 		const t = setup();
 		const linear = stubLinear();
+		const otherStates = Array.from({ length: 250 }, (_, i) => ({
+			id: `s-app-${i}`,
+			name: "Triage",
+			team: OTHER_TEAM,
+		}));
 		linear.catalog = {
 			teams: [
 				{ id: TEST_TEAM, key: "TEST", name: "Helm test" },
@@ -193,8 +198,8 @@ describe("sources of the test identity", () => {
 				{ id: "l-ws", name: "app:helm", team: null },
 			],
 			states: [
+				...otherStates,
 				{ id: "s-test", name: "Triage", team: TEST_TEAM },
-				{ id: "s-app", name: "Triage", team: OTHER_TEAM },
 			],
 		};
 		const connectionId = await connectLinear(t, TESTER.subject);
@@ -208,7 +213,9 @@ describe("sources of the test identity", () => {
 			{ id: "p-shared", name: "Shared", teamIds: [TEST_TEAM] },
 		]);
 		expect(offered.labels.map((x) => x.id)).toEqual(["l-test", "l-ws"]);
-		expect(offered.states.map((x) => x.id)).toEqual(["s-test"]);
+		expect(offered.states).toEqual([
+			{ id: "s-test", name: "Triage", type: "triage", teamId: TEST_TEAM },
+		]);
 
 		// Eric still sees the whole workspace.
 		const eric = await connectLinear(t);
@@ -218,6 +225,7 @@ describe("sources of the test identity", () => {
 		expect(all.users.map((x) => x.id)).toEqual(["viewer"]);
 		expect(all.teams).toHaveLength(2);
 		expect(all.projects).toHaveLength(3);
+		expect(all.states.map((x) => x.id)).toEqual(otherStates.map((x) => x.id));
 	});
 
 	it("refuses every Linear read when the team is not valid", async () => {

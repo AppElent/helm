@@ -119,6 +119,14 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 		if (query.includes("query Catalog")) {
 			const c = linear.catalog;
 			if (!c) return Response.json({ errors: [{ message: "unknown" }] });
+			const states = (rows: typeof c.states) => ({
+				nodes: rows.slice(0, 250).map((st) => ({
+					id: st.id,
+					name: st.name,
+					type: "triage",
+					team: { id: st.team },
+				})),
+			});
 			const none = { hasNextPage: false, endCursor: null };
 			return Response.json({
 				data: {
@@ -143,17 +151,17 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 						})),
 						pageInfo: none,
 					},
-					workflowStates: {
-						nodes: c.states.map((st) => ({
-							id: st.id,
-							name: st.name,
-							type: "triage",
-							team: { id: st.team },
-						})),
-					},
+					workflowStates: query.includes("workflowStates(")
+						? states(c.states)
+						: undefined,
 					team:
 						query.includes("members(") && variables.teamId === c.teams[0]?.id
 							? {
+									states: query.includes("states(")
+										? states(
+												c.states.filter((st) => st.team === variables.teamId),
+											)
+										: undefined,
 									members: {
 										nodes: [{ id: "member", name: "Test", active: true }],
 									},
