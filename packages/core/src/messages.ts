@@ -23,9 +23,10 @@ const en = {
 		error: "Something went wrong. Please try again.",
 	},
 	nav: {
-		now: "Now",
+		now: "Decisions",
+		actions: "Actions",
 		settings: "Settings",
-		answered: "Answered",
+		answered: "History",
 		primary: "Main navigation",
 		menu: "Menu",
 		closeMenu: "Close menu",
@@ -65,8 +66,9 @@ const en = {
 		continueWithMicrosoft: "Continue with Microsoft",
 	},
 	now: {
-		title: "Now",
-		emptyTitle: "Nothing is waiting for you",
+		title: "Decisions",
+		emptyTitle: "No decisions waiting",
+		noActions: "No actions waiting",
 		emptyBody:
 			"When an agent needs a decision or a hand from you, it shows up here.",
 	},
@@ -177,9 +179,10 @@ const nl = {
 		error: "Er ging iets mis. Probeer het opnieuw.",
 	},
 	nav: {
-		now: "Nu",
+		now: "Beslissen",
+		actions: "Doen",
 		settings: "Instellingen",
-		answered: "Beantwoord",
+		answered: "Geschiedenis",
 		primary: "Hoofdnavigatie",
 		menu: "Menu",
 		closeMenu: "Menu sluiten",
@@ -220,8 +223,9 @@ const nl = {
 		continueWithMicrosoft: "Doorgaan met Microsoft",
 	},
 	now: {
-		title: "Nu",
-		emptyTitle: "Niets wacht op jou",
+		title: "Beslissen",
+		emptyTitle: "Geen open beslissingen",
+		noActions: "Geen open acties",
 		emptyBody:
 			"Als een agent een beslissing of hulp van je nodig heeft, zie je dat hier.",
 	},

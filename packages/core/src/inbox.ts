@@ -7,7 +7,6 @@ import {
 	type ItemOption,
 	type PrStatus,
 	prRef,
-	SECTION_KEYS,
 	type SectionGroup,
 	type SectionKey,
 	type TriageIssue,
@@ -42,15 +41,6 @@ export const RECENT_SIGN_IN_MINUTES = 5;
 
 export function needsRecentSignIn(section: SectionKey): boolean {
 	return section === "merge" || section === "release";
-}
-
-export function sectionsInGroup(
-	group: SectionGroup,
-	hidden: readonly SectionKey[] = [],
-): SectionKey[] {
-	return SECTION_KEYS.filter(
-		(key) => SECTION_GROUP[key] === group && !hidden.includes(key),
-	);
 }
 
 export type WaitGroup = "older" | "week" | "recent";
@@ -140,9 +130,15 @@ export function rowBlocksWork(row: InboxRow): boolean {
 	return row.type === "item" && row.item.blocksWork;
 }
 
-/** Nieuw always shows in Nu; Triaged only where the agent is unsure. */
+export type InboxLane = "now" | "actions";
+
+export function inboxLane(section: SectionKey): InboxLane {
+	return SECTION_GROUP[section] === "do" ? "actions" : "now";
+}
+
+/** Provider records need an explicit question before they enter Decisions. */
 export function issueInNow(issue: TriageIssue): boolean {
-	return issue.scope === "new" || issue.unsure !== undefined;
+	return issue.unsure !== undefined;
 }
 
 export function matchesSearch(row: InboxRow, query: string): boolean {

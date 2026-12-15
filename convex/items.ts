@@ -758,6 +758,46 @@ export const listOpen = query({
 			Math.max(1, Math.floor(args.limit ?? LIMITS.listPage)),
 			LIMITS.listPage * 5,
 		);
+		// Reserve the first slots for real requests even when a provider filled the scan.
+		if (
+			!caller.clientId &&
+			!args.app &&
+			!args.section &&
+			(rows.length === MAX_OPEN_SCAN || rows.length > limit)
+		) {
+			const personal = (type: "mcp" | "app") =>
+				ctx.db
+					.query("items")
+					.withIndex("by_owner_status_origin_created", (q) =>
+						q
+							.eq("owner", caller.userId)
+							.eq("status", "open")
+							.eq("origin.type", type),
+					)
+					.take(limit);
+			const uncertain = ctx.db
+				.query("items")
+				.withIndex("by_owner_status_origin_uncertainty", (q) =>
+					q
+						.eq("owner", caller.userId)
+						.eq("status", "open")
+						.eq("origin.type", "pull")
+						.gt("uncertainty", undefined),
+				)
+				.take(MAX_OPEN_SCAN);
+			const requests = (
+				await Promise.all([personal("app"), personal("mcp"), uncertain])
+			).flat();
+			const ids = new Set(requests.map((item) => item._id));
+			return [
+				...requests.sort(
+					(a, b) => publicItem(a).waitingSince - publicItem(b).waitingSince,
+				),
+				...rows.filter((row) => !ids.has(row._id)),
+			]
+				.slice(0, limit)
+				.map(publicItem);
+		}
 		return rows
 			.map(publicItem)
 			.sort((a, b) => a.waitingSince - b.waitingSince)

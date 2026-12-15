@@ -35,7 +35,7 @@ const en = {
 		review: "Review",
 	} satisfies Record<SectionGroup, string>,
 	inbox: {
-		title: "Now",
+		title: "Decisions",
 		waiting: { one: "{count} waiting on you", other: "{count} waiting on you" },
 		oldest: "oldest {age}",
 		blocking: { one: "{count} blocking work", other: "{count} blocking work" },
@@ -44,9 +44,9 @@ const en = {
 			week: "This week",
 			recent: "Last 48 hours",
 		},
-		emptyTitle: "Nothing is waiting on you",
+		emptyTitle: "No decisions waiting",
+		noActions: "No actions waiting",
 		emptyBody: "Updated at {time}.",
-		viewTriaged: "View Triaged",
 		search: "Search by ID or title",
 		app: "App",
 		allApps: "All apps",
@@ -85,7 +85,7 @@ const en = {
 	states: {
 		providerDownTitle: "{provider} is not responding.",
 		providerDownBody:
-			"New and Triaged cannot load for a moment. Your items in Now are still here.",
+			"New and Triaged cannot load for a moment. Your items in Decisions are still here.",
 		failedDeliveryTitle: "Your answer to {id} did not arrive.",
 		failedDeliveryBody: "{error} The item is open again.",
 		viewItem: "View item",
@@ -134,7 +134,7 @@ const nl = {
 		review: "Bekijken",
 	},
 	inbox: {
-		title: "Nu",
+		title: "Beslissen",
 		waiting: { one: "{count} wacht op jou", other: "{count} wachten op jou" },
 		oldest: "oudste {age}",
 		blocking: {
@@ -146,9 +146,9 @@ const nl = {
 			week: "Deze week",
 			recent: "Laatste 48 uur",
 		},
-		emptyTitle: "Niets wacht op jou",
+		emptyTitle: "Geen open beslissingen",
+		noActions: "Geen open acties",
 		emptyBody: "Bijgewerkt om {time}.",
-		viewTriaged: "Bekijk Triaged",
 		search: "Zoek op ID of titel",
 		app: "App",
 		allApps: "Alle apps",
@@ -187,7 +187,7 @@ const nl = {
 	states: {
 		providerDownTitle: "{provider} antwoordt niet.",
 		providerDownBody:
-			"Nieuw en Triaged kunnen even niet laden. Je items in Nu staan er wel.",
+			"Nieuw en Triaged kunnen even niet laden. Je items in Beslissen staan er wel.",
 		failedDeliveryTitle: "Je antwoord op {id} kwam niet aan.",
 		failedDeliveryBody: "{error} Het item staat weer open.",
 		viewItem: "Bekijk item",

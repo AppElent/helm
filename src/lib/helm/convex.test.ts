@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toViewConnection, toViewSource } from "./convex";
+import { toTriageIssue, toViewConnection, toViewSource } from "./convex";
 
 type ServerSource = Parameters<typeof toViewSource>[0];
 
@@ -49,4 +49,18 @@ describe("toViewConnection", () => {
 		expect(account("callback", "OpenBot", "hooks.example")).toBe("OpenBot");
 		expect(account("issues", "Mine", "AppElent")).toBe("AppElent");
 	});
+});
+
+it("surfaces the provider's question only after triage", () => {
+	const item = {
+		id: "item",
+		origin: { type: "pull", sourceId: "src_1", externalId: "linear" },
+		refs: [{ provider: "linear", kind: "issue", externalId: "ENG-1" }],
+		section: "triaged",
+		uncertainty: "missing:priority",
+	} as unknown as Parameters<typeof toTriageIssue>[0];
+	expect(toTriageIssue(item).unsure).toBe("noPriority");
+	expect(
+		toTriageIssue({ ...item, section: "new", uncertainty: undefined }).unsure,
+	).toBeUndefined();
 });

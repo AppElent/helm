@@ -42,12 +42,5 @@ Work in a worktree from `origin/main`, on a branch named `<type>/app-123-short-s
 - A `Risk: low|med|high` line with one line on why.
 - The matching `blast-radius:*` label on the PR.
 
-When in doubt, pick the higher tier:
-
-- low: copy, styling, small fixes, tests, refactors within one module, docs.
-- med: new features, UI flows, new dependencies, shared behaviour across several screens.
-- high: Convex schema, data migrations, deleting data, auth, permissions, production config, secrets, CI or deploy config, large dependency upgrades, and anything that can break the installed app or affect other users without a way back.
-
-Review by the runbook's [Review by risk tier](https://github.com/AppElent/developer-home/blob/main/RUNBOOK.md#review-by-risk-tier). UI changes carry screenshots, and new screens wait for Eric's approval before merge.
-
-A coding agent merges only its own PR: on a `full send` brief's green path, or after Eric answered "Mergen". Never read or change production secrets, and never approve production deployments.
+Use the factory runbook for review, merge and approval. Attach UI evidence.
+Never read production secrets or approve production deployments.

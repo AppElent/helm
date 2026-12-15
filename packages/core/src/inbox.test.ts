@@ -10,7 +10,6 @@ import {
 	matchesSearch,
 	needsRecentSignIn,
 	oneTapOptions,
-	sectionsInGroup,
 	waitGroup,
 	waitParts,
 } from "./inbox.ts";
@@ -167,8 +166,8 @@ describe("Nu and Triaged", () => {
 		createdAt: NOW,
 	};
 
-	it("shows New always and Triaged only when unsure", () => {
-		expect(issueInNow({ ...issue, scope: "new" })).toBe(true);
+	it("keeps only explicit questions in Decisions", () => {
+		expect(issueInNow({ ...issue, scope: "new" })).toBe(false);
 		expect(issueInNow(issue)).toBe(false);
 		expect(issueInNow({ ...issue, unsure: "riskVsPriority" })).toBe(true);
 	});
@@ -183,18 +182,6 @@ describe("Nu and Triaged", () => {
 });
 
 describe("sections", () => {
-	it("keeps the fixed order per group and leaves hidden ones out", () => {
-		expect(sectionsInGroup("decide")).toEqual([
-			"design",
-			"merge",
-			"release",
-			"choice",
-			"feedback",
-		]);
-		expect(sectionsInGroup("do", ["test"])).toEqual(["hands"]);
-		expect(sectionsInGroup("review")).toEqual(["new", "triaged"]);
-	});
-
 	it("asks a recent sign-in for merge and release only", () => {
 		expect(needsRecentSignIn("merge")).toBe(true);
 		expect(needsRecentSignIn("release")).toBe(true);

@@ -1,3 +1,4 @@
+import { inboxLane } from "@helm/core/inbox";
 import { createFileRoute } from "@tanstack/react-router";
 import { InboxList } from "../../features/inbox/InboxList";
 import { isListSource, type ListSource } from "../../features/inbox/rows";
@@ -19,7 +20,7 @@ function ItemPage() {
 	// One collection for the list, the breadcrumb and Back: a section that is
 	// not this item's own falls back to its own section.
 	const source: ListSource =
-		from === "now" || !item || from === item.section ? from : item.section;
+		!item || from === item.section ? from : inboxLane(item.section);
 	return (
 		<ListDetail
 			focus="detail"

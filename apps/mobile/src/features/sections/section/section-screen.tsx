@@ -1,5 +1,4 @@
 import { fmt } from "@helm/core/i18n";
-import { isInNow } from "@helm/core/phone-inbox";
 import type { SectionKey } from "@helm/core/sections";
 import { SOURCE_SECTIONS, sectionHasSource } from "@helm/core/sources";
 import { useRouter } from "expo-router";
@@ -25,11 +24,7 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 		(answer) => answer.item.section === section,
 	).length;
 	const open = (items ?? [])
-		.filter(
-			(item) =>
-				item.section === section &&
-				(section === "triaged" ? item.status === "open" : isInNow(item)),
-		)
+		.filter((item) => item.section === section && item.status === "open")
 		.sort((a, b) => a.createdAt - b.createdAt);
 	// W9h: Nieuw and Triaged stay empty until a source fills them (as on web).
 	const sources = useSources();
