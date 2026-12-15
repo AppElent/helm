@@ -16,8 +16,9 @@
 //   publish would bake in this machine's .env.local.
 // - The maps come from the exact `dist/` just published; never rebuild in
 //   between, or the debug IDs no longer match.
-// Helm has one bundle ID and no APP_VARIANT, so the fingerprint is the same
-// for every channel.
+// - APP_VARIANT: app.config.ts picks the name, bundle ID, scheme and icons
+//   from it, and they are part of the fingerprint. The channel is the
+//   variant (`preview` → Helm Preview), so the update matches its builds.
 //
 // Production refuses to publish without SENTRY_AUTH_TOKEN. Preview publishes
 // without it and says so, so the pipeline can be tried without the token.
@@ -53,6 +54,7 @@ if (!upload) {
 
 const env = {
 	...process.env,
+	APP_VARIANT: channel,
 	// Same project as the @sentry/react-native plugin in app.json.
 	SENTRY_ORG: "appelent",
 	SENTRY_PROJECT: "helm",

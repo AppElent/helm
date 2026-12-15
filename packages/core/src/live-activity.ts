@@ -36,8 +36,19 @@ export type LiveActivityProps = {
 	/** "+2" when more sections have items; empty otherwise. */
 	more: string;
 	openLabel: string;
-	/** Deep link to the oldest item. */
+	/** Deep link to the oldest item, in the install's scheme. */
 	url: string;
+};
+
+export type LiveActivityOptions = {
+	/**
+	 * The URL scheme of the install that shows the activity (`helm`,
+	 * `helm-preview` or `helm-dev`), so a tap opens that app and not another
+	 * variant installed beside it.
+	 */
+	scheme: string;
+	/** Sections the user hid from Nu; the Live Activity leaves them out too. */
+	hiddenSections?: readonly SectionKey[];
 };
 
 /** Null when nothing waits: the activity ends. */
@@ -45,8 +56,7 @@ export function liveActivityProps(
 	items: Item[],
 	now: number,
 	locale: Locale,
-	/** Sections the user hid from Nu; the Live Activity leaves them out too. */
-	hiddenSections: readonly SectionKey[] = [],
+	{ scheme, hiddenSections = [] }: LiveActivityOptions,
 ): LiveActivityProps | null {
 	const t = PHONE_MESSAGES[locale];
 	const open = items
@@ -89,6 +99,6 @@ export function liveActivityProps(
 		})),
 		more: rest > 0 ? fmt(t.liveActivity.more, { n: rest }) : "",
 		openLabel: t.liveActivity.open,
-		url: `helm://item/${encodeURIComponent(oldest.id)}`,
+		url: `${scheme}://item/${encodeURIComponent(oldest.id)}`,
 	};
 }

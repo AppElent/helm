@@ -82,6 +82,40 @@ describe("iOS icon and splash", () => {
 		}
 	});
 
+	// The Preview and Dev installs (apps/mobile/app.config.ts) carry a band,
+	// drawn by apps/mobile/scripts/badge-icons.mjs from these sources.
+	it.each(["preview", "dev"])(
+		"the %s icons exist at 1024px, with alpha only on the dark one",
+		(badge) => {
+			for (const [name, alpha] of [
+				["icon", false],
+				["icon-dark", true],
+				["icon-tinted", false],
+			] as const) {
+				expect(
+					pngInfo(join(mobile, `assets/images/${name}-${badge}.png`)),
+				).toEqual({ width: 1024, height: 1024, alpha });
+			}
+		},
+	);
+
+	it.each([
+		["preview", "PREVIEW", "#7FBAFF"],
+		["dev", "DEV", "#FF9C4C"],
+	])(
+		"the %s band sources sit beside the icon sources",
+		(badge, label, fill) => {
+			for (const source of ["icon-app", "icon-app-dark", "icon-app-tinted"]) {
+				const svg = readFileSync(
+					join(root, `designs/icon/${source}-${badge}.svg`),
+					"utf8",
+				);
+				expect(svg).toContain(`fill="${fill}"`);
+				expect(svg).toContain(`>${label}</text>`);
+			}
+		},
+	);
+
 	it("the splash shows the wheel on the light and dark page backgrounds", () => {
 		const [, splash] = expo.plugins.find(
 			(p: unknown) => Array.isArray(p) && p[0] === "expo-splash-screen",

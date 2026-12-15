@@ -9,23 +9,29 @@
 			"distribution": "internal",
 			"channel": "development",
 			"environment": "development",
-			"env": { "SENTRY_DISABLE_AUTO_UPLOAD": "true" }
+			"env": {
+				"APP_VARIANT": "development",
+				"SENTRY_DISABLE_AUTO_UPLOAD": "true"
+			}
 		},
-		"preview": {
+		"preview-internal": {
 			"autoIncrement": true,
 			"channel": "preview",
 			"environment": "preview",
-			"env": { "SENTRY_ALLOW_FAILURE": "true" }
-		},
-		"preview-internal": {
-			"extends": "preview",
-			"distribution": "internal"
+			"distribution": "internal",
+			"env": {
+				"APP_VARIANT": "preview",
+				"SENTRY_ALLOW_FAILURE": "true"
+			}
 		},
 		"production": {
 			"autoIncrement": true,
 			"channel": "production",
 			"environment": "production",
-			"env": { "SENTRY_ALLOW_FAILURE": "true" }
+			"env": {
+				"APP_VARIANT": "production",
+				"SENTRY_ALLOW_FAILURE": "true"
+			}
 		}
 	}
 }

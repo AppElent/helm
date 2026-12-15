@@ -2,11 +2,12 @@ import { Redirect, useRouter } from "expo-router";
 import { useEffect } from "react";
 
 /**
- * Where the Microsoft browser lands: `helm://sso-callback` (APP-1084).
+ * Where the Microsoft browser lands: `<scheme>://sso-callback`, with this
+ * install's scheme (`helm`, `helm-preview` or `helm-dev`; APP-1084, APP-1383).
  *
  * On iOS the auth session catches that URL itself and `useSSO()` finishes
  * the sign-in, so this route normally never renders. It is a fallback for a
- * stray `helm://sso-callback` link, which would otherwise show "Unmatched
+ * stray `sso-callback` link, which would otherwise show "Unmatched
  * route": it steps back, or goes to the start on a cold launch.
  */
 export default function SsoCallback() {
