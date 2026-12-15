@@ -100,6 +100,29 @@ describe("linearConfinement", () => {
 });
 
 describe("sources of the test identity", () => {
+	it("blocks Linear authorization and a pending callback when the team becomes invalid", async () => {
+		const t = setup();
+		const as = t.withIdentity(TESTER);
+		const args = {
+			provider: "linear" as const,
+			redirectUri: "http://localhost:3000/connections/linear/callback",
+		};
+		const { url } = await as.action(api.connections.oauthStart, args);
+		const state = new URL(url).searchParams.get("state") ?? "";
+		const request = vi.fn();
+		vi.stubGlobal("fetch", request);
+		process.env[VARIABLE] = "user_test:";
+		await expect(
+			as.action(api.connections.oauthComplete, { ...args, state, code: "c" }),
+		).rejects.toMatchObject({ data: { code: "actionUnavailable" } });
+		await expect(
+			as.action(api.connections.oauthStart, args),
+		).rejects.toMatchObject({
+			data: { code: "actionUnavailable" },
+		});
+		expect(request).not.toHaveBeenCalled();
+	});
+
 	it("saves and tests only a source that names the test team", async () => {
 		const t = setup();
 		const linear = stubLinear(() => [testIssue(1), otherIssue(2)]);

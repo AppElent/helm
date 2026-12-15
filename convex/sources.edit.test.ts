@@ -596,10 +596,11 @@ describe("editIssue for the dev test identity (APP-1500)", () => {
 		const linear = stubLinear();
 		// The row came from a sync; the issue moved teams since.
 		process.env[VARIABLE] = `${ERIC.subject}:${TEST_TEAM}`;
-		const itemId = await pulledRow(t, GROUPS);
+		const itemId = await pulledRow(t, { ...GROUPS, app: { from: "project" } });
 		for (const team of [TEAM, null]) {
 			linear.issueTeam = team;
 			for (const [field, value] of [
+				["app", "Helm"],
 				["priority", "high"],
 				["type", "Feature"],
 				["risk", "high"],
