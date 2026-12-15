@@ -210,6 +210,7 @@ export async function searchIssues(
 	token: string,
 	filter: SourceFilter,
 	now: number,
+	requiredTeam?: string,
 ): Promise<{ issues: LinearIssue[]; total: number }> {
 	const ids: { id: string; createdAt: string }[] = [];
 	let after: string | null = null;
@@ -253,7 +254,11 @@ export async function searchIssues(
 		issues.push(...data.issues.nodes);
 	}
 	issues.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-	return { issues, total: ids.length };
+	// Issues can move between the id search and the detail request.
+	const kept = requiredTeam
+		? issues.filter((issue) => issue.team?.id === requiredTeam)
+		: issues;
+	return { issues: kept, total: ids.length - (issues.length - kept.length) };
 }
 
 /** The page sizes, for the test that keeps each query under the limit. */
@@ -379,8 +384,12 @@ async function moreProjectTeams(
 	}
 }
 
-export async function catalog(token: string): Promise<LinearCatalog> {
+export async function catalog(
+	token: string,
+	teamId?: string,
+): Promise<LinearCatalog> {
 	type Node<T> = { nodes: T[] };
+	type Users = Node<{ id: string; name: string; active: boolean }>;
 	const data = await linearRequest<{
 		viewer: { id: string };
 		teams: Node<{ id: string; key: string; name: string }>;
@@ -392,17 +401,19 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 			type: string;
 			team: { id: string };
 		}>;
-		users: Node<{ id: string; name: string; active: boolean }>;
+		users?: Users;
+		team?: { members: Users } | null;
 	}>(
 		token,
-		`query Catalog {
+		`query Catalog${teamId ? "($teamId: String!)" : ""} {
 			viewer { id }
 			teams(first: 100) { nodes { id key name } }
 			projects(first: ${LIST_PAGE}) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } }
 			issueLabels(first: ${LIST_PAGE}) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } }
 			workflowStates(first: 250) { nodes { id name type team { id } } }
-			users(first: 250) { nodes { id name active } }
+			${teamId ? "team(id: $teamId) { members(first: 250) { nodes { id name active } } }" : "users(first: 250) { nodes { id name active } }"}
 		}`,
+		teamId ? { teamId } : {},
 	);
 	// Past 250 projects or labels the catalog reads on, so a team's project
 	// or a group's label on a later page is still offered.
@@ -447,7 +458,7 @@ export async function catalog(token: string): Promise<LinearCatalog> {
 			type: state.type,
 			teamId: state.team.id,
 		})),
-		users: data.users.nodes
+		users: ((teamId ? data.team?.members : data.users)?.nodes ?? [])
 			.filter((user) => user.active)
 			.map(({ id, name }) => ({ id, name })),
 	};
@@ -534,6 +545,30 @@ async function commentExists(
 }
 
 /**
+ * The id of the team the issue (by id or key) is in now, read from Linear
+ * rather than from Helm's copy: the dev test identity's writes check it
+ * first (`confine.ts`), so an issue that moved teams after the last sync is
+ * refused. Null for an issue without a team; an unknown issue fails as
+ * "invalidRule".
+ */
+export async function issueTeamId(
+	token: string,
+	issueId: string,
+): Promise<string | null> {
+	const data = await linearRequest<{
+		issue: { id: string; team: { id: string } | null } | null;
+	}>(
+		token,
+		`query IssueTeam($id: String!) {
+			issue(id: $id) { id team { id } }
+		}`,
+		{ id: issueId },
+	);
+	if (!data.issue) throw new ProviderError("invalidRule");
+	return data.issue.team?.id ?? null;
+}
+
+/**
  * Route action `issue.label`: adds the label with this name, a workspace
  * label or one of the issue's team, matched without case.
  */
@@ -541,7 +576,8 @@ export async function addLabelToIssue(
 	token: string,
 	issueId: string,
 	labelName: string,
-): Promise<"added" | "missing"> {
+	requiredTeam?: string,
+): Promise<"added" | "missing" | "outsideTeam"> {
 	const found = await linearRequest<{
 		issue: { id: string; team: { id: string } | null } | null;
 		issueLabels: {
@@ -559,6 +595,7 @@ export async function addLabelToIssue(
 	);
 	if (!found.issue) throw new ProviderError("invalidRule");
 	const teamId = found.issue.team?.id;
+	if (requiredTeam && teamId !== requiredTeam) return "outsideTeam";
 	const label = found.issueLabels.nodes.find(
 		(l) => !l.isGroup && (!l.team || l.team.id === teamId),
 	);

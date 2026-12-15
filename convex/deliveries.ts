@@ -11,11 +11,17 @@ import {
 	mutation,
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
+import { linearConfinement } from "./lib/confine";
 import { decryptSecret, standardWebhookHeaders } from "./lib/crypto";
 import { MAX_ATTEMPTS, RETRY_DELAYS_MS } from "./lib/deliveries";
 import { appError } from "./lib/errors";
 import { audit, publicDelivery, publicDeliveryValidator } from "./lib/items";
-import { addLabelToIssue, commentOnIssue, ProviderError } from "./lib/linear";
+import {
+	addLabelToIssue,
+	commentOnIssue,
+	issueTeamId,
+	ProviderError,
+} from "./lib/linear";
 import { deliveryCommentId } from "./lib/stableId";
 import { issuesToken } from "./lib/tokens";
 
@@ -430,6 +436,16 @@ async function deliverIssueAction(
 			error: "This item has no issue to write to.",
 			final: true,
 		};
+	// The dev test identity writes only to issues in its test team now
+	// (`lib/confine.ts`), whichever issue an agent named on the item.
+	const confinement = linearConfinement(delivery.owner);
+	const messages = MESSAGES[profile.locale].sources.linearWrite;
+	if (confinement && !confinement.teamId)
+		return {
+			ok: false,
+			error: messages.denied,
+			final: true,
+		};
 	try {
 		const { provider, token } = await issuesToken(
 			ctx,
@@ -446,7 +462,18 @@ async function deliverIssueAction(
 			const label = routeAction?.value?.trim();
 			if (!label)
 				return { ok: false, error: "The route names no label.", final: true };
-			const added = await addLabelToIssue(token, item.issueId, label);
+			const added = await addLabelToIssue(
+				token,
+				item.issueId,
+				label,
+				confinement?.teamId ?? undefined,
+			);
+			if (added === "outsideTeam")
+				return {
+					ok: false,
+					error: messages.outsideTeam,
+					final: true,
+				};
 			return added === "added"
 				? { ok: true, result: `Label ${label}` }
 				: {
@@ -455,6 +482,15 @@ async function deliverIssueAction(
 						final: true,
 					};
 		}
+		if (
+			confinement &&
+			(await issueTeamId(token, item.issueId)) !== confinement.teamId
+		)
+			return {
+				ok: false,
+				error: messages.outsideTeam,
+				final: true,
+			};
 		const template =
 			routeAction?.template?.[profile.locale] ||
 			routeAction?.template?.nl ||

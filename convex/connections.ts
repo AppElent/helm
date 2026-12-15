@@ -16,6 +16,7 @@ import {
 } from "./_generated/server";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf } from "./lib/callbackUrl";
+import { linearConfinement } from "./lib/confine";
 import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
@@ -405,6 +406,19 @@ export const remove = mutation({
 
 const providerValidator = v.union(v.literal("linear"), v.literal("github"));
 
+// Check again on return: the team can change while consent is pending.
+// The code exchange also reads the Linear workspace name.
+function requireOAuthAllowed(
+	userId: string,
+	provider: OAuthProvider,
+	redirectUri: string,
+) {
+	if (!redirectUriAllowed(provider, redirectUri))
+		throw appError("invalidInput");
+	if (provider === "linear" && linearConfinement(userId)?.teamId === null)
+		throw appError("actionUnavailable");
+}
+
 /**
  * Starts connecting Linear or GitHub: the authorize URL to open (a redirect
  * on web, a system sheet on iOS). `redirectUri` is the web origin plus
@@ -416,8 +430,7 @@ export const oauthStart = action({
 	returns: v.object({ url: v.string() }),
 	handler: async (ctx, args) => {
 		const caller = await requireAppCaller(ctx);
-		if (!redirectUriAllowed(args.provider, args.redirectUri))
-			throw appError("invalidInput");
+		requireOAuthAllowed(caller.userId, args.provider, args.redirectUri);
 		const state = await signState({
 			owner: caller.userId,
 			provider: args.provider,
@@ -445,8 +458,7 @@ export const oauthComplete = action({
 		args,
 	): Promise<Infer<typeof publicConnectionValidator>[]> => {
 		const caller = await requireAppCaller(ctx);
-		if (!redirectUriAllowed(args.provider, args.redirectUri))
-			throw appError("invalidInput");
+		requireOAuthAllowed(caller.userId, args.provider, args.redirectUri);
 		const state = await verifyState(args.state);
 		if (
 			!state ||

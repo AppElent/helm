@@ -19,6 +19,7 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
+import { linearConfinement, teamAllowed } from "./lib/confine";
 import {
 	editedSince,
 	editRule,
@@ -171,6 +172,12 @@ const resultValidator = v.object({
 	error: v.optional(v.string()),
 	total: v.optional(v.number()),
 	rows: v.array(pulledRowValidator),
+	/**
+	 * With `error`: the source may not run for this user at all (the dev test
+	 * identity's source outside its test team), so the rows it showed close
+	 * instead of staying as a failing source's do.
+	 */
+	closeRows: v.optional(v.boolean()),
 	/** The source's `updatedAt` the run read its rule at. */
 	sourceVersion: v.optional(v.number()),
 });
@@ -207,9 +214,21 @@ export const runOwner = internalAction({
 			return token;
 		};
 		const now = Date.now();
+		// The dev test identity pulls only its test team (`lib/confine.ts`),
+		// also from a source saved before the limit was set.
+		const confinement = linearConfinement(owner);
 		const results: Result[] = await Promise.all(
 			sources.map(async (source): Promise<Result> => {
 				let provider = "linear";
+				if (!teamAllowed(confinement, source.filter.team))
+					return {
+						sourceId: source.id,
+						provider,
+						error: "invalidRule",
+						rows: [],
+						closeRows: true,
+						sourceVersion: source.version,
+					};
 				try {
 					const connection = await tokenFor(source.connectionId);
 					provider = connection.provider;
@@ -224,6 +243,7 @@ export const runOwner = internalAction({
 						connection.token,
 						source.filter,
 						now,
+						confinement?.teamId ?? undefined,
 					);
 					return {
 						sourceId: source.id,
@@ -348,13 +368,19 @@ export const apply = internalMutation({
 		for (const { result, source } of ordered) {
 			ran.add(source._id);
 			if (result.error) {
-				failed.add(source._id);
+				// A source that may not run closes its rows (below); one that
+				// failed keeps them.
+				if (!result.closeRows) failed.add(source._id);
 				const error = (SOURCE_ERRORS as readonly string[]).includes(
 					result.error,
 				)
 					? result.error
 					: "unreachable";
-				if (source.lastError === undefined && error !== "revoked")
+				if (
+					source.lastError === undefined &&
+					error !== "revoked" &&
+					!result.closeRows
+				)
 					newFailures.push(error);
 				await ctx.db.patch(source._id, { lastError: error });
 				continue;

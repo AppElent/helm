@@ -25,12 +25,19 @@ import {
 	query,
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
+import {
+	type Confinement,
+	linearConfinement,
+	teamAllowed,
+} from "./lib/confine";
 import { EDITED, type EditDetail, editRule, rowHistory } from "./lib/edits";
 import { appError } from "./lib/errors";
 import { audit, text } from "./lib/items";
 import {
 	catalog,
 	type IssueEdit,
+	issueTeamId,
+	type LinearCatalog,
 	ProviderError,
 	searchIssues,
 	setGroupLabel,
@@ -238,6 +245,9 @@ export const save = mutation({
 			unsure: args.section === "triaged" ? cleanUnsure(args.unsure) : undefined,
 			fields: cleanFields(args.fields),
 		};
+		// The dev test identity saves only sources of its test team.
+		if (!teamAllowed(linearConfinement(caller.userId), fields.filter.team))
+			throw appError("invalidInput");
 		const now = Date.now();
 		let sourceId: Id<"sources">;
 		if (args.sourceId) {
@@ -366,10 +376,19 @@ export const test = action({
 			unsure: args.section === "triaged" ? cleanUnsure(args.unsure) : undefined,
 			fields: cleanFields(args.fields),
 		};
+		// The dev test identity tests only rules for its test team.
+		const confinement = linearConfinement(caller.userId);
+		if (!teamAllowed(confinement, source.filter.team))
+			throw appError("invalidInput");
 		const token = await linearToken(ctx, caller.userId, args.connectionId);
 		let found: Awaited<ReturnType<typeof searchIssues>>;
 		try {
-			found = await searchIssues(token, source.filter, Date.now());
+			found = await searchIssues(
+				token,
+				source.filter,
+				Date.now(),
+				confinement?.teamId ?? undefined,
+			);
 		} catch (error) {
 			return providerError(error);
 		}
@@ -437,14 +456,39 @@ export const options = action({
 		{ connectionId },
 	): Promise<Infer<typeof catalogValidator>> => {
 		const caller = await requireAppCaller(ctx);
+		const confinement = linearConfinement(caller.userId);
+		if (confinement && !confinement.teamId) throw appError("actionUnavailable");
 		const token = await linearToken(ctx, caller.userId, connectionId);
+		let found: LinearCatalog;
 		try {
-			return await catalog(token);
+			found = await catalog(token, confinement?.teamId ?? undefined);
 		} catch (error) {
 			return providerError(error);
 		}
+		return confinement?.teamId ? teamCatalog(found, confinement.teamId) : found;
 	},
 });
+
+/**
+ * What the pickers offer the dev test identity: its test team, that team's
+ * projects, states and labels, and workspace labels (any team's issue can
+ * carry them). Other teams, and their projects, states and labels, are left
+ * out; a project shared with other teams names only the test team.
+ */
+function teamCatalog(found: LinearCatalog, teamId: string): LinearCatalog {
+	return {
+		viewerId: found.viewerId,
+		teams: found.teams.filter((team) => team.id === teamId),
+		projects: found.projects
+			.filter((project) => project.teamIds.includes(teamId))
+			.map((project) => ({ ...project, teamIds: [teamId] })),
+		labels: found.labels.filter(
+			(label) => label.teamId === undefined || label.teamId === teamId,
+		),
+		states: found.states.filter((state) => state.teamId === teamId),
+		users: found.users,
+	};
+}
 
 const editFieldValidator = v.union(
 	v.literal("app"),
@@ -593,7 +637,10 @@ export const editIssue = action({
 		});
 		if (!target) throw appError("notFound");
 		const write = editWriter(target.fields, args.field, value);
+		const confinement = linearConfinement(caller.userId);
+		if (confinement && !confinement.teamId) throw appError("actionUnavailable");
 		const token = await linearToken(ctx, caller.userId, target.connectionId);
+		await requireIssueInTeam(confinement, token, target.externalId);
 		// No lock per row: a label edit takes off every other label of its
 		// group or prefix, so overlapping edits leave the one Linear took last,
 		// and applyEdit keeps the row on that one whatever order the
@@ -616,6 +663,27 @@ export const editIssue = action({
 		return null;
 	},
 });
+
+/**
+ * For the dev test identity, refuses (`actionUnavailable`) an issue that is
+ * not in its test team now, as Linear has it: not Helm's copy, since the
+ * issue may have moved teams after the last sync. Others pass unread.
+ */
+async function requireIssueInTeam(
+	confinement: Confinement,
+	token: string,
+	issueId: string,
+): Promise<void> {
+	if (!confinement) return;
+	let team: string | null;
+	try {
+		team = await issueTeamId(token, issueId);
+	} catch (error) {
+		return providerError(error);
+	}
+	if (!confinement.teamId || team !== confinement.teamId)
+		throw appError("actionUnavailable");
+}
 
 type Writer = (token: string, issueId: string) => Promise<IssueEdit | null>;
 

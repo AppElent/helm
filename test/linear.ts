@@ -62,6 +62,18 @@ export type Linear = {
 	dropLookups?: number;
 	/** Comments Linear holds, by comment id. */
 	comments: Map<string, { issueId: string; body: string }>;
+	/**
+	 * The team an issue (by id or key) is in now, for the team read before a
+	 * confined write; else the team of the issue as a sync last read it.
+	 */
+	issueTeams: Map<string, string | null>;
+	/** What the catalog query answers; Linear refuses it when unset. */
+	catalog?: {
+		teams: { id: string; key: string; name: string }[];
+		projects: { id: string; name: string; teams: string[] }[];
+		labels: { id: string; name: string; team: string | null }[];
+		states: { id: string; name: string; team: string }[];
+	};
 	calls: { query: string; variables: Record<string, unknown>; auth: string }[];
 	tokenCalls: URLSearchParams[];
 };
@@ -71,11 +83,86 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 	const linear: Linear = {
 		answer,
 		comments: new Map(),
+		issueTeams: new Map(),
 		calls: [],
 		tokenCalls: [],
 	};
 	const seen = new Map<string, LinearIssue>();
+	const notFound = () =>
+		Response.json({
+			errors: [
+				{
+					message: "Entity not found: Issue",
+					extensions: { code: "INVALID_INPUT", type: "invalid input" },
+				},
+			],
+		});
 	const graphql = (query: string, variables: Record<string, unknown>) => {
+		const currentIssue = () => {
+			const id = String(variables.id);
+			const one = [...seen.values()].find(
+				(i) => i.id === id || i.identifier === id,
+			);
+			const team = linear.issueTeams.has(id)
+				? linear.issueTeams.get(id)
+				: one
+					? (one.team?.id ?? null)
+					: undefined;
+			return team === undefined
+				? undefined
+				: { id, team: team === null ? null : { id: team } };
+		};
+		if (query.includes("IssueTeam")) {
+			const issue = currentIssue();
+			return issue ? Response.json({ data: { issue } }) : notFound();
+		}
+		if (query.includes("query Catalog")) {
+			const c = linear.catalog;
+			if (!c) return Response.json({ errors: [{ message: "unknown" }] });
+			const none = { hasNextPage: false, endCursor: null };
+			return Response.json({
+				data: {
+					viewer: { id: "viewer" },
+					teams: { nodes: c.teams },
+					projects: {
+						nodes: c.projects.map((p) => ({
+							id: p.id,
+							name: p.name,
+							teams: { nodes: p.teams.map((id) => ({ id })), pageInfo: none },
+						})),
+						pageInfo: none,
+					},
+					issueLabels: {
+						nodes: c.labels.map((l) => ({
+							id: l.id,
+							name: l.name,
+							color: "#000000",
+							isGroup: false,
+							parent: null,
+							team: l.team ? { id: l.team } : null,
+						})),
+						pageInfo: none,
+					},
+					workflowStates: {
+						nodes: c.states.map((st) => ({
+							id: st.id,
+							name: st.name,
+							type: "triage",
+							team: { id: st.team },
+						})),
+					},
+					team:
+						query.includes("members(") && variables.teamId === c.teams[0]?.id
+							? {
+									members: {
+										nodes: [{ id: "member", name: "Test", active: true }],
+									},
+								}
+							: null,
+					users: { nodes: [{ id: "viewer", name: "Eric", active: true }] },
+				},
+			});
+		}
 		if (query.includes("SourceIds")) {
 			const all = linear.answer(variables.filter);
 			if (all === "fail") return new Response("no", { status: 500 });
@@ -182,7 +269,7 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 		if (query.includes("issueLabels(first: 50"))
 			return Response.json({
 				data: {
-					issue: { id: variables.id, team: { id: "t1" } },
+					issue: currentIssue() ?? { id: variables.id, team: { id: "t1" } },
 					issueLabels: {
 						nodes: [{ id: "l-ok", isGroup: false, team: null }],
 					},

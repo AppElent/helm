@@ -62,6 +62,8 @@ function stubLinear(issueLabels: Label[] = []) {
 		],
 		/** The last query each request named, for the shape checks. */
 		queries: [] as string[],
+		/** The team the issue is in now, as the confined team check reads it. */
+		issueTeam: TEAM as string | null,
 	};
 	const groups: Record<string, Label[]> = {
 		"g-type": [
@@ -102,6 +104,15 @@ function stubLinear(issueLabels: Label[] = []) {
 					})),
 				},
 			};
+			if (query.includes("IssueTeam"))
+				return Response.json({
+					data: {
+						issue: {
+							id: ISSUE,
+							team: linear.issueTeam ? { id: linear.issueTeam } : null,
+						},
+					},
+				});
 			if (query.includes("GroupLabels")) {
 				// Linear types a label filter's id as ID, not String.
 				if (!query.includes("$parent: ID!")) {
@@ -555,6 +566,73 @@ describe("editIssue", () => {
 			data: { code: "providerRevoked" },
 		});
 		expect(await row(t, itemId)).toEqual(before);
+	});
+});
+
+describe("editIssue for the dev test identity (APP-1500)", () => {
+	const TEST_TEAM = "11111111-2222-4333-8444-555555555555";
+	const VARIABLE = "HELM_TEST_USER_LINEAR_TEAM";
+	afterEach(() => {
+		delete process.env[VARIABLE];
+	});
+
+	it("writes to an issue in the test team, read from Linear first", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		linear.issueTeam = TEST_TEAM;
+		process.env[VARIABLE] = `${ERIC.subject}:${TEST_TEAM}`;
+		const itemId = await pulledRow(t);
+		await edit(t, itemId, "priority", "high");
+		expect(linear.queries.map((q) => q.includes("IssueTeam"))).toEqual([
+			true,
+			false,
+		]);
+		expect(linear.updates).toEqual([{ priority: 2 }]);
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("refuses an issue that is in another team now", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		// The row came from a sync; the issue moved teams since.
+		process.env[VARIABLE] = `${ERIC.subject}:${TEST_TEAM}`;
+		const itemId = await pulledRow(t, { ...GROUPS, app: { from: "project" } });
+		for (const team of [TEAM, null]) {
+			linear.issueTeam = team;
+			for (const [field, value] of [
+				["app", "Helm"],
+				["priority", "high"],
+				["type", "Feature"],
+				["risk", "high"],
+			] as const)
+				await expect(edit(t, itemId, field, value)).rejects.toMatchObject({
+					data: { code: "actionUnavailable" },
+				});
+		}
+		expect(linear.updates).toEqual([]);
+		expect((await row(t, itemId)).issue?.priority).toBe("low");
+	});
+
+	it("refuses every edit, unread, when the team is not valid", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		linear.issueTeam = TEST_TEAM;
+		process.env[VARIABLE] = `${ERIC.subject}:`;
+		const itemId = await pulledRow(t);
+		await expect(edit(t, itemId, "priority", "high")).rejects.toMatchObject({
+			data: { code: "actionUnavailable" },
+		});
+		expect(linear.requests).toBe(0);
+	});
+
+	it("reads no team for a user it does not confine", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		process.env[VARIABLE] = `user_test:${TEST_TEAM}`;
+		const itemId = await pulledRow(t);
+		await edit(t, itemId, "priority", "high");
+		expect(linear.queries.some((q) => q.includes("IssueTeam"))).toBe(false);
+		expect(linear.updates).toEqual([{ priority: 2 }]);
 	});
 });
 
