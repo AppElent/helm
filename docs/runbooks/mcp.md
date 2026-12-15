@@ -33,7 +33,7 @@ it. The rules every AppElent MCP server follows are in
 | `show_inbox` | read | yes | The inbox view (M4, M5) |
 | `show_connections` | read | yes | Connection status view (M6), with each connection's id for `callback.connectionId` |
 | `list_routes` | read | yes | Each route's id, name, match, actions (with connection id and name), order and enabled; no URLs or secrets (APP-1176) |
-| `post_item`, `update_item`, `resolve_item` | write | yes | Post and manage the agent's own items |
+| `post_item`, `update_item`, `resolve_item` | write | yes | Post and manage the agent's own items, plus scoped cleanup below |
 | `propose_setup` | write | yes | Propose callbacks and routes as one `setup` item the user approves in the Helm app; refuses anything else with `setupNotAllowed` (APP-1176) |
 | `ack_answer` | write | yes | Report back on an answer |
 | `attach_thread` | write | yes | The "Prepare in T3" task writes back the idle thread and prompt of a manual item; needs the webhook's `requestId` (APP-1099) |
@@ -52,6 +52,22 @@ then applies every callback and route in one mutation, or nothing when a
 route or connection changed since the proposal (`setupStale`). The secret is
 shown once to the user and never reaches the agent; `get_item` returns
 `setup.state` and the new ids.
+
+## Retiring another agent’s request
+
+Set the optional Infisical key `helm-cleanup-operator` in the app folder to
+`<callback connection id>:<OAuth client id>` and apply the Convex environment.
+Use the connection ID from Helm and the exact client ID from an operator post.
+The grant covers all sessions of that client for the callback owner. Set the
+value to `none` and reapply to revoke it. Removing an optional source value
+leaves the deployed value unchanged.
+
+With `helm:write`, the designated client can mark an open MCP request on that
+active callback `obsolete` with a reason and the exact `updatedAt` from
+`get_item` in `expectedUpdatedAt`. Setup requests are excluded. The original
+request remains in history with the reason and the audit log records the
+acting client. No answer or delivery is created. Editing, withdrawal and
+answer acknowledgement remain restricted to the posting client.
 
 ## Views
 

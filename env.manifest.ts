@@ -128,6 +128,20 @@ export const ENTRIES = [
 		},
 	},
 	{
+		key: "helmCleanupOperator",
+		infisicalKey: "helm-cleanup-operator",
+		description:
+			"Optional <callback connection id>:<OAuth client id> allowed to retire obsolete agent requests on this callback. Set to none to disable.",
+		optional: true,
+		secret: false,
+		lands: {
+			"convex-functions": {
+				name: "HELM_CLEANUP_OPERATOR",
+				environments: BACKEND,
+			},
+		},
+	},
+	{
 		key: "mcpResourceUrls",
 		infisicalKey: "mcp-resource-urls",
 		description:

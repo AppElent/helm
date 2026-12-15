@@ -746,6 +746,201 @@ describe("items.counts", () => {
 	});
 });
 
+describe("retiring another agent's obsolete requests", () => {
+	const client = "https://operator.test/client.json";
+	const operator = agent("helm:write", ERIC.subject, client);
+
+	afterEach(() => vi.unstubAllEnvs());
+
+	async function prepare() {
+		const t = setup();
+		const connectionId = await t.run((ctx) =>
+			ctx.db.insert("connections", {
+				owner: ERIC.subject,
+				kind: "callback",
+				provider: "webhook",
+				auth: "signingSecret",
+				name: "Factory",
+				status: "active",
+				createdAt: 0,
+				updatedAt: 0,
+			}),
+		);
+		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${connectionId}:${client}`);
+		const { item } = await postAs(t, WRITE, {
+			kind: "design",
+			callback: { connectionId },
+		});
+		const args = {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			note: "  Superseded by the shipped inbox.  ",
+			outcome: "obsolete" as const,
+		};
+		return { t, connectionId, item, args, cleanup: t.withIdentity(operator) };
+	}
+
+	it("retains the original request and audits the operator without an answer or delivery", async () => {
+		const { t, item, args, cleanup } = await prepare();
+		const result = await cleanup.mutation(api.items.resolve, args);
+		expect(result).toMatchObject({
+			status: "resolved",
+			origin: item.origin,
+			title: item.title,
+			options: item.options,
+			outcome: { type: "obsolete", note: args.note.trim() },
+		});
+		expect(await t.withIdentity(ERIC).query(api.items.listOpen, {})).toEqual(
+			[],
+		);
+		const record = await t
+			.withIdentity(ERIC)
+			.query(api.items.get, { itemId: item.id });
+		expect(record).toMatchObject({ answer: null, deliveries: [] });
+		await expect(
+			cleanup.mutation(api.items.resolve, args),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
+		const log = await t.run((ctx) => ctx.db.query("audit").collect());
+		expect(log.filter((event) => event.action === "resolved")).toMatchObject([
+			{
+				itemId: item.id,
+				actor: `agent:${client}`,
+				owner: ERIC.subject,
+				detail: "obsolete",
+			},
+		]);
+	});
+
+	it("requires an exact grant, the same owner, write access and an active callback", async () => {
+		const { t, connectionId, args, cleanup } = await prepare();
+		const denied = { data: { code: "notFound" } };
+		await expect(t.mutation(api.items.resolve, args)).rejects.toMatchObject({
+			data: { code: "signInRequired" },
+		});
+		await expect(
+			t
+				.withIdentity(agent("helm:read", ERIC.subject, client))
+				.mutation(api.items.resolve, args),
+		).rejects.toMatchObject({ data: { code: "connectedAppReadOnly" } });
+		await expect(
+			t
+				.withIdentity(agent("helm:write", ERIC.subject, ""))
+				.mutation(api.items.resolve, args),
+		).rejects.toMatchObject({ data: { code: "connectedAppNoAccess" } });
+		await expect(
+			t
+				.withIdentity(agent("helm:write", ANNA.subject, client))
+				.mutation(api.items.resolve, args),
+		).rejects.toMatchObject(denied);
+		await expect(
+			t
+				.withIdentity(agent("helm:write", ERIC.subject, `${client}x`))
+				.mutation(api.items.resolve, args),
+		).rejects.toMatchObject(denied);
+		for (const value of [
+			undefined,
+			"none",
+			`other:${client}`,
+			`${connectionId}:${client}x`,
+		]) {
+			vi.stubEnv("HELM_CLEANUP_OPERATOR", value);
+			await expect(
+				cleanup.mutation(api.items.resolve, args),
+			).rejects.toMatchObject(denied);
+		}
+		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${connectionId}:${client}`);
+		for (const status of ["error", "revoked"] as const) {
+			await t.run((ctx) => ctx.db.patch(connectionId, { status }));
+			await expect(
+				cleanup.mutation(api.items.resolve, args),
+			).rejects.toMatchObject(denied);
+		}
+	});
+
+	it("does not grant authority over other items, updates, withdrawals, answers or receipts", async () => {
+		const { t, connectionId, item, args, cleanup } = await prepare();
+		const denied = { data: { code: "notFound" } };
+		for (const outcome of ["answeredElsewhere", "withdrawn"] as const)
+			await expect(
+				cleanup.mutation(api.items.resolve, { ...args, outcome }),
+			).rejects.toMatchObject(denied);
+		await expect(
+			cleanup.mutation(api.items.update, {
+				itemId: item.id,
+				patch: { title: "Changed" },
+			}),
+		).rejects.toMatchObject(denied);
+		for (const [key, identity, callback] of [
+			["from-app", ERIC, { connectionId }],
+			["unbound", WRITE, undefined],
+		] as const) {
+			const { item: other } = await postAs(t, identity, {
+				dedupeKey: key,
+				callback,
+			});
+			await expect(
+				cleanup.mutation(api.items.resolve, {
+					...args,
+					itemId: other.id,
+					itemVersion: other.updatedAt,
+				}),
+			).rejects.toMatchObject(denied);
+		}
+		const answered = await postAs(t, WRITE, {
+			dedupeKey: "answered",
+			callback: { connectionId },
+		});
+		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: answered.item.id,
+			itemVersion: answered.item.updatedAt,
+			choiceIndex: 0,
+		});
+		await expect(
+			cleanup.mutation(api.items.resolve, {
+				...args,
+				itemId: answered.item.id,
+				itemVersion: answered.item.updatedAt,
+			}),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
+		await expect(
+			cleanup.mutation(api.answers.ack, {
+				answerId: answer.id,
+				outcome: "done",
+			}),
+		).rejects.toMatchObject(denied);
+	});
+
+	it("keeps setup requests out of scope even on the granted callback", async () => {
+		const { t, item, args, cleanup } = await prepare();
+		await t.run((ctx) => ctx.db.patch(item.id, { kind: "setup" }));
+		await expect(
+			cleanup.mutation(api.items.resolve, args),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+	});
+
+	it("requires evidence and refuses a request changed since the operator read it", async () => {
+		const { t, item, args, cleanup } = await prepare();
+		for (const patch of [
+			{ note: undefined },
+			{ note: "   " },
+			{ itemVersion: undefined },
+		])
+			await expect(
+				cleanup.mutation(api.items.resolve, { ...args, ...patch }),
+			).rejects.toMatchObject({ data: { code: "invalidInput" } });
+		await t.withIdentity(WRITE).mutation(api.items.update, {
+			itemId: item.id,
+			patch: { title: "A different question" },
+		});
+		await expect(
+			cleanup.mutation(api.items.resolve, args),
+		).rejects.toMatchObject({ data: { code: "itemChanged" } });
+		expect(
+			await t.withIdentity(ERIC).query(api.items.listOpen, {}),
+		).toMatchObject([{ id: item.id, status: "open" }]);
+	});
+});
+
 describe("review fixes", () => {
 	const OTHER = agent("helm:read helm:write", "user_eric", "client_openbot");
 

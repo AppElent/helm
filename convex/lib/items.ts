@@ -32,9 +32,8 @@ export async function ownItem(
 }
 
 /**
- * A connected app may change, close or acknowledge only the items it posted
- * itself through MCP, so one agent cannot rewrite or close another agent's
- * question, nor one made in Helm or pulled in. The app itself may change any.
+ * Only the poster or Helm itself can edit, withdraw or acknowledge an item.
+ * The exception for obsolete requests is confined to the resolve mutation.
  */
 export function requirePostedByCaller(caller: Caller, item: Doc<"items">) {
 	if (
