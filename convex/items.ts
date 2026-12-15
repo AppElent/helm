@@ -716,7 +716,6 @@ export const reopen = mutation({
  */
 export const listOpen = query({
 	args: {
-		prioritizeRequests: v.optional(v.boolean()),
 		section: v.optional(sectionValidator),
 		app: v.optional(v.string()),
 		limit: v.optional(v.number()),
@@ -760,7 +759,12 @@ export const listOpen = query({
 			LIMITS.listPage * 5,
 		);
 		// Reserve the first slots for real requests even when a provider filled the scan.
-		if (args.prioritizeRequests && !args.app && !args.section) {
+		if (
+			!caller.clientId &&
+			!args.app &&
+			!args.section &&
+			(rows.length === MAX_OPEN_SCAN || rows.length > limit)
+		) {
 			const personal = (type: "mcp" | "app") =>
 				ctx.db
 					.query("items")

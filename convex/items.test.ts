@@ -879,7 +879,7 @@ describe("items.listOpen app filter", () => {
 		await postAs(t, WRITE, { dedupeKey: "newer" });
 		const page = await t
 			.withIdentity(ERIC)
-			.query(api.items.listOpen, { limit: 1, prioritizeRequests: true });
+			.query(api.items.listOpen, { limit: 1 });
 		expect(page.map((i) => i.id)).toEqual([oldest.id]);
 	});
 	it("finds personal requests beyond the provider scan without changing MCP order", async () => {
@@ -931,7 +931,8 @@ describe("items.listOpen app filter", () => {
 				.unique();
 			if (!row) throw Error("missing provider row");
 			await ctx.db.patch(row._id, {
-				uncertainty: "Please decide",
+				section: "triaged",
+				uncertainty: "missing:priority",
 				sourceCreatedAt: now + 60000,
 			});
 			return row._id;
@@ -941,12 +942,13 @@ describe("items.listOpen app filter", () => {
 			(
 				await client.query(api.items.listOpen, {
 					limit: 3,
-					prioritizeRequests: true,
 				})
 			).map((i) => i.id),
 		).toEqual([first.id, last.id, uncertain]);
 		expect(
-			(await client.query(api.items.listOpen, { limit: 2 })).map((i) => i.id),
+			(await t.withIdentity(READ).query(api.items.listOpen, { limit: 2 })).map(
+				(i) => i.id,
+			),
 		).not.toContain(last.id);
 	});
 	it("finds an app's items behind a backlog of other apps", async () => {

@@ -46,7 +46,7 @@ function unavailable(): never {
 }
 
 function useOpenItems(): ServerItem[] | undefined {
-	return useQuery(api.items.listOpen, { prioritizeRequests: true, limit: 500 });
+	return useQuery(api.items.listOpen, { limit: 500 });
 }
 
 function useInstallationId(): string | null {
