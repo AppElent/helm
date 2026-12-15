@@ -29,6 +29,7 @@ import {
 	verifyState,
 } from "./lib/oauth";
 import { closeSourceItems } from "./lib/sources";
+import { nextStamp } from "./lib/stamps";
 import { isLiveThreadStart } from "./lib/threadStarts";
 import {
 	connectionAuthValidator,
@@ -245,15 +246,6 @@ const insertArgs = {
 };
 
 /**
- * The `updatedAt` for a change to one of `rows`, the owner's connections of
- * one kind: later than all of theirs, also within one millisecond. Every
- * write to a callback uses it, so `threadStartMark` never repeats.
- */
-function nextStamp(rows: Doc<"connections">[]): number {
-	return Math.max(Date.now(), ...rows.map((row) => row.updatedAt + 1));
-}
-
-/**
  * Inserts a connection whose name is free among the owner's connections of
  * that kind (`nameTaken` otherwise). Shared by `insert` and an applied setup
  * proposal (APP-1176), which adds callbacks inside its own mutation.
@@ -272,13 +264,12 @@ export async function insertConnection(
 		sameKind.some((row) => row.name.toLowerCase() === args.name.toLowerCase())
 	)
 		throw appError("nameTaken");
-	const now = nextStamp(sameKind);
 	const id = await ctx.db.insert("connections", {
 		...args,
 		keyVersion: KEY_VERSION,
 		status: "active",
-		createdAt: now,
-		updatedAt: now,
+		createdAt: Date.now(),
+		updatedAt: nextStamp(args.kind, sameKind),
 	});
 	const row = await ctx.db.get(id);
 	if (!row) throw appError("notFound");
@@ -321,7 +312,7 @@ export const replaceSecret = internalMutation({
 			scopes: args.scopes ?? row.scopes,
 			status: "active",
 			lastError: undefined,
-			updatedAt: nextStamp(sameKind),
+			updatedAt: nextStamp(args.kind, sameKind),
 		});
 		const updated = await ctx.db.get(row._id);
 		if (!updated) throw appError("notFound");
@@ -353,7 +344,10 @@ export const rename = mutation({
 			)
 		)
 			throw appError("nameTaken");
-		await ctx.db.patch(row._id, { name, updatedAt: nextStamp(sameKind) });
+		await ctx.db.patch(row._id, {
+			name,
+			updatedAt: nextStamp(row.kind, sameKind),
+		});
 		const updated = await ctx.db.get(row._id);
 		if (!updated) throw appError("notFound");
 		return publicConnection(updated);
@@ -395,14 +389,14 @@ export const remove = mutation({
 		await ctx.db.delete(connectionId);
 		if (row.kind === "callback") {
 			// The removed row may have carried the last change. Another one takes
-			// it over, or an undo from before it would look current again. Not a
-			// revoked one, as that would move its revocation date; with only those
-			// left there is nothing an undo could turn on.
+			// it over, so later stamps stay above it. Not a revoked one, as that
+			// would move its revocation date; with only those left, the mark still
+			// differs from every earlier one by its ids (`threadStartMark`).
 			const callbacks = await ownerCallbacks(ctx, caller.userId);
 			const heir = callbacks.find((other) => other.status !== "revoked");
 			if (heir)
 				await ctx.db.patch(heir._id, {
-					updatedAt: nextStamp([...callbacks, row]),
+					updatedAt: nextStamp("callback", [...callbacks, row]),
 				});
 		}
 		return null;
@@ -584,15 +578,19 @@ async function ownerCallbacks(ctx: MutationCtx, owner: string) {
 }
 
 /**
- * Names one state of the owner's T3 start: the live callback and the last
- * change to any of the owner's callbacks. The id alone would not do: a mark
- * that moved away and came back would look untouched to an old undo. Never
- * repeats while a callback can be turned on: see `nextStamp` and `remove`.
+ * Names one state of the owner's T3 start: the live callback, the last
+ * change to any of the owner's callbacks, and which callbacks there are. The
+ * live id alone would not do: a mark that moved away and came back would look
+ * untouched to an old undo. Every write to a callback, its revocation
+ * included, stamps later than all of them (`nextStamp`), so the newest date
+ * only drops when its callback is removed (see `remove`); a removed id never
+ * comes back, so the mark still never repeats (APP-1563).
  */
 function threadStartMark(callbacks: Doc<"connections">[]): string {
 	const live = callbacks.find(isLiveThreadStart)?._id ?? "none";
 	const changedAt = Math.max(0, ...callbacks.map((row) => row.updatedAt));
-	return `${live}:${changedAt}`;
+	const ids = callbacks.map((row) => row._id).sort();
+	return `${live}:${changedAt}:${ids.join(",")}`;
 }
 
 /**
@@ -634,7 +632,7 @@ async function applyThreadStart(
 			connection: publicConnection(row),
 			replaced: null,
 		};
-	const now = nextStamp(callbacks);
+	const now = nextStamp("callback", callbacks);
 	let replaced: Doc<"connections"> | null = null;
 	if (on) {
 		if (row.status === "revoked") throw appError("invalidInput");

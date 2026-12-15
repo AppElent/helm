@@ -22,6 +22,9 @@
 //   root without a name or path filter
 // - package scripts that deploy or ship (`deploy`, `deploy:*`, `ship:*`
 //   except `:dev`, and any script ending in `:prod`/`:production`)
+// - recursive `rm` of a target built from a shell variable or substitution
+//   (`rm -rf "$S/dh"`), with the way out in the reason: a prompt stalls an
+//   unattended run
 // It asks when it cannot tell what runs: a shell reading its script from a
 // pipe other than `echo`, `printf` or a heredoc (`curl … | sh`), a shell
 // reading a script file it cannot read (`bash < missing.sh`; a readable one is
@@ -49,6 +52,16 @@ const deny = (reason) => {
 };
 const ask = (reason) => {
   throw new Decision("ask", reason);
+};
+// Stands in for words xargs reads from stdin. The NUL byte keeps a command
+// from spelling it (a shell word cannot hold one), and `$` keeps it
+// unresolvable. Built from its code, because `gh` rewrites the JSON escape of
+// a control character and the toolkit sync then stops on the hash.
+const XARGS = `$${String.fromCharCode(0)}XARGS`;
+// A deny that is not an irreversible action, only one the agent must spell
+// differently: the reason names the way out.
+const refuse = (reason) => {
+  throw new Decision("deny", reason);
 };
 
 // ---------------------------------------------------------------- parsing
@@ -401,7 +414,7 @@ function unwrap(words) {
     } else if (program === "xargs") {
       rest.shift();
       // xargs adds words read from stdin (`find … | xargs rm -rf`); the guard
-      // cannot see them, so they stand in as an unresolvable `$XARGS`.
+      // cannot see them, so they stand in as an unresolvable XARGS token.
       let replace;
       while (rest.length && rest[0].startsWith("-") && rest[0] !== "--") {
         const flag = rest.shift();
@@ -412,8 +425,8 @@ function unwrap(words) {
         else if (/^-[adEnLPs]$/.test(flag)) rest.shift();
       }
       if (rest[0] === "--") rest.shift();
-      if (replace) rest = rest.map((word) => word.split(replace).join("$XARGS"));
-      else rest.push("$XARGS");
+      if (replace) rest = rest.map((word) => word.split(replace).join(XARGS));
+      else rest.push(XARGS);
     } else if (program === "npx" || program === "bunx") {
       rest.shift();
       const call = shellCall(rest);
@@ -644,7 +657,14 @@ function checkRm(args, context) {
     // `cd` a target that climbs with `..` cannot be placed reliably.
     if (context.cdSeen && !isAbsolute(target) && target.split("/").includes("..")) ask(`could not tell where the rm target "${target}" ends up after a cd.`);
     const path = context.resolvePath(literal);
-    if (path === undefined) ask(`could not resolve the rm target "${target}".`);
+    if (path === undefined) {
+      // `rm -rf "$S/dh"`: nobody answers the prompt in an unattended run, which
+      // stalled runs for an hour or more (lessons 1-5 Dec 2026), so a target
+      // built from a shell variable or substitution is refused with the way
+      // out. Words xargs reads from stdin keep their prompt.
+      if (/[$`]/.test(target.split(XARGS).join(""))) refuse(`Recursive rm of "${target}": the target is a shell variable or substitution the guard cannot resolve (a literal \`$\` in a file name counts too), and a prompt stalls an unattended run. Leave a \`mktemp -d\` folder in place, or name the literal path.`);
+      ask(target.includes(XARGS) ? "could not resolve the rm targets xargs reads from stdin." : `could not resolve the rm target "${target}".`);
+    }
     if (globAt !== -1) {
       // Check every match too: a wildcard can pass through a symlinked folder.
       let matches;

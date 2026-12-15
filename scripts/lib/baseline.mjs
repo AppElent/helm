@@ -16,6 +16,13 @@ function object(text, path) {
   return value;
 }
 
+// Synced next to the standards in a project, in `standards/` in the toolkit.
+async function devbuildTemplate() {
+  const path = 'standards/mobile-baseline/templates/devbuild-ios.mjs';
+  const root = join(import.meta.dirname, '../..');
+  return await read(root, `docs/${path}`) ?? await readFile(join(root, path), 'utf8');
+}
+
 export async function planBaseline(kind, options = {}) {
   if (!['general', 'web', 'mobile'].includes(kind)) throw new Error('Unknown baseline');
   const root = await realpath(options.root ?? process.cwd());
@@ -49,9 +56,10 @@ export async function planBaseline(kind, options = {}) {
     }
     pkg.scripts ??= {};
     if (typeof pkg.scripts !== 'object' || Array.isArray(pkg.scripts)) throw new Error('Invalid package scripts');
-    const script = (name, command) => {
+    const script = (name, command, stock = []) => {
       if (!Object.hasOwn(pkg.scripts, name)) pkg.scripts[name] = command;
-      else if (pkg.scripts[name] !== command) notes.push(`Preserved existing ${name} script.`);
+      else if (stock.includes(pkg.scripts[name])) { notes.push(`Replaced Expo's stock ${name} script \`${pkg.scripts[name]}\` with \`${command}\`.`); pkg.scripts[name] = command; }
+      else if (pkg.scripts[name] !== command) notes.push(`Preserved existing ${name} script.${command.includes('devbuild-ios.mjs') && /expo run:ios/.test(pkg.scripts[name]) ? ` Point it at \`${command}\`: plain expo run:ios installs the wrong app in an app with a watch target.` : ''}`);
     };
     if (dependencies['@biomejs/biome']) {
       script('check', 'biome check .'); script('format', 'biome format --write .');
@@ -77,8 +85,10 @@ export async function planBaseline(kind, options = {}) {
     }
     if (kind === 'mobile') {
       if (!dependencies.expo || !dependencies['expo-router']) throw new Error('Mobile baseline requires an existing Expo Router scaffold; run it at the app target root.');
-      script('start', 'expo start --dev-client'); script('ios', 'expo run:ios'); script('android', 'expo run:android');
-      await create('eas.json', json({ cli: { appVersionSource: 'remote' }, build: { development: { developmentClient: true, distribution: 'internal' }, preview: { channel: 'preview' }, 'preview-internal': { extends: 'preview', distribution: 'internal' }, production: { autoIncrement: true } } }));
+      script('start', 'expo start --dev-client'); // Expo's starter and prebuild aliases; a custom wrapper is kept.
+      script('ios', 'node scripts/devbuild-ios.mjs', ['expo start --ios', 'expo run:ios']); script('devbuild:ios', 'node scripts/devbuild-ios.mjs'); script('android', 'expo run:android', ['expo start --android']);
+      await create('scripts/devbuild-ios.mjs', await devbuildTemplate());
+      await create('eas.json', json({ cli: { appVersionSource: 'remote' }, build: { development: { developmentClient: true, distribution: 'internal' }, 'preview-internal': { channel: 'preview', distribution: 'internal' }, production: { autoIncrement: true } } }));
       notes.push('Preserved app identifiers, routes, SDK versions, and native dependencies. Install expo-dev-client before using start. Build/device acceptance and OTA compatibility remain explicit.');
     }
     if (options.ci) {

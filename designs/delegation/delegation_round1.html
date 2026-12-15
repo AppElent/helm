@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Namens jou ronde 1</title>
+<meta name="claude:search" content="Design study, round 1, for letting an agent or a timed default answer decision items on a user's behalf in a decision inbox app. Shows iPhone and web screens for delegation rules, a mark on answers given on your behalf, a reverse action with a 24-hour window, stats per rule and a weekly keep-widen-narrow suggestion, in light and dark.">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+/* Layout: a canvas of labelled boards (iPhone, web, alternatives), Helm tokens from helm_final.md */
+:root{
+ --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",sans-serif;
+ --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
+ --page:#E7E9ED;--page-tx:#15181D;--page-tx2:#58616D;--page-card:#fff;--page-line:#D9DDE3;
+ --bg:#F5F6F8;--bg2:#FFFFFF;--surf:#FFFFFF;--surf2:#F1F3F6;--surf3:#E8EBEF;--line:#E6E9ED;--line2:#D6DBE1;
+ --tx:#14171C;--tx2:#57606C;--tx3:#8A929D;--acc:#F2A93B;--acc-tx:#9A5800;--acc-ink:#1C1406;
+ --acc-soft:rgba(242,169,59,.14);--acc-line:rgba(214,140,30,.6);--ok:#1E9A5C;--ok-soft:rgba(30,154,92,.1);
+ --bad:#CF4336;--bad-soft:rgba(207,67,54,.09);--frame:#0A0B0D;--toast:#1F232A;--toast-tx:#ECEEF1;--toast-tx2:#A3ACB8;--scrim:rgba(10,11,13,.38);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#262B33;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--frame:#2A2D33;--toast:#262B33;--scrim:rgba(0,0,0,.55);color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#262B33;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--frame:#2A2D33;--toast:#262B33;--scrim:rgba(0,0,0,.55);color-scheme:dark;
+}
+body{font-family:var(--sans);background:var(--page);color:var(--page-tx);-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+code{font-family:var(--mono);font-size:.92em}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.cv{padding-block:40px 80px;padding-left:max(48px,env(safe-area-inset-left,0px));padding-right:max(48px,env(safe-area-inset-right,0px));max-width:1500px}
+.cv-head h1{font-size:30px;letter-spacing:-.02em;text-wrap:balance}
+.cv-head p{color:var(--page-tx2);max-width:920px;margin-top:6px}
+.cv-head a{color:var(--acc-tx)}
+.sec{margin-top:48px}
+.sec>h2{font-size:21px;letter-spacing:-.01em;margin-bottom:4px}
+.sec>.lede{color:var(--page-tx2);max-width:920px;margin-bottom:20px}
+.choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.ch{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px;min-width:0}
+.ch .k{font-size:11.5px;font-weight:700;color:var(--acc-tx);letter-spacing:.04em;text-transform:uppercase}
+.ch h3{font-size:15.5px;margin:4px 0 8px}
+.ch .op{display:grid;grid-template-columns:22px 1fr;gap:4px 8px;font-size:13.5px;color:var(--page-tx2);margin:6px 0}
+.ch .op strong{color:var(--page-tx)}
+.ch .op .b{width:20px;height:20px;border-radius:6px;background:var(--surf2);font-size:11.5px;font-weight:700;display:grid;place-items:center;color:var(--tx2)}
+.ch .op.rec .b{background:var(--acc);color:var(--acc-ink)}
+.ch .op.rec strong::after{content:"aanbevolen";margin-left:8px;font-size:11px;font-weight:700;color:var(--acc-tx);background:var(--acc-soft);padding:1px 6px;border-radius:5px}
+.ch .why{font-size:13px;color:var(--page-tx2);margin-top:8px;border-top:1px solid var(--page-line);padding-top:8px;background:none;border-radius:0;padding-left:0;padding-right:0}
+.note{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px;font-size:13.5px;color:var(--page-tx2);max-width:1340px}
+.note b{color:var(--page-tx)}
+.note ul{padding-left:18px}.note li{margin:3px 0}
+.row{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:10px;min-width:0}
+.board>.lbl{font-size:12.5px;color:var(--page-tx2);max-width:400px}
+.board>.lbl b{color:var(--page-tx);font-weight:650}
+/* atoms */
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1;padding:4px 7px;border-radius:6px;background:var(--surf2);color:var(--tx2);white-space:nowrap}
+.chip.warn{background:var(--acc-soft);color:var(--acc-tx)}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.g{background:#3FB97A}.l{background:#6A73E8}.p{background:#A46BE0}
+.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em}
+.lab{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;margin-bottom:5px}
+.why{background:var(--surf2);border-radius:12px;padding:12px 14px}
+.spin{width:15px;height:15px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;flex:none;opacity:.8}
+/* phone */
+.phone{width:390px;height:844px;border-radius:54px;position:relative;overflow:hidden;box-shadow:0 0 0 11px #0A0B0D,0 0 0 12px var(--frame),0 24px 60px rgba(20,23,28,.25);font-size:17px;flex:none;background:var(--bg);color:var(--tx);margin:12px 12px 0}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:20px;background:#000;z-index:5}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 40px;font-size:16px;font-weight:650}
+.sb .bat i{width:25px;height:12px;border-radius:4px;border:1.5px solid currentColor;display:inline-block;position:relative}
+.sb .bat i::after{content:"";position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1.5px}
+.nb{position:relative;display:flex;justify-content:space-between;align-items:center;padding:4px 16px;height:44px;color:var(--acc-tx);font-size:17px}
+.pd{padding:0 18px 24px;display:flex;flex-direction:column;gap:14px}
+.pd h2{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.2;text-wrap:balance}
+.pd .q{font-size:19px;font-weight:600;line-height:1.3}
+.pd .why p{font-size:15px}
+.pd .sum{font-size:15px;color:var(--tx2)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pill{height:48px;padding:0 13px;border-radius:12px;background:var(--surf2);color:var(--tx);font-size:16px;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.pill.pri{background:var(--acc);color:var(--acc-ink)}
+.pill.dis{opacity:.45}
+.pill.busy{background:var(--acc);color:var(--acc-ink);opacity:.85}
+.toast{position:absolute;left:12px;right:12px;bottom:34px;background:var(--toast);color:var(--toast-tx);border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;font-size:15px;box-shadow:0 10px 30px rgba(0,0,0,.3);z-index:6}
+.toast small{display:block;font-size:13px;color:var(--toast-tx2)}
+.toast .act{margin-left:auto;color:#F5B851;font-weight:650}
+.ring{width:22px;height:22px;border-radius:50%;border:2.5px solid #F5B851;border-left-color:rgba(245,184,81,.25);flex:none}
+.offline{margin:0 18px 10px;background:var(--surf2);border-radius:10px;padding:8px 12px;font-size:13.5px;color:var(--tx2);display:flex;gap:8px;align-items:center}
+.callout{border-radius:12px;padding:10px 12px;font-size:14px;display:flex;gap:9px;align-items:flex-start;line-height:1.4}
+.callout.acc{background:var(--acc-soft);color:var(--tx)}
+.callout.acc>svg{color:var(--acc-tx);margin-top:2px}
+.callout.ok{background:var(--ok-soft);color:var(--tx)}
+.callout.ok>svg{color:var(--ok);margin-top:2px}
+.callout.bad{background:var(--bad-soft);color:var(--tx)}
+.callout.bad>svg{color:var(--bad);margin-top:2px}
+.callout a{color:var(--acc-tx);font-weight:600;text-decoration:none}
+/* the diff card (the new part) */
+.df{border:1px solid var(--line2);border-radius:14px;background:var(--surf);overflow:hidden}
+.df .gh{display:flex;justify-content:space-between;align-items:baseline;padding:10px 14px 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--tx3);font-weight:650}
+.df .gh span:last-child{text-transform:none;letter-spacing:0;font-weight:500}
+.df .gh+.r{border-top:0}
+.df .r{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:10px 14px;border-top:1px solid var(--line);align-items:start}
+.df .g2{border-top:1px solid var(--line2)}
+.mk{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;margin-top:1px}
+.mk svg{width:13px;height:13px;stroke-width:2.2}
+.mk.add{background:var(--ok-soft);color:var(--ok)}
+.mk.chg{background:var(--acc-soft);color:var(--acc-tx)}
+.mk.off{background:var(--surf2);color:var(--tx2)}
+.df .t{font-size:15.5px;font-weight:650;line-height:1.3;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.df .t .chip{font-weight:600}
+.df .s{font-size:13.5px;color:var(--tx2);margin-top:2px;line-height:1.35;overflow-wrap:anywhere}
+.df .s.mono{font-size:12.5px;color:var(--tx)}
+.df .acts{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.ac{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;line-height:1;padding:5px 7px;border-radius:7px;background:var(--surf2);color:var(--tx2);white-space:nowrap}
+.ac svg{width:12px;height:12px}
+.ac.add{background:var(--ok-soft);color:var(--ok);font-weight:600}
+.ac.del{background:var(--bad-soft);color:var(--bad);text-decoration:line-through}
+.df .more{padding:10px 14px;border-top:1px solid var(--line);font-size:14px;color:var(--acc-tx);font-weight:600;display:flex;gap:6px;align-items:center}
+.df .foot{padding:9px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--tx3);display:flex;gap:7px;align-items:center;background:var(--surf2)}
+.df.dim .r{opacity:.55}
+.lnks{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--surf);overflow:hidden}
+.lnks>div{display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-top:1px solid var(--line);font-size:15px}
+.lnks>div:first-child{border-top:0}
+.lnks small{display:block;font-size:12.5px;color:var(--tx3)}
+.foottx{font-size:12.5px;color:var(--tx3)}
+/* sheet */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:7}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg2);border-radius:22px 22px 0 0;padding:10px 20px 34px;z-index:8;display:flex;flex-direction:column;gap:14px}
+.sheet .grab{width:38px;height:5px;border-radius:3px;background:var(--line2);margin:0 auto 4px}
+.sheet h3{font-size:20px;letter-spacing:-.01em}
+.sheet p{font-size:15px;color:var(--tx2)}
+.secret{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--surf2);border-radius:12px;padding:12px 12px 12px 14px;font-family:var(--mono);font-size:13.5px;overflow-wrap:anywhere}
+.secret span:last-child{font-family:var(--sans);font-size:15px;font-weight:650;color:var(--acc-tx);display:flex;gap:5px;align-items:center;flex:none}
+.step-of{font-size:13px;color:var(--tx3);font-weight:600}
+/* list row */
+.lrow{display:grid;grid-template-columns:30px 1fr auto;gap:12px;align-items:center;padding:12px 14px;background:var(--surf);border-radius:14px;border:1px solid var(--line)}
+.lrow .tile{width:30px;height:30px;border-radius:8px;background:var(--surf2);color:var(--tx2);display:grid;place-items:center}
+.lrow .tt{font-size:16px;font-weight:650}
+.lrow .ts{font-size:13.5px;color:var(--tx2)}
+/* web */
+.web{width:720px;max-width:100%;background:var(--bg2);color:var(--tx);border-radius:14px;border:1px solid var(--page-line);box-shadow:0 18px 50px rgba(20,23,28,.14);padding:22px 30px;display:flex;flex-direction:column;gap:16px;font-size:14px;position:relative;overflow:hidden}
+.web .crumbs{display:flex;gap:8px;align-items:center;color:var(--tx3);font-size:12.5px}
+.web .crumbs .sp{flex:1}
+.kbd{font:600 10.5px/1 var(--mono);color:var(--tx3);border:1px solid var(--line2);border-radius:4px;padding:2px 4px}
+.web h2{font-size:21px;letter-spacing:-.015em;line-height:1.25}
+.web .q{font-size:17px;font-weight:600}
+.web .why p,.web .sum{font-size:13.5px}
+.web .sum{color:var(--tx2)}
+.web .df .t{font-size:14px}
+.web .df .s,.web .ac{font-size:12px}
+.web .df .s.mono{font-size:11.5px}
+.web .df .r{grid-template-columns:22px 1fr auto;padding:9px 14px}
+.web .df .r .side{font-size:12px;color:var(--tx3);white-space:nowrap}
+.web .mk{width:20px;height:20px}
+.web .opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.web .opt{border:1px solid var(--line2);border-radius:12px;padding:10px 12px;background:var(--surf);display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13.5px}
+.web .opt div b{display:block;font-weight:650}
+.web .opt div span{font-size:12px;color:var(--tx2)}
+.web .opt.rec{border-color:var(--acc-line);background:var(--acc-soft)}
+.web .opt.dis{opacity:.45}
+.web .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--surf2);color:var(--tx);font:600 13px/1 var(--sans);white-space:nowrap}
+.web .btn.pri{background:var(--acc);color:var(--acc-ink);border-color:transparent}
+.web .callout{font-size:13px}
+.modal{position:absolute;inset:0;background:var(--scrim);display:grid;place-items:center;z-index:5}
+.modal .box{width:440px;max-width:calc(100% - 32px);background:var(--bg2);border:1px solid var(--line2);border-radius:14px;padding:20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal h3{font-size:17px}
+.modal p{font-size:13.5px;color:var(--tx2)}
+.modal .secret{font-size:12.5px;padding:10px 10px 10px 12px}
+.modal .secret span:last-child{font-size:13px}
+.mcp{width:460px;max-width:100%;background:var(--surf);border:1px solid var(--line2);border-radius:14px;padding:14px 16px;color:var(--tx);display:flex;flex-direction:column;gap:10px}
+.mcp .tt{font-weight:650;font-size:15px}
+.mcp .ts{font-size:13px;color:var(--tx2)}
+@media (max-width:1100px){.choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:560px){.cv{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:24px 60px}.choices{grid-template-columns:1fr}.phone{zoom:.8}.web,.mcp{zoom:.55;width:720px;max-width:none}}
+</style>
+<style>
+/* APP-1376 additions: grouped iOS lists, rule cards, the "namens jou" mark, web settings */
+.choices.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+.fixed{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
+.fixed>div{background:var(--page-card);border:1px solid var(--page-line);border-radius:12px;padding:10px 14px;font-size:13px;color:var(--page-tx2)}
+.fixed b{color:var(--page-tx)}
+.scroll{position:absolute;inset:98px 0 0 0;overflow:hidden}
+.ptitle{font-size:34px;font-weight:700;letter-spacing:-.02em;padding:2px 18px 6px}
+.intro{font-size:15px;color:var(--tx2);padding:0 18px 10px;line-height:1.38}
+.ghd{font-size:13px;color:var(--tx3);text-transform:uppercase;letter-spacing:.02em;padding:14px 34px 6px;display:flex;justify-content:space-between}
+.ghd span:last-child{text-transform:none}
+.gft{font-size:13px;color:var(--tx3);padding:6px 34px 4px;line-height:1.35}
+.grp{margin:0 18px;background:var(--surf);border-radius:12px;overflow:hidden}
+.cell{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:11px 16px;min-height:44px;font-size:17px;position:relative}
+.cell+.cell::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:1px solid var(--line)}
+.cell.ind+.cell::before,.cell+.cell.ind::before{left:58px}
+.cell .v{color:var(--tx3);font-size:17px;display:flex;align-items:center;gap:4px;white-space:nowrap}
+.cell small{display:block;font-size:13.5px;color:var(--tx2);line-height:1.3;margin-top:1px}
+.ico{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;color:#fff}
+.ico svg{width:17px;height:17px}
+.ico.a{background:#E39A2B}.ico.b{background:#6A73E8}.ico.c{background:#3FA9D6}.ico.d{background:#8A94A3}.ico.e{background:#3FB97A}.ico.f{background:#A46BE0}
+.sw{width:51px;height:31px;border-radius:16px;background:var(--surf3);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.2)}
+.sw.on{background:var(--ok)}.sw.on::after{left:22px}
+.sw.dis{opacity:.45}
+.seg{display:flex;background:var(--surf2);border-radius:9px;padding:2px;gap:2px}
+.seg span{flex:1;text-align:center;font-size:14px;font-weight:600;padding:6px 8px;border-radius:7px;color:var(--tx2);white-space:nowrap}
+.seg span.on{background:var(--surf);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.tick{color:var(--acc-tx)}
+/* rule card */
+.rule{padding:12px 16px;position:relative;display:flex;flex-direction:column;gap:7px}
+.rule+.rule{border-top:1px solid var(--line)}
+.rule .rt{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.rule .rn{font-size:17px;font-weight:650;line-height:1.25}
+.rule .rw{font-size:14px;color:var(--tx2);display:flex;gap:6px;align-items:center}
+.rule .rw svg{width:15px;height:15px;color:var(--acc-tx)}
+.rule .rm{display:flex;flex-wrap:wrap;gap:5px}
+.rule .rs{font-size:13.5px;color:var(--tx2);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.rule .rs b{color:var(--tx);font-weight:650}
+.rule.off>*:not(.rt){opacity:.5}
+.rule.off .rn{color:var(--tx2)}
+/* the mark */
+.mark{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1;padding:4px 7px;border-radius:6px;background:var(--surf2);color:var(--tx);white-space:nowrap;font-weight:600}
+.mark svg{width:12px;height:12px;color:var(--acc-tx)}
+.on-behalf{border:1px solid var(--line2);border-radius:14px;background:var(--surf);overflow:hidden}
+.on-behalf .h{display:flex;gap:10px;align-items:flex-start;padding:12px 14px}
+.on-behalf .h .av{width:30px;height:30px;border-radius:8px;background:var(--acc-soft);color:var(--acc-tx);display:grid;place-items:center;flex:none}
+.on-behalf .h .av svg{width:17px;height:17px}
+.on-behalf .h .tx{font-size:15px;line-height:1.35}
+.on-behalf .h .tx small{display:block;font-size:13px;color:var(--tx2);margin-top:2px}
+.on-behalf .rsn{padding:0 14px 12px 54px;font-size:14px;color:var(--tx2)}
+.on-behalf .rsn b{color:var(--tx);font-weight:600}
+.on-behalf .ft{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--line);background:var(--surf2);font-size:13px;color:var(--tx2)}
+.on-behalf .ft .go{color:var(--acc-tx);font-weight:650;font-size:15px;display:flex;gap:5px;align-items:center}
+.on-behalf .ft .go svg{width:16px;height:16px}
+.on-behalf.rev{opacity:.7}
+.tl{display:flex;flex-direction:column;gap:0;border:1px solid var(--line);border-radius:12px;background:var(--surf);overflow:hidden}
+.tl>div{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:10px 12px;font-size:14.5px;border-top:1px solid var(--line)}
+.tl>div:first-child{border-top:0}
+.tl small{display:block;font-size:12.5px;color:var(--tx3)}
+.tl s{color:var(--tx3)}
+/* quiet row in Nu */
+.quiet{margin:0 18px;background:var(--surf);border:1px dashed var(--line2);border-radius:14px;padding:11px 14px;display:grid;grid-template-columns:30px 1fr auto;gap:12px;align-items:center}
+.quiet .tile{width:30px;height:30px;border-radius:8px;background:var(--acc-soft);color:var(--acc-tx);display:grid;place-items:center}
+.quiet .tt{font-size:15.5px;font-weight:650}
+.quiet .ts{font-size:13px;color:var(--tx2);line-height:1.3}
+.nrow{margin:0 18px;background:var(--surf);border-radius:14px;padding:12px 14px;display:grid;grid-template-columns:30px 1fr;gap:12px}
+.nrow .tile{width:30px;height:30px;border-radius:8px;background:var(--surf2);color:var(--tx2);display:grid;place-items:center}
+.nrow .tt{font-size:16px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nrow .tq{font-size:14px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nrow .tm{font-size:12.5px;color:var(--tx3);display:flex;gap:7px;align-items:center;margin-top:3px;white-space:nowrap}
+.nrow .bt{grid-column:2;display:flex;justify-content:flex-end;gap:6px;margin-top:6px}
+.sbtn{height:32px;padding:0 12px;border-radius:9px;background:var(--surf2);font-size:14.5px;font-weight:650;display:inline-flex;align-items:center;gap:5px}
+.sbtn.pri{background:var(--acc);color:var(--acc-ink)}
+.hdr{padding:0 18px 8px}
+.hdr .big{font-size:34px;font-weight:700;letter-spacing:-.02em}
+.hdr .sub{font-size:15px;color:var(--tx2)}
+.hdr .sub b{color:var(--tx)}
+.wl{font-size:13px;color:var(--tx3);text-transform:uppercase;letter-spacing:.04em;padding:14px 22px 6px;display:flex;justify-content:space-between;font-weight:600}
+/* stats */
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1px;background:var(--line);border-radius:12px;overflow:hidden}
+.stats>div{background:var(--surf);padding:10px 12px}
+.stats b{display:block;font-size:22px;font-weight:700;letter-spacing:-.01em}
+.stats small{font-size:12.5px;color:var(--tx2)}
+.bars{display:flex;gap:10px;align-items:flex-end;height:74px;padding:6px 4px 0}
+.bars>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11.5px;color:var(--tx3)}
+.bars .b{width:100%;border-radius:5px 5px 2px 2px;background:var(--surf3);position:relative;overflow:hidden}
+.bars .b i{position:absolute;left:0;right:0;bottom:0;background:var(--bad);opacity:.85}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--tx3)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+/* faceid */
+.faceid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:220px;background:rgba(40,42,48,.92);color:#fff;border-radius:22px;padding:22px 16px;text-align:center;z-index:9;font-size:15px}
+.faceid .fi{width:58px;height:58px;margin:0 auto 10px;border:3px solid #fff;border-radius:16px;opacity:.9}
+.faceid small{display:block;color:#C9CDD3;font-size:13px;margin-top:4px}
+/* web settings */
+.web.wide{width:900px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 -30px;padding:0 30px}
+.tabs span{font-size:13.5px;padding:8px 10px;color:var(--tx2);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span.on{color:var(--tx);font-weight:650;border-color:var(--acc)}
+.tbl{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surf)}
+.tbl .tr{display:grid;grid-template-columns:1.5fr 1.1fr 1.6fr .9fr 44px;gap:12px;padding:10px 14px;border-top:1px solid var(--line);align-items:center;font-size:13.5px}
+.tbl .tr:first-child{border-top:0;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;padding:8px 14px;background:var(--surf2)}
+.tbl .tr b{font-weight:650}
+.tbl .tr small{display:block;color:var(--tx3);font-size:12px}
+.tbl .tr.off>*:not(:last-child){opacity:.5}
+.wsw{width:36px;height:22px;border-radius:11px;background:var(--surf3);position:relative}
+.wsw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.wsw.on{background:var(--ok)}.wsw.on::after{left:16px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field>label{font-size:12px;font-weight:650;color:var(--tx2)}
+.inp{border:1px solid var(--line2);border-radius:8px;background:var(--surf);height:34px;padding:0 10px;display:flex;align-items:center;font-size:13.5px;justify-content:space-between}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pills span{font-size:12.5px;padding:5px 9px;border-radius:7px;border:1px solid var(--line2);color:var(--tx2);display:inline-flex;gap:5px;align-items:center}
+.pills span.on{background:var(--acc-soft);border-color:var(--acc-line);color:var(--tx);font-weight:600}
+.pills span svg{width:12px;height:12px}
+.wseg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.wseg span{font-size:12.5px;padding:6px 12px;color:var(--tx2);border-left:1px solid var(--line2)}
+.wseg span:first-child{border-left:0}
+.wseg span.on{background:var(--acc-soft);color:var(--tx);font-weight:650}
+.panel{position:absolute;top:0;right:0;bottom:0;width:420px;background:var(--bg2);border-left:1px solid var(--line2);box-shadow:-16px 0 40px rgba(0,0,0,.18);padding:20px 22px;display:flex;flex-direction:column;gap:14px;z-index:4}
+.panel h3{font-size:17px}
+.wlist{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surf)}
+.wlist>div{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:center;padding:9px 12px;border-top:1px solid var(--line);font-size:13.5px}
+.wlist>div:first-child{border-top:0}
+.wlist small{display:block;color:var(--tx2);font-size:12px}
+.wlist .tile{width:26px;height:26px;border-radius:7px;background:var(--surf2);display:grid;place-items:center;color:var(--tx2)}
+.wlist .tile svg{width:14px;height:14px}
+.wlist .q{background:var(--acc-soft);color:var(--acc-tx)}
+.skel{background:var(--surf2);border-radius:6px;height:12px}
+@media (max-width:1100px){.choices.five{grid-template-columns:repeat(2,minmax(0,1fr))}.fixed{grid-template-columns:1fr}}
+@media (max-width:560px){.choices.five{grid-template-columns:1fr}.web.wide{zoom:.42;width:900px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+ <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+ <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+ <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+ <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+ <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+ <symbol id="i-off" viewBox="0 0 24 24"><path d="M12 20h.01"/><path d="M8.5 16.43a5 5 0 0 1 7 0"/><path d="M5 12.86a10 10 0 0 1 5.17-2.69"/><path d="M19 12.86a10 10 0 0 0-2-1.52"/><path d="M2 8.82a15 15 0 0 1 4.18-2.64"/><path d="M22 8.82a15 15 0 0 0-11.29-3.76"/><path d="m2 2 20 20"/></symbol>
+ <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+ <symbol id="i-delegate" viewBox="0 0 24 24"><path d="M2 21a8 8 0 0 1 13.29-6"/><circle cx="10" cy="8" r="5"/><path d="m16 19 2 2 4-4"/></symbol>
+ <symbol id="i-timer" viewBox="0 0 24 24"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></symbol>
+ <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+ <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></symbol>
+ <symbol id="i-sign" viewBox="0 0 24 24"><path d="M12 13v8"/><path d="M12 3v3"/><path d="M4 6a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h13a2 2 0 0 0 1.152-.365l3.424-2.317a1 1 0 0 0 0-1.636l-3.424-2.317A2 2 0 0 0 17 6z"/></symbol>
+ <symbol id="i-pentool" viewBox="0 0 24 24"><path d="M15.707 21.293a1 1 0 0 1-1.414 0l-1.586-1.586a1 1 0 0 1 0-1.414l5.586-5.586a1 1 0 0 1 1.414 0l1.586 1.586a1 1 0 0 1 0 1.414z"/><path d="m18 13-1.375-6.874a1 1 0 0 0-.746-.776L3.235 2.028a1 1 0 0 0-1.207 1.207L5.35 15.879a1 1 0 0 0 .776.746L13 18"/><path d="m2.3 2.3 7.286 7.286"/><circle cx="11" cy="11" r="2"/></symbol>
+ <symbol id="i-flask" viewBox="0 0 24 24"><path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></symbol>
+ <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+ <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+ <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+ <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+ <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+ <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+ <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+ <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></symbol>
+</defs></svg>
+
+<div class="cv">
+ <div class="cv-head">
+  <h1>Namens jou · ronde 1</h1>
+  <p>APP-1376. Jij bepaalt wie voor jou mag antwoorden, en op welke items: een agent (een gedelegeerde) of het advies na een wachttijd. Elk antwoord namens jou krijgt een teken, je kunt het 24 uur terugdraaien, en per regel zie je hoe vaak je dat deed. Eén keer per week vraagt Helm per regel: houden, verruimen of inperken? Zonder regel verandert er niets: dan antwoord alleen jij. Gebouwd op <a href="../helm_final.md">helm_final.md</a> (Instellingen, Nu, Beantwoord, item detail) en het instelvoorstel (<a href="../item/setup-proposal_final.md">setup-proposal_final.md</a>); licht en donker volgen het systeem. Het datamodel staat ernaast: <a href="APP-1376-data-model.md">APP-1376-data-model.md</a>.</p>
+ </div>
+
+ <div class="sec" id="s-choices">
+  <h2>Keuzes voor Eric</h2>
+  <p class="lede">Het voorbeeld: een Head-of-Engineering-taak ("Claude HoE", een eigen MCP-koppeling) handelt kleine merges, keuzes en tests af; lage keuzes en feedback krijgen het advies na 4 uur.</p>
+  <div class="choices five">
+   <div class="ch"><div class="k">Keuze 1</div><h3>Waar staan de regels?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Eigen tab "Namens jou"</strong><br>In Instellingen naast Routes. Elke regel met wie, welke items en de cijfers van deze week.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Onder Verbindingen › Agents</strong><br>Per agent zijn regels. Het advies-na-wachttijd past daar niet bij.</div></div>
+    <div class="why">Regels gaan over items, net als Routes; het advies na wachttijd is geen agent. De cijfers per regel hebben ruimte nodig.</div>
+   </div>
+   <div class="ch"><div class="k">Keuze 2</div><h3>Waar zie je wat er namens jou gebeurde?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Stille rij bovenaan Nu</strong><br>"3 namens jou beantwoord", zolang terugdraaien kan. Telt niet mee in "wachten op jou". Plus het filter in Beantwoord.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Alleen in Beantwoord</strong><br>Filter "Namens jou". Nu blijft helemaal leeg.</div></div>
+    <div class="why">Wat je niet ziet, draai je nooit terug, en dan zeggen de cijfers niets. De rij is gestippeld en neutraal, zodat ze niet als werk voelt.</div>
+   </div>
+   <div class="ch"><div class="k">Keuze 3</div><h3>Hoe lang kun je terugdraaien?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>24 uur, voor elke regel</strong><br>Daarna staat het antwoord vast, zoals elk antwoord.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Per regel</strong><br>1 uur, 24 uur of 7 dagen, bij de regel in te stellen.</div></div>
+    <div class="why">Eén venster is makkelijk te onthouden en te testen. Wat de agent al deed (een merge) draait geen venster terug; Helm zegt dat erbij.</div>
+   </div>
+   <div class="ch"><div class="k">Keuze 4</div><h3>Het weekvoorstel</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Concreet voorstel</strong><br>Helm rekent: 0 keer teruggedraaid → verruimen (één stap); vaak → inperken. Kaart met wat er verandert, zoals het instelvoorstel. Opties: het voorstel, Houden, Uitzetten.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Open vraag</strong><br>Houden, verruimen of inperken; "verruimen" opent de regel om zelf aan te passen.</div></div>
+    <div class="why">Met A is het één tik, en je ziet precies wat er verandert. Wil je iets anders, dan kies je Houden en pas je de regel zelf aan.</div>
+   </div>
+   <div class="ch"><div class="k">Keuze 5</div><h3>Wanneer geldt een standaardantwoord?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Agent vraagt, jij staat toe</strong><br>Het item heeft <code>defaultAfter</code> én een regel van jou dekt het. De wachttijd is de langste van de twee.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Jouw regel alleen</strong><br>Ook items zonder <code>defaultAfter</code> krijgen na de wachttijd het advies.</div></div>
+    <div class="why">Bij A kan een agent zichzelf geen toestemming geven, en jouw regel nooit een vraag beantwoorden waar de agent geen standaard wilde.</div>
+   </div>
+  </div>
+  <div class="fixed">
+   <div><b>Vast, uit de triage.</b> Een agent beantwoordt nooit een vraag die hij zelf stelde (dezelfde MCP-koppeling). De HoE heeft dus een eigen koppeling nodig.</div>
+   <div><b>Mergen en uitrollen.</b> Een regel die ze bevat, bewaar je met Face ID of recent inloggen. Merges met risico hoog alleen met een aparte schakelaar. Een item zonder risico telt als hoog. De headSha-controle blijft.</div>
+   <div><b>Zonder advies geen standaard.</b> Een item zonder <code>recommended</code> krijgt nooit een standaardantwoord. Alleen jij, in de Helm-app, maakt of wijzigt een regel; een agent nooit.</div>
+  </div>
+ </div>
+
+ <div class="sec" id="s-rules">
+  <h2>iPhone · regels</h2>
+  <p class="lede">Instellingen › Namens jou. Agents eerst, dan het advies na wachttijd. Elke regel: wie, welke items, de cijfers van deze week en een schakelaar.</p>
+  <div class="row" id="pRules"></div>
+ </div>
+
+ <div class="sec" id="s-answers">
+  <h2>iPhone · na een antwoord namens jou</h2>
+  <p class="lede">Het teken, de stille rij in Nu, terugdraaien en het venster. Een teruggedraaid antwoord bereikt de agent als nieuw antwoord (callback en <code>list_answers</code>).</p>
+  <div class="row" id="pAnswers"></div>
+ </div>
+
+ <div class="sec" id="s-default">
+  <h2>iPhone · standaardantwoord en weekvoorstel</h2>
+  <div class="row" id="pDefault"></div>
+ </div>
+
+ <div class="sec" id="s-web">
+  <h2>Web</h2>
+  <p class="lede">Instellingen › Namens jou als tabel, de regel in een zijpaneel, en dezelfde blokken in Nu, Beantwoord en het item.</p>
+  <div class="row" id="web"></div>
+ </div>
+
+ <div class="sec" id="s-behavior">
+  <h2>Gedrag</h2>
+  <div class="note"><ul>
+   <li><b>Een regel</b> zegt: wie antwoordt (één agent, of het advies na een wachttijd), op welke secties, tot welk risico (laag, middel, hoog), voor welke apps en van welke vragensteller. Alle velden behalve "wie" en "secties" mogen "alle" zijn.</li>
+   <li><b>Meerdere regels passen?</b> Een agent mag antwoorden als één van zijn regels past. Voor het standaardantwoord telt de regel met de kortste wachttijd. Een agent-antwoord gaat altijd voor een standaardantwoord; jij gaat altijd voor allebei.</li>
+   <li><b>Het antwoord namens jou</b> heeft een reden van de agent (verplicht), de regel, en het teken "namens jou". Het item verlaat Nu meteen; de stille rij laat het 24 uur zien.</li>
+   <li><b>Terugdraaien</b> = je eigen antwoord kiezen, of "Later beslissen" (het item komt terug in Nu). Het oude antwoord blijft zichtbaar, doorgestreept. Na terugdraaien 5 s ongedaan maken, zoals elk antwoord.</li>
+   <li><b>De cijfers</b> per regel: beantwoord en teruggedraaid, deze week en sinds de regel bestaat, met de laatste 4 weken als staafjes. Een uitgezette regel houdt zijn cijfers.</li>
+   <li><b>Weekvoorstel:</b> maandag 08:00, één item per actieve regel met minstens één antwoord die week, in Keuzes, van Helm zelf. Alleen in de Helm-app te beantwoorden, zoals een instelvoorstel. Een regel zonder antwoorden krijgt geen voorstel.</li>
+   <li><b>Toegankelijkheid:</b> het teken is icoon + woord, nooit alleen kleur. VoiceOver leest "Namens jou beantwoord door Claude HoE, Mergen, terugdraaien kan tot morgen 10:42".</li>
+  </ul></div>
+ </div>
+</div>
+
+<script>
+try{const q=new URLSearchParams(location.search),t=q.get("theme"),o=q.get("sec");if(t)document.documentElement.dataset.theme=t;if(o)addEventListener("DOMContentLoaded",()=>document.querySelectorAll(".sec,.cv-head").forEach(e=>{if(e.id!==o)e.style.display="none"}))}catch(e){}
+const I=(id,s)=>`<svg class="i"${s?` style="${s}"`:''}><use href="#i-${id}"/></svg>`;
+const chev=I('chev','color:var(--tx3);width:15px;height:15px');
+const sw=(on,dis)=>`<span class="sw${on?' on':''}${dis?' dis':''}"></span>`;
+
+function phone({lbl,back='Instellingen',title,right='',body,overlay='',offline,big}){
+ return `<div class="board"><div class="lbl">${lbl}</div><div class="phone"><div class="island"></div>
+  <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+  <div class="nb"><span style="display:flex;align-items:center;gap:2px">${back?I('back','width:22px;height:22px')+back:(title?'Annuleer':'')}</span>${title?`<span style="color:var(--tx);font-weight:600;font-size:17px;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap">${title}</span>`:''}<span style="font-weight:600">${right}</span></div>
+  <div class="scroll" style="inset:98px 0 0 0${big?';zoom:1.22':''}">${offline?`<div class="offline">${I('off')}Offline. Je ziet de laatste stand.</div>`:''}${body}</div>
+  ${overlay}
+ </div></div>`;
+}
+
+/* data */
+const R={
+ nl:{hoe:'HoE: kleine merges en keuzes',hoeW:'Claude HoE antwoordt',sec:['Mergen','Keuzes','Testen'],tier:'tot middel',apps:'alle apps',
+  week:'Deze week',ans:'beantwoord',rev:'teruggedraaid',def:'Advies na 4 uur',defW:'Het advies na 4 uur',defSec:['Keuzes','Feedback'],low:'alleen laag',
+  des:'HoE: designrondes',desW:'Claude HoE antwoordt',desSec:['Design & datamodel'],gather:'Gather',off:'Uit sinds 6 dec',
+  title:'Namens jou',intro:'Wie mag voor jou antwoorden, en op welke items. Zonder regel antwoord alleen jij.',agents:'Agents',adv:'Advies na wachttijd',add:'Regel toevoegen',
+  foot:'Een agent beantwoordt nooit een vraag die hij zelf stelde.',
+  footAdv:'Alleen voor items waar de agent om een standaardantwoord vroeg, en die een advies hebben.'},
+ en:{hoe:'HoE: kleine merges en keuzes',hoeW:'Claude HoE answers',sec:['Merge','Decisions','Test'],tier:'up to medium',apps:'all apps',
+  week:'This week',ans:'answered',rev:'reversed',def:'Advies na 4 uur',defW:'The recommendation after 4 hours',defSec:['Decisions','Feedback'],low:'low only',
+  des:'HoE: designrondes',desW:'Claude HoE answers',desSec:['Design & data model'],gather:'Gather',off:'Off since 6 Dec',
+  title:'On your behalf',intro:'Who may answer for you, and which items. Without a rule, only you answer.',agents:'Agents',adv:'Recommendation after a wait',add:'Add rule',
+  foot:'An agent never answers a question it asked itself.',
+  footAdv:'Only for items whose agent asked for a default answer, and that have a recommendation.'}
+};
+function ruleCard(t,{name,who,icon,secs,tier,apps,stats,on=true,off}){
+ return `<div class="rule${on?'':' off'}"><div class="rt"><div><div class="rn">${name}</div><div class="rw">${I(icon)}${who}</div></div>${sw(on)}</div>
+  <div class="rm">${secs.map(s=>`<span class="chip">${s}</span>`).join('')}<span class="chip">${tier}</span><span class="chip">${apps}</span></div>
+  <div class="rs">${on?stats:off}</div></div>`;
+}
+function rulesBody(t,{empty,loading}={}){
+ if(empty) return `<div class="ptitle">${t.title}</div><div style="padding:60px 34px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center"><div class="ico" style="width:54px;height:54px;border-radius:14px;background:var(--acc-soft);color:var(--acc-tx)">${I('delegate','width:28px;height:28px')}</div><div style="font-size:20px;font-weight:650">Nog geen regels</div><div style="font-size:15px;color:var(--tx2)">Zonder regel antwoord alleen jij. Een regel laat een agent, of het advies na een wachttijd, antwoorden op items die jij kiest.</div><span class="pill pri" style="margin-top:8px;padding:0 22px">${I('plus')}Regel maken</span></div>`;
+ if(loading) return `<div class="ptitle">${t.title}</div><div class="intro">${t.intro}</div><div class="ghd"><span>${t.agents}</span></div><div class="grp">${[1,2].map(()=>`<div class="rule"><div class="skel" style="width:60%;height:16px"></div><div class="skel" style="width:40%"></div><div style="display:flex;gap:6px"><div class="skel" style="width:60px;height:20px"></div><div class="skel" style="width:60px;height:20px"></div><div class="skel" style="width:70px;height:20px"></div></div></div>`).join('')}</div>`;
+ return `<div class="ptitle">${t.title}</div><div class="intro">${t.intro}</div>
+  <div class="ghd"><span>${t.agents}</span><span>2</span></div>
+  <div class="grp">
+   ${ruleCard(t,{name:t.hoe,who:t.hoeW,icon:'delegate',secs:t.sec,tier:t.tier,apps:t.apps,stats:`${t.week} <b>14</b> ${t.ans} · <b>1</b> ${t.rev}`})}
+   ${ruleCard(t,{name:t.des,who:t.desW,icon:'delegate',secs:t.desSec,tier:t.low,apps:t.gather,on:false,off:t.off+' · 9 '+t.ans+' · 3 '+t.rev})}
+  </div>
+  <div class="gft">${t.foot}</div>
+  <div class="ghd"><span>${t.adv}</span><span>1</span></div>
+  <div class="grp">${ruleCard(t,{name:t.def,who:t.defW,icon:'timer',secs:t.defSec,tier:t.low,apps:t.apps,stats:`${t.week} <b>6</b> ${t.ans} · <b>0</b> ${t.rev}`})}</div>
+  <div class="gft">${t.footAdv}</div>
+  <div class="grp" style="margin-top:14px"><div class="cell" style="grid-template-columns:1fr;color:var(--acc-tx);font-weight:500">${t.add}</div></div>`;
+}
+
+const settingsBody=`<div class="ptitle">Instellingen</div>
+ <div class="grp" style="margin-top:8px">
+  <div class="cell ind"><span class="ico a">${I('bell')}</span><span>Meldingen</span><span class="v">${chev}</span></div>
+  <div class="cell ind"><span class="ico b">${I('plug')}</span><span>Verbindingen</span><span class="v">5 ${chev}</span></div>
+  <div class="cell ind"><span class="ico c">${I('route')}</span><span>Routes</span><span class="v">9 ${chev}</span></div>
+  <div class="cell ind" style="background:var(--acc-soft)"><span class="ico f">${I('delegate')}</span><span>Namens jou</span><span class="v">2 aan ${chev}</span></div>
+  <div class="cell ind"><span class="ico d">${I('layers')}</span><span>Secties</span><span class="v">${chev}</span></div>
+ </div>
+ <div class="gft">Namens jou: wie voor jou mag antwoorden. Nieuw in deze ronde.</div>
+ <div class="grp" style="margin-top:20px">
+  <div class="cell ind"><span class="ico e">${I('user')}</span><span>Account</span><span class="v">${chev}</span></div>
+ </div>`;
+
+function editorBody({merge,err}={}){
+ const secs=[['Design & datamodel',0],['Mergen',1],['Uitrollen',0],['Keuzes',1],['Feedback',0],['Testen',1],['Met de hand',0]];
+ return `<div class="ghd" style="padding-top:6px"><span>Wie antwoordt</span></div>
+  <div class="grp"><div class="cell" style="grid-template-columns:1fr"><div class="seg"><span class="on">Een agent</span><span>Advies na wachttijd</span></div></div>
+   <div class="cell"><span>Agent</span><span></span><span class="v">Claude HoE ${chev}</span></div></div>
+  <div class="gft">Alleen agents met een eigen MCP-koppeling. Een agent beantwoordt nooit een vraag die hij zelf stelde.</div>
+  <div class="ghd"><span>Secties</span><span>3 gekozen</span></div>
+  <div class="grp">${secs.map(([s,on])=>`<div class="cell" style="padding-block:9px"><span>${s}</span><span></span><span class="tick">${on?I('check','width:19px;height:19px'):''}</span></div>`).join('')}</div>
+  <div class="ghd"><span>Tot risico</span></div>
+  <div class="grp"><div class="cell" style="grid-template-columns:1fr"><div class="seg"><span>Laag</span><span class="on">Middel</span><span>Hoog</span></div></div></div>
+  <div class="gft">Een item zonder risico telt als hoog.</div>
+  <div class="grp" style="margin-top:14px"><div class="cell"><span>Apps</span><span></span><span class="v">Alle ${chev}</span></div><div class="cell"><span>Vragen van</span><span></span><span class="v">Elke agent ${chev}</span></div></div>
+  <div class="ghd"><span>Mergen</span></div>
+  <div class="grp"><div class="cell"><span>Ook merges met risico hoog</span><span></span>${sw(merge)}</div></div>
+  <div class="gft">${I('lock','width:12px;height:12px;vertical-align:-1px')} Een regel met Mergen of Uitrollen bewaar je met Face ID.</div>
+  <div class="ghd"><span>Naam</span></div>
+  <div class="grp"><div class="cell" style="grid-template-columns:1fr">HoE: kleine merges en keuzes</div></div>`;
+}
+
+const ruleDetail=(t)=>`<div style="padding:0 18px;display:flex;flex-direction:column;gap:14px">
+  <div><h2 style="font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.2">${t.hoe}</h2><div class="rw" style="font-size:15px;color:var(--tx2);display:flex;gap:6px;align-items:center;margin-top:4px">${I('delegate','color:var(--acc-tx);width:15px;height:15px')}${t.hoeW} · sinds 2 dec</div></div>
+  <div class="stats"><div><b>14</b><small>deze week</small></div><div><b>1</b><small>teruggedraaid</small></div><div><b>7 %</b><small>terug</small></div></div>
+  <div><div class="lab">Laatste 4 weken</div>
+   <div class="bars">${[['wk 46',8,0],['wk 47',11,1],['wk 48',8,0],['wk 49',14,1]].map(([w,n,r])=>`<div><div class="b" style="height:${n*3.6}px"><i style="height:${r*3.6}px"></i></div>${w}</div>`).join('')}</div>
+   <div class="legend" style="margin-top:6px"><span><i style="background:var(--surf3)"></i>beantwoord · 41</span><span><i style="background:var(--bad)"></i>teruggedraaid · 2</span></div></div>
+  <div><div class="lab">Laatste antwoorden</div><div class="tl">
+   <div>${I('merge','color:var(--tx2)')}<div>Mergen · gather#212<small>vandaag 10:42 · nog 23u terug te draaien</small></div></div>
+   <div>${I('sign','color:var(--tx2)')}<div>Keuze: CSV of JSON export? → JSON<small>gisteren 16:05</small></div></div>
+   <div>${I('merge','color:var(--tx2)')}<div><s>Mergen · foundry#88</s> <span class="chip bad">teruggedraaid</span><small>9 dec 11:20 · jij: Niet nu</small></div></div>
+  </div></div>
+  <div class="grp" style="margin:0"><div class="cell" style="grid-template-columns:1fr;color:var(--acc-tx)">Regel wijzigen</div><div class="cell" style="grid-template-columns:1fr;color:var(--bad)">Regel verwijderen</div></div>
+  <div class="gft" style="padding:0 16px">Verwijderen houdt de antwoorden; ze tonen dan "regel verwijderd".</div>
+ </div>`;
+
+document.getElementById('pRules').innerHTML=[
+ phone({lbl:'<b>V1 · Instellingen</b> Nieuwe rij "Namens jou", met het aantal regels dat aan staat.',back:'Nu',body:settingsBody}),
+ phone({lbl:'<b>V2 · Namens jou</b> Agents, dan advies na wachttijd. Een uitgezette regel is gedimd maar houdt zijn cijfers.',body:rulesBody(R.nl),right:''}),
+ phone({lbl:'<b>V2a · Leeg</b> Geen regels: uitleg en één knop.',body:rulesBody(R.nl,{empty:true})}),
+ phone({lbl:'<b>V2b · Laden</b> Skelet in de vorm van een regel.',body:rulesBody(R.nl,{loading:true})}),
+ phone({lbl:'<b>V3 · Nieuwe regel</b> Een formulierblad. "Bewaar" pas actief met een agent en minstens één sectie.',back:'',title:'Nieuwe regel',right:'<span style="color:var(--acc-tx)">Bewaar</span>',body:editorBody()}),
+ phone({lbl:'<b>V3a · Bewaren met Mergen</b> Face ID, zoals bij een merge. Annuleren bewaart niets.',back:'',title:'Nieuwe regel',right:'<span style="color:var(--acc-tx)">Bewaar</span>',body:editorBody(),overlay:`<div class="scrim"></div><div class="faceid"><div class="fi"></div>Face ID<small>Bevestig regel "HoE: kleine merges en keuzes"</small></div>`}),
+ phone({lbl:'<b>V3b · Opslaan mislukt</b> Het blad blijft open met je invoer.',back:'',title:'Nieuwe regel',right:'<span style="color:var(--acc-tx)">Bewaar</span>',body:editorBody(),overlay:`<div class="toast">${I('alert','color:#F0705F')}<div>Regel opslaan lukte niet.<small>Probeer het opnieuw.</small></div><span class="act">Opnieuw</span></div>`}),
+ phone({lbl:'<b>V4 · Regel</b> Cijfers, de laatste 4 weken, de laatste antwoorden. Een teruggedraaid antwoord is doorgestreept.',back:'Namens jou',body:ruleDetail(R.nl)}),
+ phone({lbl:'<b>V2c · English</b> UI strings in English; rule names stay as you typed them.',back:'Settings',body:rulesBody(R.en)}),
+ phone({lbl:'<b>V2d · Grotere tekst</b> Dynamic Type XL: chips lopen door op een nieuwe regel, de schakelaar blijft rechts.',body:rulesBody(R.nl),big:true}),
+].join('');
+
+/* answers */
+const quiet=(n=3)=>`<div class="quiet"><span class="tile">${I('delegate','width:17px;height:17px')}</span><div><div class="tt">${n} namens jou beantwoord</div><div class="ts">Laatste: Mergen gather#212 door Claude HoE, 10:42</div></div>${chev}</div>`;
+const nuBody=`<div class="hdr"><div class="big">Nu</div><div class="sub"><b>4 wachten op jou</b> · oudste 3d</div></div>
+ ${quiet()}
+ <div class="wl"><span>Deze week</span><span>2</span></div>
+ <div style="display:flex;flex-direction:column;gap:8px">
+ <div class="nrow"><span class="tile">${I('pentool')}</span><div style="min-width:0"><div class="tt">Gather receptenlijst, ronde 2</div><div class="tq">Goedkeuren of nog een ronde?</div><div class="tm"><span class="dot g"></span>Gather <span class="mono">APP-1388</span> 3d</div></div></div>
+ <div class="nrow"><span class="tile">${I('sign')}</span><div style="min-width:0"><div class="tt">Foundry: weekoverzicht standaard op maandag?</div><div class="tq">Week laten beginnen op maandag of zondag?</div><div class="tm"><span class="dot" style="background:#E9743A"></span>Foundry <span class="mono">APP-1402</span> 2d <span class="mark">${I('timer')}auto 1u 48m</span></div><div class="bt"><span class="sbtn pri">Maandag</span></div></div></div>
+ </div>
+ <div class="wl"><span>Laatste 48 uur</span><span>2</span></div>
+ <div class="nrow"><span class="tile">${I('flask')}</span><div style="min-width:0"><div class="tt">Fairway: scorekaart offline invullen</div><div class="tq">Werkt het invullen zonder netwerk?</div><div class="tm"><span class="dot" style="background:#3FA9D6"></span>Fairway <span class="mono">APP-1391</span> 20u · ~10 min</div><div class="bt"><span class="sbtn">Probleem</span><span class="sbtn pri">Werkt</span></div></div></div>`;
+
+const listRow=(icon,t,sub,mark,left,rev)=>`<div class="cell" style="grid-template-columns:28px 1fr auto;align-items:start"><span class="tile" style="width:28px;height:28px;border-radius:7px;background:var(--surf2);display:grid;place-items:center;color:var(--tx2)">${I(icon,'width:15px;height:15px')}</span><div style="min-width:0"><div style="font-size:16px;font-weight:600;${rev?'text-decoration:line-through;color:var(--tx3)':''}">${t}</div><small>${sub}</small><div style="display:flex;gap:6px;margin-top:5px;flex-wrap:wrap">${mark}</div></div><span class="v" style="font-size:13px">${left}</span></div>`;
+const mD=`<span class="mark">${I('delegate')}namens jou · Claude HoE</span>`;
+const mT=`<span class="mark">${I('timer')}advies na 4u</span>`;
+const behalfList=`<div class="ptitle" style="font-size:30px">Namens jou</div><div class="intro">Beantwoord door een agent of door het advies. Tik om terug te draaien; dat kan tot 24 uur na het antwoord.</div>
+ <div class="grp">
+  ${listRow('merge','Gather: ingrediënten sorteren','Mergen · 10:42 · gather#212',mD,'nog 23u')}
+  ${listRow('sign','Helm: CSV of JSON export?','JSON · 08:15 · APP-1399',mT,'nog 21u')}
+  ${listRow('flask','Foundry: rusttimer in de achtergrond','Werkt · gisteren 16:05 · APP-1385',mD,'nog 6u')}
+ </div>
+ <div class="gft">Na 24 uur staan ze alleen nog in Beantwoord, met het teken.</div>
+ <div class="ghd"><span>Teruggedraaid</span></div>
+ <div class="grp">${listRow('merge','Foundry: sets kopiëren','Niet nu (jij) · 9 dec · foundry#88',`<span class="chip bad">teruggedraaid</span>${mD}`,'',false)}</div>`;
+
+const itemHead=(chips='')=>`<div><div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip">#212</span><span class="chip ok">CI groen</span><span class="chip">laag</span>${chips}</div><h2>Gather: ingrediënten sorteren op gang</h2></div>`;
+function behalfCard({acked,passed,reversed,disabled}={}){
+ return `<div class="on-behalf${reversed?' rev':''}"><div class="h"><span class="av">${I('delegate')}</span><div class="tx"><b>Claude HoE</b> koos <b>Mergen</b> namens jou${reversed?' <span class="chip bad">teruggedraaid</span>':''}<small>vandaag 10:42 · regel HoE: kleine merges en keuzes · commit <span class="mono">9f3c1e2</span></small></div></div>
+  <div class="rsn"><b>Reden:</b> CI groen, 3 bestanden, risico laag, het ontwerp is goedgekeurd (APP-1360).</div>
+  ${reversed?'':passed?`<div class="ft"><span>Terugdraaien kon tot gisteren 10:42.</span></div>`:`<div class="ft"><span>Kan tot morgen 10:42</span><span class="go" style="${disabled?'opacity:.45':''}">${I('undo')}Terugdraaien</span></div>`}
+ </div>`;
+}
+const deliveries=(acked,k)=>`<div><div class="lab">Wat Helm ermee deed · route ${k?'Keuzes':'Mergen'}</div><div class="lnks">
+ <div>${I('check','color:var(--ok)')}<div>${k?'Issue-opmerking APP-1399':'Callback T3 factory'}<small>${k?'08:15':'10:42'} · afgeleverd</small></div><span></span></div>
+ <div>${I(acked?'check':'merge','color:'+(acked?'var(--ok)':'var(--tx2)'))}<div>${acked?'Agent: gemerged':'Opgehaald via MCP'}<small>${acked?'10:44 · ack: done, squash 4be01a7':(k?'08:20':'10:43')}</small></div><span></span></div></div></div>`;
+const answeredBody=(o={})=>`<div class="pd">${itemHead(`<span class="mark">${I(o.reversed?'undo':'delegate')}${o.reversed?'teruggedraaid':'namens jou'}</span>`)}
+ <div class="q" style="font-size:17px;color:var(--tx2);font-weight:500">Mergen op 9f3c1e2?</div>
+ ${behalfCard(o)}
+ ${o.reversed?`<div><div class="lab">Jouw antwoord</div><div class="tl"><div>${I('user','color:var(--acc-tx)')}<div><b>Niet nu</b> · 11:05<small>"Eerst de lege lijst testen."</small></div></div></div></div>`:''}
+ ${deliveries(o.acked)}
+</div>`;
+
+const reverseSheet=(acked)=>`<div class="scrim"></div><div class="sheet"><div class="grab"></div><h3>Terugdraaien</h3><p>Kies je eigen antwoord. Claude HoE krijgt het als nieuw antwoord, met je notitie.</p>
+ ${acked?`<div class="callout acc">${I('alert')}<div><b>De agent heeft al gehandeld:</b> gemerged om 10:44. Terugdraaien maakt dat niet ongedaan; de agent krijgt je antwoord om op te handelen.</div></div>`:''}
+ <div style="display:flex;flex-direction:column;gap:8px">
+  <div style="border:1px solid var(--line2);border-radius:12px;padding:11px 14px;opacity:.5;display:flex;justify-content:space-between;align-items:center"><div><b>Mergen</b><div style="font-size:13.5px;color:var(--tx2)">gekozen door Claude HoE</div></div>${I('check','color:var(--tx3)')}</div>
+  <div style="border:1px solid var(--acc-line);background:var(--acc-soft);border-radius:12px;padding:11px 14px;display:flex;justify-content:space-between;align-items:center"><div><b>Niet nu</b><div style="font-size:13.5px;color:var(--tx2)">De PR blijft open.</div></div><span class="sbtn pri">Kies</span></div>
+  <div style="border:1px solid var(--line2);border-radius:12px;padding:11px 14px;display:flex;justify-content:space-between;align-items:center"><div><b>Later beslissen</b><div style="font-size:13.5px;color:var(--tx2)">Het item komt terug in Nu.</div></div><span class="sbtn">Kies</span></div>
+ </div>
+ <div style="border:1px solid var(--line2);border-radius:10px;background:var(--surf);color:var(--tx3);font-size:15px;padding:0 12px;height:42px;display:flex;align-items:center">Notitie voor de agent (mag leeg)</div>
+</div>`;
+const reversedToast=`<div class="toast"><span class="ring"></span><div>Teruggedraaid · Niet nu<small>Gaat over 5 s naar Claude HoE</small></div><span class="act">Ongedaan</span></div>`;
+
+document.getElementById('pAnswers').innerHTML=[
+ phone({lbl:'<b>N1 · Nu met de stille rij (keuze 2A)</b> Gestippeld, telt niet mee in "4 wachten op jou". Weg als niets meer terug te draaien is. Een item met een lopend standaardantwoord toont "auto 1u 48m".',back:'',right:'<span style="color:var(--acc-tx)">⚙︎</span>',body:nuBody}),
+ phone({lbl:'<b>N2 · Namens jou beantwoord</b> Geopend vanuit de rij; dezelfde lijst is het filter "Namens jou" in Beantwoord. Rechts hoe lang terugdraaien nog kan.',back:'Nu',body:behalfList}),
+ phone({lbl:'<b>N3 · Beantwoord item, namens jou</b> Het blok "namens jou" komt waar normaal "Jouw antwoord" staat: wie, de regel, de commit, de reden, en Terugdraaien.',back:'Namens jou',body:answeredBody()}),
+ phone({lbl:'<b>N4 · Terugdraaien</b> Kies je eigen antwoord, of Later beslissen. Het antwoord van de agent staat erbij, uit.',back:'Namens jou',body:answeredBody(),overlay:reverseSheet(false)}),
+ phone({lbl:'<b>N4a · De agent heeft al gehandeld</b> Na een ack: de waarschuwing. Terugdraaien kan nog, maar de merge blijft.',back:'Namens jou',body:answeredBody({acked:true}),overlay:reverseSheet(true)}),
+ phone({lbl:'<b>N5 · Teruggedraaid</b> 5 s ongedaan maken, daarna gaat het nieuwe antwoord naar de agent (callback en route, zoals elk antwoord).',back:'Namens jou',body:answeredBody({reversed:true}),overlay:reversedToast}),
+ phone({lbl:'<b>N6 · Venster voorbij</b> Na 24 uur: geen knop meer, wel de tijd waarop het kon.',back:'Beantwoord',body:answeredBody({passed:true,acked:true})}),
+ phone({lbl:'<b>N7 · Offline</b> Terugdraaien uit tot je weer online bent.',back:'Namens jou',offline:true,body:answeredBody({disabled:true})}),
+].join('');
+
+/* default + weekly */
+const defItem=(norule)=>`<div class="pd"><div><div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="chip"><span class="dot" style="background:#E9743A"></span>Foundry</span><span class="chip">APP-1402</span><span class="chip">laag</span><span class="chip">wacht 2d</span></div><h2>Foundry: weekoverzicht standaard op maandag?</h2></div>
+ <div class="q">Week laten beginnen op maandag of zondag?</div>
+ ${norule?'':`<div class="callout" style="background:var(--surf2)">${I('timer','color:var(--acc-tx);margin-top:2px')}<div><b>Helm kiest "Maandag" om 14:30</b> als jij niet eerder antwoordt (over 1u 48m). Regel: Advies na 4 uur.</div></div>`}
+ <div class="why"><div class="lab">Waarom jij</div><p>Het is een productkeuze: de meeste gebruikers zitten in Europa, maar Strava begint op zondag.</p></div>
+ <div><div class="lab">Antwoord</div><div style="display:flex;flex-direction:column;gap:8px">
+  <div style="border:1px solid var(--acc-line);background:var(--acc-soft);border-radius:12px;padding:11px 14px;display:flex;justify-content:space-between;align-items:center"><div><b>Maandag</b> <span class="chip warn">Advies</span><div style="font-size:13.5px;color:var(--tx2)">ISO-week, zoals de rest van de app.</div></div><span class="sbtn pri">Kies</span></div>
+  <div style="border:1px solid var(--line2);border-radius:12px;padding:11px 14px;display:flex;justify-content:space-between;align-items:center"><div><b>Zondag</b><div style="font-size:13.5px;color:var(--tx2)">Zoals Strava.</div></div><span class="sbtn">Kies</span></div>
+ </div></div>
+ ${norule?`<div class="foottx">De agent vroeg om een standaardantwoord na 1 uur. Geen regel van jou staat dat toe, dus Helm wacht op jou. <span style="color:var(--acc-tx)">Regel maken</span></div>`:''}
+ <div class="foottx">Gepost door Claude (factory) via MCP · 9 dec 10:30 · route Keuzes: Issue-opmerking</div>
+</div>`;
+const defAnswered=`<div class="pd"><div><div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="chip"><span class="dot" style="background:#8A94A3"></span>Helm</span><span class="chip">APP-1399</span><span class="mark">${I('timer')}advies na 4u</span></div><h2>Helm: CSV of JSON export?</h2></div>
+ <div class="on-behalf"><div class="h"><span class="av">${I('timer')}</span><div class="tx">Helm koos het advies <b>JSON</b> namens jou<small>vandaag 08:15, na 4 uur zonder antwoord · regel Advies na 4 uur</small></div></div>
+ <div class="ft"><span>Kan tot morgen 08:15</span><span class="go">${I('undo')}Terugdraaien</span></div></div>
+ ${deliveries(false,true)}</div>`;
+
+const weekly=(state)=>`<div class="pd"><div><div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="chip"><span class="dot p"></span>Helm</span><span class="chip">regel</span>${state==='stale'?'<span class="chip bad">verouderd</span>':''}${state==='done'?'':'<span class="chip">wacht 2u</span>'}</div><h2>Weekvoorstel: HoE: kleine merges en keuzes</h2></div>
+ ${state==='stale'?`<div class="callout acc">${I('alert')}<div><b>Je hebt de regel gewijzigd na dit voorstel</b> (vandaag 09:12). Het voorstel staat uit; Houden en Uitzetten kunnen nog.</div></div>`:''}
+ ${state==='done'?`<div class="callout ok">${I('check')}<div><b>Verruimd</b> op 8 dec om 08:40. De regel geldt nu tot risico hoog. <a>Regel bekijken</a></div></div>`:`<div class="q">Deze regel houden, verruimen of inperken?</div>`}
+ <div class="stats"><div><b>14</b><small>beantwoord</small></div><div><b>0</b><small>teruggedraaid</small></div><div><b>4</b><small>weken zonder</small></div></div>
+ <div class="df${state==='stale'?' dim':''}"><div class="gh"><span>Voorstel: verruimen</span><span>1 gewijzigd</span></div>
+  <div class="r"><span class="mk chg">${I('pen')}</span><div><div class="t">Tot risico <span class="chip warn">gewijzigd</span></div><div class="acts"><span class="ac del">middel</span><span class="ac add">${I('plus')}hoog</span></div><div class="s">Merges met risico hoog blijven uit; daar is de aparte schakelaar voor.</div></div></div>
+ </div>
+ ${state==='done'?'':`<div><div class="lab">Antwoord</div><div style="display:flex;flex-direction:column;gap:8px">
+  <span class="pill pri${state==='stale'?' dis':''}">${I('check')}Verruim: tot risico hoog</span>
+  <div class="grid2"><span class="pill">Houden</span><span class="pill">Uitzetten</span></div></div></div>
+ <div class="foottx">Van Helm · elke maandag, per regel met antwoorden. Alleen in de Helm-app te beantwoorden. ${state==='narrow'?'':''}</div>`}
+</div>`;
+const weeklyNarrow=`<div class="pd"><div><div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><span class="chip"><span class="dot p"></span>Helm</span><span class="chip">regel</span><span class="chip">wacht 2u</span></div><h2>Weekvoorstel: HoE: designrondes</h2></div>
+ <div class="q">Deze regel houden, verruimen of inperken?</div>
+ <div class="stats"><div><b>6</b><small>beantwoord</small></div><div><b>3</b><small>teruggedraaid</small></div><div><b>50 %</b><small>terug</small></div></div>
+ <div class="df"><div class="gh"><span>Voorstel: inperken</span><span>1 gewijzigd</span></div>
+  <div class="r"><span class="mk chg">${I('pen')}</span><div><div class="t">Apps <span class="chip warn">gewijzigd</span></div><div class="acts"><span class="ac del">alle apps</span><span class="ac add">${I('plus')}Gather</span></div><div class="s">De 3 teruggedraaide antwoorden waren alle 3 voor Foundry.</div></div></div>
+ </div>
+ <div><div class="lab">Antwoord</div><div style="display:flex;flex-direction:column;gap:8px"><span class="pill pri">${I('check')}Inperk: alleen Gather</span><div class="grid2"><span class="pill">Houden</span><span class="pill">Uitzetten</span></div></div></div></div>`;
+
+document.getElementById('pDefault').innerHTML=[
+ phone({lbl:'<b>D1 · Standaardantwoord loopt</b> Neutrale callout boven Waarom jij: wanneer, welk advies, welke regel. Jij gaat altijd voor.',back:'Nu',body:defItem()}),
+ phone({lbl:'<b>D2 · Gevraagd, niet toegestaan</b> De agent vroeg <code>defaultAfter</code>, geen regel dekt het: Helm negeert het en zegt dat onderaan.',back:'Nu',body:defItem(true)}),
+ phone({lbl:'<b>D3 · Gegeven door het advies</b> Hetzelfde blok als bij een agent, met de timer en zonder reden.',back:'Namens jou',body:defAnswered}),
+ phone({lbl:'<b>K1 · Weekvoorstel: verruimen (keuze 4A)</b> In Keuzes, van Helm. 0 keer teruggedraaid in 4 weken → één stap ruimer.',back:'Nu',body:weekly('open')}),
+ phone({lbl:'<b>K2 · Weekvoorstel: inperken</b> Vaak teruggedraaid → Helm stelt voor waar de terugdraaiingen zaten.',back:'Nu',body:weeklyNarrow}),
+ phone({lbl:'<b>K3 · Verouderd</b> Regel gewijzigd na het voorstel: het voorstel uit, Houden en Uitzetten kunnen nog. Zelfde patroon als het instelvoorstel.',back:'Nu',body:weekly('stale')}),
+ phone({lbl:'<b>K4 · Toegepast</b> In Beantwoord, met een link naar de regel.',back:'Beantwoord',body:weekly('done')}),
+].join('');
+
+/* web */
+const wTabs=(on)=>`<div class="tabs">${['Meldingen','Verbindingen','Routes','Namens jou','Secties','Account'].map(t=>`<span${t===on?' class="on"':''}>${t}</span>`).join('')}</div>`;
+const wRules=(panel)=>`<div class="board"><div class="lbl"><b>W1 · Instellingen › Namens jou</b> Een tabel; klik op een regel opent het zijpaneel.${panel?' <b>W2</b>: nieuwe regel in het zijpaneel.':''}</div><div class="web wide"${panel?' style="min-height:700px"':''}>
+ <div class="crumbs"><span>Instellingen › Namens jou</span></div>${wTabs('Namens jou')}
+ <div style="display:flex;justify-content:space-between;align-items:end;gap:20px"><div><h2>Namens jou</h2><div class="sum" style="margin-top:4px">Wie mag voor jou antwoorden, en op welke items. Zonder regel antwoord alleen jij.</div></div><span class="btn pri">${I('plus','width:14px;height:14px')}Regel</span></div>
+ <div class="tbl">
+  <div class="tr"><span>Regel</span><span>Wie</span><span>Items</span><span>Deze week</span><span>Aan</span></div>
+  <div class="tr"><div><b>HoE: kleine merges en keuzes</b><small>sinds 2 dec · 41 beantwoord · 2 terug</small></div><span style="display:flex;gap:6px;align-items:center">${I('delegate','color:var(--acc-tx);width:14px;height:14px')}Claude HoE</span><div class="rm" style="display:flex;flex-wrap:wrap;gap:4px"><span class="chip">Mergen</span><span class="chip">Keuzes</span><span class="chip">Testen</span><span class="chip">tot middel</span></div><span>14 · <span style="color:var(--bad)">1 terug</span></span><span class="wsw on"></span></div>
+  <div class="tr"><div><b>Advies na 4 uur</b><small>sinds 5 dec · 9 beantwoord · 0 terug</small></div><span style="display:flex;gap:6px;align-items:center">${I('timer','color:var(--acc-tx);width:14px;height:14px')}Advies na 4u</span><div style="display:flex;flex-wrap:wrap;gap:4px"><span class="chip">Keuzes</span><span class="chip">Feedback</span><span class="chip">alleen laag</span></div><span>6 · 0 terug</span><span class="wsw on"></span></div>
+  <div class="tr off"><div><b>HoE: designrondes</b><small>uit sinds 6 dec · 9 beantwoord · 3 terug</small></div><span style="display:flex;gap:6px;align-items:center">${I('delegate','width:14px;height:14px')}Claude HoE</span><div style="display:flex;flex-wrap:wrap;gap:4px"><span class="chip">Design &amp; datamodel</span><span class="chip">Gather</span></div><span>—</span><span class="wsw"></span></div>
+ </div>
+ <div class="foottx">Een agent beantwoordt nooit een vraag die hij zelf stelde. Een regel met Mergen of Uitrollen bewaar je na opnieuw inloggen (laatste 5 minuten).</div>
+ ${panel?`<div class="panel"><div style="display:flex;justify-content:space-between;align-items:center"><h3>Nieuwe regel</h3>${I('x','color:var(--tx3)')}</div>
+  <div class="field"><label>Wie antwoordt</label><div class="wseg"><span class="on">Een agent</span><span>Advies na wachttijd</span></div><div class="inp">Claude HoE <span style="color:var(--tx3)">▾</span></div></div>
+  <div class="field"><label>Secties</label><div class="pills">${[['Design & datamodel',0],['Mergen',1],['Uitrollen',0],['Keuzes',1],['Feedback',0],['Testen',1],['Met de hand',0]].map(([s,o])=>`<span${o?' class="on"':''}>${o?I('check'):''}${s}</span>`).join('')}</div></div>
+  <div class="field"><label>Tot risico</label><div class="wseg"><span>Laag</span><span class="on">Middel</span><span>Hoog</span></div><div style="font-size:12px;color:var(--tx3)">Een item zonder risico telt als hoog.</div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div class="field"><label>Apps</label><div class="inp">Alle <span style="color:var(--tx3)">▾</span></div></div><div class="field"><label>Vragen van</label><div class="inp">Elke agent <span style="color:var(--tx3)">▾</span></div></div></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;font-size:13.5px"><span>Ook merges met risico hoog</span><span class="wsw"></span></div>
+  <div class="field"><label>Naam</label><div class="inp">HoE: kleine merges en keuzes</div></div>
+  <div class="callout acc">${I('lock')}<div><b>Bevestig dat jij het bent.</b> Deze regel bevat Mergen. Daarna wordt hij meteen bewaard.</div></div>
+  <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:auto"><span class="btn">Annuleer</span><span class="btn pri">Doorgaan</span></div>
+ </div>`:''}
+</div></div>`;
+
+const wBehalf=(acked,modal)=>`<div class="board"><div class="lbl"><b>W3 · Beantwoord › item, namens jou</b> Detailkolom.${modal?' <b>W4</b>: terugdraaien als modal, met de waarschuwing na een ack.':''}</div><div class="web">
+ <div class="crumbs"><span>Beantwoord › gather#212</span><span class="sp"></span><span class="kbd">K</span><span class="kbd">J</span></div>
+ <div><h2>Gather: ingrediënten sorteren op gang</h2><div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip">#212</span><span class="chip ok">CI groen</span><span class="chip">laag</span><span class="mark">${I('delegate')}namens jou</span></div></div>
+ ${behalfCard({acked}).replace('Terugdraaien</span>','Terugdraaien <span class="kbd">R</span></span>')}
+ ${deliveries(acked)}
+ <div class="foottx">Gepost door Claude (factory) via MCP · 11 dec 10:20 · route Mergen: Callback T3 factory</div>
+ ${modal?`<div class="modal"><div class="box"><h3>Terugdraaien</h3><p>Kies je eigen antwoord. Claude HoE krijgt het als nieuw antwoord, met je notitie.</p>
+  <div class="callout acc">${I('alert')}<div><b>De agent heeft al gehandeld:</b> gemerged om 10:44. Terugdraaien maakt dat niet ongedaan.</div></div>
+  <div class="opts" style="display:grid;grid-template-columns:1fr;gap:6px"><div class="opt dis"><div><b>Mergen</b><span>gekozen door Claude HoE</span></div></div><div class="opt rec"><div><b>Niet nu</b><span>De PR blijft open.</span></div><span class="btn pri">Kies <span class="kbd" style="color:var(--acc-ink);border-color:rgba(28,20,6,.3)">1</span></span></div><div class="opt"><div><b>Later beslissen</b><span>Het item komt terug in Nu.</span></div><span class="btn">Kies <span class="kbd">2</span></span></div></div>
+  <div class="ta" style="border:1px solid var(--line2);border-radius:8px;background:var(--surf);color:var(--tx3);font-size:13px;padding:8px 10px;height:44px">Notitie voor de agent (mag leeg)</div>
+ </div></div>`:''}
+</div></div>`;
+
+const wNu=`<div class="board"><div class="lbl"><b>W5 · Nu en Beantwoord</b> Links de stille rij boven de lijst, rechts het filter "Namens jou" in Beantwoord.</div><div class="web wide" style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
+ <div style="display:flex;flex-direction:column;gap:10px"><div><h2>Nu</h2><div class="sum"><b style="color:var(--tx)">4 wachten op jou</b> · oudste 3d</div></div>
+  <div class="wlist" style="border-style:dashed"><div><span class="tile q">${I('delegate')}</span><div><b>3 namens jou beantwoord</b><small>Laatste: Mergen gather#212 door Claude HoE</small></div><span class="btn">Bekijk</span></div></div>
+  <div class="lab" style="margin-top:6px">Deze week · 2</div>
+  <div class="wlist"><div><span class="tile">${I('pentool')}</span><div><b>Gather receptenlijst, ronde 2</b><small>Gather · APP-1388 · 3d</small></div><span class="btn">Bekijk</span></div><div><span class="tile">${I('sign')}</span><div><b>Foundry: weekoverzicht op maandag?</b><small>Foundry · APP-1402 · 2d · <span class="mark" style="padding:2px 5px">${I('timer')}auto 1u 48m</span></small></div><span class="btn pri">Maandag</span></div></div>
+ </div>
+ <div style="display:flex;flex-direction:column;gap:10px"><div><h2>Beantwoord</h2></div><div class="wseg" style="align-self:start"><span>Alles 23</span><span class="on">Namens jou 4</span><span>Niet aangekomen 0</span></div>
+  <div class="lab">Vandaag</div>
+  <div class="wlist"><div><span class="tile">${I('merge')}</span><div><b>Gather: ingrediënten sorteren</b><small>Mergen · 10:42 · <span class="mark" style="padding:2px 5px">${I('delegate')}Claude HoE</span></small></div><span style="font-size:12px;color:var(--tx3)">nog 23u</span></div>
+  <div><span class="tile">${I('sign')}</span><div><b>Helm: CSV of JSON export?</b><small>JSON · 08:15 · <span class="mark" style="padding:2px 5px">${I('timer')}advies na 4u</span></small></div><span style="font-size:12px;color:var(--tx3)">nog 21u</span></div></div>
+  <div class="lab">9 dec</div>
+  <div class="wlist"><div><span class="tile">${I('merge')}</span><div><b style="text-decoration:line-through;color:var(--tx3)">Foundry: sets kopiëren</b><small>Niet nu (jij) · <span class="chip bad" style="padding:2px 5px">teruggedraaid</span></small></div><span class="chip">Verwerkt</span></div></div>
+ </div>
+</div></div>`;
+
+const wDefault=`<div class="board"><div class="lbl"><b>W6 · Item met lopend standaardantwoord</b> Callout boven de vraag; de advieskaart toont de tijd.</div><div class="web">
+ <div class="crumbs"><span>Keuzes › APP-1402</span><span class="sp"></span><span class="kbd">K</span><span class="kbd">J</span></div>
+ <div><h2>Foundry: weekoverzicht standaard op maandag?</h2><div style="display:flex;gap:6px;margin-top:8px"><span class="chip"><span class="dot" style="background:#E9743A"></span>Foundry</span><span class="chip">laag</span><span class="chip">wacht 2d</span></div></div>
+ <div class="callout" style="background:var(--surf2)">${I('timer','color:var(--acc-tx);margin-top:2px')}<div><b>Helm kiest "Maandag" om 14:30</b> als jij niet eerder antwoordt (over 1u 48m). Regel: <a>Advies na 4 uur</a>.</div></div>
+ <div class="q">Week laten beginnen op maandag of zondag?</div>
+ <div class="why"><div class="lab">Waarom jij</div><p>Het is een productkeuze: de meeste gebruikers zitten in Europa, maar Strava begint op zondag.</p></div>
+ <div><div class="lab">Antwoord</div><div class="opts"><div class="opt rec"><div><b>Maandag</b><span>Advies · automatisch om 14:30</span></div><span class="btn pri">Maandag <span class="kbd" style="color:var(--acc-ink);border-color:rgba(28,20,6,.3)">1</span></span></div><div class="opt"><div><b>Zondag</b><span>Zoals Strava.</span></div><span class="btn">Zondag <span class="kbd">2</span></span></div></div></div>
+</div></div>`;
+
+const wWeekly=`<div class="board"><div class="lbl"><b>W7 · Weekvoorstel</b> Zelfde kaart als op iPhone; sneltoetsen 1–3.</div><div class="web">
+ <div class="crumbs"><span>Keuzes › Weekvoorstel</span><span class="sp"></span><span class="kbd">K</span><span class="kbd">J</span></div>
+ <div><h2>Weekvoorstel: HoE: kleine merges en keuzes</h2><div style="display:flex;gap:6px;margin-top:8px"><span class="chip"><span class="dot p"></span>Helm</span><span class="chip">regel</span><span class="chip">wacht 2u</span></div></div>
+ <div class="q">Deze regel houden, verruimen of inperken?</div>
+ <div class="stats"><div><b>14</b><small>beantwoord deze week</small></div><div><b>0</b><small>teruggedraaid</small></div><div><b>4</b><small>weken zonder terugdraaien</small></div></div>
+ <div class="df"><div class="gh"><span>Voorstel: verruimen</span><span>1 gewijzigd</span></div><div class="r"><span class="mk chg">${I('pen')}</span><div><div class="t">Tot risico <span class="chip warn">gewijzigd</span></div><div class="acts"><span class="ac del">middel</span><span class="ac add">${I('plus')}hoog</span></div></div><span class="side">merges hoog blijven uit</span></div></div>
+ <div class="opts" style="grid-template-columns:1fr 1fr 1fr"><div class="opt rec"><div><b>Verruim</b><span>tot risico hoog</span></div><span class="btn pri">1</span></div><div class="opt"><div><b>Houden</b><span>Er verandert niets.</span></div><span class="btn">2</span></div><div class="opt"><div><b>Uitzetten</b><span>De regel gaat uit.</span></div><span class="btn">3</span></div></div>
+ <div class="foottx">Van Helm · elke maandag 08:00 · alleen in de Helm-app te beantwoorden</div>
+</div></div>`;
+
+const wMcp=`<div class="board"><div class="lbl"><b>M1 · In een andere chat-app</b> <code>show_item</code> op een antwoord namens jou: het teken en "Open in Helm". Terugdraaien kan alleen in Helm.</div><div class="mcp">
+ <div style="display:flex;gap:6px"><span class="chip"><span class="dot g"></span>Helm · Mergen</span><span class="mark">${I('delegate')}namens jou</span></div>
+ <div class="tt">Gather: ingrediënten sorteren op gang</div>
+ <div class="ts"><b style="color:var(--tx)">Claude HoE</b> koos Mergen om 10:42 · regel HoE: kleine merges en keuzes</div>
+ <div class="callout" style="background:var(--surf2);font-size:13px">${I('lock','color:var(--tx2);margin-top:2px')}<div>Terugdraaien doe je in de Helm-app, tot morgen 10:42.</div></div>
+ <div style="display:flex;justify-content:flex-end"><span class="btn" style="display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--surf2);font:600 13px/1 var(--sans)">Open in Helm ↗</span></div>
+</div></div>`;
+
+document.getElementById('web').innerHTML=[wRules(false),wRules(true),wBehalf(false,false),wBehalf(true,true),wNu,wDefault,wWeekly,wMcp].join('');
+</script>
+</body>
+</html>

@@ -32,6 +32,7 @@ import { audit } from "./lib/items";
 import { ProviderError, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
 import { closePulled, nextVersion, openPulledItems } from "./lib/sources";
+import { stampFor } from "./lib/stamps";
 import { issuesToken } from "./lib/tokens";
 import { itemIssueValidator, tierValidator } from "./lib/validators";
 
@@ -99,7 +100,9 @@ export const markRevoked = internalMutation({
 		await ctx.db.patch(row._id, {
 			status: "revoked",
 			lastError: "revoked",
-			updatedAt: Date.now(),
+			// A callback's revocation date is also later than the owner's other
+			// callback changes, or an old T3-start undo could apply (APP-1563).
+			updatedAt: await stampFor(ctx, row),
 		});
 		return null;
 	},

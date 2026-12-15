@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const AGENT_DEVICE = ["-y", "agent-device@0.21.27"];
@@ -137,6 +137,11 @@ export function readConfig(pkg) {
 	return { bundleId: config.bundleId, port: config.port };
 }
 
+/** Repo name in a remote URL (https, ssh or a local path), or "" without one. */
+export function repoFromRemote(url) {
+	return url.trim().replace(/(?:\/|\.git)+$/, "").split(/[/:]/).at(-1);
+}
+
 // ---------------------------------------------------------------------------
 // Side effects
 
@@ -154,6 +159,26 @@ function run(cmd, args, opts = {}) {
 	return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`, stdout: r.stdout ?? "" };
 }
 const simctl = (...args) => run("xcrun", ["simctl", ...args]);
+
+/**
+ * The repo's possible folder names under ~/Developer and ~/Developer/.builds,
+ * from any checkout, best first. A worktree's own folder (`t3-<id>`) does not
+ * name the repo, so: the origin remote, then the main worktree's folder (a
+ * renamed fork or mirror as origin names another folder). Outside git, the
+ * checkout folder.
+ */
+export function repoFolders(checkout) {
+	const git = (...args) => {
+		const r = run("git", ["-C", checkout, ...args]);
+		return r.ok ? r.stdout.trim() : "";
+	};
+	const gitDir = git("rev-parse", "--path-format=absolute", "--git-common-dir");
+	const main = basename(basename(gitDir) === ".git" ? dirname(gitDir) : checkout);
+	return [...new Set([repoFromRemote(git("remote", "get-url", "origin")), main].filter(Boolean))];
+}
+
+/** The repo's folder name, from any checkout: the first of `repoFolders`. */
+export const repoFolder = (checkout) => repoFolders(checkout)[0];
 
 function context() {
 	const repo = resolve(fileURLToPath(import.meta.url), "../..");
@@ -233,28 +258,36 @@ function ensureSession(ctx) {
 	if (existsSync(join(ctx.state, "released"))) openSession(ctx, requireUdid(ctx));
 }
 
-function findDevClient(ctx) {
+function plistBundleId(app) {
+	const r = run("plutil", ["-extract", "CFBundleIdentifier", "raw", join(app, "Info.plist")]);
+	return r.ok ? r.stdout.trim() : "";
+}
+
+/**
+ * The dev client to install: RUN_MOBILE_APP, else the newest build with this
+ * bundle id in DerivedData or the repo's .builds folder, or "". The first of
+ * `repoFolders` whose .builds folder has a matching build is the one used.
+ */
+export function findDevClient(checkout, bundleId, { home = homedir(), bundleIdOf = plistBundleId } = {}) {
 	if (process.env.RUN_MOBILE_APP) return process.env.RUN_MOBILE_APP;
-	const candidates = [];
-	const derived = join(homedir(), "Library/Developer/Xcode/DerivedData");
-	const repoName = ctx.repo.split("/").at(-1);
-	const builds = join(homedir(), "Developer/.builds", repoName);
 	const scan = (dir, depth) => {
-		if (depth < 0 || !existsSync(dir)) return;
-		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		if (depth < 0 || !existsSync(dir)) return [];
+		return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+			if (!entry.isDirectory()) return [];
 			const path = join(dir, entry.name);
-			if (!entry.isDirectory()) continue;
-			if (entry.name.endsWith(".app")) candidates.push(path);
-			else scan(path, depth - 1);
-		}
+			if (!entry.name.endsWith(".app")) return scan(path, depth - 1);
+			return bundleIdOf(path) === bundleId ? [path] : [];
+		});
 	};
-	if (existsSync(derived))
-		for (const d of readdirSync(derived)) scan(join(derived, d, "Build/Products/Debug-iphonesimulator"), 0);
-	scan(builds, 4);
-	const matching = candidates.filter((app) => {
-		const r = run("plutil", ["-extract", "CFBundleIdentifier", "raw", join(app, "Info.plist")]);
-		return r.ok && r.stdout.trim() === ctx.bundleId;
-	});
+	const derived = join(home, "Library/Developer/Xcode/DerivedData");
+	const matching = existsSync(derived)
+		? readdirSync(derived).flatMap((d) => scan(join(derived, d, "Build/Products/Debug-iphonesimulator"), 0))
+		: [];
+	for (const folder of repoFolders(checkout)) {
+		const builds = scan(join(home, "Developer/.builds", folder), 4);
+		matching.push(...builds);
+		if (builds.length) break;
+	}
 	matching.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
 	return matching[0] ?? "";
 }
@@ -478,8 +511,8 @@ async function cmdUp(ctx, args) {
 	simctl("boot", udid);
 	simctl("bootstatus", udid, "-b");
 	if (!simctl("get_app_container", udid, ctx.bundleId).ok) {
-		const app = findDevClient(ctx);
-		if (!app) die(`no dev client build for ${ctx.bundleId}; build one (pnpm devbuild:ios or expo run:ios) or set RUN_MOBILE_APP`);
+		const app = findDevClient(ctx.repo, ctx.bundleId);
+		if (!app) die(`no dev client build for ${ctx.bundleId}; build one with the mobile package's devbuild:ios script or set RUN_MOBILE_APP`);
 		log(`installing ${app}`);
 		const r = simctl("install", udid, app);
 		if (!r.ok) die(`install failed: ${r.out.trim()}`);
