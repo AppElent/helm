@@ -6,7 +6,8 @@ import { expect, test } from "@playwright/test";
  * e2e/screenshots/ (ignored by git).
  */
 const SCREENS = [
-	{ name: "nu", path: "/" },
+	{ name: "decisions", path: "/" },
+	{ name: "actions", path: "/sectie/actions" },
 	{ name: "item-merge-head-moved", path: "/i/app-343?from=merge" },
 	{ name: "item-by-hand", path: "/i/app-19?from=now" },
 	{ name: "item-setup", path: "/i/setup-1?from=now" },

@@ -155,12 +155,14 @@ function Detail({
 					·
 				</span>
 				<Link
-					{...(from === "now" ? backTarget("now") : backTarget(item.section))}
+					{...backTarget(from)}
 					className="text-ink-2 no-underline hover:text-ink"
 				>
 					{from === "now"
 						? messages.inbox.title
-						: messages.sections[item.section]}
+						: from === "actions"
+							? messages.nav.actions
+							: messages.sections[item.section]}
 				</Link>
 				<span aria-hidden="true">›</span>
 				<span className="font-mono text-[12px]">{id}</span>

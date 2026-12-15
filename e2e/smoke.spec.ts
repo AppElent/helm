@@ -15,12 +15,12 @@ async function openNav(page: Page) {
 	return page.getByRole("navigation", { name: "Hoofdnavigatie" });
 }
 
-test("Nu lists what waits, grouped by wait, with the sections in the navigation", async ({
+test("Decisions and Actions have separate queues and History", async ({
 	page,
 }) => {
 	await page.goto("/");
 	await expect(
-		page.getByRole("heading", { level: 1, name: "Nu" }),
+		page.getByRole("heading", { level: 1, name: "Beslissen" }),
 	).toBeVisible();
 	await expect(page.getByText(/wachten op jou · oudste 10d/)).toBeVisible();
 	await expect(
@@ -35,22 +35,24 @@ test("Nu lists what waits, grouped by wait, with the sections in the navigation"
 	).toBeVisible();
 
 	const nav = await openNav(page);
-	for (const name of ["Beslissen", "Doen", "Bekijken"]) {
-		await expect(nav.getByText(name, { exact: true })).toBeVisible();
-	}
-	await nav.getByRole("link", { name: /Mergen/ }).click();
+	for (const name of [/Beslissen/, /Doen/, /Geschiedenis/])
+		await expect(nav.getByRole("link", { name })).toBeVisible();
+	await nav.getByRole("link", { name: /Doen/ }).click();
 	await expect(
-		page.getByRole("heading", { level: 1, name: "Mergen" }),
+		page.getByRole("heading", { level: 1, name: "Doen" }),
 	).toBeVisible();
 	await expect(
-		page.getByRole("region", { name: "Wacht op jou" }),
+		page.getByText("Fairway web: inloggen met testaccount"),
 	).toBeVisible();
+	await expect(
+		page.getByRole("link", { name: "Gather naar de App Store" }),
+	).toHaveCount(0);
 });
 
 test("one tap answers, and undo within 5 seconds puts the item back", async ({
 	page,
 }) => {
-	await page.goto("/");
+	await page.goto("/sectie/actions");
 	const row = page
 		.getByRole("listitem")
 		.filter({ hasText: "Fairway web: inloggen met testaccount" });
@@ -70,7 +72,7 @@ test("one tap answers, and undo within 5 seconds puts the item back", async ({
 test("+ notitie keeps the item open, and the note goes with the answer", async ({
 	page,
 }) => {
-	await page.goto("/");
+	await page.goto("/sectie/actions");
 	const row = page
 		.getByRole("listitem")
 		.filter({ hasText: "Fairway web: inloggen met testaccount" });
@@ -92,7 +94,9 @@ test("+ notitie keeps the item open, and the note goes with the answer", async (
 		.getByTestId("toast")
 		.getByRole("button", { name: "Versturen" })
 		.click();
-	await (await openNav(page)).getByRole("link", { name: "Beantwoord" }).click();
+	await (await openNav(page))
+		.getByRole("link", { name: "Geschiedenis" })
+		.click();
 	await page
 		.getByRole("link", { name: "Fairway web: inloggen met testaccount" })
 		.click();
@@ -121,7 +125,9 @@ test("a merge asks for a recent sign-in, then sends after the undo window", asyn
 	await expect(page.getByTestId("toast")).toHaveCount(0, { timeout: 8000 });
 
 	// The fake data lives in the page, so move within the app instead of reloading.
-	await (await openNav(page)).getByRole("link", { name: "Beantwoord" }).click();
+	await (await openNav(page))
+		.getByRole("link", { name: "Geschiedenis" })
+		.click();
 	await expect(
 		page.getByRole("link", { name: "Groep verlaten" }),
 	).toBeVisible();
@@ -233,7 +239,7 @@ test("the keyboard moves through Nu and opens an item", async ({ page }) => {
 		page.getByRole("heading", { level: 1, name: "Gather naar de App Store" }),
 	).toBeVisible();
 	await page.keyboard.press("j");
-	await expect(page).toHaveURL(/\/i\/app-19/);
+	await expect(page).toHaveURL(/\/i\/app-14/);
 	await page.keyboard.press("/");
 	await expect(page.locator("#inbox-search")).toBeFocused();
 });

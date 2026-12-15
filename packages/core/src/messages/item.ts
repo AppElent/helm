@@ -47,7 +47,7 @@ const en = {
 		noRoute: "no route; the agent fetches the answer via MCP",
 		notFoundTitle: "This item is gone",
 		notFoundBody: "It was answered, withdrawn or never existed.",
-		toNow: "Back to Now",
+		toNow: "Back to Decisions",
 		pickOne: "Pick an item to see it here.",
 		answeredAt: "Answered: {choice} · {time}",
 	},
@@ -78,7 +78,7 @@ const en = {
 		confirmFailed: "Confirming did not work. Nothing was sent.",
 	},
 	answered: {
-		title: "Answered",
+		title: "History",
 		today: "Today",
 		yesterday: "Yesterday",
 		states: {
@@ -303,7 +303,7 @@ const nl = {
 		noRoute: "geen route; de agent haalt het antwoord op via MCP",
 		notFoundTitle: "Dit item is er niet meer",
 		notFoundBody: "Het is beantwoord, ingetrokken of heeft nooit bestaan.",
-		toNow: "Terug naar Nu",
+		toNow: "Terug naar Beslissen",
 		pickOne: "Kies een item om het hier te zien.",
 		answeredAt: "Beantwoord: {choice} · {time}",
 	},
@@ -334,7 +334,7 @@ const nl = {
 		confirmFailed: "Bevestigen lukte niet. Er is niets verstuurd.",
 	},
 	answered: {
-		title: "Beantwoord",
+		title: "Geschiedenis",
 		today: "Vandaag",
 		yesterday: "Gisteren",
 		states: {

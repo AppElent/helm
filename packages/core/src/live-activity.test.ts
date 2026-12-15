@@ -49,7 +49,10 @@ describe("liveActivityProps", () => {
 			item("e", { section: "feedback" }),
 			item("f", { section: "release" }),
 			item("g", { section: "release" }),
-			item("t", { section: "triaged" }),
+			item("t", {
+				section: "triaged",
+				origin: { type: "pull", provider: "Linear" },
+			}),
 		];
 		const props = liveActivityProps(items, NOW, "nl");
 		expect(props).toMatchObject({

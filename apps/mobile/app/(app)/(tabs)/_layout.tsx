@@ -8,11 +8,11 @@ import { useColors } from "../../../src/ui/theme";
 export default function TabsLayout() {
 	const t = useMessages();
 	const colors = useColors();
-	const open = visibleInNow(
-		useItems() ?? [],
-		useSettings()?.hiddenSections ?? [],
-		useLater(),
-	).length;
+	const items = useItems() ?? [];
+	const hidden = useSettings()?.hiddenSections ?? [];
+	const later = useLater();
+	const open = visibleInNow(items, hidden, later).length;
+	const actions = visibleInNow(items, hidden, later, "actions").length;
 	return (
 		<NativeTabs tintColor={colors.accent}>
 			<NativeTabs.Trigger name="(nu)">
@@ -24,7 +24,10 @@ export default function TabsLayout() {
 			</NativeTabs.Trigger>
 			<NativeTabs.Trigger name="secties">
 				<NativeTabs.Trigger.Label>{t.tabs.sections}</NativeTabs.Trigger.Label>
-				<NativeTabs.Trigger.Icon sf="square.grid.2x2" />
+				<NativeTabs.Trigger.Icon sf="checklist" />
+				{actions > 0 ? (
+					<NativeTabs.Trigger.Badge>{String(actions)}</NativeTabs.Trigger.Badge>
+				) : null}
 			</NativeTabs.Trigger>
 			<NativeTabs.Trigger name="beantwoord">
 				<NativeTabs.Trigger.Label>{t.tabs.answered}</NativeTabs.Trigger.Label>

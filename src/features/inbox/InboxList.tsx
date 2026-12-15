@@ -27,7 +27,7 @@ import { useI18n } from "../../lib/i18n";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
 import { Row, StackRow, UnaskedRow } from "./Row";
-import { appsIn, type ListSource, rowsFor } from "./rows";
+import { appsIn, isInbox, type ListSource, rowsFor } from "./rows";
 
 /**
  * Nu and the section lists (designs/helm_final.md "Nu", "Sections",
@@ -139,7 +139,7 @@ function LoadedList({
 				<p className="m-0 px-5 py-8 text-center text-sm text-ink-2">
 					{messages.inbox.noMatches}
 				</p>
-			) : source === "now" ? (
+			) : isInbox(source) ? (
 				buildNowGroups(rows, now).map((group) => (
 					<section
 						key={group.key}
@@ -200,7 +200,7 @@ function LoadedList({
 					</ul>
 				</section>
 			)}
-			{source !== "now" ? (
+			{!isInbox(source) ? (
 				<SectionFooter section={source} snapshot={snapshot} />
 			) : null}
 		</div>
@@ -218,7 +218,7 @@ function ListHeader({
 }) {
 	const { messages, locale } = useI18n();
 	let subtitle: string | undefined;
-	if (source !== "now") {
+	if (!isInbox(source)) {
 		subtitle = messages.sectionSubtitles[source];
 	} else if (rows && rows.length > 0 && now !== undefined) {
 		const oldest = Math.min(...rows.map(rowCreatedAt));
@@ -242,7 +242,11 @@ function ListHeader({
 	return (
 		<header className="grid gap-1 px-4 pt-6 pb-4 sm:px-5">
 			<h1 className="m-0 text-[22px] leading-7 font-semibold">
-				{source === "now" ? messages.inbox.title : messages.sections[source]}
+				{source === "now"
+					? messages.inbox.title
+					: source === "actions"
+						? messages.nav.actions
+						: messages.sections[source]}
 			</h1>
 			{subtitle ? (
 				<p className="m-0 text-[13.5px] leading-5 text-ink-2">{subtitle}</p>
@@ -330,7 +334,7 @@ function Banners({
 	);
 }
 
-/** S1: nothing waits. Nu says when it was last updated and offers Triaged. */
+/** S1: nothing waits. Display the update time for each inbox. */
 function EmptyList({
 	source,
 	snapshot,
@@ -349,35 +353,28 @@ function EmptyList({
 			</div>
 		);
 	}
-	if (source !== "now") {
+	if (!isInbox(source)) {
 		return (
 			<p className="m-0 px-5 py-10 text-center text-sm text-ink-2">
 				{fmt(messages.section.empty, { section: messages.sections[source] })}
 			</p>
 		);
 	}
-	const triaged = (snapshot.issues ?? []).filter(
-		(i) => i.scope === "triaged",
-	).length;
 	return (
 		<section className="mx-4 grid justify-items-center gap-2 rounded-[var(--radius-panel)] border border-line bg-surface px-6 py-12 text-center sm:mx-5">
 			<h2 className="m-0 text-[17px] font-semibold">
-				{messages.inbox.emptyTitle}
+				{source === "actions"
+					? messages.inbox.noActions
+					: messages.inbox.emptyTitle}
 			</h2>
 			<p className="m-0 text-sm leading-6 text-ink-2">
 				{fmt(messages.inbox.emptyBody, {
 					time: formatTime(Date.now(), locale),
 				})}
 			</p>
-			{triaged > 0 ? (
-				<Link
-					to="/sectie/$section"
-					params={{ section: "triaged" }}
-					className={buttonClass("secondary", "sm")}
-				>
-					{messages.inbox.viewTriaged}
-				</Link>
-			) : null}
+			<Link to="/beantwoord" className={buttonClass("secondary", "sm")}>
+				{messages.nav.answered}
+			</Link>
 		</section>
 	);
 }

@@ -46,9 +46,9 @@ const en = {
 		review: "Review",
 	},
 	tabs: {
-		now: "Now",
-		sections: "Sections",
-		answered: "Answered",
+		now: "Decisions",
+		sections: "Actions",
+		answered: "History",
 	},
 	inbox: {
 		header: "{n} waiting on you",
@@ -80,8 +80,8 @@ const en = {
 		open: "Open",
 		openIssue: "Open issue",
 		copyId: "Copy ID",
+		restoreLater: "Show deferred items ({n})",
 		updatedAt: "Updated at {time}.",
-		viewTriaged: "View Triaged",
 		offline:
 			"Offline. You see the last state; answers go through once you are back online.",
 		failedTitle: "Your answer to {id} did not arrive.",
@@ -90,7 +90,7 @@ const en = {
 		hide: "Hide",
 		providerDown: "{provider} is not responding.",
 		providerDownBody:
-			"New and Triaged cannot load for a moment. Your items in Now are still here.",
+			"New and Triaged cannot load for a moment. Your items in Decisions are still here.",
 	},
 	onboarding: {
 		title: "Welcome to Helm",
@@ -159,7 +159,7 @@ const en = {
 			"Face ID is not set up for Helm on this iPhone. Answer merges and releases on the web for now.",
 	},
 	answered: {
-		title: "Answered",
+		title: "History",
 		empty: "Nothing answered yet.",
 		today: "Today",
 		yesterday: "Yesterday",
@@ -298,7 +298,7 @@ const en = {
 	},
 	sectionSettings: {
 		title: "Sections",
-		hint: "A hidden section leaves Now and the navigation; its items still exist and still reach agents.",
+		hint: "A hidden section leaves your inbox; its items still exist and still reach agents.",
 	},
 	sourcesPhone: {
 		done: "Done",
@@ -382,9 +382,9 @@ const nl = {
 		review: "Bekijken",
 	},
 	tabs: {
-		now: "Nu",
-		sections: "Secties",
-		answered: "Beantwoord",
+		now: "Beslissen",
+		sections: "Doen",
+		answered: "Geschiedenis",
 	},
 	inbox: {
 		header: "{n} wachten op jou",
@@ -416,8 +416,8 @@ const nl = {
 		open: "Open",
 		openIssue: "Open issue",
 		copyId: "Kopieer ID",
+		restoreLater: "Toon uitgestelde items ({n})",
 		updatedAt: "Bijgewerkt om {time}.",
-		viewTriaged: "Bekijk Triaged",
 		offline:
 			"Offline. Je ziet de laatste stand; antwoorden gaan door zodra je weer verbinding hebt.",
 		failedTitle: "Je antwoord op {id} kwam niet aan.",
@@ -426,7 +426,7 @@ const nl = {
 		hide: "Verberg",
 		providerDown: "{provider} antwoordt niet.",
 		providerDownBody:
-			"Nieuw en Triaged kunnen even niet laden. Je items in Nu staan er wel.",
+			"Nieuw en Triaged kunnen even niet laden. Je items in Beslissen staan er wel.",
 	},
 	onboarding: {
 		title: "Welkom bij Helm",
@@ -495,7 +495,7 @@ const nl = {
 			"Face ID is op deze iPhone niet ingesteld voor Helm. Beantwoord mergen en uitrollen voorlopig op het web.",
 	},
 	answered: {
-		title: "Beantwoord",
+		title: "Geschiedenis",
 		empty: "Nog niets beantwoord.",
 		today: "Vandaag",
 		yesterday: "Gisteren",
@@ -633,7 +633,7 @@ const nl = {
 	},
 	sectionSettings: {
 		title: "Secties",
-		hint: "Een verborgen sectie verdwijnt uit Nu en de navigatie; de items bestaan nog en komen nog bij agents.",
+		hint: "Een verborgen sectie verdwijnt uit je inbox; de items bestaan nog en komen nog bij agents.",
 	},
 	sourcesPhone: {
 		done: "Klaar",

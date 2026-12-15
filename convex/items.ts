@@ -716,6 +716,7 @@ export const reopen = mutation({
  */
 export const listOpen = query({
 	args: {
+		prioritizeRequests: v.optional(v.boolean()),
 		section: v.optional(sectionValidator),
 		app: v.optional(v.string()),
 		limit: v.optional(v.number()),
@@ -758,6 +759,30 @@ export const listOpen = query({
 			Math.max(1, Math.floor(args.limit ?? LIMITS.listPage)),
 			LIMITS.listPage * 5,
 		);
+		// Reserve the first slots for real requests even when a provider filled the scan.
+		if (args.prioritizeRequests && !args.app && !args.section) {
+			const requests = await ctx.db
+				.query("items")
+				.withIndex("by_owner_status_created", (q) =>
+					q.eq("owner", caller.userId).eq("status", "open"),
+				)
+				.filter((q) =>
+					q.or(
+						q.neq(q.field("origin.type"), "pull"),
+						q.neq(q.field("uncertainty"), undefined),
+					),
+				)
+				.take(MAX_OPEN_SCAN);
+			const ids = new Set(requests.map((item) => item._id));
+			return [
+				...requests.sort(
+					(a, b) => publicItem(a).waitingSince - publicItem(b).waitingSince,
+				),
+				...rows.filter((row) => !ids.has(row._id)),
+			]
+				.slice(0, limit)
+				.map(publicItem);
+		}
 		return rows
 			.map(publicItem)
 			.sort((a, b) => a.waitingSince - b.waitingSince)

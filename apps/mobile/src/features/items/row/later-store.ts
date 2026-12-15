@@ -13,6 +13,13 @@ export function setLater(itemId: string) {
 	for (const listener of listeners) listener();
 }
 
+export function restoreLater(ids: string[]) {
+	const restored = new Set(later);
+	for (const id of ids) restored.delete(id);
+	later = restored;
+	for (const listener of listeners) listener();
+}
+
 export function useLater(): ReadonlySet<string> {
 	return useSyncExternalStore(
 		(listener) => {
