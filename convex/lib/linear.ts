@@ -390,19 +390,28 @@ export async function catalog(
 ): Promise<LinearCatalog> {
 	type Node<T> = { nodes: T[] };
 	type Users = Node<{ id: string; name: string; active: boolean }>;
+	type States = Node<{
+		id: string;
+		name: string;
+		type: string;
+		team: { id: string };
+	}>;
+	const stateFields = "nodes { id name type team { id } }";
+	const pickerFields = teamId
+		? `team(id: $teamId) {
+			members(first: 250) { nodes { id name active } }
+			states(first: 250) { ${stateFields} }
+		}`
+		: `users(first: 250) { nodes { id name active } }
+			workflowStates(first: 250) { ${stateFields} }`;
 	const data = await linearRequest<{
 		viewer: { id: string };
 		teams: Node<{ id: string; key: string; name: string }>;
 		projects: Node<CatalogProject> & { pageInfo?: PageInfo };
 		issueLabels: Node<CatalogLabel> & { pageInfo?: PageInfo };
-		workflowStates: Node<{
-			id: string;
-			name: string;
-			type: string;
-			team: { id: string };
-		}>;
+		workflowStates?: States;
 		users?: Users;
-		team?: { members: Users } | null;
+		team?: { members: Users; states: States } | null;
 	}>(
 		token,
 		`query Catalog${teamId ? "($teamId: String!)" : ""} {
@@ -410,8 +419,7 @@ export async function catalog(
 			teams(first: 100) { nodes { id key name } }
 			projects(first: ${LIST_PAGE}) { nodes { ${PROJECT_FIELDS} } pageInfo { hasNextPage endCursor } }
 			issueLabels(first: ${LIST_PAGE}) { nodes { ${LABEL_FIELDS} } pageInfo { hasNextPage endCursor } }
-			workflowStates(first: 250) { nodes { id name type team { id } } }
-			${teamId ? "team(id: $teamId) { members(first: 250) { nodes { id name active } } }" : "users(first: 250) { nodes { id name active } }"}
+			${pickerFields}
 		}`,
 		teamId ? { teamId } : {},
 	);
@@ -452,7 +460,9 @@ export async function catalog(
 			parentId: label.parent?.id,
 			teamId: label.team?.id,
 		})),
-		states: data.workflowStates.nodes.map((state) => ({
+		states: (
+			(teamId ? data.team?.states : data.workflowStates)?.nodes ?? []
+		).map((state) => ({
 			id: state.id,
 			name: state.name,
 			type: state.type,
