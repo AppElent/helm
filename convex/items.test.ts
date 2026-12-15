@@ -870,6 +870,18 @@ describe("pinned heads and ownership", () => {
 });
 
 describe("items.listOpen app filter", () => {
+	it("keeps the longest waiting question regardless of uncertainty text", async () => {
+		const t = setup();
+		const { item: oldest } = await postAs(t, WRITE, {
+			dedupeKey: "older",
+			uncertainty: "Needs a decision",
+		});
+		await postAs(t, WRITE, { dedupeKey: "newer" });
+		const page = await t
+			.withIdentity(ERIC)
+			.query(api.items.listOpen, { limit: 1, prioritizeRequests: true });
+		expect(page.map((i) => i.id)).toEqual([oldest.id]);
+	});
 	it("finds personal requests beyond the provider scan without changing MCP order", async () => {
 		const t = setup();
 		const now = Date.now();

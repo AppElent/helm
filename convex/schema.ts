@@ -186,6 +186,12 @@ export default defineSchema({
 	})
 		.index("by_owner_dedupeKey", ["owner", "dedupeKey"])
 		.index("by_owner_status_created", ["owner", "status", "createdAt"])
+		.index("by_owner_status_origin_created", [
+			"owner",
+			"status",
+			"origin.type",
+			"createdAt",
+		])
 		.index("by_owner_status_origin_uncertainty", [
 			"owner",
 			"status",
