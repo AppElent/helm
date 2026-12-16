@@ -2,7 +2,7 @@
 // App Store screenshots for an app's Expo dev client, the same way in every app.
 //
 //   cd ~/Developer/<repo>
-//   node ~/Developer/developer-home/scripts/store-screenshots.mjs --issue APP-62 [--name arcade]
+//   node ~/Developer/developer-home/toolkit/scripts/store-screenshots.mjs --issue APP-62 [--name arcade]
 //        [--devices iphone,ipad] [--langs en,nl] [--keep]
 //
 // Claims a 6.9" iPhone and a 13" iPad with `~/.agents/bin/sim`, starts this checkout's Metro,

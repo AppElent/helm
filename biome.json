@@ -14,6 +14,7 @@
 			"!**/src/routeTree.gen.ts",
 			"!scripts/lib",
 			"!scripts/baseline*.mjs",
+			"!scripts/breaking.mjs",
 			"!scripts/check-mobile-structure.mjs",
 			"!scripts/check-project.mjs",
 			"!scripts/env.mjs",

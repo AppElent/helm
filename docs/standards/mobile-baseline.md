@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing an Expo Router app, its native configuration, or its EAS build profiles.
-version: 4.1.0
+version: 4.4.0
 applies_to: [mobile]
 ---
 
@@ -41,7 +41,7 @@ Expo apps share one stack while preserving native identity and release boundarie
 
 ### Local iOS builds
 
-- `pnpm devbuild:ios` is the iOS dev-client build command, and `pnpm ios` runs the same script: a copy of the [`devbuild-ios.mjs` template](mobile-baseline/templates/devbuild-ios.mjs), whose header explains its flags. It builds, installs and opens the phone app on a simulator or a connected iPhone (`--device`).
+- `pnpm devbuild:ios` is the iOS dev-client build command, and `pnpm ios` runs the same script: a copy of the [`devbuild-ios.mjs` template](mobile-baseline/templates/devbuild-ios.mjs), whose header explains its flags. It builds, installs and opens the phone app on a simulator or a connected iPhone (`--device`). With `--no-bundler` it installs without opening the app or starting Metro. With `--build-only` it only builds: agents use that, because their simulators come from Simlock and `run-mobile.mjs up` installs the build there ([mobile run](mobile-run.md#dev-client)).
 - Never build with plain `expo run:ios`. In an app with a watch target the build also writes watch products, and `@expo/cli` picks the app to install by the shortest build folder and the last product name. It then installs the watch app, or stops because a widget has no `Info.plist`. The template installs the phone app Xcode names instead.
 - Change the script in the template, not in one app: the app copies had drifted before (APP-1306).
 
@@ -83,6 +83,14 @@ Expo apps share one stack while preserving native identity and release boundarie
 - A missing provider credential or untested device path is reported as outstanding work.
 
 ## Migration
+
+From 4.3: export the existing `VARIANTS` array in the app’s [fingerprint helper](mobile-baseline/templates/fingerprint.mjs) so the compatibility workflow can check every configured runtime. Keep the app’s own variant names.
+
+From 4.2.1: `--no-bundler` installs without launching. Apps only need to copy the updated `devbuild-ios.mjs` template into `apps/mobile/scripts/`.
+
+From 4.2.0, copy the updated `devbuild-ios.mjs` template and its test again. A bare `--device` counts only iPhones. For an iPad, pass `--device <name|udid>`.
+
+From 4.1: the `devbuild-ios.mjs` template gains `--build-only`, which builds without installing or booting a simulator; copy the template and its test example again.
 
 From 4.0: iOS dev clients are built with the `devbuild-ios.mjs` template, never with plain `expo run:ios`.
 

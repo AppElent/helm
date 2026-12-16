@@ -4,6 +4,8 @@
 import { describe, expect, it } from "vitest";
 import {
 	expoRunArgs,
+	installCommands,
+	installMessage,
 	parseArgs,
 	phoneAppPath,
 	pickPhysicalDevice,
@@ -66,6 +68,7 @@ describe("parseArgs", () => {
 			port: "8091",
 			configuration: "Debug",
 			rest: ["--max-workers", "2", "--port", "8091"],
+			buildOnly: false,
 		});
 		expect(
 			parseArgs(["-d", "ABC", "--configuration", "Release"]),
@@ -79,6 +82,14 @@ describe("parseArgs", () => {
 			port: "8084",
 		});
 		expect(parseArgs([]).device).toBeUndefined();
+	});
+
+	it("reads --build-only and keeps it from expo", () => {
+		expect(parseArgs(["--build-only", "--no-bundler"])).toMatchObject({
+			buildOnly: true,
+			rest: ["--no-bundler"],
+		});
+		expect(parseArgs([]).buildOnly).toBe(false);
 	});
 
 	it("refuses an empty --device value, which would pick the connected iPhone", () => {
@@ -112,27 +123,52 @@ describe("parseArgs", () => {
 	});
 });
 
-describe("expoRunArgs", () => {
-	it("leaves out Debug, which makes expo start Metro despite --no-bundler", () => {
-		const { configuration, rest } = parseArgs([
-			"--no-bundler",
-			"--port",
-			"8091",
-		]);
-		const args = expoRunArgs("/x/App.app", "UDID", configuration, rest);
-		expect(args).toEqual([
-			"exec",
-			"expo",
-			"run:ios",
-			"--binary",
-			"/x/App.app",
-			"--device",
-			"UDID",
-			"--no-bundler",
-		]);
-		expect(args).not.toContain("--configuration");
+describe("installMessage", () => {
+	it("targets the installed Xcode simulator on the selected port", () => {
+		const message = installMessage({ name: "My Simulator", physical: false }, "8090");
+		expect(message).toContain("pnpm exec expo start --dev-client --port 8090");
+		expect(message).toContain("Press Shift+i and select My Simulator");
+		expect(message).toContain("separate Simlock lease");
 	});
 
+	it("directs physical devices to the QR code", () => {
+		const message = installMessage({ name: "My iPhone", physical: true }, "9000");
+		expect(message).toContain("--port 9000");
+		expect(message).toContain("Scan the QR code");
+		expect(message).not.toContain("Simlock");
+	});
+});
+
+describe("installCommands", () => {
+	const app = "/x/My App.app";
+	const simulator = { udid: "SIM", physical: false, state: "Booted" };
+	const install = ["xcrun", "simctl", "install", "SIM", app];
+
+	it("installs without opening or starting Metro with --no-bundler", () => {
+		const { configuration, rest } = parseArgs(["--no-bundler"], "8090");
+		expect(installCommands(app, simulator, configuration, rest)).toEqual([install]);
+		expect(installCommands(app, { ...simulator, state: "Shutdown" }, configuration, rest)).toEqual([
+			["xcrun", "simctl", "bootstatus", "SIM", "-b"],
+			install,
+		]);
+	});
+
+	it("only installs on the paired iPhone with --no-bundler", () => {
+		const { configuration, rest } = parseArgs(["--device", "--no-bundler"], "8092");
+		expect(installCommands(app, { physical: true, udid: "PHONE" }, configuration, rest)).toEqual([
+			["xcrun", "devicectl", "device", "install", "app", "--device", "PHONE", app],
+		]);
+	});
+
+	it("lets Expo open Debug on the app's port by default", () => {
+		const { configuration, rest } = parseArgs([], "8090");
+		expect(installCommands(app, simulator, configuration, rest)).toEqual([
+			["pnpm", "exec", "expo", "run:ios", "--binary", app, "--device", "SIM", "--port", "8090"],
+		]);
+	});
+});
+
+describe("expoRunArgs", () => {
 	it("passes any other configuration on", () => {
 		expect(expoRunArgs("/x/App.app", "UDID", "Release", [])).toEqual([
 			"exec",
@@ -219,14 +255,29 @@ describe("pickSimulator", () => {
 });
 
 describe("pickPhysicalDevice", () => {
-	const device = (name, udid, platform, reality, tunnelState) => ({
+	const device = (
+		name,
+		udid,
+		platform,
+		reality,
+		tunnelState,
+		deviceType = "iPhone",
+	) => ({
 		deviceProperties: { name },
-		hardwareProperties: { udid, platform, reality },
+		hardwareProperties: { udid, platform, reality, deviceType },
 		connectionProperties: { pairingState: "paired", tunnelState },
 	});
 	const json = (...devices) => ({ result: { devices } });
 	const phone = device("My iPhone", "I1", "iOS", "physical", "disconnected");
-	const watch = device("My Watch", "W1", "watchOS", "physical", "connected");
+	const ipad = device("Tablet", "P1", "iOS", "physical", "connected", "iPad");
+	const watch = device(
+		"My Watch",
+		"W1",
+		"watchOS",
+		"physical",
+		"connected",
+		"AppleWatch",
+	);
 	const sim = device("iPhone 17", "S1", "iOS", "simulated", "connected");
 
 	it("takes the only paired iPhone for a bare --device", () => {
@@ -236,9 +287,42 @@ describe("pickPhysicalDevice", () => {
 		});
 	});
 
+	it("ignores an iPad beside the only paired iPhone", () => {
+		expect(pickPhysicalDevice(json(ipad, phone), "").udid).toBe("I1");
+	});
+
+	it("asks for an explicit device when only an iPad is paired", () => {
+		expect(() => pickPhysicalDevice(json(ipad), "")).toThrow(
+			/needs exactly one paired iPhone, found 0 .*pass --device <name\|udid>/,
+		);
+	});
+
+	it("accepts an iPad by name or UDID", () => {
+		const devices = json(phone, ipad);
+		expect(pickPhysicalDevice(devices, "Tablet").udid).toBe("P1");
+		expect(pickPhysicalDevice(devices, "P1").name).toBe("Tablet");
+	});
+
+	it("uses productType when deviceType is missing", () => {
+		const legacy = (productType) => ({
+			...phone,
+			hardwareProperties: {
+				...phone.hardwareProperties,
+				deviceType: undefined,
+				productType,
+			},
+		});
+		expect(pickPhysicalDevice(json(legacy("iPhone17,1")), "").udid).toBe("I1");
+		expect(() => pickPhysicalDevice(json(legacy("iPad16,3")), "")).toThrow(
+			/found 0/,
+		);
+	});
+
 	it("finds an iPhone by name or UDID", () => {
 		expect(pickPhysicalDevice(json(phone), "I1").name).toBe("My iPhone");
-		expect(() => pickPhysicalDevice(json(phone), "nope")).toThrow(/nope/);
+		expect(() => pickPhysicalDevice(json(phone), "nope")).toThrow(
+			/paired iPhone or iPad .*nope/,
+		);
 	});
 
 	it("asks for a name when none or several iPhones are paired", () => {

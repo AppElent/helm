@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when getting an iOS build onto a phone, choosing between internal distribution and TestFlight, building in CI, or publishing an over-the-air update.
-version: 3.0.0
+version: 4.0.0
 applies_to: [mobile]
 ---
 
@@ -23,6 +23,9 @@ Your own phone runs a standalone build within minutes of a change, without Apple
 - Native dependency, config-plugin, entitlement, or runtime changes need a new build. Store submission, signing, production rollout, and device acceptance are separate release tasks.
 - **Default:** build locally (`eas build --local`, or the CI build below) to save EAS Build credits. Use cloud builds when the local toolchain can't build the profile.
 - **Default:** on the owner's Mac, run local builds through the hub's builds tool: `node ~/Developer/developer-home/tools/builds.mjs build <app> <profile> <platform>` (`--submit` sends a production build on to TestFlight and refuses an internal build). EAS records only cloud builds, so the tool keeps each local binary in `~/Developer/.builds/<app>/<profile>/<platform>/` (the newest five) with a record of its version, build number, channel, runtime fingerprint and commit. `pnpm builds status` in developer-home shows, per app, channel and platform, the newest build, its newest update, and whether main ships as an update or needs a rebuild; it writes `~/Developer/.builds/STATUS.md` and `index.html`. A binary built another way is added with `builds.mjs record`. The tool runs the build under the app's `scripts/env.mjs exec <environment> --only eas`, so Secret-visibility EAS variables such as `SENTRY_AUTH_TOKEN`, which a local build cannot fetch from EAS, come from Infisical; it needs `infisical login`. When the app has `scripts/convex-drift.mjs`, a build that uses the production backend first checks Convex drift as the CI build does (`--allow-convex-drift` skips it). A non-development build also stops when the app's checkout is behind `origin/main`, because a build of an older commit ships native code that later updates from main cannot reach (`--allow-behind` builds it anyway).
+- Follow [build permissions](agent-permissions.md#store-builds-on-the-mac). Agents can start local iOS previews without per-build approval. Production builds and submissions each need explicit approval. Check `pnpm builds cap <app> --json` first. The tool allows three builds per app per Amsterdam calendar day across `preview-internal` and `preview`, including scheduled previews. Running builds reserve slots. Completed builds count on their completion day. Failures free their slots. Pruning keeps the count. Only the owner may override the limit with `--over-cap`.
+- The hourly operator posts one Helm round per finished build with new test lines. Check `pnpm builds round --recent --json` for pending rounds. Leave keys listed in `leaveOpen` open. Skip empty rounds.
+- **Default:** on the owner's Mac, a launchd job keeps the internal builds current: `pnpm builds auto` in developer-home, every 6 hours (`pnpm builds agent install`). It compares `origin/main` of each app, in a checkout of its own (`~/Developer/.worktrees/<app>/builds-auto`), with the newest iOS builds, and rebuilds `preview-internal` and `development` when there is no build or the runtime fingerprint changed. It seeds the `preview` channel, also later when `main` moved during the build. It never builds production or Android and never submits. A profile needs its own `APP_VARIANT`; without one the job skips it. A failed build is not tried again at the same fingerprint: the job records it in `~/Developer/.builds/auto/attention.json` and the [operator](https://github.com/AppElent/developer-home/blob/main/RUNBOOK.md#operator) asks the owner. Every step has a time limit (a build 3 hours, which then counts as failed), so a call that hangs cannot hold up later runs. An app that could not be checked three runs in a row goes into the same file, and the operator files a bug. `pnpm builds auto --dry-run` says what a run would do and changes nothing; `pnpm builds auto <app> --profile <profile> --retry` tries a failed build again.
 - Every profile built on EAS's macOS image sets `SHARP_IGNORE_GLOBAL_LIBVIPS=1` when `sharp` is in the workspace (for example through wrangler or miniflare). The image ships Homebrew libvips, so sharp's install check chooses a from-source build that has no `node-gyp`, and `pnpm install` fails.
 - A profile whose EAS environment has no `SENTRY_AUTH_TOKEN` sets `SENTRY_DISABLE_AUTO_UPLOAD=true`, or the Release build fails at the upload step. Profiles that report errors keep the upload; see [Sentry monitoring](sentry-monitoring.md).
 - **Default:** CI builds are opt-in, through PR labels `build:ios` / `build:android` or a manual run of the [caller](mobile-baseline/templates/mobile-build.yml) and [reusable build](mobile-baseline/templates/eas-local-build.yml) workflows: `eas build --local` on the runner, with the binary as a workflow artifact. Gate each platform at job level so an unlabelled push never starts a macOS runner. The Android job also requires the repository variable `ANDROID_ENABLED` to be `true` ([Android pause](releases.md#android-pause)). Pin `eas-cli` as a dev dependency so CI and local builds match.
@@ -62,6 +65,8 @@ Your own phone runs a standalone build within minutes of a change, without Apple
    ```
 
    For cloud builds, download the `.ipa` from the build's artifact URL, or open the build page on the phone and tap Install.
+
+   Installing over Wi-Fi is optional. When the owner's phone is paired with the Mac (`xcrun devicectl list devices` shows it) and unlocked, an agent may install a finished `preview-internal` build with `xcrun devicectl device install app --device <udid> <file>.ipa`. A failed install (phone locked, away or not paired) is reported in one line and never holds the build or the issue: the build stays in `~/Developer/.builds/<app>/<profile>/ios/`, and the owner installs it later.
 4. Copy [fingerprint.mjs](mobile-baseline/templates/fingerprint.mjs) and the publish wrapper into the mobile target's `scripts/`, and add the `mobile:update:<channel>` scripts from the wrapper's header. Publish JavaScript changes:
 
    ```sh
@@ -78,14 +83,4 @@ Your own phone runs a standalone build within minutes of a change, without Apple
 
 ## Migration
 
-From 2.x: remove the store-distribution `preview` profile and its `submit.preview` entry, and make `preview-internal` self-contained (no `extends`; `channel: "preview"`, `environment: "preview"`, `APP_VARIANT: "preview"`, `distribution: "internal"`). Remove any `test` variant: its profile, channel, `app.config.ts` identity, badged icons, publish-wrapper channel and auth registration. Remove scripts that build or submit the preview profile to TestFlight. Testers on a Preview TestFlight app move to the production TestFlight build; the owner retires the Preview app in App Store Connect. An app without per-variant identities adds `app.config.ts` with the three variants and badged icons; its new Dev and Preview bundle IDs need one interactive build each and registration on their auth instances.
-
-From 2.4: copy the `convex-drift` job and the `allow_convex_drift` input from the build templates, and add `deployments: read` to the caller's build jobs. Add `scripts/eas-build-convex-guard.mjs` (adapt the repository name and `eas.json` path from AppElent/workouts) once production deploys record GitHub deployments in the `production` Environment.
-
-From 2.3: gate the Android build job on `vars.ANDROID_ENABLED == 'true'` ([Android pause](releases.md#android-pause)).
-
-From 2.2: add the daily production update job from [releases](releases.md).
-
-From 2.1: build locally through the hub's builds tool instead of a bare `eas build --local`.
-
-From 1.x: keep existing profiles and TestFlight, add what this standard lists that the app lacks, and replace raw `eas update` publishing with the wrapper.
+From 3.x: apply the [updated build permissions](agent-permissions.md#store-builds-on-the-mac) on the Mac. No app changes are required.

@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when creating, preparing, or cleaning a worktree and its backend resources.
-version: 3.6.0
+version: 3.7.0
 applies_to: [all]
 ---
 
@@ -98,10 +98,36 @@ The script needs only Node built-ins and the authenticated provider CLIs, so it 
 before dependencies are installed. State and ledgers live in the operating system's
 application state directory, outside the checkout, and never hold secret values.
 
+### T3 Code
+
+T3 runs only the actions saved on its project. It never runs `t3.json` by itself:
+that file is only what "Import from t3.json" copies. So for every new T3 project, save
+the action once, in the project settings or with `t3_project_update`:
+
+| Field | Value |
+| --- | --- |
+| Name | `Prepare worktree` |
+| Command | the line below |
+| Run on worktree create | on |
+| Async | off, so the files exist before the agent starts |
+
+```sh
+node scripts/workspace.mjs prepare --editor t3 --backend none --seed false || true
+```
+
+- `--backend none` keeps triage and review threads from each creating a cloud
+  deployment when the policy says `cloud`. `--seed false` goes with it: a policy with a
+  `seedScript` otherwise fails, because a seed needs its own backend.
+- `|| true` lets the thread start when prepare fails, for example with Infisical signed
+  out. T3 ends a thread whose setup action exits non-zero before the agent runs. The
+  agent checks that the files exist and runs `env:apply local --only file` itself.
+- An imported action has only what `t3.json` says: compare its command with the line above.
+- A worktree that needs its own backend runs `clean`, then `prepare --backend cloud`.
+
 ## Verify
 
 - A new worktree has `.env.local` (and the mobile file) marked as generated, without
-  any manual copy.
+  any manual copy. In T3 Code, check it in a thread started in a new worktree.
 - `prepare` resumes after an interrupted run; `clean` then leaves no owned files, and
   `gc --dry-run` reports nothing outstanding.
 - With `cloud`: the worktree's Convex URL differs from the dev deployment, and the
@@ -116,6 +142,8 @@ worktree; then remove copy scripts (`copy-env.sh`, `copy-worktree-env.mjs`, cust
 "worktrees share the dev deployment" exception: that is now the default. Apps that
 relied on isolated worktrees set `backend.mode` to `cloud` or `local`. Keep existing
 ledgers so cleanup still finds old resources. Remove the legacy `features` key from `appelent.json`.
+
+From 3.6: check that the project's T3 project has the saved action under "T3 Code".
 
 To 3.4: no project change. Ledgers written before 3.4 have no selector-free digest,
 so a deferred rerun there treats any change to a generated file, selectors included,

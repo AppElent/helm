@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when enabling or changing Dependabot, or reviewing automated dependency PRs.
-version: 4.0.0
+version: 5.0.0
 applies_to: [web, mobile, backend]
 ---
 
@@ -17,7 +17,7 @@ Dependabot delivers security fixes and routine bumps as small, reviewable PRs; a
 - Packages whose versions an SDK selects (Expo: `expo`, `expo-*`, `@expo/*`, `react`, `react-dom`, `react-native`, `react-native-*`, `@react-native/*`, `jest-expo`, and SDK-pinned tooling) are ignored by version updates and upgraded with `expo install --fix`.
 - Packages with a committed patch (`patchedDependencies`) are ignored by version updates.
 - Every `ignore` entry names `update-types`; a bare `dependency-name` ignore also blocks security updates. Ignore majors in every ecosystem entry, GitHub Actions included.
-- Packages linked by a peer dependency (a plugin and its host, a test harness and its runtime) share one group, listed before the dependency-type groups. Dependabot puts each update in the first group it matches; split across dev and prod groups, each half's PR fails CI. The template groups `wrangler` with `@cloudflare/*`, and `convex` with `convex-test` and `convex-helpers`. An `ignore` entry still applies to a package inside a group.
+- List peer-linked packages by exact name in one group before the dependency-type groups. Dependabot compares match specificity and can prefer a production or development group over an earlier wildcard match. Exact names outrank both fallbacks, keeping a plugin and its host together. Ignore rules still apply.
 - In a pnpm workspace, the npm ecosystem entry uses only the workspace root (`directory: "/"`). The root job reads the `packages:` globs in `pnpm-workspace.yaml` and updates every member package. Entries for member directories (`/apps/mobile`, `/packages/core`) fail with `misconfigured_tooling`, so those packages get no updates, security fixes included (AppElent/golf-app#36, APP-21).
 - `cooldown.default-days` is at least the pnpm `minimumReleaseAge` (in days); otherwise proposed lockfiles fail frozen installs.
 - Workflows and composite actions pin every action from another repository to its full 40-character commit SHA, with the exact version in a trailing comment: `uses: actions/checkout@<sha> # v4.4.0`. A tag can be moved to other code; a SHA cannot. Dependabot's `github-actions` entry reads the comment and updates SHA and comment together. Local actions (`uses: ./.github/actions/setup`) need no pin.
@@ -61,3 +61,7 @@ Dependabot delivers security fixes and routine bumps as small, reviewable PRs; a
 - The first Dependabot PR's CI passes, and secret-dependent jobs are skipped, not failed.
 - If the labeler is adopted, `gh label list --search blast-radius:` lists `blast-radius:low`, `blast-radius:med` and `blast-radius:high`, `.github/workflows/dependabot-blast-radius.yml` matches the template byte for byte, and the first Dependabot PR gets the expected `blast-radius:*` label.
 - `grep -rnE 'uses: *[^." ][^@]*@' .github | grep -vE '@[0-9a-f]{40} # v[0-9]'` prints nothing: every external action is pinned with its version comment.
+
+## Migration
+
+From 4.x: add `@cloudflare/vite-plugin` alongside `wrangler` in the Cloudflare group in `.github/dependabot.yml`. Keep `@cloudflare/*` for other packages. Check other peer groups for packages covered only by wildcards.

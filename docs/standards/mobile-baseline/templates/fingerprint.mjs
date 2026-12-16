@@ -18,7 +18,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const appRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const VARIANTS = ["preview", "production", "development"];
+export const VARIANTS = ["preview", "production", "development"];
 export const PLATFORMS = ["ios", "android"];
 
 /** `{ hash, sources }` for one variant and platform of the app at `root`. */

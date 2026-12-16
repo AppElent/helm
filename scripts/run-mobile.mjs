@@ -3,18 +3,21 @@
 // every AppElent app. Synced from AppElent/developer-home; see
 // docs/standards/mobile-run.md. Do not edit in an app.
 //
-//   node scripts/run-mobile.mjs up [--lang en|nl] [--clear] [--env KEY=VALUE]
+//   node scripts/run-mobile.mjs up --device <agent-device command> [--lang en|nl] [--clear] [--env KEY=VALUE]
 //   node scripts/run-mobile.mjs signin [--email E --password P]
 //   node scripts/run-mobile.mjs ad <agent-device args>
-//   node scripts/run-mobile.mjs ss [file] | reload | logs [n] | backend | udid | state | release | down
+//   node scripts/run-mobile.mjs ss [file] [screenshot flags] | reload | logs [n] | backend | state | down
 //
 // Config: `runMobile` in apps/mobile/package.json, for example
 //   "runMobile": { "bundleId": "com.appelent.foundry.dev", "port": 8090 }
 //
-// The simulator always comes from `~/.agents/bin/sim claim ios run-<checkout>`
-// (named `agent-<checkout folder>-run-<checkout id>`) and goes back with `sim release` on
-// `down`. Drive it only through this script or Bash with its UDID, never with
-// the Claude desktop app's iOS Simulator tool (it asks Eric for every device).
+// The simulator is leased from Simlock by T3's `device_open`, which returns an
+// agent-device command bound to that device. `up --device <command>` (or
+// RUN_MOBILE_DEVICE) hands it to this script, and every install, launch, tap and
+// screenshot goes through it, so Eric can watch in T3's Device panel. Simlock's
+// simulators live in their own device set: never use `xcrun simctl` on them.
+// `down` stops Metro; the thread then returns the device with
+// `device_close` (shutdown: true).
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -22,9 +25,6 @@ import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-
-export const AGENT_DEVICE = ["-y", "agent-device@0.21.27"];
-const SIM = join(homedir(), ".agents/bin/sim");
 
 // ---------------------------------------------------------------------------
 // Pure helpers (tested in developer-home tests/run-mobile.test.mjs)
@@ -52,33 +52,9 @@ export function devSignInSelector(ids = DEV_SIGN_IN_IDS) {
 	return ids.map((id) => `id=${JSON.stringify(id)}`).join(" || ");
 }
 
-/**
- * Who holds the simulator, from an agent-device `DEVICE_IN_USE` error, or null
- * for any other output. `own`: a session of the daemon run-mobile talks to
- * (close it and retry). `foreign`: another workspace's daemon holds the
- * host-global claim, for example T3's device command; `stale` when its owner
- * is gone and agent-device's recovery command releases the claim.
- */
-export function deviceInUse(out) {
-	if (!/DEVICE_IN_USE|already in use by|is owned by session/.test(out)) return null;
-	const foreign = /owned by session "([^"]+)" in workspace "([^"]+)"/.exec(out);
-	if (foreign) {
-		const recovery = /agent-device device (?:release|status) [^\n"]*/.exec(out)?.[0].trim() ?? "";
-		const stale = /^agent-device device release\b.*--stale\b/.test(recovery);
-		return { kind: "foreign", session: foreign[1], workspace: foreign[2], recovery, stale };
-	}
-	const own = /already in use by (?:workspace )?session "([^"]+)"/.exec(out) ?? /close --session ([^ .,"]+)/.exec(out);
-	return own ? { kind: "own", session: own[1] } : { kind: "unknown" };
-}
-
 /** Stable 8-character id for a checkout path. */
 export function checkoutId(dir) {
 	return createHash("sha1").update(dir).digest("hex").slice(0, 8);
-}
-
-/** The simulator name `sim claim ios run-<id>` creates, as a matcher (repo slug is sim's business). */
-export function isRunSimulator(name, id) {
-	return name.startsWith("agent-") && name.endsWith(`-run-${id}`);
 }
 
 /** Minimal dotenv parser: KEY=VALUE lines, optional quotes, `#` comments. */
@@ -137,6 +113,36 @@ export function readConfig(pkg) {
 	return { bundleId: config.bundleId, port: config.port };
 }
 
+/**
+ * The agent-device command to drive: `--device` on `up`, else RUN_MOBILE_DEVICE, else the one an
+ * earlier `up` saved. Returns { command } or { error }.
+ */
+export function resolveDevice({ flag = "", env = "", saved = "" }, exists = existsSync) {
+	const command = flag || env || saved;
+	if (!command)
+		return { error: "no device: open a Simlock simulator with T3's device_open, then run up --device <its agent-device command>" };
+	if (!exists(command))
+		return { error: `device command ${command} is gone (the device was closed or T3 restarted); call device_open again, then up --device <new command>` };
+	return { command };
+}
+
+/** True when agent-device's `apps` output lists the bundle id. */
+export function hasApp(appsOutput, bundleId) {
+	return appsOutput.split("\n").some((line) => line.includes(`(${bundleId})`) || line.trim() === bundleId);
+}
+
+/** The dev client's launch URL: Metro on the port, without the dev menu's onboarding sheet, floating gear or auto launch. */
+export function devClientUrl(bundleId, port) {
+	return `${bundleId}://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${port}`)}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`;
+}
+
+/** Launch arguments that run the app in one language, whatever the simulator's own (it copies the Mac's, Dutch). */
+export function languageArgs(lang) {
+	const locale = { en: "en_US", nl: "nl_NL" }[lang];
+	if (!locale) return null;
+	return ["-AppleLanguages", `(${lang})`, "-AppleLocale", locale].flatMap((arg) => ["--launch-args", arg]);
+}
+
 /** Repo name in a remote URL (https, ssh or a local path), or "" without one. */
 export function repoFromRemote(url) {
 	return url.trim().replace(/(?:\/|\.git)+$/, "").split(/[/:]/).at(-1);
@@ -146,19 +152,25 @@ export function repoFromRemote(url) {
 // Side effects
 
 const log = (msg) => process.stderr.write(`[run-mobile] ${msg}\n`);
-let claimed = "";
+let leased = false;
 function die(msg) {
 	log(`ERROR: ${msg}`);
-	if (claimed) log(`simulator '${claimed}' stays claimed; run: node scripts/run-mobile.mjs down`);
+	if (leased) log("the simulator stays leased; run: node scripts/run-mobile.mjs down, then device_close (shutdown: true)");
 	process.exit(1);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function run(cmd, args, opts = {}) {
-	const r = spawnSync(cmd, args, { encoding: "utf8", ...opts });
-	return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`, stdout: r.stdout ?? "" };
+/**
+ * Run a command and wait for it. With `opts.timeout` (ms) a command that does not return is killed
+ * (SIGKILL unless `killSignal` says otherwise) and the result has `timedOut: true`. A command that
+ * could not start gives its error in `out`.
+ */
+export function run(cmd, args, opts = {}) {
+	const r = spawnSync(cmd, args, { encoding: "utf8", ...(opts.timeout ? { killSignal: "SIGKILL" } : {}), ...opts });
+	const timedOut = r.error?.code === "ETIMEDOUT";
+	const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+	return { ok: r.status === 0, timedOut, out: out || (r.error && !timedOut ? r.error.message : ""), stdout: r.stdout ?? "" };
 }
-const simctl = (...args) => run("xcrun", ["simctl", ...args]);
 
 /**
  * The repo's possible folder names under ~/Developer and ~/Developer/.builds,
@@ -193,69 +205,65 @@ function context() {
 	const portFile = join(state, "port");
 	const saved = existsSync(portFile) ? Number(readFileSync(portFile, "utf8")) : 0;
 	const port = Number(process.env.RUN_MOBILE_PORT || saved || config.port);
-	return { repo, mobile, id, port, basePort: config.port, portFile, state, bundleId: config.bundleId, pinned: Boolean(process.env.RUN_MOBILE_PORT) };
+	const deviceFile = join(state, "device");
+	return {
+		repo,
+		mobile,
+		id,
+		port,
+		basePort: config.port,
+		portFile,
+		deviceFile,
+		state,
+		bundleId: config.bundleId,
+		pinned: Boolean(process.env.RUN_MOBILE_PORT),
+	};
 }
 
-function devices() {
-	const r = simctl("list", "devices", "-j");
-	if (!r.ok) die(`simctl list failed: ${r.out.trim()}`);
-	return Object.values(JSON.parse(r.stdout).devices).flat();
-}
-function findUdid(ctx) {
-	return devices().find((d) => d.isAvailable && isRunSimulator(d.name, ctx.id))?.udid ?? "";
-}
-function requireUdid(ctx) {
-	const u = findUdid(ctx);
-	if (!u) die("no simulator claimed for this checkout; run: node scripts/run-mobile.mjs up");
-	return u;
-}
-
-/** agent-device keys sessions by cwd, so always run it from the state dir. */
-function ad(ctx, args, { quiet = false } = {}) {
-	const r = run("npx", [...AGENT_DEVICE, ...args], { cwd: ctx.state });
-	const out = r.out
-		.split("\n")
-		.filter((l) => !l.startsWith("npm notice"))
-		.join("\n");
-	if (!quiet && out.trim()) process.stdout.write(out.endsWith("\n") ? out : `${out}\n`);
-	return { ok: r.ok, out };
+/** The device command `up` saved; `flag` (from `up --device`) wins over RUN_MOBILE_DEVICE and the saved one. */
+function useDevice(ctx, flag = "") {
+	const saved = existsSync(ctx.deviceFile) ? readFileSync(ctx.deviceFile, "utf8").trim() : "";
+	const picked = resolveDevice({ flag, env: process.env.RUN_MOBILE_DEVICE ?? "", saved });
+	if (picked.error) die(picked.error);
+	ctx.device = picked.command;
+	leased = true;
+	return picked.command;
 }
 
 /**
- * Open (or reattach) run-mobile's agent-device session on the app. A session of
- * our own daemon that still holds the simulator is closed and the open retried;
- * a stale claim from another workspace is released with agent-device's own
- * recovery command. A live owner elsewhere (for example T3's device command) is
- * left alone: the error names it so it can be closed there.
+ * Run agent-device through the device command T3 bound to the leased simulator. It runs from the
+ * caller's folder: T3 accepts `install` for a lease only from the folder of the thread that opened it.
  */
-function openSession(ctx, udid) {
-	const open = () => ad(ctx, ["open", ctx.bundleId, "--platform", "ios", "--udid", udid], { quiet: true });
-	for (let attempt = 0; attempt < 3; attempt++) {
-		const r = open();
-		if (r.ok) {
-			rmSync(join(ctx.state, "released"), { force: true });
-			return;
-		}
-		const held = deviceInUse(r.out);
-		if (held?.kind === "own") {
-			log(`simulator held by stale session '${held.session}'; closing it`);
-			ad(ctx, ["close", "--session", held.session], { quiet: true });
-		} else if (held?.kind === "foreign" && held.stale) {
-			log(`simulator claimed by gone session '${held.session}' (${held.workspace}); releasing it`);
-			ad(ctx, held.recovery.replace(/^agent-device /, "").split(/\s+/), { quiet: true });
-		} else if (held?.kind === "foreign") {
-			die(
-				`simulator is driven by session '${held.session}' in ${held.workspace} (another tool, for example T3's device command). ` +
-					`Close it there, then rerun. ${held.recovery ? `Inspect with: npx ${AGENT_DEVICE.at(-1)} ${held.recovery.replace(/^agent-device /, "")}` : ""}`.trim(),
-			);
-		} else die(`agent-device open failed: ${r.out.trim()}`);
-	}
-	die("agent-device open still fails after releasing the simulator");
+function ad(ctx, args, { quiet = false, timeoutMs = 0 } = {}) {
+	if (!ctx.device) useDevice(ctx);
+	const r = run(ctx.device, args, { cwd: process.cwd(), ...(timeoutMs ? { timeout: timeoutMs } : {}) });
+	if (!quiet && r.out.trim()) process.stdout.write(r.out.endsWith("\n") ? r.out : `${r.out}\n`);
+	return { ok: r.ok, timedOut: r.timedOut, out: r.out };
 }
 
-/** After `release`, the next command that drives the app reattaches first. */
-function ensureSession(ctx) {
-	if (existsSync(join(ctx.state, "released"))) openSession(ctx, requireUdid(ctx));
+/** How long `ss` waits for the screenshot before it stops the device command (APP-1470). */
+export const SCREENSHOT_TIMEOUT_MS = 30_000;
+
+/** The `ss` time limit in ms: RUN_MOBILE_SS_TIMEOUT in seconds when it is a positive number, else 30 s. */
+export function screenshotTimeoutMs(env = "") {
+	const seconds = Number(env);
+	return Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : SCREENSHOT_TIMEOUT_MS;
+}
+
+/** The agent-device arguments for `ss [file] [flags]`: device pixels (3x) unless --pixel-density is given. */
+export function screenshotArgs(out, flags = []) {
+	return ["screenshot", out, ...(flags.includes("--pixel-density") ? [] : ["--pixel-density", "3"]), ...flags];
+}
+
+/** Why `ss` failed, for its error line: a time-out says how long it waited and what to do next. */
+export function screenshotFailure(r, timeoutMs) {
+	if (!r.timedOut) return `screenshot failed: ${r.out.trim()}`;
+	const seconds = Math.round(timeoutMs / 100) / 10;
+	return (
+		`screenshot timed out after ${seconds}s; the device command did not return. ` +
+		"Check the simulator in T3's Device panel; if it is stuck, call device_open again and run up --device <new command>. " +
+		"RUN_MOBILE_SS_TIMEOUT=<seconds> changes the limit"
+	);
 }
 
 function plistBundleId(app) {
@@ -429,38 +437,6 @@ async function ensureMetro(ctx, { clear, env }) {
 	die(`Metro did not come up; see ${join(ctx.state, "metro.log")}`);
 }
 
-function claim(ctx) {
-	const found = devices().find((d) => d.isAvailable && isRunSimulator(d.name, ctx.id));
-	if (found) {
-		claimed = found.name;
-		log(`reusing simulator '${found.name}' (${found.udid})`);
-		return { udid: found.udid, fresh: false };
-	}
-	if (!existsSync(SIM)) die(`${SIM} is missing; it hands out agent simulators on the Mac`);
-	log(`claiming a simulator (sim claim ios run-${ctx.id})`);
-	const r = run(SIM, ["claim", "ios", `run-${ctx.id}`], { cwd: ctx.repo });
-	if (!r.ok) die(`sim claim failed: ${r.out.trim()}`);
-	const made = devices().find((d) => d.isAvailable && isRunSimulator(d.name, ctx.id));
-	if (!made) die(`sim claim did not create agent-*-run-${ctx.id}: ${r.out.trim()}`);
-	claimed = made.name;
-	log(`claimed simulator '${made.name}' (${made.udid})`);
-	return { udid: made.udid, fresh: true };
-}
-
-function setLang(udid, lang) {
-	const locale = { en: "en_US", nl: "nl_NL" }[lang];
-	if (!locale) die("--lang must be en or nl");
-	simctl("spawn", udid, "defaults", "write", "-g", "AppleLanguages", "-array", lang);
-	simctl("spawn", udid, "defaults", "write", "-g", "AppleLocale", "-string", locale);
-}
-
-async function waitState(udid, state) {
-	for (let i = 0; i < 30; i++) {
-		if (devices().find((d) => d.udid === udid)?.state === state) return;
-		await sleep(1000);
-	}
-}
-
 function envFiles(ctx) {
 	const read = (p) => (existsSync(p) ? parseEnv(readFileSync(p, "utf8")).EXPO_PUBLIC_CONVEX_URL : undefined);
 	return {
@@ -488,45 +464,39 @@ async function cmdBackend(ctx) {
 async function cmdUp(ctx, args) {
 	let lang = "en";
 	let clear = false;
+	let device = "";
 	const env = {};
 	for (let i = 0; i < args.length; i++) {
 		if (args[i] === "--lang") lang = args[++i];
 		else if (args[i] === "--clear") clear = true;
+		else if (args[i] === "--device") device = args[++i] ?? "";
 		else if (args[i] === "--env") {
 			const [k, ...v] = (args[++i] ?? "").split("=");
 			if (!k) die("--env needs KEY=VALUE");
 			env[k] = v.join("=");
 		} else die(`up: unknown flag ${args[i]}`);
 	}
-	const { udid, fresh } = claim(ctx);
-	const langFile = join(ctx.state, "lang");
-	if (fresh || (existsSync(langFile) ? readFileSync(langFile, "utf8").trim() : "") !== lang) {
-		simctl("boot", udid);
-		simctl("bootstatus", udid, "-b");
-		setLang(udid, lang);
-		simctl("shutdown", udid);
-		await waitState(udid, "Shutdown");
-		writeFileSync(langFile, lang);
-	}
-	simctl("boot", udid);
-	simctl("bootstatus", udid, "-b");
-	if (!simctl("get_app_container", udid, ctx.bundleId).ok) {
+	const launchArgs = languageArgs(lang);
+	if (!launchArgs) die("--lang must be en or nl");
+	writeFileSync(ctx.deviceFile, useDevice(ctx, device));
+	// A Simlock lease starts with no apps installed.
+	if (!hasApp(ad(ctx, ["apps"], { quiet: true }).out, ctx.bundleId)) {
 		const app = findDevClient(ctx.repo, ctx.bundleId);
 		if (!app) die(`no dev client build for ${ctx.bundleId}; build one with the mobile package's devbuild:ios script or set RUN_MOBILE_APP`);
 		log(`installing ${app}`);
-		const r = simctl("install", udid, app);
+		const r = ad(ctx, ["install", ctx.bundleId, app], { quiet: true });
 		if (!r.ok) die(`install failed: ${r.out.trim()}`);
 	}
 	await ensureMetro(ctx, { clear, env });
-	simctl("terminate", udid, ctx.bundleId);
 	const metroLog = join(ctx.state, "metro.log");
 	const bundled = () => (existsSync(metroLog) ? (readFileSync(metroLog, "utf8").match(/iOS Bundled/g) ?? []).length : 0);
 	const before = bundled();
-	// expo-dev-launcher flags: skip the dev-menu onboarding sheet and the floating gear over header buttons.
-	const url = `${ctx.bundleId}://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${ctx.port}`)}&disableOnboarding=1&disableFab=1&disableAutoLaunch=1`;
-	simctl("openurl", udid, url);
-	ad(ctx, ["alert", "accept", "5000", "--platform", "ios", "--udid", udid], { quiet: true });
-	openSession(ctx, udid);
+	const open = ad(
+		ctx,
+		["open", ctx.bundleId, "--relaunch", "--metro-port", String(ctx.port), "--launch-url", devClientUrl(ctx.bundleId, ctx.port), ...launchArgs],
+		{ quiet: true },
+	);
+	if (!open.ok) die(`agent-device open failed: ${open.out.trim()}`);
 	log("waiting for the iOS bundle (max 180s)");
 	let ok = false;
 	for (let i = 0; i < 90; i++) {
@@ -541,7 +511,7 @@ async function cmdUp(ctx, args) {
 	if (!ok) die(`no new iOS bundle after 180s; see ${metroLog}`);
 	if (!(await cmdBackend(ctx))) die("the app is not on the configured backend; make no writes");
 	await sleep(3000);
-	log(`up: simulator='${claimed}' udid=${udid} port=${ctx.port} lang=${lang}`);
+	log(`up: device=${ctx.device} port=${ctx.port} lang=${lang}`);
 }
 
 function cmdSignin(ctx, args) {
@@ -553,7 +523,6 @@ function cmdSignin(ctx, args) {
 		else die(`signin: unknown option ${args[i]}`);
 	}
 	if (Boolean(email) !== Boolean(password)) die("signin: --email and --password go together");
-	ensureSession(ctx);
 	const submit = signInSelector();
 	const shortcut = devSignInSelector();
 	if (!ad(ctx, ["wait", `${shortcut} || ${submit}`, "20000"], { quiet: true }).ok) die("sign-in screen not visible (already signed in?)");
@@ -582,15 +551,8 @@ function cmdSignin(ctx, args) {
 	log("signed in");
 }
 
-/** Hand the simulator to another tool (for example T3's device command); the next `ad` or `signin` reattaches. */
-function cmdRelease(ctx) {
-	ad(ctx, ["close"], { quiet: true });
-	writeFileSync(join(ctx.state, "released"), "");
-	log("released the agent-device session; the simulator, app and Metro keep running");
-}
-
+/** Stop this checkout's Metro and forget the device. The thread returns the device itself with device_close. */
 function cmdDown(ctx) {
-	ad(ctx, ["close"], { quiet: true });
 	const pidFile = join(ctx.state, "metro.pid");
 	if (existsSync(pidFile)) {
 		const pid = Number(readFileSync(pidFile, "utf8"));
@@ -609,16 +571,10 @@ function cmdDown(ctx) {
 			} catch {}
 		rmSync(listenerFile, { force: true });
 	}
-	const u = findUdid(ctx);
-	if (u) {
-		const r = run(SIM, ["release", u]);
-		if (!r.ok) log(`sim release failed: ${r.out.trim()}`);
-		else log(`released simulator ${u}`);
-		rmSync(join(ctx.state, "lang"), { force: true });
-		rmSync(join(ctx.state, "released"), { force: true });
-	}
+	const hadDevice = existsSync(ctx.deviceFile);
+	rmSync(ctx.deviceFile, { force: true });
 	rmSync(ctx.portFile, { force: true });
-	log("down");
+	log(hadDevice ? "down; now return the simulator with device_close (shutdown: true)" : "down");
 }
 
 async function main(argv) {
@@ -630,13 +586,15 @@ async function main(argv) {
 		case "signin":
 			return cmdSignin(ctx, args);
 		case "ad":
-			ensureSession(ctx);
 			process.exitCode = ad(ctx, args).ok ? 0 : 1;
 			return;
 		case "ss": {
-			const out = args[0] ?? join(ctx.state, `screen-${Date.now()}.png`);
-			const r = simctl("io", requireUdid(ctx), "screenshot", out);
-			if (!r.ok) die(`screenshot failed: ${r.out.trim()}`);
+			// Device pixels by default (agent-device saves 1x points on iOS); pass --pixel-density to change it.
+			const [file, ...flags] = args[0]?.startsWith("--") ? [undefined, ...args] : args;
+			const out = file ?? join(ctx.state, `screen-${Date.now()}.png`);
+			const timeoutMs = screenshotTimeoutMs(process.env.RUN_MOBILE_SS_TIMEOUT);
+			const r = ad(ctx, screenshotArgs(out, flags), { quiet: true, timeoutMs });
+			if (!r.ok) die(screenshotFailure(r, timeoutMs));
 			console.log(out);
 			return;
 		}
@@ -654,18 +612,15 @@ async function main(argv) {
 		case "backend":
 			process.exitCode = (await cmdBackend(ctx)) ? 0 : 1;
 			return;
-		case "udid":
-			console.log(requireUdid(ctx));
-			return;
 		case "state":
 			console.log(ctx.state);
 			return;
-		case "release":
-			return cmdRelease(ctx);
 		case "down":
 			return cmdDown(ctx);
 		default:
-			console.log("commands: up [--lang en|nl] [--clear] [--env KEY=VALUE] | signin [--email E --password P] | ad <args> | ss [file] | reload | logs [n] | backend | udid | state | release | down");
+			console.log(
+				"commands: up --device <agent-device command> [--lang en|nl] [--clear] [--env KEY=VALUE] | signin [--email E --password P] | ad <args> | ss [file] [flags] | reload | logs [n] | backend | state | down",
+			);
 			process.exitCode = 2;
 	}
 }

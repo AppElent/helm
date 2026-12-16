@@ -2,25 +2,27 @@
 type: standard
 kind: capability
 description: Read when deciding when a change ships where (web, preview app, production app, store build), or when versioning, tagging, or rolling back a release.
-version: 2.0.0
+version: 3.0.0
 applies_to: [web, backend, mobile]
 ---
 
 # Releases
 
-Web and backend ship continuously, one merge at a time; the installed apps get every merge on preview, a daily production update, and a new store build only when native code changes. Every shipped artefact carries a version that says what is running where.
+Web and backend ship continuously. Installed apps get changes on preview, a daily production update and a new store build only when native code changes. Every shipped artefact carries a version that says what is running where.
 
 ## Rules
 
 ### Cadence per target
 
+From 2.x, use the [deployment trigger](deployments.md#implementation) to select shipping changes.
+
 | Target | When it ships | Gate |
 | --- | --- | --- |
-| Web staging + staging Convex | Every merge to `main` | CI `check` |
-| Web production + production Convex | Every merge, right after staging | Staging deploy and smoke passed |
-| Preview app (`preview` channel OTA) | Every merge, after the production backend deployed | Runtime fingerprint matches a preview build |
+| Web staging + staging Convex | Every [shipping merge](deployments.md) to `main` | CI `check` |
+| Web production + production Convex | After staging | Staging deploy and smoke passed |
+| Preview app (`preview` channel OTA) | After the production backend deploys, when bundled files change | Runtime fingerprint matches a preview build |
 | Production app (`production` channel OTA) | Once a day, a batch of everything merged since the last publish | Soaked on preview, see below |
-| Store build (App Store / Play) | Within a few days of a native change, from the app's [first App Store release](#store-builds) on | Owner's decision card before submission |
+| Store build (App Store, Play or alternative marketplaces such as AltStore PAL) | Within a few days of a native change, from the app's [first App Store release](#store-builds) on | Owner's decision card before submission or publication, including marketplace updates |
 
 - **Do not batch web or backend deploys.** Small, single-change deploys are the lowest-risk unit: each one is easy to verify, attribute, and roll back. Batching hides which change broke production.
 - **Production follows staging automatically.** The deploy workflow chains a `production` job after the staging job (`needs`, `environment: production`, ref `main` only) for every app ([deployments](deployments.md)). The gate is the merge: a change that could block installed app builds, or is `high`, waits for the owner's decision card before merging.
@@ -58,7 +60,7 @@ Web and backend ship continuously, one merge at a time; the installed apps get e
 Eric decided on 18 Nov 2026 that nothing is done with Android for now: the apps are iOS only. No app has a Play Store listing.
 
 - **Default:** Android is off in every app repository until its GitHub repository variable `ANDROID_ENABLED` is `true`. While it is unset:
-  - the preview OTA (every merge) and the daily production OTA publish iOS only;
+  - the preview OTA and the daily production OTA publish iOS only;
   - Mobile Build ignores the `build:android` label and a manual Android run;
   - `pnpm builds build <app> <profile> android` refuses unless `ANDROID_ENABLED=true` is in the environment.
 - The Android code, `eas.json` profiles, fingerprint checks, and the `ota-*-android` tags stay, so turning Android back on needs no code change.

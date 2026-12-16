@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when adding, routing, or checking environment variables and secrets.
-version: 4.2.1
+version: 4.3.0
 applies_to: [all]
 ---
 
@@ -115,6 +115,25 @@ lands each value in the same destination, from one data-only manifest.
   `pnpm env:apply <environment>:*` for `local`, `dev`, `preview`, `staging`, and
   `production` (approved by the owner, 2026-11-17). Values go from Infisical straight to
   the destination; the agent never sees them.
+- **Who does what** (owner, 2026-12-09, APP-1371): the owner enters or rotates a
+  value in Infisical; that is the only step that is his. Everything after it is the
+  agent's job, in every environment: `pnpm env:apply <environment>` (with
+  `--only <kind>` for one destination) and then `pnpm env:check <environment>` to
+  check the destination. For a preview Worker pass `--pr <n>` to both commands.
+  When a provider confirms names only, verify the consumer separately before
+  claiming the value works. An agent never reads, prints, copies
+  or writes a secret value, never writes to Infisical, and never generates a key in a
+  portal for it. A missing value is one manual step for the owner: the entry's
+  `infisicalKey`, its Infisical tier (from the table above) and folder, where to get
+  the value, and an estimate. Once
+  he reports it done, the agent applies and checks.
+- Staging and production read the same Infisical `prod` tier, so applying either is
+  a production configuration change, and `env:apply production --only worker` may
+  publish a Worker version. When the guard or the auto mode classifier denies an
+  apply, the agent asks the owner and stops; it never works around the denial
+  (another spelling, `env:exec`, a provider CLI, or copying the value).
+- Applying needs `infisical login` on the owner's Mac. Cloud sessions have no
+  Infisical access, so an apply always runs on the Mac.
 - A `PreToolUse` hook, [`env-guard.mjs`](environments/env-guard.mjs) in
   `.claude/hooks/`, registered as `node "$CLAUDE_PROJECT_DIR/.claude/hooks/env-guard.mjs"`
   with matcher `Bash`, keeps those rules to plain shapes: an environment name plus
