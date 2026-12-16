@@ -16,8 +16,7 @@ import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { defineTool } from "./define";
-import { agentShape } from "./items";
+import { agentShape, defineTool } from "./define";
 import { viewerProfile } from "./profile";
 
 /**

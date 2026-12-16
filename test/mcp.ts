@@ -174,7 +174,7 @@ export function modern(
 		"mcp-protocol-version": REVISION,
 		"mcp-method": method,
 	});
-	const name = params.name ?? params.uri;
+	const name = params.name ?? params.uri ?? params.taskId;
 	if (typeof name === "string") headers.set("mcp-name", name);
 	return new Request(`${ORIGIN}/mcp`, {
 		method: "POST",
