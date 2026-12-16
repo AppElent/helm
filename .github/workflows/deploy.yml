@@ -12,6 +12,10 @@ name: Deploy
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "designs/**"
+      - "docs/**"
+      - "*.md"
   workflow_dispatch:
 
 # One Deploy run at a time, in the order they started; nothing in flight is

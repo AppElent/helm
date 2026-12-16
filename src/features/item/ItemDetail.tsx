@@ -1,6 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import { headMoved, isMergeOption } from "@helm/core/inbox";
 import { t3ThreadRefUrl } from "@helm/core/ref-url";
+import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
 import { displayId, type Item, prHead, type Ref } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -139,6 +140,10 @@ function Detail({
 	const existing =
 		item.kind === "datamodel" ? splitExistingData(item.summary) : undefined;
 	const summary = existing ? existing.rest : item.summary;
+	const lead = leadSummary(summary, item.details, item.kind);
+	const previews = extractVisualPreviews(item);
+	const hasPreviews =
+		previews.images.length > 0 || previews.designLinks.length > 0;
 
 	return (
 		<article className="mx-auto grid max-w-[760px] gap-6 px-4 pt-5 pb-28 sm:px-8">
@@ -271,10 +276,82 @@ function Detail({
 				</div>
 			) : null}
 
-			{summary ? (
-				<p className="m-0 text-sm leading-6 whitespace-pre-line text-ink-2">
-					{summary}
-				</p>
+			{lead ? (
+				<div className="grid gap-2 text-sm leading-6 text-ink-2">
+					{lead.text.split(/\n{2,}/).map((paragraph, idx) => (
+						<p
+							// biome-ignore lint/suspicious/noArrayIndexKey: static paragraphs
+							key={idx}
+							className="m-0 whitespace-pre-line"
+						>
+							<InlineText text={paragraph} />
+						</p>
+					))}
+				</div>
+			) : null}
+
+			{hasPreviews ? (
+				<section className="grid gap-2.5">
+					<SectionLabel>{messages.item.preview}</SectionLabel>
+					{previews.images.length > 0 ? (
+						<div className="grid gap-3 sm:grid-cols-2">
+							{previews.images.map((image) => {
+								const label = image.alt || messages.item.preview;
+								return (
+									<figure
+										key={image.url}
+										className="m-0 grid overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface"
+									>
+										<a
+											href={image.url}
+											target="_blank"
+											rel="noreferrer"
+											title={messages.item.openFullImage}
+											className="block bg-surface-2"
+										>
+											<img
+												src={image.url}
+												alt={label}
+												loading="lazy"
+												className="block max-h-[340px] w-full object-contain"
+											/>
+										</a>
+										<figcaption className="flex items-center justify-between gap-2 px-3 py-2 text-[12px] text-ink-2">
+											<span className="truncate">{label}</span>
+											<a
+												href={image.url}
+												target="_blank"
+												rel="noreferrer"
+												className="inline-flex shrink-0 items-center gap-1 text-accent no-underline hover:underline"
+											>
+												<Icon icon={ExternalLink} size={12} />
+											</a>
+										</figcaption>
+									</figure>
+								);
+							})}
+						</div>
+					) : null}
+					{previews.designLinks.length > 0 ? (
+						<div className="flex flex-wrap gap-2">
+							{previews.designLinks.map((link) => (
+								<a
+									key={link.url}
+									href={safeExternalUrl(link.url)}
+									target="_blank"
+									rel="noreferrer"
+									className={cx(
+										buttonClass("secondary", "sm"),
+										"inline-flex items-center gap-1.5 no-underline",
+									)}
+								>
+									<span>{link.label || messages.refs.design}</span>
+									<Icon icon={ExternalLink} size={13} />
+								</a>
+							))}
+						</div>
+					) : null}
+				</section>
 			) : null}
 
 			{proposal ? <SetupCard proposal={proposal} /> : null}
@@ -391,7 +468,10 @@ function Detail({
 				</summary>
 				<div className="grid gap-3 border-t border-line px-4 py-3 text-[13px] leading-5 text-ink-2">
 					{item.details && item.kind !== "hands" ? (
-						<RichText source={item.details} />
+						<RichText
+							source={item.details}
+							hideImages={previews.images.length > 0}
+						/>
 					) : null}
 					<p className="m-0">
 						{item.origin.type === "mcp"
