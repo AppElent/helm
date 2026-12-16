@@ -311,6 +311,10 @@ test("Samen afmaken in T3 links to a new thread with the prompt, on a manual ite
 	);
 	await page.emulateMedia({ colorScheme: "dark" });
 	await card.scrollIntoViewIfNeeded();
+	// The button's background fades to the dark colour.
+	await page.evaluate(() =>
+		Promise.all(document.getAnimations().map((a) => a.finished)),
+	);
 	await shot("dark");
 });
 
