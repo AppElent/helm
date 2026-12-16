@@ -46,18 +46,23 @@ describe("app build environments", () => {
 		]);
 	});
 
-	it.each(["local", "dev"])(
-		"keeps the Sentry upload token out of the %s build",
-		(environment) => {
-			expect(easPlacements(environment)).toEqual(appPlacements(environment));
+	it.each([
+		["local", []],
+		["dev", []],
+		["staging", ["SENTRY_AUTH_TOKEN"]],
+		["production", ["SENTRY_AUTH_TOKEN"]],
+	])(
+		"writes only the expected values to EAS for %s",
+		(environment, tooling) => {
+			expect(easPlacements(environment).map(({ name }) => name)).toEqual([
+				"EXPO_PUBLIC_CONVEX_URL",
+				"EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY",
+				...tooling,
+			]);
 		},
 	);
 
 	it("passes manifest validation", () => {
-		expect(
-			validateEnvironmentManifest(manifest).filter(
-				({ level }: { level: string }) => level === "error",
-			),
-		).toEqual([]);
+		expect(validateEnvironmentManifest(manifest)).toEqual([]);
 	});
 });
