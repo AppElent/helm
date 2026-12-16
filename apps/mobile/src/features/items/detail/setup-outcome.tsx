@@ -23,6 +23,10 @@ export function SetupOutcome({
 	const router = useRouter();
 	const applied = proposal.state === "applied" ? proposal.applied : undefined;
 	if (!applied && proposal.state !== "rejected") return null;
+	// Keep Instellingen underneath, so the screen in the sheet has a back button.
+	const openSettings = (
+		href: "/instellingen/verbindingen" | "/instellingen/routes",
+	) => router.push(href, { withAnchor: true });
 	const at = new Date(applied?.at ?? answeredAt);
 	const when = {
 		date: at.toLocaleDateString(locale, { day: "numeric", month: "short" }),
@@ -71,7 +75,7 @@ export function SetupOutcome({
 							variant="subheadline"
 							tone="accentText"
 							accessibilityRole="link"
-							onPress={() => router.push("/instellingen/verbindingen")}
+							onPress={() => openSettings("/instellingen/verbindingen")}
 						>
 							{t.setup.connections}
 						</AppText>
@@ -80,7 +84,7 @@ export function SetupOutcome({
 							variant="subheadline"
 							tone="accentText"
 							accessibilityRole="link"
-							onPress={() => router.push("/instellingen/routes")}
+							onPress={() => openSettings("/instellingen/routes")}
 						>
 							{t.setup.routes}
 						</AppText>

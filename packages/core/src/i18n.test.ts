@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	FALLBACK_LOCALE,
 	fmt,
+	plural,
 	resolveLocale,
 	SUPPORTED_LOCALES,
 	savedLocaleToApply,
@@ -33,6 +34,22 @@ describe("resolveLocale", () => {
 describe("fmt", () => {
 	it("fills placeholders and leaves unknown ones", () => {
 		expect(fmt("{a} en {b}", { a: 1 })).toBe("1 en {b}");
+	});
+});
+
+describe("plural", () => {
+	const forms = { one: "{count} item", other: "{count} items" };
+	afterEach(() => vi.unstubAllGlobals());
+
+	it.each(SUPPORTED_LOCALES)("uses the one form only for 1 in %s", (locale) => {
+		expect(
+			[0, 1, 2, 11, 21].map((count) => plural(locale, count, forms)),
+		).toEqual(["0 items", "1 item", "2 items", "11 items", "21 items"]);
+	});
+
+	it("works without Intl.PluralRules, as on the phone (Hermes)", () => {
+		vi.stubGlobal("Intl", {});
+		expect(plural("nl", 3, forms)).toBe("3 items");
 	});
 });
 

@@ -237,6 +237,9 @@ describe("fake setup proposals (APP-1176)", () => {
 
 		const after = data.getState();
 		expect(after.setup[SETUP_ITEM_ID]?.state).toBe("applied");
+		expect(after.setup[SETUP_ITEM_ID]?.applied?.routes).toHaveLength(
+			fakeSetup().change.routes.length,
+		);
 		const proposed = fakeSetup().change.connections.map((c) => c.name);
 		expect(after.connections.connections.length).toBe(before + proposed.length);
 		const secrets = getSetupSecrets(FAKE_USER_ID);

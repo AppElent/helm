@@ -153,7 +153,16 @@ export function createFakeHelmData(
 									name: c.name,
 									secretHint: c.secret.slice(-4),
 								})),
-								routes: [],
+								routes: proposal.change.routes.map((op, index) =>
+									op.op === "add"
+										? { id: `route_${at}_${index}`, name: op.name }
+										: {
+												id: op.routeId,
+												name:
+													proposal.before.find((r) => r.routeId === op.routeId)
+														?.name ?? "",
+											},
+								),
 								at,
 							}
 						: undefined,

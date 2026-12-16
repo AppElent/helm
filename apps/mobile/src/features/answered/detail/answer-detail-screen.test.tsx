@@ -70,9 +70,13 @@ it("shows an applied proposal with links to Connections and Routes", async () =>
 	expect(screen.queryByText("YOUR ANSWER")).toBeNull();
 
 	await fireEvent.press(screen.getByRole("link", { name: "Connections" }));
-	expect(mockPush).toHaveBeenLastCalledWith("/instellingen/verbindingen");
+	expect(mockPush).toHaveBeenLastCalledWith("/instellingen/verbindingen", {
+		withAnchor: true,
+	});
 	await fireEvent.press(screen.getByRole("link", { name: "Routes" }));
-	expect(mockPush).toHaveBeenLastCalledWith("/instellingen/routes");
+	expect(mockPush).toHaveBeenLastCalledWith("/instellingen/routes", {
+		withAnchor: true,
+	});
 });
 
 it("shows a rejected proposal without links, and keeps the note", async () => {
