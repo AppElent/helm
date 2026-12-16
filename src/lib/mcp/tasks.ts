@@ -9,7 +9,6 @@ import type { FunctionReturnType } from "convex/server";
 import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
-import type { Id } from "../../../convex/_generated/dataModel";
 import {
 	agentShape,
 	canWrite,
@@ -98,6 +97,7 @@ async function answer<T>(
 	try {
 		return await run();
 	} catch (error) {
+		if (error instanceof ProtocolError) throw error;
 		if (isNotFound(error))
 			throw new ProtocolError(
 				ProtocolErrorCode.InvalidParams,
@@ -121,7 +121,7 @@ function isClosed(error: unknown): boolean {
 export function registerTasks(server: McpServer, context: ToolContext) {
 	const { backend, access } = context;
 	const read = (taskId: string) =>
-		backend.query(api.items.get, { itemId: taskId as Id<"items"> });
+		backend.query(api.items.get, { itemId: taskId });
 
 	server.server.registerCapabilities({ extensions: { [TASKS_EXTENSION]: {} } });
 
@@ -168,9 +168,14 @@ export function registerTasks(server: McpServer, context: ToolContext) {
 		{ params },
 		async ({ taskId }, request) =>
 			answer(request, async () => {
+				if (!canWrite(access))
+					throw new ProtocolError(
+						ProtocolErrorCode.InvalidRequest,
+						"Cancelling a task needs the helm:write scope.",
+					);
 				await backend
 					.mutation(api.items.resolve, {
-						itemId: taskId as Id<"items">,
+						itemId: taskId,
 						outcome: "withdrawn",
 						note: "The agent cancelled its task.",
 					})

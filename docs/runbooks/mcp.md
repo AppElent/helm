@@ -82,7 +82,8 @@ and receives the answer without a callback or `list_answers` (APP-1171). Code:
 - **Cancel.** `tasks/cancel` withdraws the open item, so the question leaves the
   inbox. It needs `helm:write` and the client that posted the item. An answer
   that came first stays.
-- **Reopened item.** A client stops polling at `completed`. When the user reopens
+- **Reopened item.** Its task reads `working` again, but a client stops polling at
+  `completed`. When the user reopens
   the item and answers again, the new answer arrives through `list_answers`.
 - **No `execution.taskSupport`.** The 2026-07-28 revision has no such tool field;
   the server decides per request.
@@ -173,8 +174,8 @@ open items: item ids by id or title, apps by name, and section keys.
 
 Someone else's item reads as not found. Resources are **not subscribable**:
 the endpoint is a stateless Worker with no stream to push
-`notifications/resources/updated` on. Agents that wait use an item callback
-(`set-up-a-callback`).
+`notifications/resources/updated` on. Agents that wait use a task
+([Tasks](#tasks)) or an item callback (`set-up-a-callback`).
 
 ## Connect a client
 

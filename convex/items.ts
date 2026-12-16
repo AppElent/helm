@@ -406,7 +406,8 @@ export const update = mutation({
  */
 export const resolve = mutation({
 	args: {
-		itemId: v.id("items"),
+		/** Any text: see `ownItem`. */
+		itemId: v.string(),
 		outcome: resolveOutcomeValidator,
 		note: v.optional(v.string()),
 		itemVersion: v.optional(v.number()),
@@ -919,7 +920,8 @@ export const listAnswered = query({
 
 /** One item with its current answer and that answer's deliveries (MCP `get_item`). */
 export const get = query({
-	args: { itemId: v.id("items") },
+	/** Any text: see `ownItem`. */
+	args: { itemId: v.string() },
 	returns: v.object({
 		item: publicItemValidator,
 		answer: v.union(publicAnswerValidator, v.null()),

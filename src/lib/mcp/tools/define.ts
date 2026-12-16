@@ -237,10 +237,9 @@ function isTaskResult(value: unknown): boolean {
 
 /** A missing item, someone else's, or an id that is no item id at all. */
 export function isNotFound(error: unknown): boolean {
-	if (error instanceof ConvexError)
-		return (error.data as { code?: unknown } | undefined)?.code === "notFound";
 	return (
-		error instanceof Error && /ArgumentValidationError/.test(error.message)
+		error instanceof ConvexError &&
+		(error.data as { code?: unknown } | undefined)?.code === "notFound"
 	);
 }
 

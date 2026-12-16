@@ -146,7 +146,7 @@ describe("MCP Tasks (APP-1171)", () => {
 		expect(listed.result?.structuredContent?.answers).toHaveLength(1);
 	});
 
-	it("gives a retried post the same task, with the answer it already has", async () => {
+	it("gives a retried post the same task, with the status it now has", async () => {
 		const t = setup();
 		const task = await postTask(t);
 		await answerAsEric(t, task.taskId);
@@ -282,26 +282,47 @@ describe("MCP Tasks (APP-1171)", () => {
 	it("lets a read-only token follow a task but not cancel it", async () => {
 		const t = setup();
 		const { taskId } = await postTask(t);
-		vi.spyOn(console, "error").mockImplementation(() => {});
+		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 		const reader = client(t, ERIC.subject, READ);
-		expect((await reader("tasks/cancel", { taskId })).error?.code).toBe(-32603);
+		expect((await reader("tasks/cancel", { taskId })).error).toMatchObject({
+			code: -32600,
+			message: expect.stringContaining("helm:write"),
+		});
+		expect(logged).not.toHaveBeenCalled();
 		await answerAsEric(t, taskId);
 		expect((await reader("tasks/get", { taskId })).result?.status).toBe(
 			"completed",
 		);
 	});
 
-	it("finds no task for something that is no item id", async () => {
-		const backend = fakeBackend({
-			"items:get": () => {
-				throw new Error("ArgumentValidationError: not an id of items");
-			},
-		});
-		const response = await handleHelmMcpRequest(
-			modern("tasks/get", { taskId: "nope" }, TASKS),
-			options(backend),
+	it.each(["tasks/get", "tasks/update", "tasks/cancel"])(
+		"%s finds no task for something that is no item id",
+		async (method) => {
+			const { error } = await client(setup())(method, { taskId: "nope" });
+			expect(error).toMatchObject({ code: -32602, message: "Task not found" });
+		},
+	);
+
+	it("works again after the user reopens the item", async () => {
+		const t = setup();
+		const { taskId } = await postTask(t);
+		await answerAsEric(t, taskId);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.items.reopen, { itemId: taskId as Id<"items"> });
+		expect((await client(t)("tasks/get", { taskId })).result?.status).toBe(
+			"working",
 		);
-		expect((await response.json()).error).toMatchObject({ code: -32602 });
+	});
+
+	it("needs a new dedupeKey to ask again after a cancel", async () => {
+		const t = setup();
+		const { taskId } = await postTask(t);
+		const call = client(t);
+		await call("tasks/cancel", { taskId });
+		expect(await postTask(t)).toMatchObject({ taskId, status: "cancelled" });
+		const again = await call("tools/call", post({ dedupeKey: "again" }));
+		expect(again.result?.status).toBe("working");
 	});
 
 	it("hides a fault", async () => {
