@@ -250,11 +250,14 @@ export const ENTRIES = [
 		key: "expoToken",
 		infisicalKey: "expo-token",
 		description:
-			"Expo access token for the CI OTA publish to `preview` (mobile-update.yml) and its fingerprint check",
+			"Expo access token for the CI OTA publishes to `preview` (mobile-update.yml) and `production` (mobile-update-production.yml), and their fingerprint checks",
 		optional: true,
 		secret: true,
 		lands: {
-			workflow: { name: "EXPO_TOKEN", environments: ["preview"] },
+			workflow: {
+				name: "EXPO_TOKEN",
+				environments: ["preview", "production"],
+			},
 		},
 	},
 	{

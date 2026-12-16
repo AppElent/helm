@@ -20,8 +20,12 @@
 //   from it, and they are part of the fingerprint. The channel is the
 //   variant (`preview` → Helm Preview), so the update matches its builds.
 //
-// Production refuses to publish without SENTRY_AUTH_TOKEN. Preview publishes
-// without it and says so, so the pipeline can be tried without the token.
+// `--defer-upload` publishes without the maps, for CI: it records the live
+// commit first, then uploads the same `dist/` with `--upload-only`.
+//
+// Production refuses to publish without SENTRY_AUTH_TOKEN, unless the upload is
+// deferred. Preview publishes without it and says so, so the pipeline can be
+// tried without the token.
 import { spawnSync } from "node:child_process";
 import { appRoot, fingerprint, PLATFORMS } from "./fingerprint.mjs";
 
@@ -32,17 +36,18 @@ const CHANNELS = Object.keys(ENVIRONMENTS);
 const [channel, ...rest] = process.argv.slice(2);
 if (!CHANNELS.includes(channel)) {
 	console.error(
-		`Usage: publish-update.mjs <${CHANNELS.join("|")}> [--upload-only] [--without-build] [eas update args]`,
+		`Usage: publish-update.mjs <${CHANNELS.join("|")}> [--upload-only | --defer-upload] [--without-build] [eas update args]`,
 	);
 	process.exit(1);
 }
-const OWN_FLAGS = ["--upload-only", "--without-build"];
+const OWN_FLAGS = ["--upload-only", "--without-build", "--defer-upload"];
 const uploadOnly = rest.includes("--upload-only");
+const deferUpload = !uploadOnly && rest.includes("--defer-upload");
 const withoutBuild = rest.includes("--without-build");
 const easArgs = rest.filter((arg) => !OWN_FLAGS.includes(arg));
 const upload = Boolean(process.env.SENTRY_AUTH_TOKEN);
 
-if (!upload) {
+if (!upload && !deferUpload) {
 	const message =
 		"SENTRY_AUTH_TOKEN is not set, so source maps cannot be uploaded.";
 	if (channel === "production" || uploadOnly) {
@@ -134,4 +139,4 @@ if (!uploadOnly) {
 		...easArgs,
 	]);
 }
-if (upload) run("sentry-expo-upload-sourcemaps", ["dist"]);
+if (upload && !deferUpload) run("sentry-expo-upload-sourcemaps", ["dist"]);
