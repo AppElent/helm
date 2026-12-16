@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing repository, package-manager, formatter, type, test, or CI configuration, or when installing or updating the toolkit.
-version: 2.5.0
+version: 2.6.0
 applies_to: [all]
 ---
 
@@ -32,6 +32,22 @@ Every JavaScript/TypeScript repository uses the same package manager, checks, an
 - Merge the [Biome fragment](baseline/templates/biome.fragment.json) into `biome.json`: tabs and double quotes; in `apps/mobile`, `noReactNativeRawText` (skipping the app's `AppText`) and `noRestrictedImports` that sends Convex query hooks through `src/convex/query-cache` ([Convex query caching](convex-query-caching.md)).
 - Every repository has a root `verify` script that chains check, typecheck, and tests for every target (web, core, mobile, including mobile Jest when present). Agents run it before they report done, and CI runs the same command.
 - CI starts from the [shared workflow](baseline/templates/ci.yml): env:check, `pnpm verify`, and build. The job is named `check`, the status check a `main` ruleset requires ([deployments](deployments.md)). Monorepos apply root settings once and run target-specific workflows in the target's working directory. An optional [lefthook pre-commit](baseline/templates/lefthook.yml) runs `biome check --staged`.
+
+### Compatibility evidence
+
+Use the [compatibility workflow](baseline/templates/breaking.yml) for advisory evidence on every app PR. Keep the required `check` job. A pass cannot authorize a merge, assess auth, payments or secrets, or prove that a migration ran. The comparison loads app code. Run it only in disposable checkouts without credentials, with dependencies installed separately in each. The write job reads data only and uses the base reporter. Loaded PR code can forge its own output and other workflows can imitate bot comments, so owners must verify the workflow and diff independently.
+
+| Check | Evidence |
+| --- | --- |
+| `schema_additive` | Convex tables may gain indexes and optional fields. Removed tables, fields or indexes, required additions and narrower types fail. A wider union or a required field becoming optional is unknown. |
+| `no_api_removal` | Public Convex module exports and registered MCP tools retain their names and argument keys. New required arguments fail. Review argument types, returns and behavior separately. |
+| `no_required_env_added` | New entries must be optional. Existing entries cannot become required or acquire destinations. |
+| `no_native_change` | The mobile fingerprint matches per variant and platform. |
+| `migration_present` | Schema is additive or `convex/migrations.ts` changed, including component migrations. Verify the migration covers the change in review. |
+
+Missing components pass with evidence. Read failures and unsupported layouts give unknown. Editing the checker, its workflow or the fingerprint helper invalidates the report. Forks and Dependabot get no write job.
+
+For each code review, report `breaking` as `none` or name the affected client and what breaks. Include `quotes` with exact changed lines including their leading `+` or `-`. Missing or unmatched lines give unknown. With two reviewers both must clear the same head. Without review, compatibility cannot pass.
 
 ### Toolkit
 
@@ -63,7 +79,7 @@ Run from the repository root.
    node scripts/sync-devtools.mjs --dry-run   # preview upstream changes
    node scripts/sync-devtools.mjs             # install or update everything
    node scripts/sync-devtools.mjs --check     # offline drift check
-   npx skills add https://github.com/AppElent/developer-home/tree/main/skills --skill '*' -a codex claude-code -g
+   npx skills add https://github.com/AppElent/developer-home/tree/main/toolkit/skills --skill '*' -a codex claude-code -g
    npx skills update
    ```
 
@@ -74,6 +90,8 @@ Run from the repository root.
 - Install, check, typecheck, test, and build pass for every target.
 
 ## Migration
+
+From 2.5: sync the toolkit first so `scripts/breaking.mjs` exists on the base. Copy [breaking.yml](baseline/templates/breaking.yml) to `.github/workflows/breaking.yml` in a separate PR. Keep the mobile runtime report for its detailed source list. Use Node 24, the root TypeScript dependency, `convex/schema.ts`, the exported `*_MCP_TOOLS` array of imported tool lists in `src/lib/mcp/server.ts`, `ENTRIES` in `env.manifest.ts` and the [mobile fingerprint helper](mobile-baseline/templates/fingerprint.mjs) in `apps/mobile/scripts/` with exported `VARIANTS` and `PLATFORMS`. Run `node base/scripts/breaking.mjs base head` from the directory containing both installed checkouts.
 
 From 2.4: if an Apple TV app aliases `react-native` with a `^` or `~` range, name the exact `react-native-tvos` version instead.
 

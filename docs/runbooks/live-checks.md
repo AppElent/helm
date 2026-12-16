@@ -100,10 +100,12 @@ Eric does steps 1 to 4; an agent does the rest.
 4. Run the check. The standing ones are [below](#standing-checks).
 5. Take the screenshots the issue asks for, in light and dark, and check that they
    show neither the address nor issues from another team.
-6. For iOS, run `node scripts/run-mobile.mjs up --lang nl`, then its `backend`
-   command. Helm signs in with a code and has no password field, so `signin` fails:
-   fill the address and the code with `ad`. The connection and sources belong to the
-   identity, so they need no second setup.
+6. For iOS, open a simulator with T3's `device_open` and run
+   `node scripts/run-mobile.mjs up --device <its agent-device command> --lang nl`,
+   then its `backend` command ([mobile run](../standards/mobile-run.md)). Helm signs
+   in with a code and has no password field, so `signin` fails: fill the address and
+   the code with `ad`. The connection and sources belong to the identity, so they
+   need no second setup.
 7. [Clean up](#clean-up).
 
 ### Standing checks
@@ -124,7 +126,8 @@ Eric does steps 1 to 4; an agent does the rest.
    name back; never touch team APP's `fix`, the factory uses it.
 2. Cancel the `Live check` issues in Linear.
 3. Sign out, stop `pnpm dev` and the log stream, and run
-   `node scripts/run-mobile.mjs down`.
+   `node scripts/run-mobile.mjs down`, then return the simulator with
+   `device_close` (`shutdown: true`).
 
 ## Verify
 

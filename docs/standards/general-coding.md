@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read before implementing or reviewing any code change.
-version: 2.2.0
+version: 2.2.1
 applies_to: [all]
 ---
 
@@ -22,7 +22,7 @@ Changes extend existing owners, add complexity only when its cost is justified, 
 
 Migrations, backfills, and compatibility shims are dead once their data shape is gone, yet their tests keep passing. Each states, where it lives, what retires it:
 
-- **Migration code:** deleted when its record (issue, PR, or migration note) says it has run everywhere, or that something superseded it.
+- **Migration code:** deleted when its record (issue, PR, migration note, or the deploy run that shows it complete) says it has run everywhere, or that something superseded it.
 - **Compatibility shim:** names the date or event after which it goes.
 - Code with no end condition is ordinary code.
 

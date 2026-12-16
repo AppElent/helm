@@ -6,7 +6,7 @@
 //
 // Builds, installs and opens the app's dev client on an iOS simulator or iPhone:
 //
-//   pnpm devbuild:ios [--device [<name|udid>]] [--port <port>] [--no-bundler] [--configuration <c>]
+//   pnpm devbuild:ios [--device [<name|udid>]] [--port <port>] [--no-bundler] [--configuration <c>] [--build-only]
 //
 // Why not plain `expo run:ios`: in an app with a watch target, the build also
 // writes `Debug-watchsimulator` (or `Debug-watchos`). @expo/cli (58.1.x,
@@ -18,7 +18,8 @@
 // This script runs the same xcodebuild (default DerivedData, so
 // `scripts/run-mobile.mjs up` finds the result), asks Xcode for the phone app's
 // path, then hands it to `expo run:ios --binary`, which installs, opens and
-// starts Metro as usual. It never passes `-sdk`: the watch target would then
+// starts Metro as usual. With `--no-bundler` it skips Expo and installs only.
+// It never passes `-sdk`: the watch target would then
 // compile against the iOS SDK and fail. `expo prebuild --platform ios` runs
 // first, every time: it creates a missing `ios/`, re-applies config plugins and
 // runs `pod install`, so a new or upgraded native module is in the build. The
@@ -26,9 +27,15 @@
 //
 // - Without `--device`: the first booted iPhone simulator, else the first
 //   available one, by device type and whatever its name. With more threads on
-//   one Mac that can be another thread's, so agents pass their own:
-//   `--device "$(node scripts/run-mobile.mjs udid)"` (from the repo root).
-//   An empty value (no simulator claimed yet) is refused, never read as bare.
+//   one Mac that can be another thread's, so agents pass `--build-only`.
+//   An empty value is refused, never read as bare.
+// - `--build-only`: build and print the app's path, then stop. Nothing is
+//   installed and no simulator boots; the simulator only names the build
+//   destination. Agents use this: their simulators come from Simlock, outside
+//   Xcode's device set, and `node scripts/run-mobile.mjs up` installs the build
+//   there (mobile-run standard).
+// - `--no-bundler`: install without opening or starting Metro. Run the printed
+//   command in the mobile package, then select the simulator or scan the QR code.
 // - `--device` with no value: the one connected iPhone. With a value: a
 //   simulator or iPhone by name or UDID.
 // - The Metro port defaults to `runMobile.port` in the mobile package.json.
@@ -82,6 +89,7 @@ export function parseArgs(argv, defaultPort = "") {
 	let device;
 	let port = "";
 	let configuration = "Debug";
+	let buildOnly = false;
 	for (let i = 0; i < argv.length; i++) {
 		const arg = argv[i];
 		const [flag, inline] = arg.includes("=")
@@ -90,15 +98,16 @@ export function parseArgs(argv, defaultPort = "") {
 		const value = () => inline ?? argv[++i] ?? "";
 		if (flag === "--device" || flag === "-d") {
 			const next = argv[i + 1];
-			// `--device "$(run-mobile.mjs udid)"` with no claimed simulator passes
-			// an empty value; reading it as a bare --device would pick the iPhone.
+			// `--device "$(some command)"` that prints nothing passes an empty
+			// value; reading it as a bare --device would pick the iPhone.
 			if (inline === "" || (inline === undefined && next === ""))
 				throw new Error(
-					`${flag} got an empty value; run \`node scripts/run-mobile.mjs up\` first, or pass ${flag} alone for the connected iPhone`,
+					`${flag} got an empty value; pass a simulator name or UDID, or ${flag} alone for the connected iPhone`,
 				);
 			device =
 				inline ?? (next !== undefined && !next.startsWith("-") ? value() : "");
-		} else if (flag === "--configuration") configuration = value();
+		} else if (flag === "--build-only") buildOnly = true;
+		else if (flag === "--configuration") configuration = value();
 		else if (flag === "--port" || flag === "-p") port = value();
 		else if (flag === "--binary")
 			throw new Error("--binary: use `expo run:ios --binary` directly");
@@ -106,7 +115,7 @@ export function parseArgs(argv, defaultPort = "") {
 	}
 	port ||= defaultPort;
 	if (port && !rest.includes("--no-bundler")) rest.push("--port", port);
-	return { device, port, configuration, rest };
+	return { device, port, configuration, rest, buildOnly };
 }
 
 /**
@@ -128,9 +137,35 @@ export function expoRunArgs(app, udid, configuration, rest) {
 	];
 }
 
+/** Expo opens on 8081 with --no-bundler and refuses an explicit port with it. */
+export function installCommands(app, target, configuration, rest) {
+	const { udid, physical, state } = target;
+	if (!rest.includes("--no-bundler"))
+		return [["pnpm", ...expoRunArgs(app, udid, configuration, rest)]];
+	if (physical)
+		return [
+			["xcrun", "devicectl", "device", "install", "app", "--device", udid, app],
+		];
+
+	const commands = [];
+	if (state !== "Booted")
+		commands.push(["xcrun", "simctl", "bootstatus", udid, "-b"]);
+	commands.push(["xcrun", "simctl", "install", udid, app]);
+	return commands;
+}
+
+/** Expo can open the installed copy. run-mobile targets a different device. */
+export function installMessage(target, port) {
+	const metro = `pnpm exec expo start --dev-client${port ? ` --port ${port}` : ""}`;
+	const next = target.physical
+		? "Scan the QR code on the connected device."
+		: `Press Shift+i and select ${target.name}. For a separate Simlock lease, use node scripts/run-mobile.mjs up from the repo root with its --device command.`;
+	return `devbuild:ios: installed without opening on ${target.name}. In the mobile package directory, run:\n${metro}\n${next}`;
+}
+
 /**
  * The simulator named or with that UDID, else the first booted iPhone
- * simulator, else the first available one (expo boots it). iPhones are told
+ * simulator, else the first available one. iPhones are told
  * apart by device type: pool and agent simulators have other names. Returns
  * `undefined` when `wanted` names no simulator, so the caller can look for an
  * iPhone.
@@ -153,8 +188,8 @@ export function pickSimulator(simctlDevices, wanted) {
 }
 
 /**
- * The paired iPhone or iPad from `xcrun devicectl list devices --json-output`:
- * the one named or with that UDID, or with a bare `--device` the only one.
+ * A bare `--device` requires exactly one reachable paired iPhone.
+ * An explicit name or UDID can select a paired iPhone or iPad.
  */
 export function pickPhysicalDevice(devicectlJson, wanted) {
 	const devices = (devicectlJson?.result?.devices ?? [])
@@ -165,6 +200,13 @@ export function pickPhysicalDevice(devicectlJson, wanted) {
 				d.connectionProperties?.pairingState === "paired" &&
 				d.connectionProperties?.tunnelState !== "unavailable",
 		)
+		.filter(
+			({ hardwareProperties: hardware }) =>
+				wanted ||
+				(hardware.deviceType == null
+					? hardware.productType?.startsWith("iPhone")
+					: hardware.deviceType === "iPhone"),
+		)
 		.map((d) => ({
 			name: d.deviceProperties?.name ?? "",
 			udid: d.hardwareProperties.udid,
@@ -173,7 +215,7 @@ export function pickPhysicalDevice(devicectlJson, wanted) {
 		const match = devices.find((d) => d.udid === wanted || d.name === wanted);
 		if (!match)
 			throw new Error(
-				`no available iOS simulator or paired iPhone named or with UDID "${wanted}"`,
+				`no available iOS simulator or paired iPhone or iPad named or with UDID "${wanted}"`,
 			);
 		return match;
 	}
@@ -251,7 +293,7 @@ function resolveTarget(device) {
 }
 
 function main() {
-	const { device, port, configuration, rest } = parseArgs(
+	const { device, port, configuration, rest, buildOnly } = parseArgs(
 		process.argv.slice(2),
 		runMobilePort(),
 	);
@@ -323,9 +365,22 @@ function main() {
 	const app = phoneAppPath(JSON.parse(settings.stdout));
 	if (!existsSync(join(app, "Info.plist")))
 		throw new Error(`built app not found at ${app}`);
+	if (buildOnly) {
+		console.log(`devbuild:ios: built ${app}`);
+		return;
+	}
 	console.log(`devbuild:ios: installing ${app}`);
 
-	run("pnpm", expoRunArgs(app, target.udid, configuration, rest), { env });
+	for (const [cmd, ...args] of installCommands(
+		app,
+		target,
+		configuration,
+		rest,
+	))
+		run(cmd, args, { env });
+	if (rest.includes("--no-bundler")) {
+		console.log(installMessage(target, port));
+	}
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

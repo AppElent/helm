@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when changing a project's `.claude/settings.json` or hooks, adding an allow rule, when an agent command is blocked by the deny list, or before driving a simulator or emulator.
-version: 1.11.1
+version: 3.1.0
 applies_to: [web, mobile, backend]
 ---
 
@@ -45,10 +45,10 @@ Eric, 21 Nov 2026 (APP-457): agents may push Convex functions to golf-app's **de
 
 Eric, 18 Nov 2026: agents must drive simulators without Eric at the Mac.
 
-- **Drive simulators only from Bash**: `agent-device`, `maestro` and `xcrun simctl`, always with the claimed UDID (`--udid`, `--device`). Bash commands follow the project's permission rules and need no prompt from Eric.
+- **Lease simulators from Simlock through T3**: `device_open` on the Simlock host, then drive the device only with the `agent-device` command it returns, directly or through [`scripts/run-mobile.mjs`](mobile-run.md). Eric can watch it in T3's Device panel, and the lease needs no prompt from him. Return it with `device_close` (`shutdown: true`).
 - **Never use the Claude desktop app's iOS Simulator tool** (`mcp__Claude_Code_iOS_Simulator__control`) or computer use on the Simulator app. The desktop app asks Eric to approve each simulator by UDID. Agent simulators get a new UDID for every task, so every thread raised a new prompt. An unanswered prompt blocks retries for a while, and a declined one blocks that device for good.
-- Claim and release devices with `~/.agents/bin/sim` (see the RUNBOOK's Local folders section). For an app's dev build, use [`scripts/run-mobile.mjs`](mobile-run.md), which claims and releases through `sim`.
-- Wait for a simulator with a polling loop inside one command (`agent-device wait`, `simctl bootstatus -b`), not with `sleep`, which the harness blocks.
+- Never run `xcrun simctl`, Maestro or a plain `agent-device` on a Simlock simulator; they cannot see its device set. The one exception is store screenshots, which still claim Xcode simulators with `~/.agents/bin/sim` ([mobile run](mobile-run.md#store-screenshots)).
+- Wait with a polling command (`agent-device wait`), not with `sleep`, which the harness blocks.
 
 ### Auto mode on the Mac
 
@@ -57,7 +57,7 @@ Remote Control and T3 sessions on the Mac run in auto mode, often from `~/Develo
 `autoMode` is only read from user settings (`~/.claude/settings.json`) or managed settings, never from a project's `.claude/settings.json`. Eric's user settings carry the entries in [`auto-mode.json`](agent-permissions/auto-mode.json) (approved by Eric, APP-229):
 
 - **environment** names what is trusted and why: the AppElent GitHub repositories, `~/Developer` with its worktrees and agent folders, the services we use (GitHub, Convex, Expo/EAS, Linear, Sentry, Clerk, Cloudflare, Notion, UptimeRobot) and their domains. It also names what is sensitive: production targets and the secret files on the deny list.
-- **allow** marks routine work as expected: pushing branches and pull requests in any AppElent repository, worktree cleanup, development and preview releases (including the golf-app dev-only `convex dev --once` path above), Linear and Sentry tracking one issue at a time, and simulator testing in `.dev` builds. Each entry names what it leaves out (APP-444, after `claude auto-mode critique`): merging a pull request, `git worktree remove --force` and glob deletes, bulk changes in Linear and Sentry, `simctl delete all`, `erase all` and `delete unavailable`, and data in the `.preview` app, which runs on production data.
+- **allow** marks routine work as expected: pushing branches, updating pull requests, and merging reviewed, CI-green, bounded pull requests to `main` (via `pull_request_merge` or `gh pr merge --squash`) in any AppElent repository when `RUNBOOK.md` authorizes Full send or Eric approved that exact commit in Helm; read-only cross-provider code reviews (without secrets); worktree cleanup; development and preview releases (including the golf-app dev-only `convex dev --once` path above); Linear and Sentry tracking one issue at a time; and simulator testing in `.dev` builds (including claimed watchOS and tvOS simulators via `xcrun simctl` where T3's device tool is unavailable). Each entry names what it leaves out: `--admin` or failing-CI merges, high-risk merges without Helm approval, sharing secrets, `git worktree remove --force` and glob deletes, bulk changes in Linear and Sentry, `simctl delete all`, `erase all` and `delete unavailable`, and data in the `.preview` app, which runs on production data.
 - **hard_deny** repeats the never-do list for sessions where the project deny list does not load: production deploys (every `convex deploy`, since with no flags it targets production), store submissions and production OTA outside the gated job (also `eas update --auto` or without an explicit `--channel`), and reading secrets.
 
 Every list starts with `"$defaults"`, so the built-in rules stay. Change the entries in `auto-mode.json` first, then Eric runs `pnpm auto-mode diff` and `pnpm auto-mode apply` in `~/Developer/developer-home`; `apply` backs up the file, adds missing entries and removes the old wordings listed under `retired`. Rewording an entry therefore means moving its old text to `retired` in the same change; `apply` only adds the text it does not know. An agent does not edit Eric's user settings itself: the classifier blocks that as undermining oversight, also after a card approval. Check the result with `claude auto-mode config` and `claude auto-mode critique`.
@@ -66,11 +66,17 @@ These entries do not loosen the deny list or the guard hooks.
 
 ### Store builds on the Mac
 
-Eric approved (25 Nov 2026, APP-865) that an agent runs a store build after his go for that build: `pnpm builds build <app> <profile> ios`, with or without `--submit`, in `~/Developer/developer-home`. The builds tool loads the app's secrets from Infisical without printing them and checks Convex drift, and `--submit` uploads to TestFlight. Releasing in App Store Connect and sending a build to App Review stay with Eric.
+- Run local iOS builds from `~/Developer/developer-home` for workouts, golf-app, gather, games or helm. Update the app's clean main checkout with `git pull --ff-only` and `pnpm install --frozen-lockfile`. Keep the behind-main and Convex drift checks enabled.
+- After Eric applies the rules, agents may run exactly `pnpm builds build <app> preview-internal ios` or `pnpm builds build <app> preview ios` where that profile still exists. Only the optional `caffeinate -i` prefix is covered. Check [the daily cap](mobile-distribution.md#rules) first. If the count is unknown or full, wait or ask Eric. Only Eric uses `--over-cap`.
+- Get Eric's explicit approval for each production build and each submission. The store commands are `pnpm builds build <app> production ios` with or without `--submit`, and the existing `pnpm builds build <app> preview ios --submit` for older projects. TestFlight takes production. App Review and release stay with Eric.
+- Keep the exact commands in developer-home's project settings and the same exceptions in the auto-mode allow and hard deny lists. Wildcards also match spaces and flags. No other arguments qualify, including `--from`, guard overrides and EAS passthrough arguments.
+- If Apple requires interactive login, send Eric one Helm hand-item with the [exact Terminal command](mobile-distribution.md#implementation).
 
-- developer-home's `.claude/settings.json` lists every allowed command in full, one rule per app (workouts, golf-app, gather, games) and profile (production, preview, preview-internal), with and without `--submit` and `caffeinate -i`. A `*` in a Bash rule also matches spaces and flags, so the rules use no wildcard: `--allow-convex-drift`, `--from` and passthrough arguments after `--` (which reach `eas build` inside the tool, where the guard hook cannot see them) still prompt.
-- The `allow` entry in `auto-mode.json` names the same command for sessions that start elsewhere, and the store-submission `hard_deny` entry makes the builds tool its only exception. `auto-mode.json` lists reworded entries under `retired`, and `pnpm auto-mode apply` removes those from Eric's settings.
-- Start a Remote Control session for a store build in `~/Developer/developer-home`, so the project allow rules load.
+From 3.0 or earlier: Eric runs `pnpm auto-mode diff`, then `pnpm auto-mode apply` on current developer-home main. Check the diff is empty afterwards. Until applied, ask for approval per preview build. Agents never edit installed settings.
+
+### Internal builds on the Mac
+
+Eric gave a standing go (9 Dec 2026, APP-1389) for internal iOS builds by the launchd job `nl.appelent.builds`: `pnpm builds auto`, every 6 hours, rebuilds `preview-internal` and `development` when the runtime fingerprint of `origin/main` changed, and seeds the `preview` channel ([mobile distribution](mobile-distribution.md)). The go covers that command only. `auto` refuses every other profile, Android, `--submit`, `--allow-convex-drift`, `--allow-behind` and passthrough arguments, and a test in developer-home holds it to that. Production builds still need his go per build, as above. The job runs outside an agent session, so it needs no allow rule.
 
 ### TestFlight Beta App Review
 

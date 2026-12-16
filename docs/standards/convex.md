@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when writing or reviewing Convex functions, schema changes, migrations, seeds, tests, or account deletion and export.
-version: 2.5.0
+version: 3.0.0
 applies_to: [backend]
 ---
 
@@ -33,8 +33,11 @@ Every public function authenticates and validates its caller, fails with a keyed
 ### Migrations
 
 - A schema change starts from a data model Eric approved before the build (tables, relations, and what happens to existing data; RUNBOOK `Data model`). Build to it; a deviation goes back to Eric.
-- Change schema in steps that each deploy cleanly: widen (add an optional field or a new table), backfill, switch readers, then narrow in a later deploy.
-- A backfill is an `internalMutation` in `convex/migrations.ts`, run by hand with `convex run migrations:<name> --prod`, never by a deploy or a request. It is idempotent, processes a bounded batch per call with a resumable cursor, and its comment names what retires it. Delete it once every deployment has run it.
+- Change schema in steps that each deploy cleanly: widen (add an optional field or a new table), backfill, switch readers, then narrow in a later deploy. Widen and backfill keep every supported client working: the web app the last deploy shipped and every native build still on phones. Before the backfill starts, update every backend write path to populate and maintain the new field, including writes from older clients. Completed migrations skip later writes. A failed migration stops its deploy run before the Worker step, so the new backend serves the old web app until it is fixed.
+- A schema PR declares its step on a `Schema step:` line under its `Risk:` line: `widen`, `backfill` or `narrow`, with the migrations it adds or depends on. A narrow PR, which makes a backfilled field required or drops what an old client reads, links the production deploy run whose summary shows each of those migrations `success`, confirms that no supported client depends on the old shape, and asks Eric before merge.
+- A backfill is a migration of the Convex migrations component (`@convex-dev/migrations`), defined with `migrations.define` in `convex/migrations.ts`. It is idempotent (`migrateOne` changes nothing on a row already done), runs in the component's batches (100 documents by default; set a smaller `batchSize` for large documents) and resumes from its cursor after a failure. Its comment names what retires it, usually the narrow PR. Test it with convex-test: a row before and after, and a second run that changes nothing. Its errors name ids, never user content. Keep raw errors out of deployment logs and summaries.
+- `convex/migrations.ts` lists every migration a deploy runs, in order, in one series, exported twice: `runAll` (`migrations.runner(series)`) and `status` (an internal query returning `migrations.getStatus` for the same series). The production job and the dev push run `runAll` after `convex deploy` and before the Worker deploy, then wait on `status` until each migration is complete ([deployments](deployments.md)). No person and no request runs a production backfill. Once the narrow PR has merged and every deployment's run shows the migration complete, remove it from the series and the file.
+- Exception: a backfill that cannot be a component migration, because it needs an outside secret or service (an identity provider's key, a third-party API), is an internal action that Eric runs by hand, as a hand step with the exact command. It is idempotent and batched like a migration, and its PR says why the workflow cannot run it.
 
 ### Account deletion and export
 
@@ -81,6 +84,30 @@ export async function requireUserId(ctx: QueryCtx | MutationCtx) {
 ```
 
 ```ts
+// convex/convex.config.ts: app.use(migrations), with
+// import migrations from "@convex-dev/migrations/convex.config.js";
+
+// convex/migrations.ts
+import { Migrations, type MigrationFunctionReference } from "@convex-dev/migrations";
+import { components, internal } from "./_generated/api.js";
+import schema from "./schema.js";
+import { internalQuery } from "./_generated/server.js";
+
+export const migrations = new Migrations(components.migrations, { schema });
+
+// APP-123 widen: fills notes.searchText. Retired by the APP-124 narrow once every deployment's run shows it complete.
+export const backfillNoteSearchText = migrations.define({
+  table: "notes",
+  migrateOne: (_ctx, note) => (note.searchText === undefined ? { searchText: searchTextOf(note) } : undefined),
+});
+
+// Every migration a deploy runs, in order: the deploy runs runAll, then waits on status.
+const series: MigrationFunctionReference[] = [internal.migrations.backfillNoteSearchText];
+export const runAll = migrations.runner(series);
+export const status = internalQuery({ args: {}, handler: (ctx) => migrations.getStatus(ctx, { migrations: series }) });
+```
+
+```ts
 // vitest.config.ts: one project among the app's others
 { extends: true, test: { name: "convex", include: ["convex/**/*.test.ts"], environment: "edge-runtime" } }
 ```
@@ -102,9 +129,8 @@ An existing app adopts these rules per function as it touches it, but first fixe
 - The convex Vitest project runs in CI and includes an unauthenticated test per public function.
 - Adding a table to the schema fails typecheck until the export and deletion registries state its treatment.
 - A preview deploy seeds with no outbound network access.
+- A deploy run that adds or depends on a migration shows it `success`, with its count, in the run summary's Migrations table.
 
 ## Migration
 
-From 2.3: a client that deletes data without the recent sign-in check, or without the session reload before it, adds it ([Account deletion and export](#account-deletion-and-export)).
-
-From 1.x: worktrees share the dev deployment by default; follow the [workspaces](workspaces.md) migration.
+From 2.5: a backfill is a component migration the deploy runs, no longer a command Eric runs with `--prod` (owner decision, 9 Dec 2026, APP-1365). Before an app's next backfill, install `@convex-dev/migrations`, move `convex/migrations.ts` to the series with `runAll` and `status`, and add the Run migrations step to both workflows ([deployments](deployments.md)). An old hand-run backfill still outstanding moves to a component migration, or, when it needs an outside secret, stays a hand step under the exception.
