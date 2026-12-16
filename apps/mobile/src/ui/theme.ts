@@ -61,3 +61,9 @@ export const radius = { control: 8, card: 12, panel: 14 } as const;
 export function useColors(): Colors {
 	return useColorScheme() === "dark" ? dark : light;
 }
+
+/** Low-alpha tint of a token colour, as the web's color-mix does. */
+export function tint(hex: string, alpha: number) {
+	const n = Number.parseInt(hex.slice(1), 16);
+	return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}

@@ -49,7 +49,12 @@ function answer(overrides: Partial<Answer> = {}): Answer {
 	return {
 		id: "a1",
 		itemId: "i1",
-		item: { title: "t", displayId: "APP-1", section: "merge" },
+		item: {
+			title: "t",
+			displayId: "APP-1",
+			section: "merge",
+			kind: "merge",
+		},
 		choice: "Mergen",
 		at: NOW,
 		deliveries: [],
@@ -261,7 +266,9 @@ describe("answers", () => {
 		for (const section of ["new", "triaged"] as const) {
 			expect(
 				answerState(
-					answer({ item: { title: "t", displayId: "APP-1", section } }),
+					answer({
+						item: { title: "t", displayId: "APP-1", section, kind: "triage" },
+					}),
 				),
 			).toBe("done");
 		}

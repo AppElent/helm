@@ -188,6 +188,7 @@ export function createFakeHelmData(
 					title: item.title,
 					displayId: item.displayId,
 					section: item.section,
+					kind: item.kind,
 					app: item.app,
 				},
 				choice: item.options[input.choiceIndex]?.label ?? "",

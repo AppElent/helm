@@ -4,7 +4,11 @@ import { writesFieldsDirectly } from "@helm/core/sections";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
-import { useAnswer, useHelmActions } from "../../../data/helm-data";
+import {
+	useAnswer,
+	useHelmActions,
+	useSetupProposal,
+} from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
@@ -12,6 +16,8 @@ import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { PrimaryButton } from "../../../ui/primary-button";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
+import { SetupCard } from "../../items/detail/setup-card";
+import { SetupOutcome } from "../../items/detail/setup-outcome";
 import { STATE_TONE } from "../list/answered-screen";
 
 /** Beantwoord detail (B2): your answer and what Helm did with it. */
@@ -21,6 +27,10 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 	const router = useRouter();
 	const actions = useHelmActions();
 	const answer = useAnswer(id);
+	const proposal = useSetupProposal({
+		id: answer?.itemId ?? "",
+		kind: answer?.item.kind ?? "choice",
+	});
 	const [busy, setBusy] = useState<"reopen" | "resend" | null>(null);
 	if (!answer) {
 		return (
@@ -32,6 +42,7 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 		);
 	}
 	const state = answerState(answer);
+	const setup = proposal && proposal.state !== "open" ? proposal : null;
 	const d = t.delegationMobile;
 	const at = (time: number) =>
 		new Date(time).toLocaleString(locale, {
@@ -73,12 +84,21 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 				<View style={styles.chips}>
 					<Chip label={answer.item.displayId} mono />
 					{answer.delegate ? <Chip label={d.mark} /> : null}
+					{setup ? <Chip label={t.setup.kindChip} /> : null}
 					{answer.item.app ? <Chip label={answer.item.app} /> : null}
 					<Chip label={t.answered.states[state]} tone={STATE_TONE[state]} />
 				</View>
 			</View>
 
-			{answer.delegate ? (
+			{setup ? (
+				<>
+					<SetupOutcome proposal={setup} answeredAt={answer.at} />
+					<SetupCard proposal={setup} />
+				</>
+			) : null}
+
+			{/* The callout already says what you chose; keep this for a note. */}
+			{setup && !answer.note ? null : answer.delegate ? (
 				<GroupedSection header={d.title}>
 					<GroupedRow
 						symbol="person.crop.circle.badge.checkmark"
