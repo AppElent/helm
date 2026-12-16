@@ -15,6 +15,22 @@ async function openNav(page: Page) {
 	return page.getByRole("navigation", { name: "Hoofdnavigatie" });
 }
 
+test("the demo opens an item without Array.prototype.at", async ({ page }) => {
+	const errors: string[] = [];
+	page.on("pageerror", (error) => errors.push(error.message));
+	await page.addInitScript(() => {
+		Reflect.deleteProperty(Array.prototype, "at");
+	});
+	await page.goto("/");
+	const title = "Gather naar de App Store";
+	await page.getByRole("link", { name: title }).click();
+	const heading = page.getByRole("heading", { level: 1, name: title });
+	await expect(heading).toBeVisible();
+	await page.reload();
+	await expect(heading).toBeVisible();
+	expect(errors).toEqual([]);
+});
+
 test("Decisions and Actions have separate queues and History", async ({
 	page,
 }) => {

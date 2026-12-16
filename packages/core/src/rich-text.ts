@@ -88,7 +88,7 @@ export function parseRichBlocks(source: string): RichBlock[] {
 		}
 		const step = line.match(/^\d+[.)]\s+(.*)$/);
 		const bullet = line.match(/^[-*]\s+(.*)$/);
-		const last = blocks.at(-1);
+		const last = blocks[blocks.length - 1];
 		if (step?.[1] !== undefined) {
 			if (last?.type === "steps") last.items.push(step[1]);
 			else blocks.push({ type: "steps", items: [step[1]] });
