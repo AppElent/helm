@@ -133,7 +133,7 @@ describe("selectCandidate", () => {
 	const push = () => git("push", "-q", "origin", "HEAD");
 	const daily = (soaked, deployed = git("rev-parse", "main")) =>
 		selectCandidate({
-			cwd: repo,
+			cwd: join(repo, "apps/mobile"),
 			findSoaked: () => soaked,
 			findDeployed: () => deployed,
 		});
@@ -141,7 +141,7 @@ describe("selectCandidate", () => {
 		selectCandidate({
 			ref: "release/0.2.0",
 			sha,
-			cwd: repo,
+			cwd: join(repo, "apps/mobile"),
 			findSoaked: () => {
 				throw new Error("a hotfix does not soak");
 			},
@@ -191,6 +191,13 @@ describe("selectCandidate", () => {
 			git("tag", "ota-production");
 			push();
 			expect(daily(soaked).summary).toContain("production already has it");
+		});
+
+		it("publishes when the app changed since the last publish", () => {
+			git("tag", "ota-production");
+			const soaked = app("one");
+			push();
+			expect(daily(soaked).commit).toBe(soaked);
 		});
 
 		it("never goes back behind the newest store build", () => {

@@ -40,10 +40,11 @@ Only when Eric decides to ship. Building and submitting each need his yes.
    `expo.version` in `apps/mobile/app.json`. Use the next `MINOR` after the newest
    `v` tag (`git tag --list 'v*' --sort=-version:refname`). With no `v` tag yet,
    use the next `MINOR` after `expo.version`: `0.1.0` becomes `0.2.0`.
-3. Build that pull request's merge commit and test it on TestFlight. The build
-   that was tested is the one to release.
-4. Tag the merge commit `v<version>` and push the tag. The daily update skips
-   everything up to the newest `v` tag, so it never takes the store build back.
+3. Tag the merge commit `v<version>` and push the tag, before building. The daily
+   update skips everything up to the newest `v` tag; without the tag it can put
+   older JavaScript on the new build.
+4. Build that commit and test it on TestFlight. The build that was tested is the
+   one to release.
 
 ## Hotfix branch
 
@@ -51,8 +52,9 @@ Only when production needs a JavaScript fix while `main` has changed natively, s
 an update from `main` no longer fits the store build. In every other case, fix
 `main` and let the daily update ship it.
 
-1. Cut the branch from the store build's tag, for version 0.2.0:
-   `git switch -c release/0.2.0 v0.2.0`. If production already runs an update for
+1. Run `git fetch origin '+refs/tags/*:refs/tags/*'`: CI moves `ota-production`,
+   and a plain fetch keeps your old one. Then cut the branch from the store
+   build's tag, for version 0.2.0: `git switch -c release/0.2.0 v0.2.0`. If production already runs an update for
    that build (`ota-production` contains `v0.2.0`, and the daily job published it
    before the native change), start from `ota-production` instead, or the hotfix
    undoes that update.
@@ -79,7 +81,9 @@ an update from `main` no longer fits the store build. In every other case, fix
 
 1. Stop the daily update, so it does not publish over the rollback:
    `gh workflow disable mobile-update-production.yml`.
-2. With Eric's yes, run `pnpm exec eas update:rollback` in `apps/mobile`.
+2. With Eric's yes, run this in `apps/mobile`, with the group ID of the bad update
+   from `pnpm exec eas update:list --branch production`:
+   `pnpm exec eas update:rollback <group id> --platform ios --non-interactive`.
 3. Fix `main`. Once the fix has been on `preview` for 24 hours, run
    `gh workflow enable mobile-update-production.yml`.
 

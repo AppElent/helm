@@ -25,12 +25,15 @@ const appRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TAG = "refs/tags/ota-production";
 const MAIN = "refs/remotes/origin/main";
 const SOAK_HOURS = 24;
-/** Same paths as mobile-update.yml; the app imports convex/_generated. */
+/**
+ * Same paths as mobile-update.yml; the app imports convex/_generated. `:/`
+ * reads them from the repository root, because git runs in apps/mobile.
+ */
 const BUNDLE_PATHS = [
-	"apps/mobile",
-	"packages/core",
-	"convex/_generated",
-	"pnpm-lock.yaml",
+	":/apps/mobile",
+	":/packages/core",
+	":/convex/_generated",
+	":/pnpm-lock.yaml",
 ];
 /** Names the published hotfix commit whose fix main has (mobile-releases.md). */
 const LANDED_FILE = ".github/landed-production-hotfix";
@@ -177,7 +180,7 @@ export function selectCandidate({ ref, sha, cwd, findSoaked, findDeployed }) {
 				`The production backend does not have ${fork}, which ${hotfix.ref} is based on.`,
 			);
 		}
-		if (!test("diff", "--quiet", fork, commit, "--", "convex")) {
+		if (!test("diff", "--quiet", fork, commit, "--", ":/convex")) {
 			throw new Error(
 				`${hotfix.ref} changes convex/, which a hotfix branch cannot deploy.`,
 			);
