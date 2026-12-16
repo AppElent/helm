@@ -1,15 +1,23 @@
+import type { ItemKind } from "@helm/core/model";
 import { SECTION_SYMBOLS, type SectionKey } from "@helm/core/sections";
 import { SymbolView } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { radius, useColors } from "./theme";
 
-/** The section icon tile of a row; accent-tinted when the item blocks work. */
+/** Kinds whose symbol differs from their section's. */
+const KIND_SYMBOLS: Partial<Record<ItemKind, string>> = {
+	setup: "slider.horizontal.3",
+};
+
+/** The icon tile of a row, by kind, else section; accent-tinted when the item blocks work. */
 export function SectionTile({
 	section,
+	kind,
 	accent = false,
 	size = 30,
 }: {
 	section: SectionKey;
+	kind?: ItemKind;
 	accent?: boolean;
 	size?: number;
 }) {
@@ -27,7 +35,9 @@ export function SectionTile({
 			]}
 		>
 			<SymbolView
-				name={SECTION_SYMBOLS[section] as never}
+				name={
+					((kind && KIND_SYMBOLS[kind]) ?? SECTION_SYMBOLS[section]) as never
+				}
 				size={size * 0.55}
 				tintColor={accent ? colors.accentText : colors.text2}
 			/>

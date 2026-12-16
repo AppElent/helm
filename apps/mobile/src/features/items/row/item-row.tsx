@@ -7,6 +7,7 @@ import {
 	waitLabel,
 } from "@helm/core/phone-inbox";
 import { showsEstimate } from "@helm/core/sections";
+import { setupChangesText, setupCounts } from "@helm/core/setup";
 import * as Clipboard from "expo-clipboard";
 import { Link, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
@@ -16,7 +17,8 @@ import { Pressable, StyleSheet, View } from "react-native";
 import ReanimatedSwipeable, {
 	type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
-import { useMessages } from "../../../i18n";
+import { useSetupProposal } from "../../../data/helm-data";
+import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
 import { SectionTile } from "../../../ui/section-tile";
@@ -41,7 +43,7 @@ export function ItemRow({
 	now: number;
 	stacked?: boolean;
 }) {
-	const t = useMessages();
+	const { messages: t, locale } = useI18n();
 	const colors = useColors();
 	const router = useRouter();
 	const queue = useAnswerQueue();
@@ -57,6 +59,7 @@ export function ItemRow({
 	const unsure =
 		item.section === "triaged" ? unsureChip(t, item.uncertainty) : undefined;
 	const priority = priorityName(t, item.triage?.priority);
+	const setup = useSetupProposal(item);
 
 	const answer = (index: number) => {
 		swipe.current?.close();
@@ -139,7 +142,11 @@ export function ItemRow({
 								pending && styles.dimmed,
 							])}
 						>
-							<SectionTile section={item.section} accent={item.blocksWork} />
+							<SectionTile
+								section={item.section}
+								kind={item.kind}
+								accent={item.blocksWork}
+							/>
 							<View style={styles.body}>
 								<AppText variant="headline" numberOfLines={1}>
 									{rowTitle(item.title, item.displayId)}
@@ -149,7 +156,37 @@ export function ItemRow({
 										{item.question ?? item.summary}
 									</AppText>
 								) : null}
-								<View testID="row-meta" style={styles.meta}>
+								<View
+									testID="row-meta"
+									style={[
+										styles.meta,
+										item.kind === "setup" && styles.metaWrap,
+									]}
+								>
+									{item.kind === "setup" ? (
+										<View style={styles.fixed}>
+											<Chip label={t.setup.kindChip} />
+										</View>
+									) : null}
+									{setup ? (
+										<AppText
+											variant="footnote"
+											tone="text2"
+											numberOfLines={1}
+											style={styles.fixed}
+										>
+											{setupChangesText(
+												locale,
+												t,
+												setupCounts(setup.change).total,
+											)}
+										</AppText>
+									) : null}
+									{setup?.state === "open" && setup.stale ? (
+										<View style={styles.fixed}>
+											<Chip label={t.setup.staleChip} tone="danger" />
+										</View>
+									) : null}
 									{item.blocksWork ? (
 										<View style={styles.fixed}>
 											<Chip label={t.inbox.blocksWork} tone="accent" />
@@ -304,6 +341,8 @@ const styles = StyleSheet.create({
 		marginTop: 2,
 		overflow: "hidden",
 	},
+	// A setup row has up to three more entries, so it may take a second line.
+	metaWrap: { flexWrap: "wrap", rowGap: 4 },
 	fixed: { flexShrink: 0 },
 	shrink: { flexShrink: 1, minWidth: 0 },
 	app: {

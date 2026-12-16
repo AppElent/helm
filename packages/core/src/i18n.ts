@@ -65,13 +65,16 @@ export function savedLocaleToApply<L extends string>(
 /** A count form: `one` for exactly one, `other` for the rest (nl and en). */
 export type PluralForms = { one: string; other: string };
 
-/** Pick the count form for `count` and fill `{count}` and any other placeholders. */
+/**
+ * Pick the count form for `count` and fill `{count}` and any other placeholders.
+ * Dutch and English both use `one` only for exactly 1. Not `Intl.PluralRules`:
+ * Hermes on the phone does not have it, so it would crash there.
+ */
 export function plural(
-	locale: string,
+	_locale: string,
 	count: number,
 	forms: PluralForms,
 	params: Record<string, string | number> = {},
 ): string {
-	const rule = new Intl.PluralRules(locale).select(count);
-	return fmt(rule === "one" ? forms.one : forms.other, { ...params, count });
+	return fmt(count === 1 ? forms.one : forms.other, { ...params, count });
 }
