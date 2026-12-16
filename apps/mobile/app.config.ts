@@ -76,6 +76,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 		icon: `./assets/images/icon${icon}.png`,
 		ios: {
 			...config.ios,
+			infoPlist: { ...config.ios?.infoPlist, HelmFixture: true },
 			bundleIdentifier: id,
 			icon: {
 				light: `./assets/images/icon${icon}.png`,

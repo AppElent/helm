@@ -1,7 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { skillCatalogFor } from "./skills";
 import { registerPrompts, registerResources } from "./surface";
-import { accountTools } from "./tools/account";
 import {
 	type AnyToolDefinition,
 	registerTools,
@@ -14,7 +13,6 @@ import { viewTools } from "./tools/views";
 import { registerViewResources } from "./views/resources";
 
 export const HELM_MCP_TOOLS: readonly AnyToolDefinition[] = [
-	...accountTools,
 	...itemTools,
 	...setupTools,
 	...viewTools,

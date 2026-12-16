@@ -299,4 +299,13 @@ export const ENTRIES = [
 			workflow: { name: "CLOUDFLARE_ACCOUNT_ID", environments: WEB_DEPLOYED },
 		},
 	},
+	{
+		key: "fixtureRequired",
+		infisicalKey: "fixture-required",
+		description: "Fixture, never merged",
+		secret: false,
+		lands: {
+			"vite-build": { name: "VITE_FIXTURE_REQUIRED", environments: ["local"] },
+		},
+	},
 ] satisfies EnvironmentEntry[];
