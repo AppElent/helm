@@ -7,12 +7,19 @@ import {
 	orderedRefs,
 	waitLabel,
 } from "@helm/core/phone-inbox";
+import {
+	extractVisualPreviews,
+	leadSummary,
+	parseInline,
+	parseRichBlocks,
+} from "@helm/core/rich-text";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import {
+	Image,
 	Linking,
 	Pressable,
 	ScrollView,
@@ -90,6 +97,56 @@ function ItemDetail({ item }: { item: Item }) {
 		n: wait.value,
 	});
 	const steps = item.kind === "hands" ? handsSteps(item.details) : [];
+	const lead = leadSummary(item.summary, item.details, item.kind);
+	const previews = extractVisualPreviews(item);
+	const hasPreviews =
+		previews.images.length > 0 || previews.designLinks.length > 0;
+	const detailBlocks =
+		item.details && item.kind !== "hands" ? parseRichBlocks(item.details) : [];
+	const renderInline = (text: string, tone: "text" | "text2" = "text2") => (
+		<AppText tone={tone} selectable>
+			{parseInline(text).map((span, idx) => {
+				if (span.type === "code") {
+					return (
+						<AppText
+							// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
+							key={idx}
+							mono
+							tone="accentText"
+						>
+							{span.text}
+						</AppText>
+					);
+				}
+				if (span.type === "bold") {
+					return (
+						<AppText
+							// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
+							key={idx}
+							tone="text"
+							style={styles.bold}
+						>
+							{span.text}
+						</AppText>
+					);
+				}
+				if (span.type === "link") {
+					return (
+						<AppText
+							// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
+							key={idx}
+							tone="accentText"
+							style={styles.linkText}
+							onPress={() => void WebBrowser.openBrowserAsync(span.url)}
+						>
+							{span.label}
+						</AppText>
+					);
+				}
+				return span.text;
+			})}
+		</AppText>
+	);
 	const prRef = item.refs.find((ref) => ref.kind === "pr");
 	const time = new Date(item.createdAt).toLocaleString(locale, {
 		day: "numeric",
@@ -238,7 +295,61 @@ function ItemDetail({ item }: { item: Item }) {
 				/>
 			) : null}
 
-			{item.summary ? <AppText tone="text2">{item.summary}</AppText> : null}
+			{lead ? (
+				<View style={styles.block}>
+					{lead.text.split(/\n{2,}/).map((paragraph, idx) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: static paragraphs
+						<View key={idx}>{renderInline(paragraph, "text2")}</View>
+					))}
+				</View>
+			) : null}
+
+			{hasPreviews ? (
+				<View style={styles.block}>
+					<AppText variant="footnote" tone="text2" style={styles.inset}>
+						{t.item.preview.toUpperCase()}
+					</AppText>
+					{previews.images.map((image) => {
+						const label = image.alt || t.item.preview;
+						return (
+							<Pressable
+								key={image.url}
+								accessibilityRole="link"
+								onPress={() => void WebBrowser.openBrowserAsync(image.url)}
+								style={[
+									styles.previewCard,
+									{ backgroundColor: colors.surface, borderColor: colors.line },
+								]}
+							>
+								<Image
+									source={{ uri: image.url }}
+									accessibilityLabel={label}
+									resizeMode="contain"
+									style={styles.previewImage}
+								/>
+								<View style={styles.previewCaption}>
+									<AppText variant="footnote" tone="text2" numberOfLines={1}>
+										{label}
+									</AppText>
+								</View>
+							</Pressable>
+						);
+					})}
+					{previews.designLinks.length > 0 ? (
+						<GroupedSection>
+							{previews.designLinks.map((link) => (
+								<GroupedRow
+									key={link.url}
+									symbol="paintpalette"
+									title={link.label || t.item.refs.design}
+									subtitle={t.item.openPreview}
+									onPress={() => void WebBrowser.openBrowserAsync(link.url)}
+								/>
+							))}
+						</GroupedSection>
+					) : null}
+				</View>
+			) : null}
 
 			{proposal ? <SetupCard proposal={proposal} /> : null}
 
@@ -431,9 +542,83 @@ function ItemDetail({ item }: { item: Item }) {
 						/>
 					</Pressable>
 					{showDetails ? (
-						<AppText tone="text2" selectable>
-							{item.details.replaceAll("**", "")}
-						</AppText>
+						<View style={styles.detailBlocks}>
+							{detailBlocks.map((block, idx) => {
+								if (block.type === "image") {
+									if (previews.images.length > 0) return null;
+									return (
+										<Pressable
+											// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
+											key={idx}
+											onPress={() =>
+												void WebBrowser.openBrowserAsync(block.url)
+											}
+											style={[
+												styles.previewCard,
+												{
+													backgroundColor: colors.surface,
+													borderColor: colors.line,
+												},
+											]}
+										>
+											<Image
+												source={{ uri: block.url }}
+												accessibilityLabel={block.alt || t.item.preview}
+												resizeMode="contain"
+												style={styles.previewImage}
+											/>
+										</Pressable>
+									);
+								}
+								if (block.type === "heading") {
+									return (
+										<AppText
+											// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
+											key={idx}
+											variant="headline"
+										>
+											{block.text}
+										</AppText>
+									);
+								}
+								if (block.type === "bullets") {
+									return (
+										// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
+										<View key={idx} style={styles.bulletList}>
+											{block.items.map((bullet, bIdx) => (
+												// biome-ignore lint/suspicious/noArrayIndexKey: static bullet items
+												<View key={bIdx} style={styles.bulletRow}>
+													<AppText tone="text2">•</AppText>
+													<View style={styles.bulletBody}>
+														{renderInline(bullet, "text2")}
+													</View>
+												</View>
+											))}
+										</View>
+									);
+								}
+								if (block.type === "steps") {
+									return (
+										// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
+										<View key={idx} style={styles.bulletList}>
+											{block.items.map((stepText, sIdx) => (
+												// biome-ignore lint/suspicious/noArrayIndexKey: static step items
+												<View key={sIdx} style={styles.bulletRow}>
+													<AppText tone="text2">{`${sIdx + 1}.`}</AppText>
+													<View style={styles.bulletBody}>
+														{renderInline(stepText, "text2")}
+													</View>
+												</View>
+											))}
+										</View>
+									);
+								}
+								return (
+									// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
+									<View key={idx}>{renderInline(block.text, "text2")}</View>
+								);
+							})}
+						</View>
 					) : null}
 				</View>
 			) : null}
@@ -487,4 +672,16 @@ const styles = StyleSheet.create({
 		alignItems: "center",
 		minHeight: 44,
 	},
+	linkText: { textDecorationLine: "underline" },
+	previewCard: {
+		borderRadius: radius.card,
+		borderWidth: StyleSheet.hairlineWidth,
+		overflow: "hidden",
+	},
+	previewImage: { width: "100%", height: 220 },
+	previewCaption: { paddingHorizontal: 12, paddingVertical: 8 },
+	detailBlocks: { gap: 10 },
+	bulletList: { gap: 6 },
+	bulletRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
+	bulletBody: { flex: 1 },
 });
