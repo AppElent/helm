@@ -42,6 +42,8 @@ export const ENVIRONMENTS = [
 const WEB = ["local", "preview", "staging", "production"];
 const WEB_DEPLOYED = ["preview", "staging", "production"];
 const APP = ["staging", "production"];
+// The installed app: local and dev land on EAS development (Helm Dev builds).
+const APP_BUILD = ["local", "dev", ...APP];
 // Deployments with their own Convex backend; staging shares production's.
 const BACKEND = ["local", "preview", "production"];
 
@@ -57,7 +59,10 @@ export const ENTRIES = [
 				environments: WEB,
 				suppliedIn: { preview: "convex deploy", production: "convex deploy" },
 			},
-			"expo-build": { name: "EXPO_PUBLIC_CONVEX_URL", environments: APP },
+			"expo-build": {
+				name: "EXPO_PUBLIC_CONVEX_URL",
+				environments: APP_BUILD,
+			},
 			"expo-local": { name: "EXPO_PUBLIC_CONVEX_URL", environments: ["local"] },
 		},
 	},
@@ -94,7 +99,7 @@ export const ENTRIES = [
 			"vite-build": { name: "VITE_CLERK_PUBLISHABLE_KEY", environments: WEB },
 			"expo-build": {
 				name: "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY",
-				environments: APP,
+				environments: APP_BUILD,
 			},
 			"expo-local": {
 				name: "EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY",
