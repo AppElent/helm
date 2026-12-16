@@ -71,7 +71,7 @@ export function parseRichBlocks(source: string): RichBlock[] {
 			if (safe) {
 				blocks.push({
 					type: "image",
-					alt: image[1]?.trim() || "Preview",
+					alt: image[1]?.trim() ?? "",
 					url: safe,
 				});
 				continue;
@@ -119,7 +119,7 @@ export function extractVisualPreviews(item: {
 		const url = webUrl(rawUrl);
 		if (!url || seenImages.has(url)) return;
 		seenImages.add(url);
-		images.push({ alt: alt.trim() || "Preview", url });
+		images.push({ alt: alt.trim(), url });
 	};
 
 	if (item.details) {
@@ -138,12 +138,12 @@ export function extractVisualPreviews(item: {
 		const url = webUrl(rawUrl);
 		if (!url || seenImages.has(url) || seenDesign.has(url)) return;
 		seenDesign.add(url);
-		designLinks.push({ label: label.trim() || "Design", url });
+		designLinks.push({ label: label.trim(), url });
 	};
 
 	for (const ref of item.refs ?? []) {
 		if (ref.kind === "design" && ref.url) {
-			addDesignLink(ref.externalId || "Design", ref.url);
+			addDesignLink(ref.externalId ?? "", ref.url);
 		}
 	}
 	for (const link of item.links ?? []) {

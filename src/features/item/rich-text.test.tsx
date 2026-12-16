@@ -59,4 +59,13 @@ describe("item text", () => {
 		expect(img).toHaveAttribute("src", "https://example.com/screen.png");
 		expect(img).toHaveAttribute("alt", "Startscherm");
 	});
+
+	it("uses the localized preview fallback when an image has no alt text", () => {
+		const { container } = render(
+			<RichText source={"![](https://example.com/no-alt.png)"} />,
+			{ wrapper },
+		);
+		const img = container.querySelector("img");
+		expect(img).toHaveAttribute("alt", "Voorbeeld");
+	});
 });

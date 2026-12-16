@@ -5,6 +5,7 @@ import {
 } from "@helm/core/rich-text";
 import { Fragment, type ReactNode } from "react";
 import { CopyField } from "../../components/ui";
+import { useI18n } from "../../lib/i18n";
 
 /**
  * Safe Markdown renderer for Helm items: `code`, **bold**, [links](https://...),
@@ -95,11 +96,13 @@ export function RichText({
 	source: string;
 	hideImages?: boolean;
 }): ReactNode {
+	const { messages } = useI18n();
 	return (
 		<div className="grid gap-3 text-sm leading-6 text-ink">
 			{parseRichBlocks(source).map((block, i) => {
 				if (block.type === "image") {
 					if (hideImages) return null;
+					const caption = block.alt || messages.item.preview;
 					return (
 						<figure
 							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
@@ -109,7 +112,7 @@ export function RichText({
 							<a href={block.url} target="_blank" rel="noreferrer">
 								<img
 									src={block.url}
-									alt={block.alt}
+									alt={caption}
 									loading="lazy"
 									className="block max-h-[420px] w-full object-contain bg-surface"
 								/>

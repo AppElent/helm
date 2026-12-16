@@ -309,36 +309,39 @@ function ItemDetail({ item }: { item: Item }) {
 					<AppText variant="footnote" tone="text2" style={styles.inset}>
 						{t.item.preview.toUpperCase()}
 					</AppText>
-					{previews.images.map((image) => (
-						<Pressable
-							key={image.url}
-							accessibilityRole="link"
-							onPress={() => void WebBrowser.openBrowserAsync(image.url)}
-							style={[
-								styles.previewCard,
-								{ backgroundColor: colors.surface, borderColor: colors.line },
-							]}
-						>
-							<Image
-								source={{ uri: image.url }}
-								accessibilityLabel={image.alt}
-								resizeMode="contain"
-								style={styles.previewImage}
-							/>
-							<View style={styles.previewCaption}>
-								<AppText variant="footnote" tone="text2" numberOfLines={1}>
-									{image.alt}
-								</AppText>
-							</View>
-						</Pressable>
-					))}
+					{previews.images.map((image) => {
+						const label = image.alt || t.item.preview;
+						return (
+							<Pressable
+								key={image.url}
+								accessibilityRole="link"
+								onPress={() => void WebBrowser.openBrowserAsync(image.url)}
+								style={[
+									styles.previewCard,
+									{ backgroundColor: colors.surface, borderColor: colors.line },
+								]}
+							>
+								<Image
+									source={{ uri: image.url }}
+									accessibilityLabel={label}
+									resizeMode="contain"
+									style={styles.previewImage}
+								/>
+								<View style={styles.previewCaption}>
+									<AppText variant="footnote" tone="text2" numberOfLines={1}>
+										{label}
+									</AppText>
+								</View>
+							</Pressable>
+						);
+					})}
 					{previews.designLinks.length > 0 ? (
 						<GroupedSection>
 							{previews.designLinks.map((link) => (
 								<GroupedRow
 									key={link.url}
 									symbol="paintpalette"
-									title={link.label}
+									title={link.label || t.item.refs.design}
 									subtitle={t.item.openPreview}
 									onPress={() => void WebBrowser.openBrowserAsync(link.url)}
 								/>
@@ -560,7 +563,7 @@ function ItemDetail({ item }: { item: Item }) {
 										>
 											<Image
 												source={{ uri: block.url }}
-												accessibilityLabel={block.alt}
+												accessibilityLabel={block.alt || t.item.preview}
 												resizeMode="contain"
 												style={styles.previewImage}
 											/>

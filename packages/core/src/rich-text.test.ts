@@ -47,11 +47,11 @@ describe("rich-text", () => {
 		]);
 	});
 
-	it("extracts image and design previews without duplicates", () => {
+	it("extracts image and design previews without duplicates and preserves empty fallback labels", () => {
 		const previews = extractVisualPreviews({
 			kind: "design",
 			details:
-				"Nieuwe kaart:\n![iPhone licht](https://example.com/iphone.png)\n![iPhone licht](https://example.com/iphone.png)",
+				"Nieuwe kaart:\n![iPhone licht](https://example.com/iphone.png)\n![iPhone licht](https://example.com/iphone.png)\n![](https://example.com/no-alt.png)",
 			links: [
 				{ label: "Donker", url: "https://example.com/dark.webp" },
 				{
@@ -59,12 +59,15 @@ describe("rich-text", () => {
 					url: "https://claude.ai/artifact/abc123",
 				},
 			],
+			refs: [{ kind: "design", url: "https://example.com/spec.html" }],
 		});
 		expect(previews.images).toEqual([
 			{ alt: "iPhone licht", url: "https://example.com/iphone.png" },
+			{ alt: "", url: "https://example.com/no-alt.png" },
 			{ alt: "Donker", url: "https://example.com/dark.webp" },
 		]);
 		expect(previews.designLinks).toEqual([
+			{ label: "", url: "https://example.com/spec.html" },
 			{
 				label: "Ontwerp in Claude",
 				url: "https://claude.ai/artifact/abc123",

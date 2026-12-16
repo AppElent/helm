@@ -295,38 +295,41 @@ function Detail({
 					<SectionLabel>{messages.item.preview}</SectionLabel>
 					{previews.images.length > 0 ? (
 						<div className="grid gap-3 sm:grid-cols-2">
-							{previews.images.map((image) => (
-								<figure
-									key={image.url}
-									className="m-0 grid overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface"
-								>
-									<a
-										href={image.url}
-										target="_blank"
-										rel="noreferrer"
-										title={messages.item.openFullImage}
-										className="block bg-surface-2"
+							{previews.images.map((image) => {
+								const label = image.alt || messages.item.preview;
+								return (
+									<figure
+										key={image.url}
+										className="m-0 grid overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface"
 									>
-										<img
-											src={image.url}
-											alt={image.alt}
-											loading="lazy"
-											className="block max-h-[340px] w-full object-contain"
-										/>
-									</a>
-									<figcaption className="flex items-center justify-between gap-2 px-3 py-2 text-[12px] text-ink-2">
-										<span className="truncate">{image.alt}</span>
 										<a
 											href={image.url}
 											target="_blank"
 											rel="noreferrer"
-											className="inline-flex shrink-0 items-center gap-1 text-accent no-underline hover:underline"
+											title={messages.item.openFullImage}
+											className="block bg-surface-2"
 										>
-											<Icon icon={ExternalLink} size={12} />
+											<img
+												src={image.url}
+												alt={label}
+												loading="lazy"
+												className="block max-h-[340px] w-full object-contain"
+											/>
 										</a>
-									</figcaption>
-								</figure>
-							))}
+										<figcaption className="flex items-center justify-between gap-2 px-3 py-2 text-[12px] text-ink-2">
+											<span className="truncate">{label}</span>
+											<a
+												href={image.url}
+												target="_blank"
+												rel="noreferrer"
+												className="inline-flex shrink-0 items-center gap-1 text-accent no-underline hover:underline"
+											>
+												<Icon icon={ExternalLink} size={12} />
+											</a>
+										</figcaption>
+									</figure>
+								);
+							})}
 						</div>
 					) : null}
 					{previews.designLinks.length > 0 ? (
@@ -342,7 +345,7 @@ function Detail({
 										"inline-flex items-center gap-1.5 no-underline",
 									)}
 								>
-									<span>{link.label}</span>
+									<span>{link.label || messages.refs.design}</span>
 									<Icon icon={ExternalLink} size={13} />
 								</a>
 							))}
