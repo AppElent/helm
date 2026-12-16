@@ -59,7 +59,7 @@
 		"typescript": "~6.0.3"
 	},
 	"runMobile": {
-		"bundleId": "com.appelent.helm",
+		"bundleId": "com.appelent.helm.dev",
 		"port": 8147
 	}
 }

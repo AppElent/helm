@@ -2,6 +2,7 @@ import { liveActivityProps } from "@helm/core/live-activity";
 import type { EventSubscription } from "expo";
 import type { LiveActivity } from "expo-widgets";
 import { useEffect, useRef } from "react";
+import { APP_SCHEME } from "../../../app-scheme";
 import { useHelmActions, useItems, useSettings } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { useNow } from "../../../ui/use-now";
@@ -89,7 +90,10 @@ export function useLiveActivity() {
 	useEffect(() => {
 		if (items === undefined || settings === undefined) return;
 		const props = settings.liveActivity
-			? liveActivityProps(items, now, locale, settings.hiddenSections)
+			? liveActivityProps(items, now, locale, {
+					scheme: APP_SCHEME,
+					hiddenSections: settings.hiddenSections,
+				})
 			: null;
 		const serialized = props ? JSON.stringify(props) : "";
 		if (serialized === last.current) return;

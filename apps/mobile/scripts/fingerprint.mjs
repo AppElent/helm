@@ -1,15 +1,16 @@
 // From docs/standards/mobile-baseline/templates/fingerprint.mjs; the publish
 // wrapper, channel-runtime.mjs and the mobile-runtime workflow use it.
 //
-// Helm has no app variants (CODING_STANDARDS.md, Helm decisions): one bundle
-// ID, so every channel shares one fingerprint per platform, and the app ships
-// on iOS only.
+// Each install variant in app.config.ts (production, preview, development)
+// has its own bundle ID, so its own fingerprint: APP_VARIANT is set per
+// variant here, as the publish wrapper does per channel. The app ships on iOS
+// only.
 //
 // Runtime fingerprints: the value a build and an over-the-air update must
 // share before the build loads the update. Computed locally, they match what
 // EAS records on a build.
 //
-//   node apps/mobile/scripts/fingerprint.mjs              # this checkout
+//   node apps/mobile/scripts/fingerprint.mjs              # this checkout, per variant
 //   node apps/mobile/scripts/fingerprint.mjs diff <base>  # Markdown: what changed vs
 //                                                         # another checkout (CI)
 //
@@ -21,24 +22,24 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const appRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const VARIANTS = ["app"];
+export const VARIANTS = ["preview", "production", "development"];
 export const PLATFORMS = ["ios"];
 
-/** `{ hash, sources }` for one platform of the app at `root`. */
-export function fingerprint(_variant, platform, root = appRoot) {
+/** `{ hash, sources }` for one variant and platform of the app at `root`. */
+export function fingerprint(variant, platform, root = appRoot) {
 	const result = spawnSync(
 		"pnpm",
 		["exec", "expo-updates", "fingerprint:generate", "--platform", platform],
 		{
 			cwd: root,
-			env: process.env,
+			env: { ...process.env, APP_VARIANT: variant },
 			encoding: "utf8",
 			maxBuffer: 64 * 1024 * 1024,
 		},
 	);
 	if (result.status !== 0) {
 		throw new Error(
-			`fingerprint:generate failed in ${root} (${platform}):\n${result.stderr}`,
+			`fingerprint:generate failed in ${root} (${variant}, ${platform}):\n${result.stderr}`,
 		);
 	}
 	return JSON.parse(result.stdout);

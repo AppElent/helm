@@ -1,0 +1,20 @@
+{
+	"production": {
+		"id": "com.appelent.helm",
+		"name": "Helm",
+		"scheme": "helm",
+		"icon": ""
+	},
+	"preview": {
+		"id": "com.appelent.helm.preview",
+		"name": "Helm Preview",
+		"scheme": "helm-preview",
+		"icon": "-preview"
+	},
+	"development": {
+		"id": "com.appelent.helm.dev",
+		"name": "Helm Dev",
+		"scheme": "helm-dev",
+		"icon": "-dev"
+	}
+}

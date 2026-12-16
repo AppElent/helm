@@ -1,8 +1,8 @@
 name: Mobile Update (preview)
 
-# Publishes the iPhone app's JavaScript to the `preview` channel, the one the
-# installed build follows (Helm has one bundle ID and no app variants; see
-# CODING_STANDARDS.md "Helm decisions"). deploy.yml calls it after the
+# Publishes the iPhone app's JavaScript to the `preview` channel, the one
+# Helm Preview (`APP_VARIANT=preview`, the `preview-internal` build) follows;
+# see CODING_STANDARDS.md "Helm decisions". deploy.yml calls it after the
 # production deploy, because the app calls production Convex. A manual run
 # skips that ordering: start it only once production has deployed.
 #

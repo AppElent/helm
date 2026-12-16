@@ -25,9 +25,11 @@ function item(id: string, overrides: Partial<Item>): Item {
 
 describe("liveActivityProps", () => {
 	it("ends when nothing waits", () => {
-		expect(liveActivityProps([], NOW, "nl")).toBeNull();
+		expect(liveActivityProps([], NOW, "nl", { scheme: "helm" })).toBeNull();
 		expect(
-			liveActivityProps([item("a", { status: "answered" })], NOW, "nl"),
+			liveActivityProps([item("a", { status: "answered" })], NOW, "nl", {
+				scheme: "helm",
+			}),
 		).toBeNull();
 	});
 
@@ -54,7 +56,7 @@ describe("liveActivityProps", () => {
 				origin: { type: "pull", provider: "Linear" },
 			}),
 		];
-		const props = liveActivityProps(items, NOW, "nl");
+		const props = liveActivityProps(items, NOW, "nl", { scheme: "helm" });
 		expect(props).toMatchObject({
 			count: 7,
 			waiting: "7 wachten",
@@ -81,9 +83,17 @@ describe("liveActivityProps", () => {
 			item("a", { section: "test", createdAt: NOW - 2 * HOUR }),
 			item("b", { createdAt: NOW - HOUR }),
 		];
-		const props = liveActivityProps(items, NOW, "nl", ["test"]);
+		const props = liveActivityProps(items, NOW, "nl", {
+			scheme: "helm",
+			hiddenSections: ["test"],
+		});
 		expect(props?.url).toBe("helm://item/b");
-		expect(liveActivityProps(items, NOW, "nl", ["test", "choice"])).toBeNull();
+		expect(
+			liveActivityProps(items, NOW, "nl", {
+				scheme: "helm",
+				hiddenSections: ["test", "choice"],
+			}),
+		).toBeNull();
 	});
 
 	it("speaks English", () => {
@@ -91,10 +101,19 @@ describe("liveActivityProps", () => {
 			[item("a", { createdAt: NOW - 3 * 24 * HOUR })],
 			NOW,
 			"en",
+			{ scheme: "helm" },
 		);
 		expect(props?.waiting).toBe("1 waiting");
 		expect(props?.oldestAge).toBe("3d");
 		expect(props?.expandedLine).toBe("Decisions");
 		expect(props?.more).toBe("");
 	});
+
+	it.each(["helm", "helm-preview", "helm-dev"])(
+		"links to the item in the %s install",
+		(scheme) => {
+			const props = liveActivityProps([item("a b", {})], NOW, "nl", { scheme });
+			expect(props?.url).toBe(`${scheme}://item/a%20b`);
+		},
+	);
 });

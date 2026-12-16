@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
 	runSocialSignIn,
 	type SocialSignInDeps,
-	SSO_REDIRECT_URL,
+	ssoRedirectUrl,
 } from "./social-sign-in";
 
 function deps(overrides: Partial<SocialSignInDeps> = {}): SocialSignInDeps {
@@ -14,6 +14,7 @@ function deps(overrides: Partial<SocialSignInDeps> = {}): SocialSignInDeps {
 			throw new Error("SSO not expected");
 		}),
 		before: { signIn: "sia_old", signUp: "sua_old" },
+		scheme: "helm",
 		...overrides,
 	};
 }
@@ -113,8 +114,13 @@ describe("Apple", () => {
 });
 
 describe("Microsoft", () => {
-	it("opens the browser flow back to helm://sso-callback", async () => {
+	it.each([
+		["helm", "helm://sso-callback"],
+		["helm-preview", "helm-preview://sso-callback"],
+		["helm-dev", "helm-dev://sso-callback"],
+	])("opens the browser flow back to the %s install", async (scheme, url) => {
 		const d = deps({
+			scheme,
 			startSSO: vi.fn(async () => ({
 				createdSessionId: "sess_2",
 				authSessionResult: { type: "success" },
@@ -123,9 +129,9 @@ describe("Microsoft", () => {
 		expect(await runSocialSignIn("microsoft", d)).toBe("signedIn");
 		expect(d.startSSO).toHaveBeenCalledWith({
 			strategy: "oauth_microsoft",
-			redirectUrl: SSO_REDIRECT_URL,
+			redirectUrl: url,
 		});
-		expect(SSO_REDIRECT_URL).toBe("helm://sso-callback");
+		expect(ssoRedirectUrl(scheme)).toBe(url);
 		expect(d.startApple).not.toHaveBeenCalled();
 	});
 
