@@ -276,7 +276,7 @@ test("a T3 thread ref links to the thread in T3 (APP-1087)", async ({
 	});
 });
 
-test("Samen afmaken in T3 prepares a thread on a manual item only (APP-1099)", async ({
+test("Samen afmaken in T3 links to a new thread with the prompt, on a manual item only (APP-1208)", async ({
 	page,
 	context,
 }) => {
@@ -285,7 +285,7 @@ test("Samen afmaken in T3 prepares a thread on a manual item only (APP-1099)", a
 	await expect(
 		page.getByRole("heading", { level: 1, name: "Gather naar de App Store" }),
 	).toBeVisible();
-	await expect(page.getByTestId("prepare-in-t3")).toHaveCount(0);
+	await expect(page.getByTestId("open-in-t3")).toHaveCount(0);
 
 	await page.goto("/i/app-19");
 	const card = page.getByRole("group", { name: "Samen afmaken in T3" });
@@ -293,82 +293,35 @@ test("Samen afmaken in T3 prepares a thread on a manual item only (APP-1099)", a
 	await card.scrollIntoViewIfNeeded();
 	const shot = (name: string) =>
 		page.screenshot({
-			path: `e2e/screenshots/app-1099-${name}-${test.info().project.name}.png`,
+			path: `e2e/screenshots/app-1208-${name}-${test.info().project.name}.png`,
 		});
-	await shot("idle");
-	await card.getByRole("button", { name: /Voorbereiden in T3/ }).click();
-	await expect(
-		card.getByRole("button", { name: "Voorbereiden…" }),
-	).toBeDisabled();
-	await shot("preparing");
-	const ready = page.getByRole("group", { name: "Thread klaar" });
-	await expect(ready).toBeVisible({ timeout: 10_000 });
-	await expect(ready.getByText("klaar", { exact: true })).toBeVisible();
-	await shot("ready");
-	await ready.getByRole("button", { name: "Kopieer prompt" }).click();
-	await expect(ready.getByRole("button", { name: "Gekopieerd" })).toBeVisible();
-	expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
-		"Help Eric met APP-19",
+	await shot("light");
+	const href = await card
+		.getByRole("link", { name: /Open in T3/ })
+		.getAttribute("href");
+	expect(href).toMatch(/^t3code:\/\/new\?/);
+	const link = new URL(href ?? "");
+	expect(link.searchParams.get("repo")).toBe("AppElent/gather");
+	const prompt = link.searchParams.get("prompt");
+	expect(prompt).toContain("App Store Connect en Apple-sleutels klaarzetten");
+	await card.getByRole("button", { name: "Kopieer prompt" }).click();
+	await expect(card.getByRole("button", { name: "Gekopieerd" })).toBeVisible();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+		prompt,
 	);
-	// The thread also shows in Links, as a T3 link.
-	await expect(
-		page.locator('a[href="t3-thread://v2/local/thr-app-19"]'),
-	).toHaveCount(1);
 	await page.emulateMedia({ colorScheme: "dark" });
-	await ready.scrollIntoViewIfNeeded();
-	await shot("ready-dark");
-	// Tinted until first opened in this browser (APP-1210).
-	const threadLink = page.locator('a[href="t3-thread://v2/local/thr-app-19"]');
-	await expect(threadLink).toHaveAttribute("data-unopened", "");
-	await threadLink.scrollIntoViewIfNeeded();
-	await page.screenshot({
-		path: `e2e/screenshots/app-1210-links-tinted-dark-${test.info().project.name}.png`,
-	});
-	await page.emulateMedia({ colorScheme: "light" });
-	await page.screenshot({
-		path: `e2e/screenshots/app-1210-links-tinted-light-${test.info().project.name}.png`,
-	});
-	// The browser has no T3 here: keep the page, let the app see the click.
-	await threadLink.evaluate((link) =>
-		link.addEventListener("click", (event) => event.preventDefault()),
-	);
-	await threadLink.click();
-	await expect(threadLink).not.toHaveAttribute("data-unopened");
-	await page.screenshot({
-		path: `e2e/screenshots/app-1210-links-opened-light-${test.info().project.name}.png`,
-	});
-	expect(
-		await page.evaluate(() => localStorage.getItem("helm.openedThreads")),
-	).toBe('["thr-app-19"]');
-});
-
-test("Samen afmaken in T3 without a T3 connection links to Verbindingen (APP-1099)", async ({
-	page,
-}) => {
-	await page.goto("/i/app-19?t3=none");
-	const card = page.getByRole("group", { name: "Samen afmaken in T3" });
-	await expect(card.getByText("Nog geen T3-verbinding.")).toBeVisible();
-	await expect(card.getByRole("button")).toHaveCount(0);
 	await card.scrollIntoViewIfNeeded();
-	await page.screenshot({
-		path: `e2e/screenshots/app-1099-none-${test.info().project.name}.png`,
-	});
-	await card.getByRole("link", { name: "Koppel T3 bij Verbindingen" }).click();
-	await expect(page).toHaveURL(/instellingen/);
+	await shot("dark");
 });
 
-test("the T3-start switch in Verbindingen takes the card past state 7 (APP-1209)", async ({
+test("the T3-start switch in Verbindingen turns on, off and back on (APP-1209)", async ({
 	page,
 }) => {
 	const shot = (name: string) =>
 		page.screenshot({
 			path: `e2e/screenshots/app-1209-${name}-${test.info().project.name}.png`,
 		});
-	await page.goto("/i/app-19?t3=none");
-	const card = page.getByRole("group", { name: "Samen afmaken in T3" });
-	await expect(card.getByText("Nog geen T3-verbinding.")).toBeVisible();
-	await card.getByRole("link", { name: "Koppel T3 bij Verbindingen" }).click();
-	await expect(page).toHaveURL(/tab=connections.*#callbacks/);
+	await page.goto("/instellingen?t3=none&tab=connections#callbacks");
 	const callbacks = page.locator("#callbacks");
 	await expect(
 		callbacks.getByText(/^Zet T3-start aan bij de webhook/),
@@ -395,26 +348,22 @@ test("the T3-start switch in Verbindingen takes the card past state 7 (APP-1209)
 		.getByRole("button", { name: "Ongedaan maken" })
 		.click();
 	await expect(openBot).toHaveAttribute("aria-checked", "true");
-
-	await page.goBack();
-	await expect(card).toBeVisible();
-	await expect(card.getByText("Nog geen T3-verbinding.")).toHaveCount(0);
-	await expect(
-		card.getByRole("button", { name: "Voorbereiden in T3" }),
-	).toBeVisible();
-	await card.scrollIntoViewIfNeeded();
-	await shot("card");
 });
 
-test("T prepares in T3 from the keyboard (APP-1099)", async ({ page }) => {
+test("T opens T3 from the keyboard (APP-1208)", async ({ page }) => {
 	test.skip(isPhone(page), "keyboard shortcuts are for desktop");
 	await page.goto("/i/app-19");
-	const card = page.getByRole("group", { name: "Samen afmaken in T3" });
-	await expect(card).toBeVisible();
+	const link = page.getByRole("link", { name: /Open in T3/ });
+	await expect(link).toBeVisible();
+	// The browser has no T3 here: note the click and keep the page.
+	await link.evaluate((a) =>
+		a.addEventListener("click", (event) => {
+			event.preventDefault();
+			a.setAttribute("data-clicked", "");
+		}),
+	);
 	await page.keyboard.press("t");
-	await expect(
-		card.getByRole("button", { name: "Voorbereiden…" }),
-	).toBeDisabled();
+	await expect(link).toHaveAttribute("data-clicked", "");
 });
 
 test("approving a setup proposal applies it and shows the new secret once (APP-1176)", async ({

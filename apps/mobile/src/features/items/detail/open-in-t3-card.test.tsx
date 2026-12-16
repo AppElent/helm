@@ -1,0 +1,67 @@
+import type { Item } from "@helm/core/items";
+import { t3NewThreadUrl, t3Prompt } from "@helm/core/t3-link";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import * as Clipboard from "expo-clipboard";
+import { Linking } from "react-native";
+import { createFakeHelmData } from "../../../data/fake-helm-data";
+import { i18nConfig, LocaleProvider } from "../../../i18n";
+import { OpenInT3Card } from "./open-in-t3-card";
+
+jest.mock("expo-clipboard", () => ({
+	setStringAsync: jest.fn(() => Promise.resolve(true)),
+}));
+
+const view = (item: Item) =>
+	render(
+		<LocaleProvider config={i18nConfig}>
+			<OpenInT3Card item={item} />
+		</LocaleProvider>,
+	);
+
+const openOf = (kind: Item["kind"]) => {
+	const found = createFakeHelmData("default")
+		.getState()
+		.items.find((item) => item.kind === kind && item.status === "open");
+	if (!found) throw new Error(`No open ${kind} item in the fake.`);
+	return found;
+};
+
+beforeEach(() => {
+	jest.clearAllMocks();
+	jest.useFakeTimers();
+});
+
+afterEach(() => {
+	jest.useRealTimers();
+});
+
+it("shows only on an open manual item", async () => {
+	await view(openOf("merge"));
+	expect(screen.queryByTestId("open-in-t3")).toBeNull();
+	await view({ ...openOf("hands"), status: "answered" });
+	expect(screen.queryByTestId("open-in-t3")).toBeNull();
+});
+
+it("opens T3 with the item's project and prompt", async () => {
+	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+	const item = openOf("hands");
+	await view(item);
+	await fireEvent.press(screen.getByRole("link", { name: "Open in T3" }));
+	expect(openURL).toHaveBeenCalledWith(t3NewThreadUrl(item));
+	expect(screen.queryByText(/^T3 did not open/)).toBeNull();
+});
+
+it("says so when T3 is not on this phone, and copies the prompt", async () => {
+	jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no handler"));
+	const item = openOf("hands");
+	await view(item);
+	await fireEvent.press(screen.getByRole("link", { name: "Open in T3" }));
+	await act(() => Promise.resolve());
+	expect(screen.getByText(/^T3 did not open/)).toBeTruthy();
+	await fireEvent.press(screen.getByRole("button", { name: "Copy prompt" }));
+	await act(() => Promise.resolve());
+	expect(Clipboard.setStringAsync).toHaveBeenCalledWith(t3Prompt(item));
+	expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+	await act(() => jest.advanceTimersByTime(2_000));
+	expect(screen.getByRole("button", { name: "Copy prompt" })).toBeTruthy();
+});

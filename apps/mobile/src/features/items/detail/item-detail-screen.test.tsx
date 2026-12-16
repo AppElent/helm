@@ -13,7 +13,7 @@ jest.mock("expo-network", () => ({
 	useNetworkState: () => ({ isConnected: true }),
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
-jest.mock("./prepare-in-t3-card", () => ({ PrepareInT3Card: () => null }));
+jest.mock("./open-in-t3-card", () => ({ OpenInT3Card: () => null }));
 jest.mock("../../answer/queue/answer-queue", () => ({
 	useAnswerQueue: () => ({
 		pendingFor: () => undefined,

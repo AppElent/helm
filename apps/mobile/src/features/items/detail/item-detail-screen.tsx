@@ -41,9 +41,9 @@ import { SmallButton } from "../../../ui/small-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import { OpenInT3Card } from "./open-in-t3-card";
 import { openRef } from "./open-ref";
 import { markThreadOpened, useThreadOpened } from "./opened-threads";
-import { PrepareInT3Card } from "./prepare-in-t3-card";
 import { SetupCard } from "./setup-card";
 
 const REF_SYMBOLS: Record<ItemRef["kind"], SymbolViewProps["name"]> = {
@@ -389,7 +389,7 @@ function ItemDetail({ item }: { item: Item }) {
 				</GroupedSection>
 			) : null}
 
-			<PrepareInT3Card key={item.id} item={item} />
+			<OpenInT3Card key={item.id} item={item} />
 
 			{moved ? (
 				<Banner

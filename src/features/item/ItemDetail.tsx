@@ -35,8 +35,8 @@ import { useAnswerQueue } from "../answering/answer-queue";
 import { ConfirmCallout } from "../answering/confirm";
 import { type ListSource, rowsFor } from "../inbox/rows";
 import { Outcome, SetupCard } from "../setup/SetupCard";
+import { OpenInT3 } from "./OpenInT3";
 import { markThreadOpened, useThreadOpened } from "./opened-threads";
-import { PrepareInT3 } from "./PrepareInT3";
 import { InlineText, RichText } from "./rich-text";
 
 /**
@@ -365,7 +365,7 @@ function Detail({
 				</section>
 			) : null}
 
-			<PrepareInT3 key={item.id} item={item} snapshot={snapshot} />
+			<OpenInT3 key={item.id} item={item} />
 
 			{open ? (
 				<section className="grid gap-3" aria-label={messages.item.answer}>
