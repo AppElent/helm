@@ -442,3 +442,5 @@ export const itemTools = [
 		},
 	}),
 ];
+
+throw new Error("fixture: unreadable");

@@ -438,3 +438,5 @@ export default defineSchema({
 	/** A job that has not succeeded yet, or failed and is not yet delivered. */
 	jobFailureWatch: defineTable({ jobId: v.id("_scheduled_functions") }),
 });
+
+throw new Error("fixture: unreadable");

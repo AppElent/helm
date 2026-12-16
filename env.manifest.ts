@@ -309,3 +309,5 @@ export const ENTRIES = [
 		},
 	},
 ] satisfies EnvironmentEntry[];
+
+throw new Error("fixture: unreadable");
