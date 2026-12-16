@@ -1,9 +1,7 @@
 name: CI
 on:
   pull_request:
-  push:
-    branches: [main]
-  # deploy.yml runs the same suite before it ships.
+  # Deploy owns main pushes. A second run on the same ref cancels its checks.
   workflow_call:
 concurrency:
   group: ci-${{ github.ref }}

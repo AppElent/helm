@@ -1,57 +1,71 @@
+import {
+	parseInline,
+	parseRichBlocks,
+	type RichBlock,
+} from "@helm/core/rich-text";
 import { Fragment, type ReactNode } from "react";
 import { CopyField } from "../../components/ui";
+import { useI18n } from "../../lib/i18n";
 
 /**
- * The little markdown an agent writes in an item: `code`, "- " bullets and
- * "1. " steps. A step's code becomes a copy row (designs/helm_final.md, "Met
- * de hand"). Anything else is a paragraph. No HTML is ever interpreted.
+ * Safe Markdown renderer for Helm items: `code`, **bold**, [links](https://...),
+ * headings, images (`![alt](https://...)`), "- " bullets, and "1. " steps
+ * (each step's code becomes a copy row). No HTML is ever interpreted.
  */
 export function InlineText({ text }: { text: string }) {
-	const parts = text.split(/(`[^`]+`)/g);
+	const spans = parseInline(text);
 	return (
 		<>
-			{parts.map((part, i) =>
-				part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
-					<code
-						// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
-						key={i}
-						className="rounded bg-surface-2 px-1 py-px font-mono text-[0.92em]"
-					>
-						{part.slice(1, -1)}
-					</code>
-				) : (
+			{spans.map((span, i) => {
+				if (span.type === "code") {
+					return (
+						<code
+							// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+							key={i}
+							className="rounded bg-surface-2 px-1 py-px font-mono text-[0.92em]"
+						>
+							{span.text}
+						</code>
+					);
+				}
+				if (span.type === "bold") {
+					return (
+						<strong
+							// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+							key={i}
+							className="font-semibold text-ink"
+						>
+							{span.text}
+						</strong>
+					);
+				}
+				if (span.type === "link") {
+					return (
+						<a
+							// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+							key={i}
+							href={span.url}
+							target="_blank"
+							rel="noreferrer"
+							className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+						>
+							{span.label}
+						</a>
+					);
+				}
+				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
-					<Fragment key={i}>{part}</Fragment>
-				),
-			)}
+					<Fragment key={i}>{span.text}</Fragment>
+				);
+			})}
 		</>
 	);
 }
 
-type Block =
-	| { type: "steps"; items: string[] }
-	| { type: "bullets"; items: string[] }
-	| { type: "text"; text: string };
+export type Block = RichBlock;
 
 export function parseBlocks(source: string): Block[] {
-	const blocks: Block[] = [];
-	for (const raw of source.split("\n")) {
-		const line = raw.trim();
-		if (!line) continue;
-		const step = line.match(/^\d+[.)]\s+(.*)$/);
-		const bullet = line.match(/^[-*]\s+(.*)$/);
-		const last = blocks.at(-1);
-		if (step?.[1] !== undefined) {
-			if (last?.type === "steps") last.items.push(step[1]);
-			else blocks.push({ type: "steps", items: [step[1]] });
-		} else if (bullet?.[1] !== undefined) {
-			if (last?.type === "bullets") last.items.push(bullet[1]);
-			else blocks.push({ type: "bullets", items: [bullet[1]] });
-		} else {
-			blocks.push({ type: "text", text: line });
-		}
-	}
-	return blocks;
+	return parseRichBlocks(source);
 }
 
 /** A step: its text, and each `code` in it as its own copy row. */
@@ -63,7 +77,11 @@ function Step({ text }: { text: string }) {
 		.trim();
 	return (
 		<div className="grid min-w-0 gap-2">
-			{prose ? <span>{prose}</span> : null}
+			{prose ? (
+				<span>
+					<InlineText text={prose} />
+				</span>
+			) : null}
 			{codes.map((code) => (
 				<CopyField key={code} value={code} />
 			))}
@@ -71,10 +89,53 @@ function Step({ text }: { text: string }) {
 	);
 }
 
-export function RichText({ source }: { source: string }): ReactNode {
+export function RichText({
+	source,
+	hideImages = false,
+}: {
+	source: string;
+	hideImages?: boolean;
+}): ReactNode {
+	const { messages } = useI18n();
 	return (
 		<div className="grid gap-3 text-sm leading-6 text-ink">
-			{parseBlocks(source).map((block, i) => {
+			{parseRichBlocks(source).map((block, i) => {
+				if (block.type === "image") {
+					if (hideImages) return null;
+					const caption = block.alt || messages.item.preview;
+					return (
+						<figure
+							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+							key={i}
+							className="m-0 grid gap-1.5 overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface-2"
+						>
+							<a href={block.url} target="_blank" rel="noreferrer">
+								<img
+									src={block.url}
+									alt={caption}
+									loading="lazy"
+									className="block max-h-[420px] w-full object-contain bg-surface"
+								/>
+							</a>
+							{block.alt ? (
+								<figcaption className="px-3 pb-2 text-[12px] text-ink-3">
+									{block.alt}
+								</figcaption>
+							) : null}
+						</figure>
+					);
+				}
+				if (block.type === "heading") {
+					return (
+						<h3
+							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+							key={i}
+							className="m-0 pt-1 text-[14px] font-semibold text-ink"
+						>
+							<InlineText text={block.text} />
+						</h3>
+					);
+				}
 				if (block.type === "steps") {
 					return (
 						// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
