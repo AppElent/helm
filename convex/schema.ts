@@ -117,6 +117,7 @@ export default defineSchema({
 		lastError: v.optional(v.string()),
 		/** Issues that matched at the last good sync, before the 200 cap. */
 		lastCount: v.optional(v.number()),
+		fixtureNote: v.optional(v.string()),
 		lastUnsureCount: v.optional(v.number()),
 		createdAt: v.number(),
 		updatedAt: v.number(),
