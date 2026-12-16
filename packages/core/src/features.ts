@@ -232,7 +232,7 @@ export const FEATURES = defineFeatures([
 		status: "exclusive",
 		platforms: ["web"],
 		reason:
-			"The MCP endpoint for agents and its OAuth discovery are served by the web Worker; agents, not people, call them.",
-		routes: { web: ["mcp", "[.]well-known/$"] },
+			"The MCP endpoint for agents, its OAuth discovery and /llms.txt are served by the web Worker; agents, not people, call them.",
+		routes: { web: ["mcp", "[.]well-known/$", "llms[.]txt"] },
 	},
 ]);
