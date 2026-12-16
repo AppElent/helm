@@ -1,7 +1,6 @@
 import type { ServerErrorCode } from "@helm/core/errors";
 import type { Answer, Item } from "@helm/core/items";
 import { SOURCE_MAX_ISSUES, type SourceView } from "@helm/core/sources";
-import type { ThreadStart } from "@helm/core/thread-start";
 import { useSyncExternalStore } from "react";
 import {
 	FAKE_CATALOG,
@@ -460,58 +459,6 @@ export function createFakeHelmData(
 					a.rule?.id === id ? { ...a, rule: undefined } : a,
 				),
 			}));
-		},
-		async prepareThread(itemId) {
-			const item = state.items.find((candidate) => candidate.id === itemId);
-			if (item?.kind !== "hands" || item.status !== "open")
-				throw new Error("Item is no longer open.");
-			const existing = state.threadStarts.starts[itemId];
-			if (existing && existing.state !== "failed") return existing;
-			if (!state.threadStarts.connected) throw new Error("No T3 connection.");
-			const requestedAt = clock();
-			const setStart = (start: ThreadStart) =>
-				set((s) => ({
-					...s,
-					threadStarts: {
-						...s.threadStarts,
-						starts: { ...s.threadStarts.starts, [itemId]: start },
-					},
-				}));
-			const pending: ThreadStart = {
-				itemId,
-				state: "pending",
-				attempts: (existing?.attempts ?? 0) + 1,
-				requestedAt,
-			};
-			setStart(pending);
-			// The T3 task writes the thread back a moment later.
-			void wait(SETTLE_MS).then(() => {
-				const thread = {
-					id: `thr-${itemId}`,
-					url: `t3-thread://v2/local/thr-${itemId}`,
-					title: item.title,
-				};
-				setStart({
-					...pending,
-					state: "ready",
-					thread,
-					prompt: `Help Eric met ${item.displayId}: ${item.title}.\n\nLees het Helm-item en het Linear-issue. Doe elk deel dat een agent mag doen. Loop de rest stap voor stap met Eric door. Als het klaar is: zet het Result op het issue en sluit het item.`,
-					readyAt: clock(),
-				});
-				updateItem(itemId, (current) => ({
-					...current,
-					refs: [
-						...current.refs,
-						{
-							kind: "thread",
-							provider: "T3",
-							externalId: thread.id,
-							url: thread.url,
-						},
-					],
-				}));
-			});
-			return pending;
 		},
 	};
 

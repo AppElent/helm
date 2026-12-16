@@ -20,7 +20,7 @@ import type {
 	TriageIssue,
 } from "@helm/core/view";
 import type { HelmApi, HelmSnapshot, Rule } from "./api";
-import { demoPrompt, type HelmState, liveT3Start } from "./seed";
+import { type HelmState, liveT3Start } from "./seed";
 
 type Options = {
 	/** Simulated round trip, so pending states show. 0 in tests. */
@@ -259,64 +259,6 @@ export function createFakeHelm(
 		setOffline(value) {
 			offline = value;
 		},
-
-		prepareThread: (itemId) =>
-			call(() => {
-				const item = state.items.find((i) => i.id === itemId);
-				if (item?.kind !== "hands") fail("notFound");
-				if (item.status !== "open") fail("itemClosed");
-				const existing = state.threadStarts.find((s) => s.itemId === itemId);
-				if (existing && existing.state !== "failed") return existing;
-				if (!liveT3Start(state.connections)) fail("t3NotConnected");
-				const requestedAt = now();
-				const others = state.threadStarts.filter((s) => s.itemId !== itemId);
-				const pending = {
-					itemId,
-					state: "pending" as const,
-					attempts: (existing?.attempts ?? 0) + 1,
-					requestedAt,
-				};
-				set({ ...state, threadStarts: [...others, pending] });
-				// The T3 task writes the thread back a moment later.
-				setTimeout(() => {
-					const thread = {
-						id: `thr-${itemId}`,
-						url: `t3-thread://v2/local/thr-${itemId}`,
-						title: item.title,
-					};
-					set({
-						...state,
-						threadStarts: state.threadStarts.map((s) =>
-							s.itemId === itemId && s.requestedAt === requestedAt
-								? {
-										...s,
-										state: "ready",
-										thread,
-										prompt: demoPrompt(itemId.toUpperCase(), item.title),
-										readyAt: now(),
-									}
-								: s,
-						),
-						items: state.items.map((i) =>
-							i.id === itemId
-								? {
-										...i,
-										refs: [
-											...i.refs,
-											{
-												kind: "thread",
-												provider: "t3",
-												externalId: thread.id,
-												url: thread.url,
-											},
-										],
-									}
-								: i,
-						),
-					});
-				}, deliveryMs);
-				return pending;
-			}),
 
 		answer: ({ itemId, optionId, note, recentSignInAt }) =>
 			call(() => {

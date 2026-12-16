@@ -1,5 +1,7 @@
 # Prepare in T3: final design companion
 
+> Superseded on 16 Dec 2026 by [open-in-t3_final.md](open-in-t3_final.md) (APP-1208). Only the card's place and look still apply.
+
 Approved on 4 Dec 2026 (APP-1099): "Goedkeuren", choices 1A, 2A and 3A as recommended. Eric delegated the review to the Head of Engineering. Build from this file. Use [prepare-in-t3_final.html](prepare-in-t3_final.html) as the visual reference. The deciding round is [prepare-in-t3_round1.html](prepare-in-t3_round1.html), also at [claude.ai](https://claude.ai/artifact/1wTSvJBDQSvvqGuSx7UZnL).
 
 This extends the item detail in [helm_final.md](../helm_final.md#item-detail-w1-right-w2-right-p2-p3). Everything not named here stays as that companion says.
