@@ -23,11 +23,12 @@ const base: Answer = {
 
 let mockAnswer: Answer = base;
 let mockProposal: SetupProposal | null | undefined;
+const mockUseSetupProposal = jest.fn((_item: unknown) => mockProposal);
 const mockPush = jest.fn();
 jest.mock("../../../data/helm-data", () => ({
 	useAnswer: () => mockAnswer,
 	useHelmActions: () => ({}),
-	useSetupProposal: () => mockProposal,
+	useSetupProposal: (item: unknown) => mockUseSetupProposal(item),
 }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 
@@ -61,6 +62,10 @@ it("shows an applied proposal with links to Connections and Routes", async () =>
 	expect(
 		screen.getByText(/^Applied on .*1 connection and 2 routes\./),
 	).toBeTruthy();
+	expect(mockUseSetupProposal).toHaveBeenCalledWith({
+		id: "it_setup_t3",
+		kind: "setup",
+	});
 	expect(screen.getByText("T3 factory")).toBeTruthy();
 	expect(screen.queryByText("YOUR ANSWER")).toBeNull();
 
@@ -79,8 +84,27 @@ it("shows a rejected proposal without links, and keeps the note", async () => {
 	expect(screen.getByText("Nog niet")).toBeTruthy();
 });
 
-it("falls back to the plain answer without a settled proposal", async () => {
+it("waits for the proposal instead of flashing the plain answer", async () => {
+	await show();
+	expect(screen.queryByText("Goedkeuren")).toBeNull();
+});
+
+it("shows the plain answer when there is no proposal", async () => {
+	mockProposal = null;
 	await show();
 	expect(screen.getByText("Goedkeuren")).toBeTruthy();
 	expect(screen.queryByText(/^Applied/)).toBeNull();
+});
+
+it("offers to resend, not to reopen, when a delivery failed", async () => {
+	mockProposal = { ...fakeSetup(), state: "rejected" };
+	mockAnswer = {
+		...base,
+		deliveries: [
+			{ id: "d1", action: "callback.notify", target: "T3", state: "failed" },
+		],
+	};
+	await show();
+	expect(screen.getByRole("button", { name: "Send again" })).toBeTruthy();
+	expect(screen.queryByRole("button", { name: "Reopen item" })).toBeNull();
 });

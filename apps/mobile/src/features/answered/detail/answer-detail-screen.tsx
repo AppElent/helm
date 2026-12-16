@@ -32,7 +32,8 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 		kind: answer?.item.kind ?? "choice",
 	});
 	const [busy, setBusy] = useState<"reopen" | "resend" | null>(null);
-	if (!answer) {
+	// Wait for the proposal, so the plain answer never flashes before the callout.
+	if (!answer || proposal === undefined) {
 		return (
 			<View style={[styles.missing, { backgroundColor: colors.bg }]}>
 				<AppText tone="text2">
@@ -197,11 +198,14 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 
 			{state === "failed" ? (
 				<View style={styles.block}>
-					<PrimaryButton
-						label={t.answered.reopen}
-						busy={busy === "reopen"}
-						onPress={() => void run("reopen")}
-					/>
+					{/* The server never reopens a setup item: its change is settled. */}
+					{answer.item.kind === "setup" ? null : (
+						<PrimaryButton
+							label={t.answered.reopen}
+							busy={busy === "reopen"}
+							onPress={() => void run("reopen")}
+						/>
+					)}
 					<SmallButton
 						label={t.answered.resend}
 						busy={busy === "resend"}

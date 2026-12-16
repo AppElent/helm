@@ -18,8 +18,9 @@ jest.mock("../../answer/queue/answer-queue", () => ({
 	useAnswerQueue: () => ({ submit: mockSubmit, pendingFor: () => undefined }),
 }));
 let mockProposal: SetupProposal | null = null;
+const mockUseSetupProposal = jest.fn((_item: unknown) => mockProposal);
 jest.mock("../../../data/helm-data", () => ({
-	useSetupProposal: () => mockProposal,
+	useSetupProposal: (item: unknown) => mockUseSetupProposal(item),
 }));
 jest.mock("expo-symbols", () => {
 	const { View } = jest.requireActual("react-native");
@@ -166,6 +167,7 @@ describe("a setup row (APP-1338)", () => {
 		mockProposal = fakeSetup();
 		await wrap(<ItemRow item={setupItem} now={NOW} />);
 		expect(screen.getByText("setup")).toBeTruthy();
+		expect(mockUseSetupProposal).toHaveBeenCalledWith(setupItem);
 		expect(screen.getByText("3 changes")).toBeTruthy();
 		expect(screen.queryByText("outdated")).toBeNull();
 		expect(screen.getByTestId("symbol-slider.horizontal.3")).toBeTruthy();
