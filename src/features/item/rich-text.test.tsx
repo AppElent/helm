@@ -38,4 +38,25 @@ describe("item text", () => {
 			screen.getByText("<img src=x onerror=alert(1)>"),
 		).toBeInTheDocument();
 	});
+
+	it("renders bold text, safe links, headings and markdown images", () => {
+		const { container } = render(
+			<RichText
+				source={
+					"## Bewijs\n**Advies: mergen.** Zie [PR #63](https://github.com/AppElent/helm/pull/63).\n![Startscherm](https://example.com/screen.png)"
+				}
+			/>,
+			{ wrapper },
+		);
+		expect(screen.getByText("Bewijs")).toBeInTheDocument();
+		expect(screen.getByText("Advies: mergen.").tagName).toBe("STRONG");
+		const link = screen.getByRole("link", { name: "PR #63" });
+		expect(link).toHaveAttribute(
+			"href",
+			"https://github.com/AppElent/helm/pull/63",
+		);
+		const img = container.querySelector("img");
+		expect(img).toHaveAttribute("src", "https://example.com/screen.png");
+		expect(img).toHaveAttribute("alt", "Startscherm");
+	});
 });

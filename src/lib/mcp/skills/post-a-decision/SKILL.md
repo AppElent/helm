@@ -25,7 +25,8 @@ metadata:
      `consequence`, what happens when chosen. Put your recommendation in
      `recommended`.
    - `why`: one line on why this needs the user and not you.
-   - `details`: Markdown with the evidence (what changed, proof, risks).
+   - `summary`: 1–3 plain sentences shown above the answer buttons saying what changed, what the user is approving, and your recommendation. Always fill `summary` on `merge`, `design`, `datamodel`, `release`, and `choice` items so the card is readable at a glance.
+   - `details`: Markdown with the evidence (what changed, proof, risks). Supports `**bold**`, `` `code` ``, `[links](https://...)`, headings (`##`), bullets, and inline images (`![label](https://...)`). For `design` or UI `merge` items, include rendered screenshots via `![label](https://...)` plus clickable preview `links` — Helm displays them as a visual preview gallery above the answer buttons.
      For a `hands` item, write the steps as numbered lines (`1. `, `2. `).
      Put one command per step, in backticks: the phone shows a Copy button
      that copies the step's longest backtick span. Steps show `**bold**` and
