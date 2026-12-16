@@ -226,7 +226,8 @@ export const post = action({
 		const section: Section = args.section ?? DEFAULT_SECTION[args.kind];
 		const agent = text(args.agent, LIMITS.agent);
 		// Setup items come only from `propose_setup` (APP-1176).
-		if (args.kind === "setup") throw appError("invalidInput");
+		if (args.kind === "setup" || args.kind === "ruleReview")
+			throw appError("invalidInput");
 		const callback = args.callback
 			? await storedCallbackOf(args.callback)
 			: undefined;
@@ -462,7 +463,7 @@ export const resolve = mutation({
 });
 
 /** The commit a merge question is about: the `pr` ref's `headSha`. */
-function itemHeadSha(item: Doc<"items">): string | undefined {
+export function itemHeadSha(item: Doc<"items">): string | undefined {
 	return item.refs.find((ref) => ref.kind === "pr" && ref.headSha)?.headSha;
 }
 
@@ -577,7 +578,8 @@ async function answerItem(
 	if (caller.clientId && isAppOnlyKind(item.kind)) throw appError("openInHelm");
 	// A setup proposal is answered only by approving or rejecting it, so its
 	// change is applied with the answer (`setupProposals.approve`).
-	if (item.kind === "setup") throw appError("openInHelm");
+	if (item.kind === "setup" || item.kind === "ruleReview")
+		throw appError("openInHelm");
 	if (args.itemVersion !== item.updatedAt) throw appError("itemChanged");
 	const option = item.options[args.choiceIndex];
 	if (!Number.isInteger(args.choiceIndex) || !option)
@@ -590,6 +592,19 @@ async function answerItem(
 		? (connectedVia ?? "view")
 		: "app";
 	if (needsRecentSignIn(item.kind)) via = await confirm(item);
+	return storeAnswer(ctx, caller, item, args, via);
+}
+
+/** Shared commit point after either user confirmation or a matching delegation. */
+export async function storeAnswer(
+	ctx: MutationCtx,
+	caller: Caller,
+	item: Doc<"items">,
+	args: Pick<AnswerArgs, "choiceIndex" | "headSha" | "comment">,
+	via: Doc<"answers">["via"],
+	delegation?: Pick<Doc<"answers">, "ruleId" | "delegate">,
+) {
+	const option = item.options[args.choiceIndex];
 	const now = Date.now();
 	const answerId = await ctx.db.insert("answers", {
 		owner: caller.userId,
@@ -597,8 +612,9 @@ async function answerItem(
 		choice: option.label,
 		choiceIndex: args.choiceIndex,
 		comment: text(args.comment, LIMITS.comment),
-		headSha: item.kind === "merge" ? (args.headSha ?? head) : args.headSha,
+		headSha: args.headSha,
 		via,
+		...delegation,
 		at: now,
 		waiting: true,
 		clientId: item.origin.type === "mcp" ? item.origin.clientId : undefined,
@@ -611,14 +627,14 @@ async function answerItem(
 	await audit(ctx, {
 		owner: caller.userId,
 		actor: actorOf(caller),
-		action: "answered",
+		action: delegation ? "answeredByDelegate" : "answered",
 		itemId: item._id,
-		detail: option.label,
+		detail: delegation?.ruleId ?? option.label,
 	});
 	await scheduleDeliveries(ctx, { ...item, status: "answered" }, answerId);
 	const stored = await ctx.db.get(answerId);
 	if (!stored) throw appError("notFound");
-	return publicAnswer(stored);
+	return await publicAnswer(ctx, stored);
 }
 
 async function requireDeviceSignature(
@@ -701,7 +717,8 @@ export const reopen = mutation({
 		const item = await ownItem(ctx, caller.userId, itemId);
 		if (item.status !== "answered") throw appError("itemNotAnswered");
 		// An applied or rejected setup proposal stays decided (APP-1176).
-		if (item.kind === "setup") throw appError("itemClosed");
+		if (item.kind === "setup" || item.kind === "ruleReview")
+			throw appError("itemClosed");
 		const now = Date.now();
 		const previous = await currentAnswer(ctx, item._id);
 		if (previous) {
@@ -891,7 +908,7 @@ export const listAnswered = query({
 				}
 				return {
 					item: publicItem(item),
-					answer: current ? publicAnswer(current) : null,
+					answer: current ? await publicAnswer(ctx, current) : null,
 					deliveries: deliveries.map(publicDelivery),
 					state,
 				};
@@ -930,7 +947,7 @@ export const get = query({
 				: null;
 		return {
 			item: publicItem(item),
-			answer: current ? publicAnswer(current) : null,
+			answer: current ? await publicAnswer(ctx, current) : null,
 			deliveries: deliveries.map(publicDelivery),
 			...(start ? { threadStart: publicThreadStart(start) } : {}),
 			...(setup ? { setup } : {}),

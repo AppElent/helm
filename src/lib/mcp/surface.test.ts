@@ -93,6 +93,7 @@ describe("MCP views", () => {
 			).tools.map((tool) => tool.name);
 		expect(await names({})).not.toContain("answer_item");
 		expect(await names({})).toContain("ask_item");
+		expect(await names({})).toContain("answer_for_user");
 		expect(
 			await names({
 				extensions: {
@@ -126,6 +127,34 @@ describe("MCP views", () => {
 		);
 		expect(content?._meta.ui.domain).toMatch(
 			/^[0-9a-f]{32}\.claudemcpcontent\.com$/,
+		);
+	});
+
+	it("marks a delegate answer in the card and text fallback", async () => {
+		const answer = {
+			...ANSWER,
+			via: "delegate",
+			delegate: { clientId: "client_2", name: "Agent B" },
+			rule: { id: "rule_1", name: "Names" },
+			comment: "Shorter.",
+		};
+		const backend = fakeBackend({
+			"items:get": () => ({
+				item: { ...ITEM, status: "answered" },
+				answer,
+				deliveries: [],
+			}),
+		});
+		const out = await callTool(backend, "show_item", { itemId: ITEM.id }, READ);
+		expect(out.structuredContent).toMatchObject({
+			answer: {
+				delegate: answer.delegate,
+				rule: answer.rule,
+				comment: answer.comment,
+			},
+		});
+		expect(out.content[0]?.text).toContain(
+			"on your behalf · 2026-11-30T11:00:00.000Z\nAgent B chose Helm\nrule Names\nReason: Shorter.",
 		);
 	});
 

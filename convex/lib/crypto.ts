@@ -116,19 +116,7 @@ export async function sha256Hex(text: string): Promise<string> {
 }
 
 /** JSON with sorted keys and no undefined values, for stable hashes. */
-export function canonicalJson(value: unknown): string {
-	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-	if (value && typeof value === "object") {
-		const entries = Object.entries(value)
-			.filter(([, field]) => field !== undefined)
-			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-		return `{${entries
-			.map(([key, field]) => `${JSON.stringify(key)}:${canonicalJson(field)}`)
-			.join(",")}}`;
-	}
-	return JSON.stringify(value);
-}
-
+export { canonicalJson } from "@helm/core/model";
 /**
  * Verifies an ECDSA P-256 / SHA-256 signature from the iPhone's Secure
  * Enclave key. iOS produces DER (`SecKeyCreateSignature`); Web Crypto wants

@@ -76,6 +76,7 @@ export async function audit(
 }
 
 export const publicOriginValidator = v.union(
+	v.object({ type: v.literal("helm") }),
 	v.object({
 		type: v.literal("mcp"),
 		clientId: v.string(),
@@ -181,6 +182,10 @@ export const publicAnswerValidator = v.object({
 	comment: v.optional(v.string()),
 	headSha: v.optional(v.string()),
 	via: answerViaValidator,
+	delegate: v.optional(v.object({ clientId: v.string(), name: v.string() })),
+	rule: v.optional(v.object({ id: v.id("delegationRules"), name: v.string() })),
+	reversed: v.optional(v.boolean()),
+	reverses: v.optional(v.id("answers")),
 	at: v.number(),
 	superseded: v.boolean(),
 	fetchedAt: v.optional(v.number()),
@@ -193,7 +198,8 @@ export const publicAnswerValidator = v.object({
 	),
 });
 
-export function publicAnswer(answer: Doc<"answers">) {
+export async function publicAnswer(ctx: QueryCtx, answer: Doc<"answers">) {
+	const rule = answer.ruleId ? await ctx.db.get(answer.ruleId) : null;
 	return {
 		id: answer._id,
 		itemId: answer.itemId,
@@ -202,6 +208,13 @@ export function publicAnswer(answer: Doc<"answers">) {
 		comment: answer.comment,
 		headSha: answer.headSha,
 		via: answer.via,
+		delegate: answer.delegate,
+		rule:
+			rule?.owner === answer.owner
+				? { id: rule._id, name: rule.name }
+				: undefined,
+		reversed: answer.reversedAt !== undefined,
+		reverses: answer.reverses,
 		at: answer.at,
 		superseded: answer.supersededAt !== undefined,
 		fetchedAt: answer.fetchedAt,

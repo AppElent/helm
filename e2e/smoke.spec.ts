@@ -450,3 +450,23 @@ test("approving a setup proposal applies it and shows the new secret once (APP-1
 		fullPage: true,
 	});
 });
+
+test("Delegation keeps the selected agent and lets the owner disable the rule", async ({
+	page,
+}) => {
+	await page.goto("/instellingen?tab=delegation");
+	await page.getByRole("button", { name: "Regel maken" }).click();
+	const panel = page.getByRole("dialog");
+	await panel.getByRole("combobox", { name: "Agent" }).selectOption("ag-hoe");
+	await panel.getByRole("checkbox", { name: "Feedback" }).check();
+	await panel.getByRole("textbox", { name: "Naam" }).fill("Feedback voor Helm");
+	await panel.getByRole("button", { name: "Bewaar" }).click();
+	const enabled = page.getByRole("switch", { name: "Feedback voor Helm" });
+	await expect(enabled).toBeChecked();
+	await enabled.click();
+	await expect(enabled).not.toBeChecked();
+	await page.getByRole("button", { name: /Feedback voor Helm/ }).click();
+	await expect(panel.getByRole("combobox", { name: "Agent" })).toHaveValue(
+		"ag-hoe",
+	);
+});

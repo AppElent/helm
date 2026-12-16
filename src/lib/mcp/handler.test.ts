@@ -113,11 +113,12 @@ describe("Helm MCP endpoint", () => {
 		]);
 	});
 
-	it("lists every tool for a write token; only the user answers an item", async () => {
+	it("lists the delegate and card tools with a write grant", async () => {
 		const names = await toolNames(READ_WRITE);
 		expect(names).toEqual(HELM_MCP_TOOLS.map((t) => t.name).sort());
 		expect(names).toEqual([
 			"ack_answer",
+			"answer_for_user",
 			"answer_item",
 			"ask_item",
 			"attach_thread",
@@ -136,6 +137,87 @@ describe("Helm MCP endpoint", () => {
 			"update_item",
 		]);
 		expect(await toolNames(["helm:write"])).toEqual(names);
+	});
+
+	it("routes delegated decisions through the authenticated action with the reviewed head", async () => {
+		const args = {
+			itemId: "item_1",
+			itemVersion: "2026-12-15T12:34:56.123Z",
+			choiceIndex: 0,
+			reason: "Tests passed.",
+			headSha: "a".repeat(40),
+		};
+		const backend = fakeBackend({
+			"delegation:answerForUser": () => ({
+				via: "delegate",
+				at: 0,
+				comment: args.reason,
+			}),
+		});
+		const out = await callTool(backend, "answer_for_user", args);
+		expect(backend.calls).toEqual([
+			{
+				kind: "action",
+				name: "delegation:answerForUser",
+				args: { ...args, itemVersion: Date.parse(args.itemVersion) },
+			},
+		]);
+		expect(out.structuredContent).toEqual({
+			answer: {
+				via: "delegate",
+				at: "1970-01-01T00:00:00.000Z",
+				comment: args.reason,
+			},
+		});
+	});
+
+	it("rejects invalid versions, missing and blank reasons, and reserved kinds before calling Convex", async () => {
+		const backend = fakeBackend();
+		for (const reason of [undefined, "  "]) {
+			const out = await callTool(backend, "answer_for_user", {
+				itemId: "item_1",
+				choiceIndex: 0,
+				itemVersion: "2026-12-15T12:34:56.123Z",
+				reason,
+			});
+			expect(out.isError).toBe(true);
+		}
+		for (const itemVersion of [undefined, "invalid", "2026-12-15T12:34:56Z"]) {
+			const out = await callTool(backend, "answer_for_user", {
+				itemId: "item_1",
+				choiceIndex: 0,
+				itemVersion,
+				reason: "Ready.",
+			});
+			expect(out.isError).toBe(true);
+		}
+		for (const kind of ["setup", "ruleReview"]) {
+			const out = await callTool(backend, "post_item", {
+				dedupeKey: kind,
+				kind,
+				title: "Test",
+			});
+			expect(out.isError).toBe(true);
+		}
+		expect(backend.calls).toEqual([]);
+	});
+
+	it("keeps delegate refusals machine readable", async () => {
+		const backend = fakeBackend({
+			"delegation:answerForUser": () => {
+				throw new ConvexError({ code: "delegateNotAllowed" });
+			},
+		});
+		const out = await callTool(backend, "answer_for_user", {
+			itemId: "item_1",
+			choiceIndex: 0,
+			itemVersion: "2026-12-15T12:34:56.123Z",
+			reason: "Ready.",
+		});
+		expect(out.isError).toBe(true);
+		expect(out.structuredContent).toEqual({
+			error: { code: "delegateNotAllowed" },
+		});
 	});
 
 	it("returns the user's locale and granted scopes", async () => {
@@ -470,6 +552,7 @@ describe("skills", () => {
 			"whats-open",
 		]);
 		expect(write.entries.map((s) => s.frontmatter.name).sort()).toEqual([
+			"answer-on-behalf",
 			"post-a-decision",
 			"process-answers",
 			"set-up-a-callback",

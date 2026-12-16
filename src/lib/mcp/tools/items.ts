@@ -147,10 +147,11 @@ const content = {
 		.describe("How long answering takes the user, in minutes."),
 };
 
-/** Every kind but setup, which only `propose_setup` posts. */
+/** Only Helm posts rule reviews. Setup goes through propose_setup. */
+type PostableKind = Exclude<ItemKind, "setup" | "ruleReview">;
 const POSTABLE_KINDS = ITEM_KINDS.filter(
-	(kind): kind is Exclude<ItemKind, "setup"> => kind !== "setup",
-) as [Exclude<ItemKind, "setup">, ...Exclude<ItemKind, "setup">[]];
+	(kind): kind is PostableKind => kind !== "setup" && kind !== "ruleReview",
+) as [PostableKind, ...PostableKind[]];
 
 const limit = z.number().int().min(1).max(LIMITS.listPage).optional();
 
@@ -188,7 +189,7 @@ export const itemTools = [
 		name: "post_item",
 		title: "Post item",
 		description:
-			"Put a decision or hand-off in the user's Helm inbox. Idempotent on dedupeKey: posting the same key with the same content returns the first item (created: false); the same key with other content is refused, so use update_item to change it. Merge, release, design, datamodel and setup items are answered only in the Helm app; propose callbacks and routes with propose_setup. Load the post-a-decision skill first.",
+			"Put a decision or hand-off in the user's Helm inbox. Idempotent on dedupeKey: posting the same key with the same content returns the first item (created: false); the same key with other content is refused, so use update_item to change it. Never answer your own item. Propose callbacks and routes with propose_setup. Load the post-a-decision skill first.",
 		access: "write",
 		annotations: { idempotentHint: true },
 		input: {
@@ -346,6 +347,42 @@ export const itemTools = [
 					}),
 				),
 			};
+		},
+	}),
+	defineTool({
+		name: "answer_for_user",
+		title: "Answer on behalf of the user",
+		description:
+			"Answer another agent's open item only under the user's delegation rule. Read get_item first, copy item.updatedAt into itemVersion and explain your choice. For a merge, pass the exact headSha you reviewed. Do not retry a refusal. Load the answer-on-behalf skill first.",
+		access: "write",
+		input: {
+			itemId,
+			itemVersion: z
+				.string()
+				.datetime({ precision: 3 })
+				.describe(
+					"Exact item.updatedAt from the get_item response you reviewed.",
+				),
+			choiceIndex: z
+				.number()
+				.int()
+				.min(0)
+				.describe("Zero-based index in the current options."),
+			reason: z.string().trim().min(1).max(LIMITS.comment),
+			headSha: z
+				.string()
+				.min(1)
+				.max(64)
+				.optional()
+				.describe("Required for merge items."),
+		},
+		async run({ itemId, itemVersion, ...args }, { backend }) {
+			const answer = await backend.action(api.delegation.answerForUser, {
+				itemVersion: Date.parse(itemVersion),
+				itemId: itemId as Id<"items">,
+				...args,
+			});
+			return { answer: agentShape(answer) };
 		},
 	}),
 	defineTool({

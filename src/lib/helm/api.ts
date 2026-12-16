@@ -23,6 +23,7 @@ import type {
 	TriageField,
 	TriageIssue,
 } from "@helm/core/view";
+import type { Doc } from "../../../convex/_generated/dataModel";
 
 /**
  * Everything the web app reads from and asks of the backend, in one typed
@@ -82,7 +83,38 @@ export type T3StartChange = {
 	mark: string;
 };
 
+export type Rule = Pick<
+	Doc<"delegationRules">,
+	| "_id"
+	| "name"
+	| "answerer"
+	| "match"
+	| "allowHighMerge"
+	| "enabled"
+	| "updatedAt"
+	| "createdAt"
+	| "disabledAt"
+>;
+export type RuleDraft = Pick<
+	Rule,
+	"name" | "answerer" | "match" | "allowHighMerge"
+> & { id?: Rule["_id"]; updatedAt?: number };
+export type Delegation = {
+	rules: Rule[];
+	agents: { clientId: string; name: string }[];
+	apps: string[];
+};
+
 export type HelmApi = {
+	/** Only Settings needs these subscriptions. A null result indicates a failed read. */
+	watchDelegation(listener: (data: Delegation | null) => void): () => void;
+	saveRule(draft: RuleDraft, sessionToken?: string): Promise<void>;
+	setRuleEnabled(
+		rule: Rule,
+		enabled: boolean,
+		sessionToken?: string,
+	): Promise<void>;
+	removeRule(rule: Rule): Promise<void>;
 	subscribe(listener: () => void): () => void;
 	/** `undefined` until the first load. */
 	getSnapshot(): HelmSnapshot | undefined;

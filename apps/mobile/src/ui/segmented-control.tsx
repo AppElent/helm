@@ -8,11 +8,13 @@ export function SegmentedControl<T extends string>({
 	value,
 	onChange,
 	accessibilityLabel,
+	wrap = false,
 }: {
 	options: readonly { value: T; label: string }[];
 	value: T;
 	onChange: (value: T) => void;
 	accessibilityLabel?: string;
+	wrap?: boolean;
 }) {
 	const colors = useColors();
 	return (
@@ -39,8 +41,8 @@ export function SegmentedControl<T extends string>({
 					>
 						<AppText
 							variant="subheadline"
-							numberOfLines={1}
-							style={selected ? styles.bold : undefined}
+							numberOfLines={wrap ? undefined : 1}
+							style={[selected && styles.bold, wrap && styles.wrapped]}
 						>
 							{option.label}
 						</AppText>
@@ -73,5 +75,6 @@ const styles = StyleSheet.create({
 		shadowRadius: 3,
 		shadowOffset: { width: 0, height: 1 },
 	},
+	wrapped: { textAlign: "center", paddingVertical: 6 },
 	bold: { fontWeight: "600" },
 });

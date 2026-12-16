@@ -1,12 +1,17 @@
 import { useAuth } from "@clerk/expo";
 import { providerName } from "@helm/core/connections";
 import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
+import { deviceRuleMessage } from "@helm/core/model";
+import { needsConfirmationSection } from "@helm/core/sections";
 import { useAction, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Id } from "../convex/api";
 import { useQuery } from "../convex/query-cache";
-import { getInstallationId } from "../features/devices/identity/device-identity";
+import {
+	getInstallationId,
+	signConfirmation,
+} from "../features/devices/identity/device-identity";
 import {
 	accountOf,
 	type ServerItem,
@@ -45,6 +50,23 @@ function unavailable(): never {
 	});
 }
 
+// Bind each Face ID prompt to the exact change. Cancellation sends nothing.
+async function ruleProof(input: unknown, sensitive: boolean, reason: string) {
+	if (!sensitive) return;
+	const at = Date.now();
+	const result = await signConfirmation(
+		deviceRuleMessage(input, at),
+		at,
+		reason,
+	);
+	if (result.type === "cancelled") return null;
+	if (result.type === "unavailable")
+		throw Object.assign(new Error("deviceUnknown"), {
+			data: { code: "deviceUnknown" },
+		});
+	return result.confirmation;
+}
+
 function useOpenItems(): ServerItem[] | undefined {
 	return useQuery(api.items.listOpen, { limit: 500 });
 }
@@ -70,6 +92,9 @@ function useActions(): HelmActions {
 	const settings = useQuery(api.settings.get, NO_ARGS);
 	const answered = useQuery(api.items.listAnswered, NO_ARGS);
 	const devices = useQuery(api.devices.list, NO_ARGS);
+	const saveRule = useAction(api.delegation.save);
+	const enableRule = useAction(api.delegation.setEnabled);
+	const removeRule = useMutation(api.delegation.remove);
 	const answer = useMutation(api.items.answer);
 	const reopen = useMutation(api.items.reopen);
 	const retry = useMutation(api.deliveries.retry);
@@ -132,6 +157,31 @@ function useActions(): HelmActions {
 		};
 
 		return {
+			async saveRule(input, reason) {
+				const proof = await ruleProof(
+					input,
+					input.match.sections.some(needsConfirmationSection) ||
+						input.allowHighMerge,
+					reason,
+				);
+				if (proof === null) return false;
+				await saveRule({ ...input, proof });
+				return true;
+			},
+			async enableRule(rule, enabled, reason) {
+				const input = { id: rule._id, updatedAt: rule.updatedAt, enabled };
+				const proof = await ruleProof(
+					input,
+					enabled &&
+						(rule.match.sections.some(needsConfirmationSection) ||
+							rule.allowHighMerge),
+					reason,
+				);
+				if (proof !== null) await enableRule({ ...input, proof });
+			},
+			async removeRule(id) {
+				await removeRule({ id });
+			},
 			async answer(input) {
 				const kind = latest.current.open?.find(
 					(item) => item.id === input.itemId,
@@ -258,6 +308,9 @@ function useActions(): HelmActions {
 			},
 		};
 	}, [
+		saveRule,
+		enableRule,
+		removeRule,
 		getToken,
 		userId,
 		answer,
@@ -317,6 +370,12 @@ export const convexHelmData: HelmData = {
 			() => connections && open && toConnections(connections, open, MCP_URL),
 			[connections, open],
 		);
+	},
+	useRules() {
+		return useQuery(api.delegation.list, NO_ARGS);
+	},
+	useRuleOptions() {
+		return useQuery(api.delegation.options, NO_ARGS);
 	},
 	useRoutes() {
 		const routes = useQuery(api.routes.list, NO_ARGS);

@@ -79,7 +79,10 @@ export const list = query({
 			if (answer.supersededAt !== undefined) continue;
 			const item = await ctx.db.get(answer.itemId);
 			if (!item) continue;
-			out.push({ answer: publicAnswer(answer), item: publicItem(item) });
+			out.push({
+				answer: await publicAnswer(ctx, answer),
+				item: publicItem(item),
+			});
 			if (out.length >= limit) break;
 		}
 		return out;
@@ -147,6 +150,6 @@ export const ack = mutation({
 		});
 		const updated = await ctx.db.get(answer._id);
 		if (!updated) throw appError("notFound");
-		return publicAnswer(updated);
+		return await publicAnswer(ctx, updated);
 	},
 });

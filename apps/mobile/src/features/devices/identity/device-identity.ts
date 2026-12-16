@@ -42,10 +42,22 @@ export async function confirmAnswer(
 	reuse: boolean,
 	now: number = Date.now(),
 ): Promise<ConfirmResult> {
+	return signConfirmation(
+		deviceAnswerMessage({ ...answer, signedAt: now }),
+		now,
+		reason,
+		reuse,
+	);
+}
+
+export async function signConfirmation(
+	message: string,
+	signedAt: number,
+	reason: string,
+	reuse = false,
+): Promise<ConfirmResult> {
 	if (!HelmDeviceKey?.isSupported()) return { type: "unavailable" };
 	const id = await getInstallationId();
-	const signedAt = now;
-	const message = deviceAnswerMessage({ ...answer, signedAt });
 	try {
 		const signature = await HelmDeviceKey.sign(message, reason, reuse);
 		return {

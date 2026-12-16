@@ -45,6 +45,7 @@ export const ITEM_KINDS = [
 	"triage",
 	/** A proposed set of callbacks and routes (APP-1176), from `propose_setup`. */
 	"setup",
+	"ruleReview",
 ] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
@@ -60,6 +61,7 @@ export const DEFAULT_SECTION: Record<ItemKind, Section> = {
 	hands: "hands",
 	triage: "triaged",
 	setup: "choice",
+	ruleReview: "choice",
 };
 
 /**
@@ -73,6 +75,7 @@ export const APP_ONLY_KINDS = [
 	"design",
 	"datamodel",
 	"setup",
+	"ruleReview",
 ] as const satisfies readonly ItemKind[];
 
 export function isAppOnlyKind(kind: ItemKind): boolean {
@@ -287,4 +290,26 @@ export function waitLabel(
 		return `${Math.floor(age / HOUR)}${locale === "nl" ? "u" : "h"}`;
 	}
 	return `${Math.floor(age / DAY)}d`;
+}
+
+export const DEFAULT_MIN_MINUTES = 30;
+export const DEFAULT_MAX_MINUTES = 10_080;
+export const REVERSE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function canonicalJson(value: unknown): string {
+	if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+	if (value && typeof value === "object") {
+		const entries = Object.entries(value)
+			.filter(([, field]) => field !== undefined)
+			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+		return `{${entries
+			.map(([key, field]) => `${JSON.stringify(key)}:${canonicalJson(field)}`)
+			.join(",")}}`;
+	}
+	return JSON.stringify(value);
+}
+
+/** Bind device approval to the complete draft, including the version on edits. */
+export function deviceRuleMessage(args: unknown, signedAt: number) {
+	return `helm-rule:v1:${signedAt}:${canonicalJson(args)}`;
 }

@@ -14,7 +14,13 @@ const en = {
 		openInHelm: "Open in Helm ↗",
 		openHelm: "Open Helm ↗",
 		postedBy: "Posted by {agent}",
+		behalf: "on your behalf",
+		delegateChoice: "{agent} chose {choice}",
+		delegateRule: "rule {rule}",
+		delegateReason: "Reason: {reason}",
+		ruleDeleted: "rule deleted",
 		appOnly: {
+			ruleReview: "Review this rule in the Helm app.",
 			merge:
 				"Merging needs Face ID or a fresh sign-in, so you answer this one in Helm.",
 			release:
@@ -114,7 +120,13 @@ const nl = {
 		openInHelm: "Open in Helm ↗",
 		openHelm: "Open Helm ↗",
 		postedBy: "Gepost door {agent}",
+		behalf: "namens jou",
+		delegateChoice: "{agent} koos {choice}",
+		delegateRule: "regel {rule}",
+		delegateReason: "Reden: {reason}",
+		ruleDeleted: "regel verwijderd",
 		appOnly: {
+			ruleReview: "Beoordeel deze regel in de Helm-app.",
 			merge:
 				"Mergen en uitrollen vragen Face ID of opnieuw inloggen; dit beantwoord je in Helm.",
 			release:

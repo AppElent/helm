@@ -69,6 +69,7 @@ function SetupBrief({ text, setup }: { text: ViewText; setup: ViewSetup }) {
 
 function appOnlyNotice(text: ViewText, item: ViewItem) {
 	if (item.kind === "setup") return text.v.appOnly.setup;
+	if (item.kind === "ruleReview") return text.v.appOnly.ruleReview;
 	return item.kind === "merge" || item.kind === "release"
 		? text.v.appOnly.merge
 		: text.v.appOnly.design;
@@ -220,6 +221,7 @@ export function ItemCard({
 			<h2>{item.title}</h2>
 			<div className="chips">
 				{item.app && <span className="chip">{item.app}</span>}
+				{answer?.delegate && <span className="chip accent">{v.behalf}</span>}
 				<span className="chip mono">{item.displayId}</span>
 				{item.blocksWork && <span className="chip warn">{v.blocksWork}</span>}
 			</div>
@@ -396,6 +398,30 @@ function Status({
 				<button type="button" onClick={() => onRetry(phase.choiceIndex)}>
 					{text.m.answering.retry}
 				</button>
+			</div>
+		);
+	if (answer?.delegate)
+		return (
+			<div className="status" role="status">
+				<div className="status-body">
+					<strong>
+						{text.fmt(v.delegateChoice, {
+							agent: answer.delegate.name,
+							choice: answer.choice,
+						})}
+					</strong>
+					<span className="muted small">
+						{text.time(answer.at)} ·{" "}
+						{answer.rule?.name
+							? text.fmt(v.delegateRule, { rule: answer.rule.name })
+							: v.ruleDeleted}
+					</span>
+					{answer.comment && (
+						<span>
+							{text.fmt(v.delegateReason, { reason: answer.comment })}
+						</span>
+					)}
+				</div>
 			</div>
 		);
 	if (answer && sentHere) {

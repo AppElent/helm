@@ -24,6 +24,7 @@ import type {
 } from "@helm/core/sources";
 import type { ThreadStart } from "@helm/core/thread-start";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import type { Doc } from "../convex/api";
 
 /** What "Bewaar" sends: the draft, for a new source or `sourceId`. */
 export type SourceSaveInput = SourceDraft & {
@@ -48,6 +49,27 @@ export type SourceTestInput = Pick<
 	"section" | "filter" | "unsure" | "fields"
 > & { connectionId: string };
 
+export type Rule = Pick<
+	Doc<"delegationRules">,
+	| "_id"
+	| "name"
+	| "answerer"
+	| "match"
+	| "allowHighMerge"
+	| "enabled"
+	| "createdAt"
+	| "updatedAt"
+	| "disabledAt"
+>;
+export type RuleInput = Pick<
+	Rule,
+	"name" | "answerer" | "match" | "allowHighMerge"
+> & { id?: Rule["_id"]; updatedAt?: number };
+export type RuleOptions = {
+	agents: { clientId: string; name: string }[];
+	apps: string[];
+};
+
 /**
  * The phone's one door to Helm's data. Screens read and write only through
  * `useHelmData()`; the Convex source (`convex-helm-data.ts`) in the app, the typed fake in
@@ -56,6 +78,9 @@ export type SourceTestInput = Pick<
  * Read hooks return `undefined` while loading, like Convex `useQuery`.
  */
 export type HelmActions = {
+	saveRule(input: RuleInput, reason: string): Promise<boolean>;
+	enableRule(rule: Rule, enabled: boolean, reason: string): Promise<void>;
+	removeRule(id: Rule["_id"]): Promise<void>;
 	/**
 	 * Stores the answer; the server starts the deliveries. On a setup item
 	 * (APP-1176) the first option approves and applies the change (refused
@@ -121,6 +146,8 @@ export type HelmData = {
 	useSettings(): NotificationSettings | undefined;
 	useDevices(): DeviceSummary[] | undefined;
 	useConnections(): ConnectionsOverview | undefined;
+	useRules(): Rule[] | undefined;
+	useRuleOptions(): RuleOptions | undefined;
 	useRoutes(): Route[] | undefined;
 	/** Every issue source, in creation order. */
 	useSources(): SourceView[] | undefined;
