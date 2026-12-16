@@ -3,7 +3,7 @@ import { useEffect } from "react";
 
 /**
  * Keyboard (designs/helm_final.md "Keyboard"): J and K move through the
- * list, Enter opens, 1–4 answer, T prepares in T3, N writes a note, / searches, Esc goes back.
+ * list, Enter opens, 1–4 answer, T opens T3, N writes a note, / searches, Esc goes back.
  * Screens mark their parts with data attributes; this hook only finds them.
  */
 export function useShortcuts() {

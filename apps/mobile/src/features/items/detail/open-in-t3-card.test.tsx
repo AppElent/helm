@@ -2,7 +2,7 @@ import type { Item } from "@helm/core/items";
 import { t3NewThreadUrl, t3Prompt } from "@helm/core/t3-link";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
-import { Linking } from "react-native";
+import { AccessibilityInfo, Linking } from "react-native";
 import { createFakeHelmData } from "../../../data/fake-helm-data";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
 import { OpenInT3Card } from "./open-in-t3-card";
@@ -53,15 +53,37 @@ it("opens T3 with the item's project and prompt", async () => {
 
 it("says so when T3 is not on this phone, and copies the prompt", async () => {
 	jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no handler"));
+	const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
 	const item = openOf("hands");
 	await view(item);
 	await fireEvent.press(screen.getByRole("link", { name: "Open in T3" }));
 	await act(() => Promise.resolve());
 	expect(screen.getByText(/^T3 did not open/)).toBeTruthy();
+	expect(announce).toHaveBeenCalledWith(
+		expect.stringMatching(/^T3 did not open/),
+	);
 	await fireEvent.press(screen.getByRole("button", { name: "Copy prompt" }));
 	await act(() => Promise.resolve());
 	expect(Clipboard.setStringAsync).toHaveBeenCalledWith(t3Prompt(item));
 	expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
 	await act(() => jest.advanceTimersByTime(2_000));
 	expect(screen.getByRole("button", { name: "Copy prompt" })).toBeTruthy();
+});
+
+it("clears a failed copy when the retry works", async () => {
+	jest
+		.mocked(Clipboard.setStringAsync)
+		.mockRejectedValueOnce(new Error("no clipboard"));
+	const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
+	await view(openOf("hands"));
+	await fireEvent.press(screen.getByRole("button", { name: "Copy prompt" }));
+	await act(() => Promise.resolve());
+	expect(screen.getByText(/^Copying did not work/)).toBeTruthy();
+	expect(announce).toHaveBeenCalledWith(
+		expect.stringMatching(/^Copying did not work/),
+	);
+	await fireEvent.press(screen.getByRole("button", { name: "Copy prompt" }));
+	await act(() => Promise.resolve());
+	expect(screen.queryByText(/^Copying did not work/)).toBeNull();
+	expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
 });

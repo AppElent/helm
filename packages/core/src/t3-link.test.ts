@@ -37,6 +37,7 @@ describe("t3Repo", () => {
 
 	it("falls back to the home repo", () => {
 		expect(t3Repo(undefined)).toBe("AppElent/developer-home");
+		expect(t3Repo("  GOLF-App ")).toBe("AppElent/golf-app");
 		expect(t3Repo("constructor")).toBe("AppElent/developer-home");
 	});
 });
@@ -47,6 +48,27 @@ describe("t3Prompt", () => {
 		expect(prompt).toContain("Handwerk samen afmaken: Sleutels klaarzetten\n");
 		expect(prompt).toContain(
 			`Helm-item ${item.id} (https://helm.appelent.nl/i/${item.id}), issue APP-19, repo AppElent/gather.`,
+		);
+	});
+
+	it("names each issue once and no other refs", () => {
+		const ref = (kind: string, externalId: string) => ({ kind, externalId });
+		expect(
+			t3Prompt({
+				...item,
+				refs: [
+					ref("issue", "APP-19"),
+					ref("pr", "APP-7"),
+					ref("issue", "APP-20"),
+					ref("issue", "APP-19"),
+				],
+			}),
+		).toContain("issue APP-19, APP-20, repo");
+	});
+
+	it("drops hidden characters from the title", () => {
+		expect(t3Prompt({ ...item, title: "A\u0085B\u200b\u202eC" })).toContain(
+			"Handwerk samen afmaken: A BC\n",
 		);
 	});
 

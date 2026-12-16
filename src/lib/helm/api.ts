@@ -184,12 +184,6 @@ export type HelmApi = {
 		on: boolean,
 		expect?: string,
 	): Promise<T3StartChange>;
-	/**
-	 * "Voorbereiden in T3" and "Opnieuw" on a manual item: asks T3 for an
-	 * idle thread with the standard prompt. Idempotent per item. Returns the
-	 * request as the server now has it, so the card waits for that attempt.
-	 */
-	prepareThread(itemId: string): Promise<ThreadStart>;
 
 	/** The user copied or closed a setup secret's sheet; it is gone for good. */
 	dismissSetupSecret(connectionId: string): void;

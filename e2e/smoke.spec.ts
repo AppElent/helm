@@ -318,6 +318,23 @@ test("Samen afmaken in T3 links to a new thread with the prompt, on a manual ite
 	await shot("dark");
 });
 
+test("a started thread is tinted in Links until it is opened (APP-1210)", async ({
+	page,
+}) => {
+	await page.goto("/i/app-642");
+	const thread = page.locator('a[href="t3-thread://v2/local/thr-642"]');
+	await expect(thread).toHaveAttribute("data-unopened", "");
+	// The browser has no T3 here: keep the page, let the app see the click.
+	await thread.evaluate((link) =>
+		link.addEventListener("click", (event) => event.preventDefault()),
+	);
+	await thread.click();
+	await expect(thread).not.toHaveAttribute("data-unopened");
+	expect(
+		await page.evaluate(() => localStorage.getItem("helm.openedThreads")),
+	).toBe('["thr-642"]');
+});
+
 test("the T3-start switch in Verbindingen turns on, off and back on (APP-1209)", async ({
 	page,
 }) => {

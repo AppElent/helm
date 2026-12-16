@@ -110,7 +110,6 @@ function useActions(): HelmActions {
 	const sourceOptions = useAction(api.sources.options);
 	const removeConnection = useMutation(api.connections.remove);
 	const setThreadStart = useMutation(api.connections.setThreadStart);
-	const requestThread = useAction(api.threadStarts.request);
 	const editIssue = useAction(api.sources.editIssue);
 	const approveSetup = useAction(api.setupProposals.approve);
 	const rejectSetup = useMutation(api.setupProposals.reject);
@@ -303,9 +302,6 @@ function useActions(): HelmActions {
 					},
 				};
 			},
-			async prepareThread(itemId) {
-				return await requestThread({ itemId: itemId as Id<"items"> });
-			},
 		};
 	}, [
 		saveRule,
@@ -328,7 +324,6 @@ function useActions(): HelmActions {
 		sourceOptions,
 		removeConnection,
 		setThreadStart,
-		requestThread,
 		editIssue,
 		approveSetup,
 		rejectSetup,

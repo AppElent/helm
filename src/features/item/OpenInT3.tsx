@@ -63,14 +63,21 @@ export function OpenInT3({ item }: { item: Item }) {
 				>
 					<Icon icon={ExternalLink} size={14} />
 					{t.open}
-					<kbd className="ml-1 hidden rounded border border-line-2 px-1 font-mono text-[11px] leading-4 text-ink-3 sm:inline">
+					<span
+						aria-hidden="true"
+						className="ml-1 hidden rounded border border-line-2 px-1 font-mono text-[11px] leading-4 text-ink-3 sm:inline"
+					>
 						T
-					</kbd>
+					</span>
 				</a>
 				<Button variant="ghost" onClick={() => void copy()}>
 					<Icon icon={copied ? Check : Copy} size={14} />
-					<span aria-live="polite">{copied ? t.copied : t.copy}</span>
+					{copied ? t.copied : t.copy}
 				</Button>
+				{/* Announces only the copy, not the label going back. */}
+				<span role="status" className="sr-only">
+					{copied ? t.copied : ""}
+				</span>
 				{error ? (
 					<span role="alert" className="text-[13px] text-danger">
 						{t.copyFailed}

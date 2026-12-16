@@ -3,7 +3,13 @@ import { t3NewThreadUrl, t3Prompt } from "@helm/core/t3-link";
 import * as Clipboard from "expo-clipboard";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, StyleSheet, View } from "react-native";
+import {
+	AccessibilityInfo,
+	Linking,
+	Pressable,
+	StyleSheet,
+	View,
+} from "react-native";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { useColors } from "../../../ui/theme";
@@ -18,27 +24,32 @@ export function OpenInT3Card({ item }: { item: Item }) {
 	const copy = t.t3;
 	const colors = useColors();
 	const [copied, setCopied] = useState(false);
-	const [error, setError] = useState<string>();
+	const [error, setError] = useState<"failed" | "copyFailed">();
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 
 	if (item.kind !== "hands" || item.status !== "open") return null;
 
+	const fail = (key: "failed" | "copyFailed") => {
+		setError(key);
+		// VoiceOver ignores `accessibilityLiveRegion` (Android only).
+		AccessibilityInfo.announceForAccessibility(copy[key]);
+	};
+
 	const open = async () => {
 		setError(undefined);
 		// Rejects when no app on this phone handles the link.
-		await Linking.openURL(t3NewThreadUrl(item)).catch(() =>
-			setError(copy.failed),
-		);
+		await Linking.openURL(t3NewThreadUrl(item)).catch(() => fail("failed"));
 	};
 
 	const copyPrompt = async () => {
 		try {
 			await Clipboard.setStringAsync(t3Prompt(item));
 		} catch {
-			setError(copy.copyFailed);
+			fail("copyFailed");
 			return;
 		}
+		setError(undefined);
 		setCopied(true);
 		clearTimeout(timer.current);
 		timer.current = setTimeout(() => setCopied(false), 2000);
@@ -113,12 +124,8 @@ export function OpenInT3Card({ item }: { item: Item }) {
 				</Pressable>
 			</View>
 			{error ? (
-				<AppText
-					variant="footnote"
-					tone="danger"
-					accessibilityLiveRegion="polite"
-				>
-					{error}
+				<AppText variant="footnote" tone="danger">
+					{copy[error]}
 				</AppText>
 			) : null}
 		</View>
