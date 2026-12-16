@@ -12,13 +12,17 @@ export function getRouter() {
 	if (!router.isServer) {
 		// The route id, never the URL: paths carry item ids.
 		const trackScreen = () => {
-			Sentry.setTag("screen", router.state.matches.at(-1)?.routeId || "/");
+			const { matches } = router.state;
+			Sentry.setTag("screen", matches[matches.length - 1]?.routeId || "/");
 		};
 		router.subscribe("onResolved", trackScreen);
 		trackScreen();
-		Sentry.addIntegration(
-			Sentry.tanstackRouterBrowserTracingIntegration(router),
-		);
+		// Sentry's Web Vitals observers call Array.at when processing interactions.
+		if (typeof Array.prototype.at === "function") {
+			Sentry.addIntegration(
+				Sentry.tanstackRouterBrowserTracingIntegration(router),
+			);
+		}
 	}
 	return router;
 }

@@ -219,7 +219,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 
 	useEffect(() => () => clearTimeout(timer.current), []);
 
-	const failed = failures.at(-1) ?? null;
+	const failed = failures[failures.length - 1] ?? null;
 
 	const value = useMemo<AnswerQueue>(
 		() => ({
