@@ -82,7 +82,7 @@ an update from `main` no longer fits the store build. In every other case, fix
 1. Stop the daily update, so it does not publish over the rollback:
    `gh workflow disable mobile-update-production.yml`.
 2. With Eric's yes, run this in `apps/mobile`, with the group ID of the bad update
-   from `pnpm exec eas update:list --branch production`:
+   from `pnpm exec eas update:list --branch production --non-interactive`:
    `pnpm exec eas update:rollback <group id> --platform ios --non-interactive`.
 3. Fix `main`. Once the fix has been on `preview` for 24 hours, run
    `gh workflow enable mobile-update-production.yml`.
