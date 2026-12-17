@@ -72,25 +72,6 @@ export function Toaster() {
 				</button>
 			</>
 		);
-	} else if (notice && noticeShows) {
-		content = (
-			<>
-				<span className="min-w-0">{notice.message}</span>
-				{notice.action ? (
-					<Button
-						size="sm"
-						variant="primary"
-						className="ml-auto"
-						onClick={() => {
-							notice.action?.run();
-							queue.dismissNotice();
-						}}
-					>
-						{notice.action.label}
-					</Button>
-				) : null}
-			</>
-		);
 	} else if (failed) {
 		content = (
 			<>
@@ -124,6 +105,25 @@ export function Toaster() {
 				>
 					×
 				</button>
+			</>
+		);
+	} else if (notice && noticeShows) {
+		content = (
+			<>
+				<span className="min-w-0">{notice.message}</span>
+				{notice.action ? (
+					<Button
+						size="sm"
+						variant="primary"
+						className="ml-auto"
+						onClick={() => {
+							notice.action?.run();
+							queue.dismissNotice();
+						}}
+					>
+						{notice.action.label}
+					</Button>
+				) : null}
 			</>
 		);
 	}

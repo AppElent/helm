@@ -232,7 +232,7 @@ export function toDevices(
  * What tells a connection from its siblings: the workspace or org, and for a
  * callback its name (unique), as its `account` is only the URL's host.
  */
-export function accountOf(
+function accountOf(
 	row: Pick<ServerConnection, "kind" | "account" | "name">,
 ): string {
 	return row.kind === "callback" ? row.name : (row.account ?? row.name);

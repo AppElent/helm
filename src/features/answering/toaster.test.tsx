@@ -1,5 +1,5 @@
 // The one toast (state S4): which one shows, and for how long.
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
 import { createFakeHelm } from "../../lib/helm/fake";
@@ -94,4 +94,16 @@ it("counts a notice's 5 seconds only once it shows", async () => {
 	expect(toast()).toContain("Bewaard");
 	await act(async () => vi.advanceTimersByTime(4900));
 	expect(toast()).toContain("Bewaard");
+	await act(async () => vi.advanceTimersByTime(200));
+	expect(screen.queryByTestId("toast")).toBeNull();
+});
+
+it("keeps a notice with an action until it is used", async () => {
+	setup();
+	const run = vi.fn();
+	act(() => queue.notify("Niet bewaard", { label: "Opnieuw", run }));
+	await act(async () => vi.advanceTimersByTime(60_000));
+	fireEvent.click(screen.getByRole("button", { name: "Opnieuw" }));
+	expect(run).toHaveBeenCalledOnce();
+	expect(screen.queryByTestId("toast")).toBeNull();
 });
