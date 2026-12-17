@@ -9,8 +9,9 @@ import { whenNothingPresented } from "../../../observability/shake-to-report";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
 import { LanguageSetting } from "../language/language-setting";
+import { AppVersion } from "./app-version";
 
-/** Instellingen (P6): Meldingen, Verbindingen, Routes, Secties, language, Account, Report a problem. */
+/** Instellingen (P6): Meldingen, Verbindingen, Routes, Secties, language, Account, Report a problem, version. */
 export function SettingsOverviewScreen() {
 	const t = useMessages();
 	const colors = useColors();
@@ -84,6 +85,7 @@ export function SettingsOverviewScreen() {
 					chevron={false}
 				/>
 			</GroupedSection>
+			<AppVersion />
 		</ScrollView>
 	);
 }

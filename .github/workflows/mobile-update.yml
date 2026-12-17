@@ -70,9 +70,9 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # convex/_generated: the app imports the API proxy from the root.
+          # convex/_generated and ota-label.mjs: the app imports both from the root.
           if [ "$FORCE" != true ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null &&
-            git diff --quiet "$TAG" HEAD -- apps/mobile packages/core convex/_generated pnpm-lock.yaml; then
+            git diff --quiet "$TAG" HEAD -- apps/mobile packages/core convex/_generated docs/standards/releases/ota-label.mjs pnpm-lock.yaml; then
             echo "Nothing the app bundles changed since \`$TAG\`; no preview update published." >> "$GITHUB_STEP_SUMMARY"
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
@@ -95,11 +95,11 @@ jobs:
         working-directory: apps/mobile
         run: node scripts/channel-runtime.mjs "$CHANNEL" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT" ${{ inputs.force && '--force' || '' }}
 
+      # The script labels the update: `<version> · <d mmm> · <short sha>`.
       - name: eas update
         if: steps.match.outputs.platforms != ''
         run: |
-          message="$(git log -1 --format=%s) ($(jq -r .expo.version apps/mobile/app.json)+$(git rev-parse --short=7 HEAD))"
           EXPO_NO_DOTENV=1 node apps/mobile/scripts/publish-update.mjs "$CHANNEL" --without-build \
-            --platform ios --non-interactive --message "$message"
+            --platform ios --non-interactive
           git tag -f "$TAG"
           git push -f origin "refs/tags/$TAG"

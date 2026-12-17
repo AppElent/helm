@@ -21,8 +21,15 @@ const mustTransform = [
 	"react-native-.*",
 ].join("|");
 
+const preset = require("jest-expo/jest-preset");
+
 module.exports = {
 	preset: "jest-expo",
+	// The preset leaves `.mjs` untransformed; Metro bundles it (ota-label.mjs).
+	transform: {
+		...preset.transform,
+		"\\.mjs$": preset.transform["\\.[jt]sx?$"],
+	},
 	// Agents run suites in parallel worktrees; uncapped, Jest exhausts memory.
 	...(process.env.CI ? {} : { maxWorkers: "25%" }),
 	setupFiles: ["<rootDir>/jest.setup.ts"],
