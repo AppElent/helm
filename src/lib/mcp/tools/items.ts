@@ -418,7 +418,7 @@ export const itemTools = [
 		name: "ack_answer",
 		title: "Acknowledge answer",
 		description:
-			"Report what you did with an answer: done with a short result (such as 'Merged as abc123'), or failed with why. Once per answer; the user sees it in Helm.",
+			"Report what you did with an answer: done with a short result (such as 'Merged as abc123'), or failed with why. Once per answer; the user sees it in Helm. Only a configured operator can acknowledge another agent’s answer on its callback: done only, with evidence of the effect in result.",
 		access: "write",
 		input: {
 			answerId: z.string().min(1).describe("An answer id from list_answers."),

@@ -35,7 +35,7 @@ it. The rules every AppElent MCP server follows are in
 | `list_routes` | read | yes | Each route's id, name, match, actions (with connection id and name), order and enabled; no URLs or secrets (APP-1176) |
 | `post_item`, `update_item`, `resolve_item` | write | yes | Post and manage the agent's own items, plus scoped cleanup below |
 | `propose_setup` | write | yes | Propose callbacks and routes as one `setup` item the user approves in the Helm app; refuses anything else with `setupNotAllowed` (APP-1176) |
-| `ack_answer` | write | yes | Report back on an answer |
+| `ack_answer` | write | yes | Report back on an answer, plus scoped cleanup below |
 | `attach_thread` | write | yes | The "Prepare in T3" task writes back the idle thread and prompt of a manual item; needs the webhook's `requestId` (APP-1099) |
 | `ask_item` | write | yes | Ask an item's question as a form (elicitation) |
 | `answer_for_user` | write | yes | Answer another agent's question under the user's delegation rule |
@@ -90,12 +90,14 @@ and receives the answer without a callback or `list_answers` (APP-1171). Code:
 
 Every other client, and every post with a callback, gets the item as before.
 
-## Retiring another agent’s request
+## Cleaning up after another agent
 
 Set the optional Infisical key `helm-cleanup-operator` in the app folder to
 `<callback connection id>:<OAuth client id>` and apply the Convex environment.
+Separate several pairs with commas, such as one per agent that runs the
+operator.
 Use the connection ID from Helm and the exact client ID from an operator post.
-The grant covers all sessions of that client for the callback owner. Set the
+Each grant covers all sessions of that client for the callback owner. Set the
 value to `none` and reapply to revoke it. Removing an optional source value
 leaves the deployed value unchanged.
 
@@ -103,8 +105,15 @@ With `helm:write`, the designated client can mark an open MCP request on that
 active callback `obsolete` with a reason and the exact `updatedAt` from
 `get_item` in `expectedUpdatedAt`. Setup requests are excluded. The original
 request remains in history with the reason and the audit log records the
-acting client. No answer or delivery is created. Editing, withdrawal and
-answer acknowledgement remain restricted to the posting client.
+acting client. No answer or delivery is created.
+
+It can also call `ack_answer` on another agent's answered request on that
+callback, so an answer does not stay unacknowledged when the agent that posted
+it no longer runs the operator. Only `done` is accepted, and `result` must hold
+the evidence that the effect happened. A superseded or already acknowledged
+answer is refused, nothing is carried out again, and the audit log records the
+acting client. Editing, withdrawal and reporting `failed` remain restricted to
+the posting client.
 
 ## Views
 

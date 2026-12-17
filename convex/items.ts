@@ -34,6 +34,7 @@ import {
 	COMMIT_SHA,
 	currentAnswer,
 	httpUrl,
+	isCleanupOperator,
 	ownItem,
 	publicAnswer,
 	publicAnswerValidator,
@@ -416,25 +417,10 @@ export const resolve = mutation({
 	handler: async (ctx, { itemId, outcome, note, itemVersion }) => {
 		const caller = await requireCaller(ctx);
 		const item = await ownItem(ctx, caller.userId, itemId);
-		// Only the server can designate a cleanup client. Never trust a display
-		// name, a supplied callback or a thread reference as proof of authority.
 		if (
-			caller.clientId &&
-			item.origin.type === "mcp" &&
-			item.origin.clientId !== caller.clientId &&
-			item.kind !== "setup" &&
 			outcome === "obsolete" &&
-			item.callback?.connectionId &&
-			process.env.HELM_CLEANUP_OPERATOR ===
-				`${item.callback.connectionId}:${caller.clientId}`
+			(await isCleanupOperator(ctx, caller, item))
 		) {
-			const callback = await ctx.db.get(item.callback.connectionId);
-			if (
-				callback?.owner !== caller.userId ||
-				callback.kind !== "callback" ||
-				callback.status !== "active"
-			)
-				throw appError("notFound");
 			if (itemVersion === undefined || !note?.trim())
 				throw appError("invalidInput");
 		} else {

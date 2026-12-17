@@ -136,7 +136,7 @@ export const ENTRIES = [
 		key: "helmCleanupOperator",
 		infisicalKey: "helm-cleanup-operator",
 		description:
-			"Optional <callback connection id>:<OAuth client id> allowed to retire obsolete agent requests on this callback. Set to none to disable.",
+			"Optional comma-separated <callback connection id>:<OAuth client id> pairs allowed to retire obsolete agent requests and acknowledge handled answers on that callback. Set to none to disable.",
 		optional: true,
 		secret: false,
 		lands: {
