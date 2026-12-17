@@ -16,6 +16,11 @@ const en = {
 		account: {
 			title: "Account",
 		},
+		version: {
+			app: "Version {version} ({build})",
+			update: "update {label}",
+			noUpdate: "no update",
+		},
 	},
 	sections: {
 		design: "Design & data model",
@@ -353,6 +358,11 @@ const nl = {
 		},
 		account: {
 			title: "Account",
+		},
+		version: {
+			app: "Versie {version} ({build})",
+			update: "update {label}",
+			noUpdate: "geen update",
 		},
 	},
 	sections: {
