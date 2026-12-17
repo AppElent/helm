@@ -80,7 +80,6 @@ export function GroupedRow({
 	onPress,
 	chevron = Boolean(onPress),
 	tone = "text",
-	tinted = false,
 	accessibilityLabel,
 }: {
 	symbol?: SymbolViewProps["name"];
@@ -93,8 +92,6 @@ export function GroupedRow({
 	onPress?: () => void;
 	chevron?: boolean;
 	tone?: "text" | "danger" | "accentText";
-	/** The accent-soft background: something new on this row. */
-	tinted?: boolean;
 	accessibilityLabel?: string;
 }) {
 	const colors = useColors();
@@ -136,10 +133,7 @@ export function GroupedRow({
 	);
 	if (!onPress) {
 		return (
-			<View
-				accessibilityLabel={accessibilityLabel}
-				style={[styles.row, tinted && { backgroundColor: colors.accentSoft }]}
-			>
+			<View accessibilityLabel={accessibilityLabel} style={styles.row}>
 				{content}
 			</View>
 		);
@@ -151,7 +145,6 @@ export function GroupedRow({
 			onPress={onPress}
 			style={({ pressed }) => [
 				styles.row,
-				tinted && { backgroundColor: colors.accentSoft },
 				pressed && { backgroundColor: colors.surface2 },
 			]}
 		>

@@ -12,7 +12,7 @@ import {
 	type SourceView,
 	STATE_TYPE_PREFIX,
 } from "@helm/core/sources";
-import type { Rule, ThreadStarts } from "./helm-data";
+import type { Rule } from "./helm-data";
 
 /**
  * Dev-only sample data for the typed fake (fake-helm-data.ts), shaped like
@@ -32,7 +32,6 @@ export type FakeState = {
 	unreachableProvider: string | null;
 	/** Issue sources (APP-1096), in creation order. */
 	sources: SourceView[];
-	threadStarts: ThreadStarts;
 	/** Setup proposals by item id (APP-1176). */
 	setup: Record<string, SetupProposal>;
 };
@@ -633,7 +632,6 @@ function connections(now: number): ConnectionsOverview {
 				status: "active",
 				secretLast4: "7f2a",
 				lastDeliveryAt: now - 49 * 60_000,
-				t3Start: true,
 			},
 			{
 				id: "c_cb_openbot",
@@ -939,8 +937,7 @@ export type FakeScenario =
 	| "default"
 	| "empty"
 	| "providerDown"
-	| "sourceRevoked"
-	| "noT3";
+	| "sourceRevoked";
 
 /** The answered item behind each sample answer, so "Item heropenen" has one to reopen. */
 function answeredItem(answer: Answer): Item {
@@ -1007,7 +1004,6 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 					],
 		unreachableProvider: null,
 		sources: sources(now),
-		threadStarts: { connected: true, starts: {} },
 		setup: { [SETUP_ITEM_ID]: fakeSetup() },
 	};
 	const failing = (error: SourceView["lastError"]) =>
@@ -1034,17 +1030,6 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 				),
 			},
 			sources: failing("revoked"),
-		};
-	if (scenario === "noT3")
-		return {
-			...base,
-			connections: {
-				...base.connections,
-				connections: base.connections.connections.map(
-					({ t3Start: _, ...connection }) => connection,
-				),
-			},
-			threadStarts: { connected: false, starts: {} },
 		};
 	return base;
 }

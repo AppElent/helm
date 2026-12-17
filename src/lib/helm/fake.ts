@@ -20,7 +20,7 @@ import type {
 	TriageIssue,
 } from "@helm/core/view";
 import type { HelmApi, HelmSnapshot, Rule } from "./api";
-import { type HelmState, liveT3Start } from "./seed";
+import type { HelmState } from "./seed";
 
 type Options = {
 	/** Simulated round trip, so pending states show. 0 in tests. */
@@ -46,8 +46,6 @@ export function createFakeHelm(
 	options: Options = {},
 ): HelmApi {
 	const latency = options.latencyMs ?? 250;
-	/** How often the T3 start was saved: its `mark`. */
-	let t3Changes = 0;
 	const deliveryMs = options.deliveryMs ?? 2500;
 	const now = options.now ?? Date.now;
 	let state = initial;
@@ -417,38 +415,6 @@ export function createFakeHelm(
 				issuesConnection(connectionId);
 				return FAKE_CATALOG;
 			}),
-		setT3Start: (connectionId, on, expect) =>
-			call(() => {
-				const connection = state.connections.find((c) => c.id === connectionId);
-				if (connection?.kind !== "callback") fail("notFound");
-				if (expect !== undefined && expect !== `${t3Changes}`)
-					return { replaced: null, mark: `${t3Changes}` };
-				const live = liveT3Start(state.connections)?.id;
-				if (on && connection.status === "revoked") fail("invalidInput");
-				const replaced =
-					state.connections.find(
-						(c) => c.id === live && on === (c.id !== connectionId),
-					) ?? null;
-				set({
-					...state,
-					connections: state.connections.map((c) =>
-						c.id === connectionId
-							? { ...c, t3Start: on }
-							: on && c.kind === "callback" && c.t3Start
-								? { ...c, t3Start: false }
-								: c,
-					),
-				});
-				t3Changes += 1;
-				return {
-					mark: `${t3Changes}`,
-					replaced: replaced && {
-						id: replaced.id,
-						provider: replaced.provider,
-						account: replaced.account,
-					},
-				};
-			}),
 		removeConnection: (connectionId) =>
 			call(() => {
 				const connection = state.connections.find((c) => c.id === connectionId);
@@ -684,10 +650,6 @@ function toSnapshot(
 		routes: state.routes,
 		settings: state.settings,
 		devices: state.devices,
-		threadStarts: Object.fromEntries(
-			state.threadStarts.map((start) => [start.itemId, start]),
-		),
-		t3Connected: liveT3Start(state.connections) !== undefined,
 		setup: Object.fromEntries(state.setup.map((p) => [p.itemId, p])),
 		setupSecrets,
 	};

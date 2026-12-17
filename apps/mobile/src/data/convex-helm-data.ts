@@ -1,5 +1,4 @@
 import { useAuth } from "@clerk/expo";
-import { providerName } from "@helm/core/connections";
 import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
 import { deviceRuleMessage } from "@helm/core/model";
 import { needsConfirmationSection } from "@helm/core/sections";
@@ -13,7 +12,6 @@ import {
 	signConfirmation,
 } from "../features/devices/identity/device-identity";
 import {
-	accountOf,
 	type ServerItem,
 	settingsUpdates,
 	toAnswers,
@@ -25,7 +23,7 @@ import {
 	toSources,
 	unreachableProvider,
 } from "./convex-mapping";
-import type { HelmActions, HelmData, ThreadStarts } from "./helm-data";
+import type { HelmActions, HelmData } from "./helm-data";
 import { addSetupSecrets } from "./setup-secrets";
 
 const TRIAGE_EDIT_FIELDS = ["app", "priority", "risk", "type"] as const;
@@ -109,7 +107,6 @@ function useActions(): HelmActions {
 	const testSource = useAction(api.sources.test);
 	const sourceOptions = useAction(api.sources.options);
 	const removeConnection = useMutation(api.connections.remove);
-	const setThreadStart = useMutation(api.connections.setThreadStart);
 	const editIssue = useAction(api.sources.editIssue);
 	const approveSetup = useAction(api.setupProposals.approve);
 	const rejectSetup = useMutation(api.setupProposals.reject);
@@ -287,21 +284,6 @@ function useActions(): HelmActions {
 					connectionId: connectionId as Id<"connections">,
 				});
 			},
-			async setThreadStart(connectionId, on, expect) {
-				const { replaced, mark } = await setThreadStart({
-					connectionId: connectionId as Id<"connections">,
-					on,
-					expect,
-				});
-				return {
-					mark,
-					replaced: replaced && {
-						id: replaced.id,
-						provider: providerName(replaced.provider),
-						account: accountOf(replaced),
-					},
-				};
-			},
 		};
 	}, [
 		saveRule,
@@ -323,7 +305,6 @@ function useActions(): HelmActions {
 		testSource,
 		sourceOptions,
 		removeConnection,
-		setThreadStart,
 		editIssue,
 		approveSetup,
 		rejectSetup,
@@ -383,19 +364,6 @@ export const convexHelmData: HelmData = {
 	useSources() {
 		const rows = useQuery(api.sources.list, NO_ARGS);
 		return useMemo(() => rows && toSources(rows), [rows]);
-	},
-	useThreadStarts() {
-		const list = useQuery(api.threadStarts.list, NO_ARGS);
-		return useMemo<ThreadStarts | undefined>(
-			() =>
-				list && {
-					connected: list.connected,
-					starts: Object.fromEntries(
-						list.starts.map((start) => [start.itemId, start]),
-					),
-				},
-			[list],
-		);
 	},
 	// By item id, not from the recent list: an older open proposal still has its card.
 	useSetupProposal(item) {

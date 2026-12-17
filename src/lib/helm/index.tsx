@@ -40,17 +40,9 @@ function seedFromUrl(): HelmState {
 			: new URLSearchParams(location.search);
 	const seed = params.get("seed");
 	const now = Date.now();
-	const state =
-		seed === "empty"
-			? emptyState()
-			: ((seed ? sourceScenario(seed, now) : undefined) ?? demoState(now));
-	// `?t3=none`: no T3 start connection, for the T3-start hint in Verbindingen (APP-1209).
-	return params.get("t3") === "none"
-		? {
-				...state,
-				connections: state.connections.map((c) => ({ ...c, t3Start: false })),
-			}
-		: state;
+	return seed === "empty"
+		? emptyState()
+		: ((seed ? sourceScenario(seed, now) : undefined) ?? demoState(now));
 }
 
 export function HelmDataProvider({

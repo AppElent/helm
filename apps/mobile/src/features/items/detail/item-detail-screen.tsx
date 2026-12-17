@@ -27,11 +27,7 @@ import {
 	TextInput,
 	View,
 } from "react-native";
-import {
-	useItem,
-	useSetupProposal,
-	useThreadStarts,
-} from "../../../data/helm-data";
+import { useItem, useSetupProposal } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Banner } from "../../../ui/banner";
@@ -43,7 +39,6 @@ import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { openRef } from "./open-ref";
-import { markThreadOpened, useThreadOpened } from "./opened-threads";
 import { SetupCard } from "./setup-card";
 
 const REF_SYMBOLS: Record<ItemRef["kind"], SymbolViewProps["name"]> = {
@@ -77,10 +72,6 @@ function ItemDetail({ item }: { item: Item }) {
 	const router = useRouter();
 	const now = useNow();
 	const queue = useAnswerQueue();
-	// The thread "Voorbereiden in T3" made, for its title in Links (APP-1099).
-	const startedThread = useThreadStarts()?.starts[item.id]?.thread;
-	// Its Links row is tinted until first opened on this phone.
-	const startedOpened = useThreadOpened(startedThread?.id);
 	const pending = queue.pendingFor(item.id);
 	const proposal = useSetupProposal(item);
 	// A setup item is approved only from its loaded, open, current change: a
@@ -201,9 +192,7 @@ function ItemDetail({ item }: { item: Item }) {
 			ref.provider,
 			ref.kind === "pr"
 				? [ref.repo, ref.headSha].filter(Boolean).join(" ")
-				: ref.kind === "thread" && startedThread?.id === ref.externalId
-					? startedThread.title
-					: ref.state,
+				: ref.state,
 		]
 			.filter(Boolean)
 			.join(" · ");
@@ -497,22 +486,12 @@ function ItemDetail({ item }: { item: Item }) {
 							title={refLabel(ref)}
 							subtitle={refExtra(ref)}
 							accessory={ref === prRef ? prChip : undefined}
-							tinted={
-								!startedOpened &&
-								ref.kind === "thread" &&
-								ref.externalId === startedThread?.id
-							}
-							onPress={() => {
-								if (
-									ref.kind === "thread" &&
-									ref.externalId === startedThread?.id
-								)
-									markThreadOpened(ref.externalId);
+							onPress={() =>
 								openRef(ref, {
 									openApp: (url) => Linking.openURL(url),
 									openWeb: (url) => WebBrowser.openBrowserAsync(url),
-								});
-							}}
+								})
+							}
 						/>
 					))}
 					{(item.links ?? []).map((link) => (

@@ -60,21 +60,7 @@ export type Notice = {
 	id: number;
 	message: string;
 	action?: { label: string; run: () => void };
-	/** A second line under the message. */
-	body?: string;
-	/** `danger`: shown with the alert icon (a save that failed). */
-	tone?: "danger";
-	/**
-	 * Goes away after 5 seconds of showing, even with an action (an undo
-	 * window), and shows over an older failed send (`Toaster`).
-	 */
-	expires?: boolean;
-	/** What it is about, so `dismissNotice` can drop it once it is out of date. */
-	topic?: string;
 };
-
-/** What `notify` takes besides the message and the action. */
-export type NoticeExtra = Pick<Notice, "body" | "tone" | "expires" | "topic">;
 
 type AnswerQueue = {
 	pending: Pending | null;
@@ -97,9 +83,8 @@ type AnswerQueue = {
 	retry(): void;
 	dismissFailed(): void;
 	/** Shows a notice in place of the current one. */
-	notify(message: string, action?: Notice["action"], extra?: NoticeExtra): void;
-	/** Hides the notice, or with `topic` only a notice about that. */
-	dismissNotice(topic?: string): void;
+	notify(message: string, action?: Notice["action"]): void;
+	dismissNotice(): void;
 	/** "+ notitie": pauses the countdown and keeps the item open for its note. */
 	addNote(): void;
 	/** The item whose note should take focus, once it is on screen. */
@@ -285,14 +270,11 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			},
 			dismissFailed: () =>
 				setFailures((all) => all.filter((f) => f !== failed)),
-			notify(message, action, extra) {
+			notify(message, action) {
 				noticeId.current = Math.max(noticeId.current + 1, Date.now());
-				setNotice({ id: noticeId.current, message, action, ...extra });
+				setNotice({ id: noticeId.current, message, action });
 			},
-			dismissNotice: (topic?: string) =>
-				setNotice((current) =>
-					topic === undefined || current?.topic === topic ? null : current,
-				),
+			dismissNotice: () => setNotice(null),
 			addNote() {
 				const current = pendingRef.current;
 				if (!current) return;

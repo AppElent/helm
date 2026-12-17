@@ -1,5 +1,4 @@
 import type { SetupProposal } from "@helm/core/setup";
-import type { ThreadStart } from "@helm/core/thread-start";
 import type {
 	Answer,
 	Connection,
@@ -33,18 +32,9 @@ export type HelmState = {
 	settings: Settings;
 	devices: Device[];
 	issuesReachable: boolean;
-	/** "Prepare in T3" requests (APP-1099). */
-	threadStarts: ThreadStart[];
 	/** Setup proposals (APP-1176). */
 	setup: SetupProposal[];
 };
-
-/** The callback marked "T3 start" that still counts (not revoked), if any. */
-export function liveT3Start(connections: readonly Connection[]) {
-	return connections.find(
-		(c) => c.kind === "callback" && c.t3Start && c.status !== "revoked",
-	);
-}
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -830,7 +820,6 @@ export function demoState(now: number): HelmState {
 				status: "active",
 				secretLast4: "a91f",
 				lastDeliveryAt: now - 50 * 60_000,
-				t3Start: true,
 				sources: [],
 			},
 		],
@@ -857,24 +846,6 @@ export function demoState(now: number): HelmState {
 		},
 		devices: [{ id: "dev-1", name: "iPhone", lastSeenAt: now - 12 * 60_000 }],
 		issuesReachable: true,
-		threadStarts: [
-			{
-				itemId: "app-642",
-				state: "ready",
-				attempts: 1,
-				requestedAt: now - 20 * 60_000,
-				readyAt: now - 19 * 60_000,
-				thread: {
-					id: "thr-642",
-					url: "t3-thread://v2/local/thr-642",
-					title: "Client secret van Gather TV dev opnieuw maken",
-				},
-				prompt: demoPrompt(
-					"APP-642",
-					"Client secret van Gather TV dev opnieuw maken",
-				),
-			},
-		],
 		setup: [demoSetup()],
 	};
 }
@@ -959,11 +930,6 @@ export function demoSetupItem(now: number): Item {
 		status: "open",
 		createdAt: now - 2 * HOUR,
 	};
-}
-
-/** The filled-in prompt as the T3 task writes it; item data, never translated. */
-export function demoPrompt(issueId: string, title: string): string {
-	return `Help Eric met ${issueId}: ${title}.\n\nLees het Helm-item en het Linear-issue. Doe elk deel dat een agent mag doen. Loop de rest stap voor stap met Eric door: dashboardlinks, exacte waarden, nooit een geheim in de chat. Als het klaar is: zet het Result op het issue en sluit het item.`;
 }
 
 const COMMENT = {
@@ -1061,7 +1027,6 @@ export function emptyState(): HelmState {
 		},
 		devices: [],
 		issuesReachable: true,
-		threadStarts: [],
 		setup: [],
 	};
 }

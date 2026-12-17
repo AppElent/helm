@@ -49,6 +49,25 @@ describe("toViewConnection", () => {
 		expect(account("callback", "OpenBot", "hooks.example")).toBe("OpenBot");
 		expect(account("issues", "Mine", "AppElent")).toBe("AppElent");
 	});
+
+	it("shows a callback still marked T3 start as a normal callback", () => {
+		const row = {
+			id: "c",
+			kind: "callback",
+			provider: "webhook",
+			name: "T3",
+			account: "hooks.example",
+			status: "active",
+		};
+		const view = (extra: object) =>
+			toViewConnection(
+				{ ...row, ...extra } as unknown as Parameters<
+					typeof toViewConnection
+				>[0],
+				[],
+			);
+		expect(view({ purpose: "threadStart" })).toEqual(view({}));
+	});
 });
 
 it("surfaces the provider's question only after triage", () => {

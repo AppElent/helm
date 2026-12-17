@@ -318,59 +318,6 @@ test("Samen afmaken in T3 links to a new thread with the prompt, on a manual ite
 	await shot("dark");
 });
 
-test("a started thread is tinted in Links until it is opened (APP-1210)", async ({
-	page,
-}) => {
-	await page.goto("/i/app-642");
-	const thread = page.locator('a[href="t3-thread://v2/local/thr-642"]');
-	await expect(thread).toHaveAttribute("data-unopened", "");
-	// The browser has no T3 here: keep the page, let the app see the click.
-	await thread.evaluate((link) =>
-		link.addEventListener("click", (event) => event.preventDefault()),
-	);
-	await thread.click();
-	await expect(thread).not.toHaveAttribute("data-unopened");
-	expect(
-		await page.evaluate(() => localStorage.getItem("helm.openedThreads")),
-	).toBe('["thr-642"]');
-});
-
-test("the T3-start switch in Verbindingen turns on, off and back on (APP-1209)", async ({
-	page,
-}) => {
-	const shot = (name: string) =>
-		page.screenshot({
-			path: `e2e/screenshots/app-1209-${name}-${test.info().project.name}.png`,
-		});
-	await page.goto("/instellingen?t3=none&tab=connections#callbacks");
-	const callbacks = page.locator("#callbacks");
-	await expect(
-		callbacks.getByText(/^Zet T3-start aan bij de webhook/),
-	).toBeVisible();
-	await shot("none");
-
-	const openBot = callbacks.getByRole("switch", {
-		name: "T3-start voor Webhook · OpenBot",
-	});
-	await expect(openBot).toHaveAttribute("aria-checked", "false");
-	await openBot.click();
-	await expect(openBot).toHaveAttribute("aria-checked", "true");
-	await expect(
-		callbacks.getByText("Voorbereiden in T3 stuurt hierheen"),
-	).toBeVisible();
-	await expect(callbacks.getByText(/^Zet T3-start aan/)).toHaveCount(0);
-	await shot("on");
-
-	await openBot.click();
-	await expect(page.getByTestId("toast")).toContainText("Geen T3-start meer");
-	await shot("off-toast");
-	await page
-		.getByTestId("toast")
-		.getByRole("button", { name: "Ongedaan maken" })
-		.click();
-	await expect(openBot).toHaveAttribute("aria-checked", "true");
-});
-
 test("T opens T3 from the keyboard (APP-1208)", async ({ page }) => {
 	test.skip(isPhone(page), "keyboard shortcuts are for desktop");
 	await page.goto("/i/app-19");
