@@ -2,11 +2,7 @@ import {
 	type CatalogCache,
 	createCatalogCache,
 } from "@helm/core/catalog-cache";
-import type {
-	Connection,
-	ConnectionsOverview,
-	Route,
-} from "@helm/core/connections";
+import type { ConnectionsOverview, Route } from "@helm/core/connections";
 import type {
 	DeviceRegistration,
 	DeviceSummary,
@@ -22,7 +18,6 @@ import type {
 	SourceTest,
 	SourceView,
 } from "@helm/core/sources";
-import type { ThreadStart } from "@helm/core/thread-start";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import type { Doc } from "../convex/api";
 
@@ -30,17 +25,6 @@ import type { Doc } from "../convex/api";
 export type SourceSaveInput = SourceDraft & {
 	sourceId?: string;
 	connectionId: string;
-};
-
-/**
- * What one T3-start switch did: `replaced` is the live callback that lost the
- * mark in that same save (the one moved from, or this one when turned off),
- * so the toast and its undo never rely on a list rendered before it.
- */
-export type T3StartChange = {
-	replaced: Pick<Connection, "id" | "provider" | "account"> | null;
-	/** The T3 start as this save left it: what its undo passes as `expect`. */
-	mark: string;
 };
 
 /** What "Test" runs: the unsaved rule, nothing is stored. */
@@ -118,23 +102,6 @@ export type HelmActions = {
 	syncNow(): Promise<void>;
 	/** Removes the connection with its sources and their items. */
 	removeConnection(connectionId: string): Promise<void>;
-	/**
-	 * The "T3-start" switch on a callback (APP-1209): on moves the mark here
-	 * from any other callback. Undo calls it again for `replaced`, with
-	 * `expect`: the `mark` of the undone save. When the T3 start has changed
-	 * since, the server changes nothing (no error).
-	 */
-	setThreadStart(
-		connectionId: string,
-		on: boolean,
-		expect?: string,
-	): Promise<T3StartChange>;
-};
-
-/** The open manual items' T3 start requests, and whether T3 is connected. */
-export type ThreadStarts = {
-	connected: boolean;
-	starts: Record<string, ThreadStart>;
 };
 
 export type HelmData = {
@@ -148,7 +115,6 @@ export type HelmData = {
 	useRoutes(): Route[] | undefined;
 	/** Every issue source, in creation order. */
 	useSources(): SourceView[] | undefined;
-	useThreadStarts(): ThreadStarts | undefined;
 	/**
 	 * The setup proposal of one item (APP-1176), read by item id: `undefined`
 	 * while loading, `null` when the item has none.
@@ -249,10 +215,6 @@ export function useSources() {
 
 export function useUnreachableProvider() {
 	return useHelmData().useUnreachableProvider();
-}
-
-export function useThreadStarts() {
-	return useHelmData().useThreadStarts();
 }
 
 export function useHelmActions(): HelmActions {

@@ -28,34 +28,3 @@ export type ThreadStart = {
 	prompt?: string;
 	readyAt?: number;
 };
-
-/**
- * "Thread in Links": the started thread's Links row is tinted until it is
- * first opened on that device. Each device keeps the opened thread ids under
- * this key, as JSON, in its own local store (never in Convex).
- */
-export const OPENED_THREADS_KEY = "helm.openedThreads";
-
-/** Enough for every open manual item; the oldest ids drop first. */
-const OPENED_THREADS_KEPT = 100;
-
-/** The thread ids a device stored; anything unreadable counts as none. */
-export function openedThreads(stored: string | null | undefined): string[] {
-	try {
-		const value: unknown = JSON.parse(stored ?? "[]");
-		return Array.isArray(value)
-			? value.filter((id): id is string => typeof id === "string")
-			: [];
-	} catch {
-		return [];
-	}
-}
-
-/** The stored value with `threadId` added as the newest. */
-export function withOpenedThread(
-	stored: string | null | undefined,
-	threadId: string,
-): string {
-	const kept = openedThreads(stored).filter((id) => id !== threadId);
-	return JSON.stringify([...kept, threadId].slice(-OPENED_THREADS_KEPT));
-}

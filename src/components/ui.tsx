@@ -262,17 +262,14 @@ export function Panel({
 	aside,
 	children,
 	className,
-	id,
 }: {
 	title?: ReactNode;
 	aside?: ReactNode;
 	children: ReactNode;
 	className?: string;
-	id?: string;
 }) {
 	return (
 		<section
-			id={id}
 			className={cx(
 				"overflow-hidden rounded-[var(--radius-panel)] border border-line bg-surface",
 				className,

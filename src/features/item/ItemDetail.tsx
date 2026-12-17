@@ -36,7 +36,6 @@ import { ConfirmCallout } from "../answering/confirm";
 import { type ListSource, rowsFor } from "../inbox/rows";
 import { Outcome, SetupCard } from "../setup/SetupCard";
 import { OpenInT3 } from "./OpenInT3";
-import { markThreadOpened, useThreadOpened } from "./opened-threads";
 import { InlineText, RichText } from "./rich-text";
 
 /**
@@ -596,9 +595,6 @@ function refLabel(ref: Ref, messages: Messages): string {
 function Links({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
 	const { messages } = useI18n();
 	const pr = snapshot.prStatus[item.id];
-	// The thread "Voorbereiden in T3" made is tinted until first opened here.
-	const started = snapshot.threadStarts[item.id]?.thread;
-	const startedOpened = useThreadOpened(started?.id);
 	if (item.refs.length === 0 && item.links.length === 0) return null;
 	return (
 		<section className="grid gap-2">
@@ -611,11 +607,7 @@ function Links({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
 									repo: ref.repo,
 									sha: ref.headSha ?? "",
 								})
-							: ref.kind === "thread" && started?.id === ref.externalId
-								? started.title
-								: (ref.state ?? ref.note);
-					const isStarted =
-						ref.kind === "thread" && started?.id === ref.externalId;
+							: (ref.state ?? ref.note);
 					// A T3 thread link opens the T3 app, not a new tab (APP-1087).
 					const t3Thread = t3ThreadRefUrl(ref);
 					return (
@@ -624,16 +616,7 @@ function Links({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
 								href={t3Thread ?? safeExternalUrl(ref.url)}
 								target={t3Thread ? undefined : "_blank"}
 								rel="noreferrer"
-								onClick={
-									isStarted ? () => markThreadOpened(ref.externalId) : undefined
-								}
-								data-unopened={isStarted && !startedOpened ? "" : undefined}
-								className={cx(
-									"flex items-center gap-3 px-4 py-2.5 text-sm text-ink no-underline",
-									isStarted && !startedOpened
-										? "bg-accent-soft"
-										: "hover:bg-surface-2",
-								)}
+								className="flex items-center gap-3 px-4 py-2.5 text-sm text-ink no-underline hover:bg-surface-2"
 							>
 								<span className="grid min-w-0 flex-1">
 									<span className="font-medium">{refLabel(ref, messages)}</span>

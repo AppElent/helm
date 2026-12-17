@@ -6,7 +6,6 @@ import type {
 	SourceTest,
 	SourceView,
 } from "@helm/core/sources";
-import type { ThreadStart } from "@helm/core/thread-start";
 import type {
 	Answer,
 	Connection,
@@ -56,10 +55,6 @@ export type HelmSnapshot = {
 	routes: Route[];
 	settings: Settings;
 	devices: Device[];
-	/** "Prepare in T3" requests of open manual items, by item id (APP-1099). */
-	threadStarts: Record<string, ThreadStart>;
-	/** The user has a "T3 start" callback connection. */
-	t3Connected: boolean;
 	/**
 	 * Recent setup proposals by item id (APP-1176), for the inbox rows. Item
 	 * detail reads its own with `getSetup`, which this list may not hold.
@@ -70,17 +65,6 @@ export type HelmSnapshot = {
 	 * once ("Webhook toegevoegd"). Held only in this tab's memory.
 	 */
 	setupSecrets: SetupSecret[];
-};
-
-/**
- * What one T3-start switch did: `replaced` is the live callback that lost the
- * mark in that same save (the one moved from, or this one when turned off),
- * so the toast and its undo never rely on a list rendered before it.
- */
-export type T3StartChange = {
-	replaced: Pick<Connection, "id" | "provider" | "account"> | null;
-	/** The T3 start as this save left it: what its undo passes as `expect`. */
-	mark: string;
 };
 
 export type Rule = Pick<
@@ -173,17 +157,6 @@ export type HelmApi = {
 	sourceOptions(connectionId: string): Promise<SourceCatalog>;
 	/** Removes a connection with its sources and their rows. */
 	removeConnection(connectionId: string): Promise<void>;
-	/**
-	 * The "T3-start" switch on a callback (APP-1209): on moves the mark here
-	 * from any other callback. Undo calls it again for `replaced`, with
-	 * `expect`: the `mark` of the undone save. When the T3 start has changed
-	 * since, the server changes nothing (no error).
-	 */
-	setT3Start(
-		connectionId: string,
-		on: boolean,
-		expect?: string,
-	): Promise<T3StartChange>;
 
 	/** The user copied or closed a setup secret's sheet; it is gone for good. */
 	dismissSetupSecret(connectionId: string): void;

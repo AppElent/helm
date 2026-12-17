@@ -9,7 +9,6 @@ import {
 	sourceErrorOf,
 	unsureView,
 } from "@helm/core/sources";
-import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
 import type {
 	Answer,
 	Connection,
@@ -70,7 +69,6 @@ type ServerConnection = ServerConnections["connections"][number];
 type ServerRoutes = FunctionReturnType<typeof api.routes.list>;
 type ServerRoute = ServerRoutes[number];
 type ServerSources = FunctionReturnType<typeof api.sources.list>;
-type ServerThreadStarts = FunctionReturnType<typeof api.threadStarts.list>;
 type ServerSetup = FunctionReturnType<typeof api.setupProposals.list>;
 
 /** The raw query results the snapshot is built from. */
@@ -82,7 +80,6 @@ export type ServerState = {
 	connections: ServerConnections;
 	routes: ServerRoutes;
 	sources: ServerSources;
-	threadStarts: ServerThreadStarts;
 	setup: ServerSetup;
 };
 
@@ -245,7 +242,6 @@ export function toViewConnection(
 		lastSyncFailed: row.status === "error",
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
-		t3Start: row.purpose === THREAD_START_PURPOSE,
 		sources: sources.filter((source) => source.connectionId === row.id),
 	};
 }
@@ -426,10 +422,6 @@ export function toSnapshot(
 				lastSeenAt: device.lastSeenAt,
 			}),
 		),
-		threadStarts: Object.fromEntries(
-			state.threadStarts.starts.map((start) => [start.itemId, start]),
-		),
-		t3Connected: state.threadStarts.connected,
 		setup: Object.fromEntries(
 			state.setup.map((proposal) => [proposal.itemId, proposal]),
 		),
@@ -470,7 +462,6 @@ export function createConvexHelm(
 		connections: client.watchQuery(api.connections.list, {}),
 		routes: client.watchQuery(api.routes.list, {}),
 		sources: client.watchQuery(api.sources.list, {}),
-		threadStarts: client.watchQuery(api.threadStarts.list, {}),
 		setup: client.watchQuery(api.setupProposals.list, {}),
 	};
 
@@ -493,7 +484,6 @@ export function createConvexHelm(
 			connections: read(watches.connections),
 			routes: read(watches.routes),
 			sources: read(watches.sources),
-			threadStarts: read(watches.threadStarts),
 			setup: read(watches.setup),
 		};
 		state = Object.values(next).every((value) => value !== undefined)
@@ -744,25 +734,6 @@ export function createConvexHelm(
 				await client.mutation(api.connections.remove, {
 					connectionId: connectionId as Id<"connections">,
 				});
-			}),
-		setT3Start: (connectionId, on, expect) =>
-			call(async () => {
-				const { replaced, mark } = await client.mutation(
-					api.connections.setThreadStart,
-					{
-						connectionId: connectionId as Id<"connections">,
-						on,
-						expect,
-					},
-				);
-				return {
-					mark,
-					replaced: replaced && {
-						id: replaced.id,
-						provider: replaced.provider as Provider,
-						account: accountOf(replaced),
-					},
-				};
 			}),
 
 		dismissSetupSecret(connectionId) {

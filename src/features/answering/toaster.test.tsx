@@ -1,6 +1,4 @@
-// The one toast (state S4) when a failed send and a T3-start notice meet
-// (APP-1209): the notice with its undo shows over the older failure, its
-// 5 seconds count only while it shows, and the failure comes back after.
+// The one toast (state S4): which one shows, and for how long.
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
@@ -60,44 +58,21 @@ const toast = () => screen.getByTestId("toast").textContent ?? "";
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-it("shows a T3-start notice with its undo over an older failed send", async () => {
-	const api = setup();
-	await failASend(api);
-	const undo = vi.fn();
-	act(() =>
-		queue.notify(
-			"T3-start is nu Webhook · T3",
-			{ label: "Ongedaan maken", run: undo },
-			{
-				body: "Webhook · OpenBot krijgt geen startverzoeken meer.",
-				expires: true,
-			},
-		),
-	);
-	expect(toast()).toContain("T3-start is nu Webhook · T3");
-	act(() => screen.getByRole("button", { name: "Ongedaan maken" }).click());
-	expect(undo).toHaveBeenCalledOnce();
-	// The failed send is still there for a retry.
-	expect(toast()).toContain("APP-505");
+it("shows a notice for 5 seconds", async () => {
+	setup();
+	act(() => queue.notify("Bewaard"));
+	await act(async () => vi.advanceTimersByTime(4900));
+	expect(toast()).toContain("Bewaard");
+	await act(async () => vi.advanceTimersByTime(200));
+	expect(screen.queryByTestId("toast")).toBeNull();
 });
 
-it("goes away after its 5 seconds, and the failed send shows again", async () => {
+it("keeps a failed send over a notice", async () => {
 	const api = setup();
 	await failASend(api);
-	act(() =>
-		queue.notify(
-			"Geen T3-start meer",
-			{ label: "Ongedaan maken", run() {} },
-			{
-				expires: true,
-			},
-		),
-	);
-	await act(async () => vi.advanceTimersByTime(4900));
-	expect(toast()).toContain("Geen T3-start meer");
-	await act(async () => vi.advanceTimersByTime(200));
-	expect(toast()).not.toContain("Geen T3-start meer");
+	act(() => queue.notify("Bewaard"));
 	expect(toast()).toContain("APP-505");
+	expect(toast()).not.toContain("Bewaard");
 });
 
 it("counts a notice's 5 seconds only once it shows", async () => {
@@ -112,19 +87,11 @@ it("counts a notice's 5 seconds only once it shows", async () => {
 			section: "test",
 		}),
 	);
-	act(() =>
-		queue.notify(
-			"Geen T3-start meer",
-			{ label: "Ongedaan maken", run() {} },
-			{
-				expires: true,
-			},
-		),
-	);
+	act(() => queue.notify("Bewaard"));
 	// Behind the pending answer's countdown.
-	expect(toast()).not.toContain("Geen T3-start meer");
+	expect(toast()).not.toContain("Bewaard");
 	await act(async () => vi.advanceTimersByTime(UNDO_MS));
-	expect(toast()).toContain("Geen T3-start meer");
+	expect(toast()).toContain("Bewaard");
 	await act(async () => vi.advanceTimersByTime(4900));
-	expect(toast()).toContain("Geen T3-start meer");
+	expect(toast()).toContain("Bewaard");
 });

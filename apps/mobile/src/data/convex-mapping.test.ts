@@ -212,8 +212,13 @@ describe("devices, connections and routes", () => {
 		]);
 		expect(overview.perItemCallbacks).toBe(2);
 		expect(overview.connections[0]?.secretLast4).toBe("a1b2");
-		expect(overview.connections[0]?.t3Start).toBe(true);
-		expect(overview.connections[1]?.t3Start).toBeUndefined();
+		// The server still sends the old "T3 start" mark; it is a normal callback.
+		expect(overview.connections[0]).toMatchObject({
+			kind: "callback",
+			account: "T3 callback",
+			status: "active",
+			lastDeliveryAt: 50,
+		});
 		expect(unreachableProvider(connections)).toBe("Linear");
 	});
 

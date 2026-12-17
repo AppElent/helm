@@ -1,8 +1,6 @@
 import type { Item } from "@helm/core/items";
-import type { ThreadStart } from "@helm/core/thread-start";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import * as SecureStore from "expo-secure-store";
-import { Linking, StyleSheet } from "react-native";
+import { Linking } from "react-native";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
 import { ItemDetailScreen } from "./item-detail-screen";
 
@@ -22,11 +20,7 @@ jest.mock("../../answer/queue/answer-queue", () => ({
 	}),
 }));
 
-const THREAD = {
-	id: "thr_1",
-	url: "t3-thread://v2/env/thr_1",
-	title: "Rotate",
-};
+const THREAD = { id: "thr_1", url: "t3-thread://v2/env/thr_1" };
 const mockItem = {
 	id: "item_1",
 	kind: "hands",
@@ -48,43 +42,18 @@ const mockItem = {
 	version: 1,
 	origin: { type: "mcp", client: "OpenBot" },
 } as unknown as Item;
-const mockStart: ThreadStart = {
-	itemId: mockItem.id,
-	state: "ready",
-	attempts: 1,
-	requestedAt: 1,
-	thread: THREAD,
-	prompt: "Do it",
-};
-
 jest.mock("../../../data/helm-data", () => ({
 	useItem: () => mockItem,
 	useSetupProposal: () => null,
-	useThreadStarts: () => ({
-		connected: true,
-		starts: { [mockItem.id]: mockStart },
-	}),
 }));
 
-const ACCENT_SOFT = "rgba(242, 169, 59, 0.14)";
-const background = (label: string) =>
-	StyleSheet.flatten(
-		screen.getByRole("button", { name: new RegExp(label) }).props.style,
-	)?.backgroundColor;
-
-it("tints the started thread in Links until it is opened on this phone", async () => {
-	jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+it("opens the T3 thread in Links in the T3 app", async () => {
+	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
 	await render(
 		<LocaleProvider config={i18nConfig}>
 			<ItemDetailScreen id={mockItem.id} />
 		</LocaleProvider>,
 	);
-	expect(background("Thread")).toBe(ACCENT_SOFT);
-	expect(background("Issue APP-1")).not.toBe(ACCENT_SOFT);
 	await fireEvent.press(screen.getByRole("button", { name: /Thread/ }));
-	expect(SecureStore.setItem).toHaveBeenCalledWith(
-		"helm.openedThreads",
-		JSON.stringify([THREAD.id]),
-	);
-	expect(background("Thread")).not.toBe(ACCENT_SOFT);
+	expect(openURL).toHaveBeenCalledWith(THREAD.url);
 });
