@@ -210,6 +210,13 @@ describe("selectCandidate", () => {
 			expect(daily(soaked).summary).toContain("store build already has it");
 		});
 
+		it("publishes a change to the OTA label, which the app bundles", () => {
+			git("tag", "ota-production");
+			const soaked = commit({ "docs/standards/releases/ota-label.mjs": "new" });
+			push();
+			expect(daily(soaked).commit).toBe(soaked);
+		});
+
 		it("skips when the app bundles nothing new", () => {
 			git("tag", "ota-production");
 			const soaked = commit({ "src/web.ts": "web" });

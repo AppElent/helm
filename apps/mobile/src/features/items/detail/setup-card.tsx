@@ -17,19 +17,13 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Banner } from "../../../ui/banner";
-import { radius, useColors } from "../../../ui/theme";
+import { radius, tint, useColors } from "../../../ui/theme";
 
 const MARK_SYMBOLS: Record<SetupMark, SymbolViewProps["name"]> = {
 	added: "plus",
 	changed: "pencil",
 	disabled: "power",
 };
-
-/** Low-alpha tint of a token colour, as the web's color-mix does. */
-function tint(hex: string, alpha: number) {
-	const n = Number.parseInt(hex.slice(1), 16);
-	return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-}
 
 /**
  * A setup proposal's change on the phone (APP-1176, choice 1A): Verbindingen,
@@ -74,7 +68,7 @@ export function SetupCard({ proposal }: { proposal: SetupProposal }) {
 					{
 						backgroundColor: colors.surface,
 						borderColor: colors.line2,
-						opacity: stale ? 0.6 : 1,
+						opacity: stale || proposal.state === "rejected" ? 0.6 : 1,
 					},
 				]}
 			>

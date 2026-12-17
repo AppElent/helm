@@ -26,13 +26,15 @@ const TAG = "refs/tags/ota-production";
 const MAIN = "refs/remotes/origin/main";
 const SOAK_HOURS = 24;
 /**
- * Same paths as mobile-update.yml; the app imports convex/_generated. `:/`
- * reads them from the repository root, because git runs in apps/mobile.
+ * Same paths as mobile-update.yml; the app imports convex/_generated and
+ * ota-label.mjs. `:/` reads them from the repository root, because git runs in
+ * apps/mobile.
  */
 const BUNDLE_PATHS = [
 	":/apps/mobile",
 	":/packages/core",
 	":/convex/_generated",
+	":/docs/standards/releases/ota-label.mjs",
 	":/pnpm-lock.yaml",
 ];
 /** Names the published hotfix commit whose fix main has (mobile-releases.md). */

@@ -3,7 +3,7 @@
 // it through env:exec, which adds the Sentry token from the secret store
 // without writing it to a file:
 //
-//   pnpm mobile:update:preview --message "…"
+//   pnpm mobile:update:preview
 //   pnpm mobile:update:production --upload-only   (retry the maps upload only)
 //
 // It first checks that a finished EAS build on the channel has this
@@ -19,6 +19,9 @@
 // - APP_VARIANT: app.config.ts picks the name, bundle ID, scheme and icons
 //   from it, and they are part of the fingerprint. The channel is the
 //   variant (`preview` → Helm Preview), so the update matches its builds.
+// - EXPO_PUBLIC_GIT_SHA: the published commit. Settings shows it in the OTA
+//   label (docs/standards/releases.md § OTA label), which is also the update's
+//   message unless `--message` is given.
 //
 // `--defer-upload` publishes without the maps, for CI: it records the live
 // commit first, then uploads the same `dist/` with `--upload-only`.
@@ -26,7 +29,10 @@
 // Production refuses to publish without SENTRY_AUTH_TOKEN, unless the upload is
 // deferred. Preview publishes without it and says so, so the pipeline can be
 // tried without the token.
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { formatOtaLabel } from "../../../docs/standards/releases/ota-label.mjs";
 import { appRoot, fingerprint, PLATFORMS } from "./fingerprint.mjs";
 
 // Channel → EAS environment (eas.json).
@@ -57,9 +63,15 @@ if (!upload && !deferUpload) {
 	console.warn(`${message} Publishing to ${channel} without them.`);
 }
 
+const sha = execFileSync("git", ["rev-parse", "HEAD"], {
+	cwd: appRoot,
+	encoding: "utf8",
+}).trim();
+
 const env = {
 	...process.env,
 	APP_VARIANT: channel,
+	EXPO_PUBLIC_GIT_SHA: sha,
 	// Same project as the @sentry/react-native plugin in app.json.
 	SENTRY_ORG: "appelent",
 	SENTRY_PROJECT: "helm",
@@ -130,12 +142,19 @@ if (!uploadOnly && !withoutBuild) {
 }
 
 if (!uploadOnly) {
+	const { version } = JSON.parse(
+		readFileSync(join(appRoot, "app.json"), "utf8"),
+	).expo;
+	const hasMessage = easArgs.some((arg) => /^(--message|-m)(=|$)/.test(arg));
 	run("eas", [
 		"update",
 		"--channel",
 		channel,
 		"--environment",
 		ENVIRONMENTS[channel],
+		...(hasMessage
+			? []
+			: ["--message", formatOtaLabel(version, new Date(), sha)]),
 		...easArgs,
 	]);
 }

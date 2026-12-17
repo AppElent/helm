@@ -1,4 +1,5 @@
 import type { Item } from "@helm/core/items";
+import type { SetupProposal } from "@helm/core/setup";
 import {
 	fireEvent,
 	render,
@@ -7,6 +8,7 @@ import {
 } from "@testing-library/react-native";
 import type { ReactNode } from "react";
 import { StyleSheet } from "react-native";
+import { fakeSetup } from "../../../data/fake-fixtures";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
 import { ItemRow } from "./item-row";
 import { StackRow } from "./stack-row";
@@ -15,6 +17,19 @@ const mockSubmit = jest.fn(() => Promise.resolve(true));
 jest.mock("../../answer/queue/answer-queue", () => ({
 	useAnswerQueue: () => ({ submit: mockSubmit, pendingFor: () => undefined }),
 }));
+let mockProposal: SetupProposal | null = null;
+const mockUseSetupProposal = jest.fn((_item: unknown) => mockProposal);
+jest.mock("../../../data/helm-data", () => ({
+	useSetupProposal: (item: unknown) => mockUseSetupProposal(item),
+}));
+jest.mock("expo-symbols", () => {
+	const { View } = jest.requireActual("react-native");
+	return {
+		SymbolView: ({ name }: { name: string }) => (
+			<View testID={`symbol-${name}`} />
+		),
+	};
+});
 jest.mock("expo-router", () => {
 	const Pass = ({ children }: { children?: ReactNode }) => children ?? null;
 	const Link = Object.assign(Pass, {
@@ -134,4 +149,50 @@ it("lets a long one-tap label in a stacked row wrap onto two lines", async () =>
 	// The stack-child indent stays.
 	const row = screen.getByTestId("item-row");
 	expect(StyleSheet.flatten(row.props.style).paddingLeft).toBe(32);
+});
+
+describe("a setup row (APP-1338)", () => {
+	const setupItem = item({
+		kind: "setup",
+		section: "choice",
+		blocksWork: false,
+		title: "Helm instellen voor de T3-fabriek",
+		options: [{ label: "Goedkeuren" }, { label: "Afwijzen" }],
+	});
+	afterEach(() => {
+		mockProposal = null;
+	});
+
+	it("shows its kind, its change count and its own symbol, and no one-tap answer", async () => {
+		mockProposal = fakeSetup();
+		await wrap(<ItemRow item={setupItem} now={NOW} />);
+		expect(screen.getByText("setup")).toBeTruthy();
+		expect(mockUseSetupProposal).toHaveBeenCalledWith(setupItem);
+		expect(screen.getByText("3 changes")).toBeTruthy();
+		expect(screen.queryByText("outdated")).toBeNull();
+		expect(screen.getByTestId("symbol-slider.horizontal.3")).toBeTruthy();
+		expect(screen.queryByTestId("symbol-signpost.right")).toBeNull();
+		expect(screen.queryByTestId("row-actions")).toBeNull();
+	});
+
+	it("marks an open proposal that is out of date", async () => {
+		mockProposal = {
+			...fakeSetup(),
+			stale: { reason: "nameTaken", name: "T3 factory" },
+		};
+		await wrap(<ItemRow item={setupItem} now={NOW} />);
+		expect(screen.getByText("outdated")).toBeTruthy();
+	});
+
+	it("shows the kind while the proposal loads", async () => {
+		await wrap(<ItemRow item={setupItem} now={NOW} />);
+		expect(screen.getByText("setup")).toBeTruthy();
+		expect(screen.queryByText(/changes/)).toBeNull();
+	});
+
+	it("keeps the section symbol on other kinds", async () => {
+		await wrap(<ItemRow item={item()} now={NOW} />);
+		expect(screen.getByTestId("symbol-arrow.triangle.merge")).toBeTruthy();
+		expect(screen.queryByText("setup")).toBeNull();
+	});
 });
