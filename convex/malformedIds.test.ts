@@ -164,4 +164,24 @@ describe("a malformed id", () => {
 			).rejects.toMatchObject(refused("invalidInput"));
 		}
 	});
+
+	it("is refused in the same order as an unknown route: a taken name comes first", async () => {
+		const t = setup();
+		await t.withIdentity(ERIC).action(api.connections.createCallback, {
+			name: "OpenBot",
+			url: "https://openbot.example.com/hook",
+		});
+		await expect(
+			t.withIdentity(POSTER).action(api.setupProposals.propose, {
+				key: "setup:taken",
+				title: "Set Helm up",
+				change: {
+					connections: [
+						{ ref: "c1", name: "OpenBot", url: "https://hook.example.com" },
+					],
+					routes: [{ op: "disable", routeId: "not-an-id" }],
+				},
+			}),
+		).rejects.toMatchObject(refused("nameTaken"));
+	});
 });

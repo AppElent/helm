@@ -11,7 +11,6 @@ import { callbackUrlOf } from "./callbackUrl";
 import { appError } from "./errors";
 import { requiredText, text } from "./items";
 import {
-	type proposedActionValidator,
 	type proposedChangeValidator,
 	routeActionValidator,
 	routeMatchValidator,
@@ -33,7 +32,6 @@ export type SetupChange = Infer<typeof setupChangeValidator>;
 export type ProposedChange = Infer<typeof proposedChangeValidator>;
 type ProposedOp = ProposedChange["routes"][number];
 type ProposedAction = Extract<ProposedOp, { op: "add" }>["actions"][number];
-type ChangeAction = Infer<typeof proposedActionValidator>;
 type RouteMatch = Infer<typeof routeMatchValidator>;
 type SetupStale = Infer<typeof setupStaleValidator>;
 type Ctx = QueryCtx | MutationCtx;
@@ -148,10 +146,9 @@ export function normalizeChange(change: ProposedChange): ProposedChange {
 }
 
 /**
- * The change with its ids checked against their tables. An id that is no
- * route or connection id at all is refused like an unknown one
- * (`invalidInput`), so production's hidden argument errors never reach the
- * agent as a fault.
+ * The change with its ids typed for storage. Run after `checkChange`, which
+ * refuses an id that is no route or connection id like an unknown one
+ * (`invalidInput`); this refuses the same way if called on its own.
  */
 export function typedChange(ctx: Ctx, change: ProposedChange): SetupChange {
 	const unknown = (): never => {
@@ -199,11 +196,13 @@ async function ownerCallbacks(ctx: Ctx, owner: string) {
  * Checks a normalized change against the owner's routes and connections now,
  * and returns what the proposal stores with it: each changed or disabled
  * route as it is (`before`) and what must stay true to apply (`snapshot`).
+ * Ids are still the agent's text here, so a malformed one is refused in the
+ * same order and with the same code as an unknown one.
  */
 export async function checkChange(
 	ctx: Ctx,
 	owner: string,
-	change: SetupChange,
+	change: ProposedChange,
 ): Promise<{
 	before: Infer<typeof setupBeforeValidator>[];
 	snapshot: Infer<typeof setupSnapshotValidator>;
@@ -216,7 +215,7 @@ export async function checkChange(
 	const before: Infer<typeof setupBeforeValidator>[] = [];
 	const used = new Map<Id<"connections">, Doc<"connections">>();
 	for (const op of change.routes) {
-		let actions: ChangeAction[] = [];
+		let actions: ProposedAction[] = [];
 		if (op.op === "add") {
 			if (routes.some((route) => lower(route.name) === lower(op.name)))
 				throw appError("nameTaken");
@@ -254,13 +253,13 @@ export async function checkChange(
 		}
 		for (const action of actions) {
 			if (!("id" in action.connection)) continue;
-			const id = action.connection.id;
-			const connection = used.get(id) ?? (await ctx.db.get(id));
+			const id = ctx.db.normalizeId("connections", action.connection.id);
+			const connection = id && (used.get(id) ?? (await ctx.db.get(id)));
 			if (!connection || connection.owner !== owner) throw invalid();
 			if (connection.kind !== ROUTE_ACTION_CONNECTION_KIND[action.type])
 				throw appError("notFound");
 			if (connection.status === "revoked") throw invalid();
-			used.set(id, connection);
+			used.set(connection._id, connection);
 		}
 	}
 	return {

@@ -194,8 +194,12 @@ export const insert = internalMutation({
 			};
 		}
 		const callback = await ownCallback(ctx, args.owner, args.callback);
+		const { before, snapshot } = await checkChange(
+			ctx,
+			args.owner,
+			args.change,
+		);
 		const change = typedChange(ctx, args.change);
-		const { before, snapshot } = await checkChange(ctx, args.owner, change);
 		const profile = await ctx.db
 			.query("profiles")
 			.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", args.owner))

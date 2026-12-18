@@ -49,6 +49,12 @@ it.each([
 	],
 	["ack_answer", { answerId: MALFORMED, outcome: "done" }, "notFound"],
 	[
+		"answer_item",
+		{ itemId: MALFORMED, choiceIndex: 0, itemVersion: 1 },
+		"notFound",
+	],
+	["ask_item", { itemId: MALFORMED }, "notFound"],
+	[
 		"post_item",
 		decision({ callback: { connectionId: MALFORMED } }),
 		"callbackInvalid",

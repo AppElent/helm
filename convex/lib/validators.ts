@@ -268,8 +268,6 @@ function setupChangeShape<
 	});
 }
 
-export const proposedActionValidator = proposedActionShape(v.id("connections"));
-
 /** Exactly what approving a setup proposal does; never changes after the post. */
 export const setupChangeValidator = setupChangeShape(
 	v.id("routes"),
