@@ -12,6 +12,7 @@ import { appError } from "./errors";
 import { requiredText, text } from "./items";
 import {
 	type proposedActionValidator,
+	type proposedChangeValidator,
 	routeActionValidator,
 	routeMatchValidator,
 	type setupBeforeValidator,
@@ -28,7 +29,11 @@ import {
  */
 
 export type SetupChange = Infer<typeof setupChangeValidator>;
-type ProposedAction = Infer<typeof proposedActionValidator>;
+/** A change as the agent sent it, with ids still text. */
+export type ProposedChange = Infer<typeof proposedChangeValidator>;
+type ProposedOp = ProposedChange["routes"][number];
+type ProposedAction = Extract<ProposedOp, { op: "add" }>["actions"][number];
+type ChangeAction = Infer<typeof proposedActionValidator>;
 type RouteMatch = Infer<typeof routeMatchValidator>;
 type SetupStale = Infer<typeof setupStaleValidator>;
 type Ctx = QueryCtx | MutationCtx;
@@ -84,7 +89,7 @@ const lower = (value: string) => value.toLowerCase();
  * over a limit, duplicate refs, names or routes, and a ref no new
  * connection carries.
  */
-export function normalizeChange(change: SetupChange): SetupChange {
+export function normalizeChange(change: ProposedChange): ProposedChange {
 	if (
 		change.connections.length > SETUP_LIMITS.connections ||
 		change.routes.length > SETUP_LIMITS.routes ||
@@ -103,7 +108,7 @@ export function normalizeChange(change: SetupChange): SetupChange {
 	});
 	const touched = new Set<string>();
 	const routeNames = new Set<string>();
-	const routes = change.routes.map((op): SetupChange["routes"][number] => {
+	const routes = change.routes.map((op): ProposedOp => {
 		if (op.op === "add") {
 			const name = requiredText(op.name, LIMITS.name);
 			if (routeNames.has(lower(name))) throw invalid();
@@ -140,6 +145,38 @@ export function normalizeChange(change: SetupChange): SetupChange {
 		};
 	});
 	return { connections, routes };
+}
+
+/**
+ * The change with its ids checked against their tables. An id that is no
+ * route or connection id at all is refused like an unknown one
+ * (`invalidInput`), so production's hidden argument errors never reach the
+ * agent as a fault.
+ */
+export function typedChange(ctx: Ctx, change: ProposedChange): SetupChange {
+	const unknown = (): never => {
+		throw invalid();
+	};
+	const routeId = (id: string) => ctx.db.normalizeId("routes", id) ?? unknown();
+	const action = (item: ProposedAction) => {
+		const { connection } = item;
+		if ("ref" in connection) return { ...item, connection };
+		const id = ctx.db.normalizeId("connections", connection.id) ?? unknown();
+		return { ...item, connection: { id } };
+	};
+	return {
+		connections: change.connections,
+		routes: change.routes.map((op): SetupChange["routes"][number] => {
+			if (op.op === "add") return { ...op, actions: op.actions.map(action) };
+			if (op.op === "disable")
+				return { op: "disable", routeId: routeId(op.routeId) };
+			return {
+				...op,
+				routeId: routeId(op.routeId),
+				actions: op.actions?.map(action),
+			};
+		}),
+	};
 }
 
 async function ownerRoutes(ctx: Ctx, owner: string) {
@@ -179,7 +216,7 @@ export async function checkChange(
 	const before: Infer<typeof setupBeforeValidator>[] = [];
 	const used = new Map<Id<"connections">, Doc<"connections">>();
 	for (const op of change.routes) {
-		let actions: ProposedAction[] = [];
+		let actions: ChangeAction[] = [];
 		if (op.op === "add") {
 			if (routes.some((route) => lower(route.name) === lower(op.name)))
 				throw appError("nameTaken");

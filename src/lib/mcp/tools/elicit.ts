@@ -8,7 +8,6 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
-import type { Id } from "../../../../convex/_generated/dataModel";
 import { defineTool, supportsFormElicitation } from "./define";
 import { itemUrl, viewerProfile } from "./profile";
 import { itemCard, itemIdInput } from "./views";
@@ -37,9 +36,8 @@ export const elicitTools = [
 		access: "write",
 		input: { itemId: itemIdInput },
 		async run({ itemId }, context, request) {
-			const id = itemId as Id<"items">;
 			const found = await context.backend.query(api.items.get, {
-				itemId: id,
+				itemId,
 			});
 			const { item } = found;
 			const url = itemUrl(context, item.id);
@@ -122,7 +120,7 @@ export const elicitTools = [
 				};
 			// The same Convex answer as the app and the views.
 			await context.backend.mutation(api.items.answer, {
-				itemId: id,
+				itemId,
 				choiceIndex,
 				itemVersion: item.updatedAt,
 				comment: accepted.note?.trim() || undefined,

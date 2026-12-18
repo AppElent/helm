@@ -353,7 +353,8 @@ export const timeout = internalMutation({
  */
 export const attach = mutation({
 	args: {
-		itemId: v.id("items"),
+		/** Any text: see `ownItem`. */
+		itemId: v.string(),
 		requestId: v.string(),
 		thread: startedThreadValidator,
 		prompt: v.string(),

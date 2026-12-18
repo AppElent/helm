@@ -198,8 +198,10 @@ export function toolResult(value: unknown, summary?: string): CallToolResult {
 /**
  * A failed tool as the agent sees it. A ConvexError with a known code is Helm
  * refusing on purpose: the agent reads its English text and the code. A
- * rejected argument (an id of the wrong kind) is the caller's mistake.
- * Anything else is a fault, logged, and the agent hears only that it failed.
+ * malformed id is one of those refusals: the Convex functions take ids as
+ * text and refuse them themselves, because production hides argument
+ * validation errors (APP-1778). Anything else is a fault, logged, and the
+ * agent hears only that it failed.
  */
 export function toolError(error: unknown): CallToolResult {
 	if (error instanceof ConvexError) {
@@ -209,10 +211,6 @@ export function toolError(error: unknown): CallToolResult {
 			return errorResult(`${MESSAGES.en.serverErrors[code]} (${code})`, code);
 		return errorResult("Helm refused this.");
 	}
-	if (error instanceof Error && /ArgumentValidationError/.test(error.message))
-		return errorResult(
-			"An id or value was not valid. Use ids returned by Helm's tools.",
-		);
 	console.error("Helm MCP tool failed", error);
 	return errorResult("The Helm tool failed.");
 }

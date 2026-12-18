@@ -1,5 +1,5 @@
 import { refUrl, webUrl } from "@helm/core/ref-url";
-import { v } from "convex/values";
+import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Caller } from "./auth";
@@ -13,10 +13,12 @@ import {
 	itemStatusValidator,
 	linkValidator,
 	optionValidator,
+	type postedCallbackValidator,
 	refValidator,
 	resolveOutcomeValidator,
 	routeActionTypeValidator,
 	sectionValidator,
+	type storedCallbackValidator,
 	tierValidator,
 } from "./validators";
 
@@ -34,6 +36,31 @@ export async function ownItem(
 	const item = id && (await ctx.db.get(id));
 	if (!item || item.owner !== owner) throw appError("notFound");
 	return item;
+}
+
+/**
+ * An item's callback as stored, after checking its connection: one of the
+ * owner's callback connections that is not revoked. A missing, foreign,
+ * revoked or malformed connection id is `callbackInvalid` alike.
+ */
+export async function ownCallback(
+	ctx: MutationCtx,
+	owner: string,
+	callback: Infer<typeof postedCallbackValidator> | undefined,
+): Promise<Infer<typeof storedCallbackValidator> | undefined> {
+	if (!callback) return undefined;
+	const { connectionId, ...rest } = callback;
+	if (connectionId === undefined) return rest;
+	const id = ctx.db.normalizeId("connections", connectionId);
+	const connection = id && (await ctx.db.get(id));
+	if (
+		!connection ||
+		connection.owner !== owner ||
+		connection.kind !== "callback" ||
+		connection.status === "revoked"
+	)
+		throw appError("callbackInvalid");
+	return { ...rest, connectionId: connection._id };
 }
 
 /**

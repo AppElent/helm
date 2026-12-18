@@ -35,6 +35,7 @@ import {
 	currentAnswer,
 	httpUrl,
 	isCleanupOperator,
+	ownCallback,
 	ownItem,
 	publicAnswer,
 	publicAnswerValidator,
@@ -58,10 +59,10 @@ import {
 	itemKindValidator,
 	linkValidator,
 	optionValidator,
+	postedCallbackValidator,
 	refValidator,
 	resolveOutcomeValidator,
 	sectionValidator,
-	storedCallbackValidator,
 	tierValidator,
 } from "./lib/validators";
 
@@ -97,7 +98,8 @@ const postArgs = {
 	callback: v.optional(
 		v.object({
 			url: v.optional(v.string()),
-			connectionId: v.optional(v.id("connections")),
+			/** Any text: `ownCallback` refuses a malformed id. */
+			connectionId: v.optional(v.string()),
 		}),
 	),
 };
@@ -270,7 +272,7 @@ export const insertPosted = internalMutation({
 			refs: v.array(refValidator),
 			blocksWork: v.boolean(),
 		}),
-		callback: v.optional(storedCallbackValidator),
+		callback: v.optional(postedCallbackValidator),
 		postHash: v.string(),
 	},
 	returns: postResult,
@@ -286,16 +288,7 @@ export const insertPosted = internalMutation({
 				throw appError("dedupeKeyConflict");
 			return { item: publicItem(existing), created: false };
 		}
-		if (args.callback?.connectionId) {
-			const connection = await ctx.db.get(args.callback.connectionId);
-			if (
-				!connection ||
-				connection.owner !== args.owner ||
-				connection.kind !== "callback" ||
-				connection.status === "revoked"
-			)
-				throw appError("callbackInvalid");
-		}
+		const callback = await ownCallback(ctx, args.owner, args.callback);
 		const now = Date.now();
 		const id = await ctx.db.insert("items", {
 			owner: args.owner,
@@ -306,7 +299,7 @@ export const insertPosted = internalMutation({
 			section: args.section,
 			...args.content,
 			appKey: appKeyOf(args.content.app),
-			callback: args.callback,
+			callback,
 			dedupeKey: args.dedupeKey,
 			postHash: args.postHash,
 			status: "open",
@@ -333,7 +326,8 @@ export const insertPosted = internalMutation({
  */
 export const update = mutation({
 	args: {
-		itemId: v.id("items"),
+		/** Any text: see `ownItem`. */
+		itemId: v.string(),
 		patch: v.object({
 			...contentFields,
 			title: v.optional(v.string()),
@@ -455,7 +449,8 @@ export function itemHeadSha(item: Doc<"items">): string | undefined {
 }
 
 const answerArgs = {
-	itemId: v.id("items"),
+	/** Any text: see `ownItem`. */
+	itemId: v.string(),
 	choiceIndex: v.number(),
 	/**
 	 * The item's `updatedAt` as the user saw it. An item changed since

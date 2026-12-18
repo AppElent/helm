@@ -11,7 +11,6 @@ import {
 import { refUrl, t3ThreadUrl } from "@helm/core/ref-url";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
-import type { Id } from "../../../../convex/_generated/dataModel";
 import { supportsTasks, taskResult } from "../tasks";
 import { agentShape, canWrite, defineTool } from "./define";
 
@@ -167,7 +166,7 @@ export const itemTools = [
 		input: { itemId },
 		async run({ itemId }, { backend }) {
 			return agentShape(
-				await backend.query(api.items.get, { itemId: itemId as Id<"items"> }),
+				await backend.query(api.items.get, { itemId }),
 			) as Record<string, unknown>;
 		},
 	}),
@@ -227,7 +226,7 @@ export const itemTools = [
 				...rest,
 				callback: callback && {
 					url: callback.url,
-					connectionId: callback.connectionId as Id<"connections"> | undefined,
+					connectionId: callback.connectionId,
 				},
 			});
 			// Not with a callback: that agent chose its own wake-up, and needs the
@@ -259,7 +258,7 @@ export const itemTools = [
 			return {
 				item: agentShape(
 					await backend.mutation(api.items.update, {
-						itemId: itemId as Id<"items">,
+						itemId,
 						patch,
 					}),
 				),
@@ -289,7 +288,7 @@ export const itemTools = [
 			return {
 				item: agentShape(
 					await backend.mutation(api.items.resolve, {
-						itemId: itemId as Id<"items">,
+						itemId,
 						...(expectedUpdatedAt
 							? { itemVersion: Date.parse(expectedUpdatedAt) }
 							: {}),
@@ -337,7 +336,7 @@ export const itemTools = [
 			return {
 				threadStart: agentShape(
 					await backend.mutation(api.threadStarts.attach, {
-						itemId: itemId as Id<"items">,
+						itemId,
 						...rest,
 					}),
 				),
@@ -374,7 +373,7 @@ export const itemTools = [
 		async run({ itemId, itemVersion, ...args }, { backend }) {
 			const answer = await backend.action(api.delegation.answerForUser, {
 				itemVersion: Date.parse(itemVersion),
-				itemId: itemId as Id<"items">,
+				itemId,
 				...args,
 			});
 			return { answer: agentShape(answer) };
@@ -429,7 +428,7 @@ export const itemTools = [
 			return {
 				answer: agentShape(
 					await backend.mutation(api.answers.ack, {
-						answerId: answerId as Id<"answers">,
+						answerId,
 						...rest,
 					}),
 				),

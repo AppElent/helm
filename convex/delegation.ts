@@ -310,7 +310,8 @@ export const remove = mutation({
 
 const answerArgs = {
 	itemVersion: v.number(),
-	itemId: v.id("items"),
+	/** Any text: a malformed id is `notFound`, like a missing one. */
+	itemId: v.string(),
 	choiceIndex: v.number(),
 	reason: v.string(),
 	headSha: v.optional(v.string()),
@@ -373,7 +374,8 @@ export const decide = internalMutation({
 		const caller = await requireCaller(ctx);
 		const { userId, clientId } = caller;
 		if (!clientId) throw appError("connectedAppRefused");
-		const item = await ctx.db.get(args.itemId);
+		const id = ctx.db.normalizeId("items", args.itemId);
+		const item = id && (await ctx.db.get(id));
 		if (!item || item.owner !== userId) return refuse(ctx, caller, "notFound");
 		const deny = (code: ServerErrorCode) => refuse(ctx, caller, code, item._id);
 		if (item.status !== "open") return deny("itemClosed");
