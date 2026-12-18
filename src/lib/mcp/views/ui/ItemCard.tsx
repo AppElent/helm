@@ -70,6 +70,8 @@ function SetupBrief({ text, setup }: { text: ViewText; setup: ViewSetup }) {
 function appOnlyNotice(text: ViewText, item: ViewItem) {
 	if (item.kind === "setup") return text.v.appOnly.setup;
 	if (item.kind === "ruleReview") return text.v.appOnly.ruleReview;
+	if (item.kind === "plan" || item.kind === "permission")
+		return text.v.appOnly.prompt;
 	return item.kind === "merge" || item.kind === "release"
 		? text.v.appOnly.merge
 		: text.v.appOnly.design;

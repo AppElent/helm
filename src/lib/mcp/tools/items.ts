@@ -2,7 +2,9 @@ import {
 	ACK_OUTCOMES,
 	ITEM_KINDS,
 	type ItemKind,
+	isPromptKind,
 	LIMITS,
+	PROMPT_KINDS,
 	REF_KINDS,
 	RESOLVE_OUTCOMES,
 	SECTIONS,
@@ -133,10 +135,17 @@ const content = {
 		.describe("How long answering takes the user, in minutes."),
 };
 
-/** Only Helm posts rule reviews. Setup goes through propose_setup. */
-type PostableKind = Exclude<ItemKind, "setup" | "ruleReview">;
+/**
+ * Only Helm posts rule reviews. Setup goes through propose_setup, and Claude
+ * Code prompts through post_prompt.
+ */
+type PostableKind = Exclude<
+	ItemKind,
+	"setup" | "ruleReview" | "plan" | "permission"
+>;
 const POSTABLE_KINDS = ITEM_KINDS.filter(
-	(kind): kind is PostableKind => kind !== "setup" && kind !== "ruleReview",
+	(kind): kind is PostableKind =>
+		kind !== "setup" && kind !== "ruleReview" && !isPromptKind(kind),
 ) as [PostableKind, ...PostableKind[]];
 
 const limit = z.number().int().min(1).max(LIMITS.listPage).optional();
@@ -239,6 +248,51 @@ export const itemTools = [
 				supportsTasks(request)
 			)
 				return taskResult(result.item);
+			return agentShape(result) as Record<string, unknown>;
+		},
+	}),
+	defineTool({
+		name: "post_prompt",
+		title: "Post Claude Code prompt",
+		description:
+			"For the Helm plugin for Claude Code only: put a plan review or a permission prompt in the user's Helm inbox. Send what Claude Code asks about; Helm writes the title, question and options in the user's language. Idempotent on dedupeKey. Poll get_item for the answer, then ack_answer; when the terminal answered first, resolve_item with answeredElsewhere.",
+		access: "write",
+		annotations: { idempotentHint: true },
+		input: {
+			dedupeKey: z
+				.string()
+				.min(1)
+				.max(LIMITS.dedupeKey)
+				.describe("claude:<session id>:<random id>, new for each prompt."),
+			kind: z.enum(PROMPT_KINDS),
+			body: z
+				.string()
+				.min(1)
+				.max(LIMITS.details)
+				.describe(
+					"The whole plan (Markdown), or the tool's input as the terminal shows it, such as a Bash command.",
+				),
+			tool: z
+				.string()
+				.min(1)
+				.max(80)
+				.optional()
+				.describe("On a permission: the tool, such as Bash."),
+			folder: z
+				.string()
+				.max(500)
+				.optional()
+				.describe("The session's working folder."),
+			app: z
+				.string()
+				.max(LIMITS.app)
+				.optional()
+				.describe("The repository folder name."),
+			sessionId: z.string().min(1).max(200),
+			agent: z.string().max(80).optional(),
+		},
+		async run(args, { backend }) {
+			const result = await backend.mutation(api.prompts.post, args);
 			return agentShape(result) as Record<string, unknown>;
 		},
 	}),

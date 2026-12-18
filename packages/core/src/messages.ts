@@ -286,6 +286,10 @@ const en = {
 			"A setup proposal can only add callback connections and add, change or turn off routes. OAuth connections, secrets, devices and settings stay in the Helm app.",
 		setupStale:
 			"Something changed after this proposal. Nothing was applied; ask the agent to propose again.",
+		promptNotAllowed:
+			"Only the Helm plugin for Claude Code posts plan and permission prompts, through post_prompt. Nobody changes them after.",
+		noteRequired:
+			"Write a note first: Claude reads it as what to change or as your question.",
 	},
 };
 
@@ -578,6 +582,10 @@ const nl = {
 			"Een instelvoorstel kan alleen callbackverbindingen toevoegen en routes toevoegen, wijzigen of uitzetten. OAuth-verbindingen, geheimen, toestellen en instellingen blijven in de Helm-app.",
 		setupStale:
 			"Er is iets veranderd na dit voorstel. Er is niets toegepast; vraag de agent opnieuw voor te stellen.",
+		promptNotAllowed:
+			"Alleen de Helm-plugin voor Claude Code plaatst plan- en toestemmingsvragen, via post_prompt. Niemand wijzigt ze daarna.",
+		noteRequired:
+			"Schrijf eerst een notitie: Claude leest die als wat er anders moet of als je vraag.",
 	},
 } satisfies typeof en;
 

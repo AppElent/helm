@@ -99,6 +99,8 @@ const VIEW_KINDS: readonly ItemKind[] = [
 	"hands",
 	"setup",
 	"ruleReview",
+	"plan",
+	"permission",
 ];
 
 /** The stored model names options by index; the view by id. */

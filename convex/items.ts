@@ -3,8 +3,10 @@ import {
 	DEFAULT_SECTION,
 	type ItemKind,
 	isAppOnlyKind,
+	isPromptKind,
 	LIMITS,
 	needsRecentSignIn,
+	promptNoteRequired,
 	RECENT_SIGN_IN_MS,
 	type Section,
 } from "@helm/core/model";
@@ -229,6 +231,8 @@ export const post = action({
 		// Setup items come only from `propose_setup` (APP-1176).
 		if (args.kind === "setup" || args.kind === "ruleReview")
 			throw appError("invalidInput");
+		// Claude Code prompts come only from `post_prompt` (APP-1170).
+		if (isPromptKind(args.kind)) throw appError("promptNotAllowed");
 		const callback = args.callback
 			? await storedCallbackOf(args.callback)
 			: undefined;
@@ -346,6 +350,8 @@ export const update = mutation({
 		const item = await ownItem(ctx, caller.userId, itemId);
 		requirePostedByCaller(caller, item);
 		if (item.status !== "open") throw appError("itemClosed");
+		// A prompt stays the text the owner reads and answers (APP-1170).
+		if (isPromptKind(item.kind)) throw appError("promptNotAllowed");
 		// A setup item's options and section are Helm's own (APP-1176).
 		if (
 			item.kind === "setup" &&
@@ -571,6 +577,9 @@ async function answerItem(
 	const option = item.options[args.choiceIndex];
 	if (!Number.isInteger(args.choiceIndex) || !option)
 		throw appError("invalidOption");
+	// A plan's "Pas aan" and "Vraag terug" are the note: Claude reads it.
+	if (promptNoteRequired(item.kind, args.choiceIndex) && !args.comment?.trim())
+		throw appError("noteRequired");
 	const head = itemHeadSha(item);
 	// A merge answer is always about one commit: no pinned head, no merge.
 	if (item.kind === "merge" && (!head || args.headSha !== head))
@@ -703,8 +712,13 @@ export const reopen = mutation({
 		const caller = await requireAppCaller(ctx);
 		const item = await ownItem(ctx, caller.userId, itemId);
 		if (item.status !== "answered") throw appError("itemNotAnswered");
-		// An applied or rejected setup proposal stays decided (APP-1176).
-		if (item.kind === "setup" || item.kind === "ruleReview")
+		// An applied or rejected setup proposal stays decided (APP-1176), and
+		// Claude Code has acted on a prompt's answer (APP-1170).
+		if (
+			item.kind === "setup" ||
+			item.kind === "ruleReview" ||
+			isPromptKind(item.kind)
+		)
 			throw appError("itemClosed");
 		const now = Date.now();
 		const previous = await currentAnswer(ctx, item._id);
