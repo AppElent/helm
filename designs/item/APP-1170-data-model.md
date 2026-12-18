@@ -1,6 +1,6 @@
 # Plan and permission: data model (APP-1170)
 
-Proposal, waiting for Eric. Design: [plan-permission_round1.html](plan-permission_round1.html).
+Approved by Eric on 18 Dec 2026 ("Akkoord", in Helm), with choices 1A, 2A and 3A. Build to this file; a deviation goes back to Eric. Design: [plan-permission_final.md](plan-permission_final.md), round [plan-permission_round1.html](plan-permission_round1.html).
 
 ## Summary
 
@@ -34,7 +34,7 @@ The plugin reads `choiceIndex`, never the label. `details` holds at most 20,000 
 
 ## Flow
 
-1. Claude Code asks. The plugin waits 20 seconds (choice 1A), then calls `post_item`.
+1. Claude Code asks. The plugin waits 20 seconds (choice 1A), then calls `post_prompt` (`post_item` refuses both kinds; see the final companion).
 2. The plugin reads the item with `get_item`: every 2 seconds at first, slowing to 15. Each call is short, so nothing is held open for hours. This replaces the wait tool named in the issue.
 3. Helm answers first: the plugin passes the answer to Claude Code and calls `ack_answer`.
 4. The terminal answers first: the plugin calls `resolve_item` with `answeredElsewhere`.

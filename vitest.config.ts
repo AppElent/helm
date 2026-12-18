@@ -34,7 +34,11 @@ export default defineConfig({
 				test: {
 					name: "core",
 					environment: "node",
-					include: ["packages/core/src/**/*.test.ts", "scripts/**/*.test.ts"],
+					include: [
+						"packages/core/src/**/*.test.ts",
+						"scripts/**/*.test.ts",
+						"plugins/*.test.ts",
+					],
 					exclude,
 				},
 			},

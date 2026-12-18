@@ -1,0 +1,21 @@
+{
+	"name": "helm",
+	"version": "0.1.0",
+	"description": "Sends Claude Code's plan reviews and permission prompts to your Helm inbox, so you can answer them away from the terminal.",
+	"author": { "name": "AppElent" },
+	"homepage": "https://helm.appelent.nl",
+	"userConfig": {
+		"delaySeconds": {
+			"type": "number",
+			"title": "Wait before asking in Helm (seconds)",
+			"description": "How long a prompt waits in the terminal before it is also asked in Helm. 0 asks at once.",
+			"default": 20
+		},
+		"server": {
+			"type": "string",
+			"title": "Helm MCP server",
+			"description": "The MCP server the plugin asks through, as /mcp lists it. Leave it at helm for Helm itself.",
+			"default": "helm"
+		}
+	}
+}
