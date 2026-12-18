@@ -12,7 +12,6 @@ import { setupChangesText } from "@helm/core/setup";
 import type { FunctionReturnType } from "convex/server";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
-import type { Id } from "../../../../convex/_generated/dataModel";
 import type {
 	ConnectionsResult,
 	InboxResult,
@@ -219,7 +218,7 @@ export const viewTools = [
 			itemCardText(result, `${result.helmUrl}/i/${result.item.id}`),
 		async run({ itemId }, context): Promise<ItemCardResult> {
 			const found = await context.backend.query(api.items.get, {
-				itemId: itemId as Id<"items">,
+				itemId,
 			});
 			return itemCard(context, found);
 		},
@@ -333,12 +332,11 @@ export const viewTools = [
 			{ itemId, choiceIndex, itemVersion, comment },
 			context,
 		): Promise<ItemCardResult> {
-			const id = itemId as Id<"items">;
 			// The same Convex answer as the app: it refuses merge, release,
 			// design and datamodel for a connected app, a closed or changed
 			// item, and a second answer.
 			await context.backend.mutation(api.items.answer, {
-				itemId: id,
+				itemId,
 				choiceIndex,
 				itemVersion,
 				comment: comment?.trim() || undefined,
@@ -346,7 +344,7 @@ export const viewTools = [
 			});
 			return itemCard(
 				context,
-				await context.backend.query(api.items.get, { itemId: id }),
+				await context.backend.query(api.items.get, { itemId }),
 			);
 		},
 	}),

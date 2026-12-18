@@ -112,6 +112,15 @@ export const storedCallbackValidator = v.object({
 	host: v.optional(v.string()),
 });
 
+/**
+ * A callback on its way in: the connection id is still the agent's text
+ * until the insert checks it (`ownCallback`).
+ */
+export const postedCallbackValidator = v.object({
+	...storedCallbackValidator.fields,
+	connectionId: v.optional(v.string()),
+});
+
 export const routeMatchValidator = v.object({
 	section: v.optional(sectionValidator),
 	kind: v.optional(itemKindValidator),
@@ -205,50 +214,72 @@ export const itemIssueValidator = v.object({
  * action whose connection is an existing one, or one the same proposal adds
  * (`ref`, only for `callback.notify`).
  */
-export const proposedActionValidator = v.object({
-	type: routeActionTypeValidator,
-	connection: v.union(
-		v.object({ id: v.id("connections") }),
-		v.object({ ref: v.string() }),
-	),
-	template: v.optional(
-		v.object({ nl: v.optional(v.string()), en: v.optional(v.string()) }),
-	),
-	value: v.optional(v.string()),
-});
+function proposedActionShape<Connection extends Validator<string, "required">>(
+	connectionId: Connection,
+) {
+	return v.object({
+		type: routeActionTypeValidator,
+		connection: v.union(
+			v.object({ id: connectionId }),
+			v.object({ ref: v.string() }),
+		),
+		template: v.optional(
+			v.object({ nl: v.optional(v.string()), en: v.optional(v.string()) }),
+		),
+		value: v.optional(v.string()),
+	});
+}
+
+function setupChangeShape<
+	Route extends Validator<string, "required">,
+	Connection extends Validator<string, "required">,
+>(routeId: Route, connectionId: Connection) {
+	const action = proposedActionShape(connectionId);
+	return v.object({
+		/** Callback connections to add. Max 5. */
+		connections: v.array(
+			v.object({
+				/** Local key, so routes in the same proposal can point to it: "c1". */
+				ref: v.string(),
+				name: v.string(),
+				url: v.string(),
+			}),
+		),
+		/** Route operations. Max 20. */
+		routes: v.array(
+			v.union(
+				v.object({
+					op: v.literal("add"),
+					name: v.string(),
+					match: routeMatchValidator,
+					actions: v.array(action),
+					enabled: v.optional(v.boolean()),
+				}),
+				v.object({
+					op: v.literal("change"),
+					routeId,
+					name: v.optional(v.string()),
+					match: v.optional(routeMatchValidator),
+					actions: v.optional(v.array(action)),
+				}),
+				v.object({ op: v.literal("disable"), routeId }),
+			),
+		),
+	});
+}
 
 /** Exactly what approving a setup proposal does; never changes after the post. */
-export const setupChangeValidator = v.object({
-	/** Callback connections to add. Max 5. */
-	connections: v.array(
-		v.object({
-			/** Local key, so routes in the same proposal can point to it: "c1". */
-			ref: v.string(),
-			name: v.string(),
-			url: v.string(),
-		}),
-	),
-	/** Route operations. Max 20. */
-	routes: v.array(
-		v.union(
-			v.object({
-				op: v.literal("add"),
-				name: v.string(),
-				match: routeMatchValidator,
-				actions: v.array(proposedActionValidator),
-				enabled: v.optional(v.boolean()),
-			}),
-			v.object({
-				op: v.literal("change"),
-				routeId: v.id("routes"),
-				name: v.optional(v.string()),
-				match: v.optional(routeMatchValidator),
-				actions: v.optional(v.array(proposedActionValidator)),
-			}),
-			v.object({ op: v.literal("disable"), routeId: v.id("routes") }),
-		),
-	),
-});
+export const setupChangeValidator = setupChangeShape(
+	v.id("routes"),
+	v.id("connections"),
+);
+
+/**
+ * A setup change as an agent sends it: route and connection ids are any
+ * text, because production hides argument validation errors. Helm checks
+ * them in `typedChange` and stores the typed `setupChangeValidator`.
+ */
+export const proposedChangeValidator = setupChangeShape(v.string(), v.string());
 
 /** A changed or disabled route as it was at proposal time. */
 export const setupBeforeValidator = v.object({

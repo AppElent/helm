@@ -26,6 +26,7 @@ import { scheduleDeliveries } from "./lib/deliveries";
 import { appError } from "./lib/errors";
 import {
 	audit,
+	ownCallback,
 	ownItem,
 	publicAnswer,
 	publicAnswerValidator,
@@ -41,14 +42,16 @@ import {
 	publicSetup,
 	publicSetupValidator,
 	staleOf,
+	typedChange,
 } from "./lib/setup";
 import {
 	linkValidator,
+	postedCallbackValidator,
+	proposedChangeValidator,
 	refValidator,
 	sectionValidator,
 	setupChangeValidator,
 	type setupStaleValidator,
-	storedCallbackValidator,
 	tierValidator,
 } from "./lib/validators";
 import { checkActions } from "./routes";
@@ -106,10 +109,11 @@ export const propose = action({
 		callback: v.optional(
 			v.object({
 				url: v.optional(v.string()),
-				connectionId: v.optional(v.id("connections")),
+				/** Any text: `ownCallback` refuses a malformed id. */
+				connectionId: v.optional(v.string()),
 			}),
 		),
-		change: setupChangeValidator,
+		change: proposedChangeValidator,
 	},
 	returns: proposeResult,
 	handler: async (ctx, args): Promise<Infer<typeof proposeResult>> => {
@@ -168,8 +172,8 @@ export const insert = internalMutation({
 			refs: v.array(refValidator),
 			blocksWork: v.boolean(),
 		}),
-		callback: v.optional(storedCallbackValidator),
-		change: setupChangeValidator,
+		callback: v.optional(postedCallbackValidator),
+		change: proposedChangeValidator,
 		postHash: v.string(),
 	},
 	returns: proposeResult,
@@ -189,21 +193,13 @@ export const insert = internalMutation({
 				counts: setupCounts(args.change),
 			};
 		}
-		if (args.callback?.connectionId) {
-			const connection = await ctx.db.get(args.callback.connectionId);
-			if (
-				!connection ||
-				connection.owner !== args.owner ||
-				connection.kind !== "callback" ||
-				connection.status === "revoked"
-			)
-				throw appError("callbackInvalid");
-		}
+		const callback = await ownCallback(ctx, args.owner, args.callback);
 		const { before, snapshot } = await checkChange(
 			ctx,
 			args.owner,
 			args.change,
 		);
+		const change = typedChange(ctx, args.change);
 		const profile = await ctx.db
 			.query("profiles")
 			.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", args.owner))
@@ -220,7 +216,7 @@ export const insert = internalMutation({
 			options: [{ label: m.approve }, { label: m.reject }],
 			recommended: 0,
 			appKey: appKeyOf(args.content.app),
-			callback: args.callback,
+			callback,
 			dedupeKey: args.dedupeKey,
 			postHash: args.postHash,
 			status: "open",
@@ -230,7 +226,7 @@ export const insert = internalMutation({
 		await ctx.db.insert("setupProposals", {
 			owner: args.owner,
 			itemId,
-			change: args.change,
+			change,
 			before,
 			snapshot,
 			state: "open",

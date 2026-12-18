@@ -11,7 +11,7 @@ import { callbackUrlOf } from "./callbackUrl";
 import { appError } from "./errors";
 import { requiredText, text } from "./items";
 import {
-	type proposedActionValidator,
+	type proposedChangeValidator,
 	routeActionValidator,
 	routeMatchValidator,
 	type setupBeforeValidator,
@@ -28,7 +28,10 @@ import {
  */
 
 export type SetupChange = Infer<typeof setupChangeValidator>;
-type ProposedAction = Infer<typeof proposedActionValidator>;
+/** A change as the agent sent it, with ids still text. */
+export type ProposedChange = Infer<typeof proposedChangeValidator>;
+type ProposedOp = ProposedChange["routes"][number];
+type ProposedAction = Extract<ProposedOp, { op: "add" }>["actions"][number];
 type RouteMatch = Infer<typeof routeMatchValidator>;
 type SetupStale = Infer<typeof setupStaleValidator>;
 type Ctx = QueryCtx | MutationCtx;
@@ -84,7 +87,7 @@ const lower = (value: string) => value.toLowerCase();
  * over a limit, duplicate refs, names or routes, and a ref no new
  * connection carries.
  */
-export function normalizeChange(change: SetupChange): SetupChange {
+export function normalizeChange(change: ProposedChange): ProposedChange {
 	if (
 		change.connections.length > SETUP_LIMITS.connections ||
 		change.routes.length > SETUP_LIMITS.routes ||
@@ -103,7 +106,7 @@ export function normalizeChange(change: SetupChange): SetupChange {
 	});
 	const touched = new Set<string>();
 	const routeNames = new Set<string>();
-	const routes = change.routes.map((op): SetupChange["routes"][number] => {
+	const routes = change.routes.map((op): ProposedOp => {
 		if (op.op === "add") {
 			const name = requiredText(op.name, LIMITS.name);
 			if (routeNames.has(lower(name))) throw invalid();
@@ -142,6 +145,37 @@ export function normalizeChange(change: SetupChange): SetupChange {
 	return { connections, routes };
 }
 
+/**
+ * The change with its ids typed for storage. Run after `checkChange`, which
+ * refuses an id that is no route or connection id like an unknown one
+ * (`invalidInput`); this refuses the same way if called on its own.
+ */
+export function typedChange(ctx: Ctx, change: ProposedChange): SetupChange {
+	const unknown = (): never => {
+		throw invalid();
+	};
+	const routeId = (id: string) => ctx.db.normalizeId("routes", id) ?? unknown();
+	const action = (item: ProposedAction) => {
+		const { connection } = item;
+		if ("ref" in connection) return { ...item, connection };
+		const id = ctx.db.normalizeId("connections", connection.id) ?? unknown();
+		return { ...item, connection: { id } };
+	};
+	return {
+		connections: change.connections,
+		routes: change.routes.map((op): SetupChange["routes"][number] => {
+			if (op.op === "add") return { ...op, actions: op.actions.map(action) };
+			if (op.op === "disable")
+				return { op: "disable", routeId: routeId(op.routeId) };
+			return {
+				...op,
+				routeId: routeId(op.routeId),
+				actions: op.actions?.map(action),
+			};
+		}),
+	};
+}
+
 async function ownerRoutes(ctx: Ctx, owner: string) {
 	return await ctx.db
 		.query("routes")
@@ -162,11 +196,13 @@ async function ownerCallbacks(ctx: Ctx, owner: string) {
  * Checks a normalized change against the owner's routes and connections now,
  * and returns what the proposal stores with it: each changed or disabled
  * route as it is (`before`) and what must stay true to apply (`snapshot`).
+ * Ids are still the agent's text here, so a malformed one is refused in the
+ * same order and with the same code as an unknown one.
  */
 export async function checkChange(
 	ctx: Ctx,
 	owner: string,
-	change: SetupChange,
+	change: ProposedChange,
 ): Promise<{
 	before: Infer<typeof setupBeforeValidator>[];
 	snapshot: Infer<typeof setupSnapshotValidator>;
@@ -217,13 +253,13 @@ export async function checkChange(
 		}
 		for (const action of actions) {
 			if (!("id" in action.connection)) continue;
-			const id = action.connection.id;
-			const connection = used.get(id) ?? (await ctx.db.get(id));
+			const id = ctx.db.normalizeId("connections", action.connection.id);
+			const connection = id && (used.get(id) ?? (await ctx.db.get(id)));
 			if (!connection || connection.owner !== owner) throw invalid();
 			if (connection.kind !== ROUTE_ACTION_CONNECTION_KIND[action.type])
 				throw appError("notFound");
 			if (connection.status === "revoked") throw invalid();
-			used.set(id, connection);
+			used.set(connection._id, connection);
 		}
 	}
 	return {

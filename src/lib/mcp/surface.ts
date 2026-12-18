@@ -9,7 +9,6 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
-import type { Id } from "../../../convex/_generated/dataModel";
 import { agentShape, isNotFound, type ToolContext } from "./tools/define";
 import { viewerProfile } from "./tools/profile";
 
@@ -118,7 +117,7 @@ export function registerResources(server: McpServer, context: ToolContext) {
 				json(
 					uri,
 					await context.backend.query(api.items.get, {
-						itemId: String(id) as Id<"items">,
+						itemId: String(id),
 					}),
 				),
 			),

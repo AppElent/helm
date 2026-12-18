@@ -122,14 +122,16 @@ export const markFetched = mutation({
  */
 export const ack = mutation({
 	args: {
-		answerId: v.id("answers"),
+		/** Any text: a malformed id is `notFound`, like a missing one. */
+		answerId: v.string(),
 		outcome: ackOutcomeValidator,
 		result: v.optional(v.string()),
 	},
 	returns: publicAnswerValidator,
 	handler: async (ctx, args) => {
 		const caller = await requireCaller(ctx);
-		const answer = await ctx.db.get(args.answerId);
+		const id = ctx.db.normalizeId("answers", args.answerId);
+		const answer = id && (await ctx.db.get(id));
 		if (!answer || answer.owner !== caller.userId) throw appError("notFound");
 		const item = await ctx.db.get(answer.itemId);
 		if (!item) throw appError("notFound");

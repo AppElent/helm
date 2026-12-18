@@ -15,7 +15,6 @@ import {
 import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
-import type { Id } from "../../../../convex/_generated/dataModel";
 import { agentShape, defineTool } from "./define";
 import { viewerProfile } from "./profile";
 
@@ -246,7 +245,7 @@ export const setupTools = [
 				...rest,
 				callback: callback && {
 					url: callback.url,
-					connectionId: callback.connectionId as Id<"connections"> | undefined,
+					connectionId: callback.connectionId,
 				},
 				change: proposed as never,
 			});

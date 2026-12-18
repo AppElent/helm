@@ -1,9 +1,8 @@
 import { LIMITS } from "@helm/core/model";
 import type { Infer } from "convex/values";
-import type { Id } from "../_generated/dataModel";
 import { encryptSecret, KEY_VERSION } from "./crypto";
 import { appError } from "./errors";
-import type { storedCallbackValidator } from "./validators";
+import type { postedCallbackValidator } from "./validators";
 
 /**
  * Hosts Helm never calls: loopback, private, link-local, carrier-grade NAT
@@ -41,12 +40,12 @@ export function callbackUrlOf(value: string): URL {
 /**
  * An item's own callback as stored: an https URL, encrypted with its host
  * kept for display, or one of the user's callback connections (checked when
- * the item is inserted). Exactly one of the two.
+ * the item is inserted, `ownCallback`). Exactly one of the two.
  */
 export async function storedCallbackOf(callback: {
 	url?: string;
-	connectionId?: Id<"connections">;
-}): Promise<Infer<typeof storedCallbackValidator>> {
+	connectionId?: string;
+}): Promise<Infer<typeof postedCallbackValidator>> {
 	const { url, connectionId } = callback;
 	if ((url === undefined) === (connectionId === undefined))
 		throw appError("callbackInvalid");
