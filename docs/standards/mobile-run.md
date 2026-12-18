@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read before running, driving, or screenshotting an app's mobile build on an iOS simulator.
-version: 3.1.0
+version: 3.2.0
 applies_to: [mobile]
 ---
 
@@ -22,6 +22,7 @@ Every app runs its Expo dev client on a simulator the same way: `node scripts/ru
 - **Devices come from Simlock, through T3.** Lease a simulator with T3's `device_list` and `device_open` on the **Simlock** host (device ids `simlock:ios:<model>`; `iPhone 17 Pro` unless the task needs another model). `device_open` returns an `agent-device` command bound to that device; pass it to `up --device <command>` (or set `RUN_MOBILE_DEVICE`). Every later command reuses it. Never lease from the **This machine** host: those are Xcode's stock simulators, which Eric uses.
 - **Drive only through that command.** `run-mobile.mjs ad …`, `signin` and `ss` run it, so Eric can watch in T3's Device panel. Simlock's simulators live in their own device set: `xcrun simctl`, Maestro and a plain `agent-device` cannot see them. Never use the Claude desktop app's iOS Simulator tool or computer use on Simulator ([agent permissions](agent-permissions.md#driving-simulators-unattended)).
 - **Return the device.** Run `down`, then `device_close` with `shutdown: true`, before the thread ends, also after a failed `up`. Simlock wipes and deletes a returned simulator; a lease nobody renews expires on its own.
+- **Private state.** The script keeps the device command, port, Metro process ids and log in a directory under the Mac's private temporary folder (`state` prints it). `RUN_MOBILE_STATE` moves it; use a directory only your account can write to. Every command stops when the directory or the saved `device` file is a symbolic link, belongs to another account or is writable by group or others, or when another account can replace the directory through a parent. The error names the path and the fix; the script never changes permissions on existing paths.
 - **Backend check.** `up` stops when the bundle Metro serves inlines a different `EXPO_PUBLIC_CONVEX_URL` than `apps/mobile/.env.local` (and `.env`). Make no writes until `backend` passes. The check prints only Convex origins: bundles inline the test user's password, so never grep or print a bundle.
 
 ## Simulators on the Mac
@@ -92,6 +93,8 @@ node scripts/store-screenshots.mjs --issue APP-123 --name <app> [--devices iphon
 - In an app, Biome skips `scripts/run-mobile.mjs` and `scripts/store-screenshots.mjs` like the other synced toolkit scripts (`"!scripts/run-mobile.mjs"`, `"!scripts/store-screenshots.mjs"` in `biome.json` `files.includes` where `scripts/**` is included).
 
 ## Migration
+
+From 3.1: commands stop when the state directory is not private. The default directory needs no change; point `RUN_MOBILE_STATE`, if set, at a directory only your account can write to. Apps only need to sync the script.
 
 From 3.0: `--no-bundler` installs without launching. Apps only need to copy the updated `devbuild-ios.mjs` template into `apps/mobile/scripts/`.
 

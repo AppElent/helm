@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse guard for `pnpm env:*` (developer-home standards/environments.md).
+// PreToolUse guard for `pnpm env:*` (developer-home toolkit/standards/environments.md).
 // The allow rules in .claude/settings.json cover `env:check`, `env:plan`,
 // `env:generate` and `env:apply <environment>`. This hook keeps them to plain,
 // non-destructive shapes in this repository. Anything else (--prune, --yes,

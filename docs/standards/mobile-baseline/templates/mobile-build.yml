@@ -52,7 +52,7 @@ jobs:
     secrets: inherit
 
   # Android is paused until the repository variable ANDROID_ENABLED is `true`
-  # (developer-home standards/releases.md, "Android pause").
+  # (developer-home toolkit/standards/releases.md, "Android pause").
   android:
     if: >-
       vars.ANDROID_ENABLED == 'true' && (

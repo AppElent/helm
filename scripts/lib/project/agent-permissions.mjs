@@ -1,4 +1,4 @@
-// Baseline Claude Code deny rules (standards/agent-permissions.md) and the
+// Baseline Claude Code deny rules (developer-home toolkit/standards/agent-permissions.md) and the
 // drift check that `check-project.mjs` runs on `.claude/settings.json`.
 // Every rule here passes the reversibility test: if an agent got it wrong once,
 // it could not be taken back. Projects add their own rules next to these; they

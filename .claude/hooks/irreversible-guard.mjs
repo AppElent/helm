@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse guard for irreversible commands (developer-home standards/agent-permissions.md).
+// PreToolUse guard for irreversible commands (developer-home toolkit/standards/agent-permissions.md).
 // The `permissions.deny` baseline in .claude/settings.json matches commands as
 // written, so `npx eas-cli submit`, `sh -c '…'` or `git -C x push -f` slip past
 // it. This hook reads every command in a Bash call, also inside `sh -c`,
@@ -48,7 +48,7 @@ class Decision {
   }
 }
 const deny = (reason) => {
-  throw new Decision("deny", `${reason} It is on the agent deny list (standards/agent-permissions.md): it runs in CI or by Eric, not by an agent.`);
+  throw new Decision("deny", `${reason} It is on the agent deny list (developer-home toolkit/standards/agent-permissions.md): it runs in CI or by Eric, not by an agent.`);
 };
 const ask = (reason) => {
   throw new Decision("ask", reason);

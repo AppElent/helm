@@ -1,5 +1,5 @@
 // OTA label: how every app names an OTA update, in the About/Settings screen,
-// the EAS update message, and the changelog (standards/releases.md, "OTA label").
+// the EAS update message, and the changelog (developer-home toolkit/standards/releases.md, "OTA label").
 //
 //   formatOtaLabel("1.0.0", "2026-11-20T09:12:00Z", "a1b2c3d4e5f6")  // "1.0.0 · 20 nov · a1b2c3d"
 //

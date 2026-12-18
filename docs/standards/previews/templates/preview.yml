@@ -15,8 +15,12 @@ on:
     types: [opened, synchronize, reopened, labeled, unlabeled, closed]
 jobs:
   deploy:
+    # Skips Dependabot PRs, whoever adds the label: runs that Dependabot starts,
+    # such as its pushes, get no repository secrets, so their deploy would fail
+    # (dependency-updates.md).
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
       contains(github.event.pull_request.labels.*.name, 'preview:web') &&
       github.event.action != 'closed' && github.event.action != 'unlabeled' &&
       (github.event.action != 'labeled' || github.event.label.name == 'preview:web')

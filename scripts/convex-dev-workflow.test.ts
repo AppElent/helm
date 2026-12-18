@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Guards .github/workflows/convex-dev.yml (docs/standards/deployments.md 1.5.0,
-// Implementation step 4): it must run for every backend change, and it must
+// Guards .github/workflows/convex-dev.yml (docs/standards/deployments.md 3.2.0,
+// Implementation step 4; APP-1770): it must run for every backend change, and it must
 // never hold up or touch the staging and production deploy.
 const root = join(import.meta.dirname, "..");
 const workflow = readFileSync(
@@ -24,6 +24,13 @@ function backendFiles(dir: string): string[] {
 		},
 	);
 }
+
+// The steps without comment lines, so the checks read only what runs.
+const steps = workflow
+	.slice(workflow.indexOf("    steps:"))
+	.split("\n")
+	.filter((line) => !line.trimStart().startsWith("#"))
+	.join("\n");
 
 const pathFilters = [...workflow.matchAll(/^ {6}- "([^"]+)"$/gm)].map(
 	(match) => match[1],
@@ -62,11 +69,51 @@ describe("Convex dev workflow", () => {
 		expect(workflow).toMatch(/push:\n {4}branches: \[main\]/);
 		expect(workflow).toContain("environment: dev\n");
 		const refGuard = workflow.indexOf("github.ref != 'refs/heads/main'");
-		const keyCheck = workflow.indexOf("dev:*) ;;");
+		const keyCheck = workflow.indexOf('"dev:patient-shrimp-973|"*) ;;');
 		const install = workflow.indexOf("pnpm install");
 		expect(refGuard).toBeGreaterThan(-1);
 		expect(keyCheck).toBeGreaterThan(refGuard);
 		expect(install).toBeGreaterThan(keyCheck);
 		expect(workflow).not.toMatch(/--prod|prod:\*/);
+	});
+
+	it("scopes the deploy key to the steps that use it and bounds the run", () => {
+		const job = workflow.slice(
+			workflow.indexOf("  push-dev:"),
+			workflow.indexOf("    steps:"),
+		);
+		expect(job).not.toMatch(/^ {4}env:/m);
+		expect(job).toMatch(/^ {4}timeout-minutes: 15$/m);
+		const keyed = [
+			...steps.matchAll(
+				/\n {6}- name: ([^\n]+)\n(?:(?! {6}- )[^\n]*\n)*? {10}CONVEX_DEPLOY_KEY: \$\{\{ secrets\.CONVEX_DEPLOY_KEY \}\}/g,
+			),
+		].map((match) => match[1]);
+		expect(keyed).toEqual([
+			"Check dev key",
+			"Push functions to dev",
+			"Function spec",
+		]);
+		expect(workflow.match(/secrets\.CONVEX_DEPLOY_KEY/g)).toHaveLength(
+			keyed.length,
+		);
+		expect(steps).toMatch(
+			/- name: Push functions to dev\n {8}timeout-minutes: 10\n/,
+		);
+		expect(steps).toMatch(/- name: Function spec\n {8}shell: bash\n/);
+	});
+
+	it("blocks a re-run of an older commit after checkout, before install and push", () => {
+		const checkout = steps.indexOf("actions/checkout@");
+		const guard = steps.indexOf("- name: Guard stale re-run");
+		expect(checkout).toBeGreaterThan(-1);
+		expect(guard).toBeGreaterThan(checkout);
+		expect(guard).toBeLessThan(steps.indexOf("pnpm/action-setup@"));
+		expect(guard).toBeLessThan(steps.indexOf("run: pnpm exec convex deploy"));
+		const step = steps.slice(guard, steps.indexOf("pnpm/action-setup@"));
+		expect(step).toMatch(/\n {8}if: github\.run_attempt != '1'\n/);
+		expect(step).toContain("git fetch -q origin main");
+		expect(step).toContain('if [ "$head" != "$GITHUB_SHA" ]; then');
+		expect(step).toContain("exit 1");
 	});
 });

@@ -20,7 +20,18 @@
 // `device_close` (shutdown: true).
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	openSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -192,6 +203,85 @@ export function repoFolders(checkout) {
 /** The repo's folder name, from any checkout: the first of `repoFolders`. */
 export const repoFolder = (checkout) => repoFolders(checkout)[0];
 
+const lstat = (path) => lstatSync(path, { throwIfNoEntry: false });
+
+/** Who besides `uid` controls the file or directory itself, or "". Reads mode bits only, not ACLs. */
+export function othersControl(stat, uid) {
+	if (stat.uid !== uid) return "belongs to another account";
+	return stat.mode & 0o022 ? "is writable by other accounts" : "";
+}
+
+/**
+ * Why another account could replace what is at the existing absolute `path`, through any directory or link
+ * on the way to it, or "". Follows links one component at a time, as the kernel does: `..` after a link
+ * starts from the link's target. Root is trusted, and so is a sticky directory such as /tmp: there only an
+ * entry's owner can replace it.
+ */
+function replaceable(path, uid) {
+	const parts = (p) => p.split("/").filter((part) => part && part !== ".");
+	const rest = parts(path);
+	let at = "/"; // always free of links
+	let links = 0;
+	for (let next = at; ; ) {
+		const stat = lstatSync(next);
+		if (stat.uid !== uid && stat.uid !== 0) return `${next} belongs to another account`;
+		if (stat.isSymbolicLink()) {
+			if (++links > 32) throw new Error(`too many symbolic links at ${next}`);
+			const target = readlinkSync(next);
+			if (target.startsWith("/")) at = "/";
+			rest.unshift(...parts(target));
+		} else {
+			if (stat.mode & 0o022 && !(stat.mode & 0o1000)) return `${next} is writable by other accounts`;
+			at = next;
+		}
+		if (!rest.length) return "";
+		next = join(at, rest.shift());
+	}
+}
+
+/**
+ * Why the state directory is not safe to use, or "". State names a command this script runs and
+ * processes it stops, so only this account may write it (APP-1739). A directory that does not exist
+ * yet is judged by its nearest existing parent.
+ */
+export function stateProblem(path, uid = process.getuid()) {
+	const dir = resolve(path);
+	const hint = "remove it if it only holds run-mobile state, or set RUN_MOBILE_STATE to a directory only you can write to";
+	try {
+		const stat = lstat(dir);
+		if (stat) {
+			const problem = stat.isSymbolicLink() ? "is a symbolic link" : stat.isDirectory() ? othersControl(stat, uid) : "is not a directory";
+			if (problem) return `state directory ${dir} ${problem}; ${hint}`;
+		}
+		let parent = dirname(dir);
+		while (!lstat(parent)) parent = dirname(parent);
+		const above = replaceable(parent, uid);
+		if (above) return `state directory ${dir} can be replaced: ${above}; set RUN_MOBILE_STATE to a directory only you can write to`;
+		const deviceFile = join(dir, "device");
+		const device = stat && lstat(deviceFile);
+		if (!device) return "";
+		const problem = device.isSymbolicLink() ? "is a symbolic link" : device.isFile() ? othersControl(device, uid) : "is not a file";
+		return problem && `saved device file ${deviceFile} ${problem}; delete it, then run up --device <agent-device command>`;
+	} catch (error) {
+		return `cannot check state directory ${dir} (${error.message}); set RUN_MOBILE_STATE to a directory only you can write to`;
+	}
+}
+
+/** Create the state directory for this account only, or stop when it is not private. Never repairs permissions. */
+function openState(dir) {
+	const unsafe = stateProblem(dir);
+	if (unsafe) die(unsafe);
+	try {
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+	} catch (error) {
+		die(`cannot create state directory ${dir} (${error.message}); set RUN_MOBILE_STATE to a directory only you can write to`);
+	}
+	// Again: in a shared parent such as /tmp another account may have created it in between.
+	const raced = stateProblem(dir);
+	if (raced) die(raced);
+	return dir;
+}
+
 function context() {
 	const repo = resolve(fileURLToPath(import.meta.url), "../..");
 	const mobile = join(repo, "apps/mobile");
@@ -199,8 +289,7 @@ function context() {
 	if (!existsSync(pkgPath)) die(`no apps/mobile/package.json under ${repo}`);
 	const config = readConfig(JSON.parse(readFileSync(pkgPath, "utf8")));
 	const id = checkoutId(mobile);
-	const state = process.env.RUN_MOBILE_STATE || join(tmpdir(), `run-mobile-${id}`);
-	mkdirSync(state, { recursive: true });
+	const state = openState(resolve(process.env.RUN_MOBILE_STATE || join(tmpdir(), `run-mobile-${id}`)));
 	// `up` moves to the next free port when another process holds the app's port; later commands reuse it.
 	const portFile = join(state, "port");
 	const saved = existsSync(portFile) ? Number(readFileSync(portFile, "utf8")) : 0;
@@ -414,22 +503,22 @@ async function ensureMetro(ctx, { clear, env }) {
 	if (picked.error) die(picked.error);
 	if (picked.held) log(`${heldBy(picked.held, start)}; using ${picked.port}`);
 	ctx.port = picked.port;
-	writeFileSync(ctx.portFile, String(ctx.port));
+	writeFileSync(ctx.portFile, String(ctx.port), { mode: 0o600 });
 	if (picked.status === "ours") {
 		if (clear || Object.keys(env).length) die("Metro is already running; run down, then up with these flags");
 		log(`reusing Metro on :${ctx.port}`);
 		return;
 	}
 	log(`starting Metro on :${ctx.port} (log: ${join(ctx.state, "metro.log")})`);
-	const out = openSync(join(ctx.state, "metro.log"), "w");
+	const out = openSync(join(ctx.state, "metro.log"), "w", 0o600);
 	const args = ["exec", "expo", "start", "--dev-client", "--port", String(ctx.port), ...(clear ? ["--clear"] : [])];
 	const child = spawn("pnpm", args, { cwd: ctx.mobile, detached: true, stdio: ["ignore", out, out], env: { ...process.env, ...env } });
 	child.unref();
-	writeFileSync(join(ctx.state, "metro.pid"), String(child.pid));
+	writeFileSync(join(ctx.state, "metro.pid"), String(child.pid), { mode: 0o600 });
 	for (let i = 0; i < 90; i++) {
 		if (await isMetro(ctx.port)) {
 			const listener = run("lsof", ["-nP", `-iTCP:${ctx.port}`, "-sTCP:LISTEN", "-t"]).stdout.split("\n")[0].trim();
-			writeFileSync(join(ctx.state, "metro.listener"), listener);
+			writeFileSync(join(ctx.state, "metro.listener"), listener, { mode: 0o600 });
 			return;
 		}
 		await sleep(1000);
@@ -478,7 +567,7 @@ async function cmdUp(ctx, args) {
 	}
 	const launchArgs = languageArgs(lang);
 	if (!launchArgs) die("--lang must be en or nl");
-	writeFileSync(ctx.deviceFile, useDevice(ctx, device));
+	writeFileSync(ctx.deviceFile, useDevice(ctx, device), { mode: 0o600 });
 	// A Simlock lease starts with no apps installed.
 	if (!hasApp(ad(ctx, ["apps"], { quiet: true }).out, ctx.bundleId)) {
 		const app = findDevClient(ctx.repo, ctx.bundleId);

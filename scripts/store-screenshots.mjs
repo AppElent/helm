@@ -14,7 +14,7 @@
 //   ~/Developer/.screenshots/<ISSUE>/<name>/<iphone-6.9|ipad-13>/<en-US|nl-NL>/NN-<screen>.png
 //   ~/Developer/.screenshots/<ISSUE>/<name>/contact-<device>.png
 // Then it stops its Metro and releases the simulators (unless --keep). Uploading is a separate,
-// explicit step (`asc screenshots upload`); see standards/mobile-run.md#store-screenshots.
+// explicit step (`asc screenshots upload`); see developer-home toolkit/standards/mobile-run.md#store-screenshots.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

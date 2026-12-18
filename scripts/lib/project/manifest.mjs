@@ -137,7 +137,7 @@ export function manifestWarnings(manifest) {
     return manifest.features === undefined
         ? []
         : [
-            "features is legacy metadata from the retired feature catalog and drives nothing; remove it. Current keys: schemaVersion, workspace, envManifest (see standards/workspaces.md)",
+            "features is legacy metadata from the retired feature catalog and drives nothing; remove it. Current keys: schemaVersion, workspace, envManifest (see developer-home toolkit/standards/workspaces.md)",
         ];
 }
 export async function loadManifest(path) {

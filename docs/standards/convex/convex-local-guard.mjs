@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse guard for local Convex commands (developer-home standards/convex.md).
+// PreToolUse guard for local Convex commands (developer-home toolkit/standards/convex.md).
 // The allow rules in .claude/settings.json only cover commands prefixed with
 // CONVEX_AGENT_MODE=anonymous. This hook keeps them local-only: it lets through
 // an allowlisted command shape against a local or anonymous deployment, sends

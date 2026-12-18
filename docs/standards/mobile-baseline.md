@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing an Expo Router app, its native configuration, or its EAS build profiles.
-version: 4.4.0
+version: 4.4.1
 applies_to: [mobile]
 ---
 

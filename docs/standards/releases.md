@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when deciding when a change ships where (web, preview app, production app, store build), or when versioning, tagging, or rolling back a release.
-version: 3.0.0
+version: 3.0.2
 applies_to: [web, backend, mobile]
 ---
 
@@ -31,11 +31,12 @@ From 2.x, use the [deployment trigger](deployments.md#implementation) to select 
 
 ### Production app updates (daily)
 
-- A scheduled job (once a day, morning Europe/Amsterdam) publishes the `production` channel through the publish wrapper ([mobile distribution](mobile-distribution.md)). It publishes only when all of these hold, per platform:
+- A scheduled job (once a day) publishes the `production` channel through the publish wrapper ([mobile distribution](mobile-distribution.md)). It publishes only when all of these hold, per platform:
   - something the app bundles changed since the last production publish (diff against the `ota-production` tag);
   - the commit it publishes is at least 24 hours old on the `preview` channel, so it soaked on the owner's phone;
   - the production backend deploy for that commit succeeded;
   - an earlier update or a finished build on `production` has the same runtime fingerprint.
+- The scheduled time is the earliest start, not a promise. GitHub can start a scheduled run many hours later, and sometimes skips a day. To see whether today's update ran, find the latest scheduled run of the workflow in GitHub Actions instead of checking at a fixed time.
 - When the fingerprint differs, the job publishes nothing and reports "store build due" in the run summary. Production then gets no updates until the [store build](#store-builds) ships.
 - After a publish, the job moves the `ota-production` tag and the manager checks Sentry for the new release. A regression is rolled back with `eas update:rollback` (or a republish of the previous group) and fixed forward.
 - No decision card per daily update. Native changes, store submissions, and a forced publish on a fingerprint mismatch always wait for the owner.

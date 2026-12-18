@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when deciding which platforms a feature ships on, adding or moving a route on web or mobile, or adding shareable links.
-version: 1.2.0
+version: 1.2.1
 applies_to: [web, mobile]
 ---
 

@@ -1,5 +1,5 @@
 // The Stop hook that keeps a Claude Code session from ending while checks
-// fail on its changes (standards/verification.md), and the drift check that
+// fail on its changes (developer-home toolkit/standards/verification.md), and the drift check that
 // `check-project.mjs` runs on `.claude/settings.json`.
 
 export const STOP_FILE = '.claude/hooks/stop-checks.mjs';

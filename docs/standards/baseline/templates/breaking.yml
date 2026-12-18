@@ -1,49 +1,58 @@
 name: Compatibility
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
 permissions: {}
 concurrency:
-  group: breaking-${{ github.event.pull_request.number }}
+  # A title or description edit gets its own group, so it cannot cancel a comparison.
+  group: breaking-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   compare:
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
+      base: ${{ steps.merge.outputs.base }}
       checks: ${{ steps.compare.outputs.checks }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      # Read the branch, not the event's commit, so a re-run compares with the current base.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: refs/heads/${{ github.event.pull_request.base.ref }}
           path: base
           persist-credentials: false
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          # Compare the base with the proposed merge, including intervening main changes.
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           path: head
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
-      # A regenerated merge can have different parents from the event.
-      # Leave the comparison output empty so the reporter posts unknown.
-      - id: parents
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # Compare the base with the proposed merge, including intervening main changes.
+      # GitHub does not refresh its own merge commit when the base moves, so merge here.
+      # On a conflict, skip the steps below so the reporter posts unknown.
+      - id: merge
         run: |
-          if [ "$(git -C head show -s --format=%P HEAD)" = "$BASE_SHA $HEAD_SHA" ]; then
-            echo "match=true" >> "$GITHUB_OUTPUT"
+          base=$(git -C base rev-parse HEAD)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if git -C head -c user.name=ci -c user.email=ci@localhost merge --no-edit "$base"; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        if: steps.merge.outputs.clean == 'true'
         with:
           package_json_file: base/package.json
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.merge.outputs.clean == 'true'
         with: { node-version: 24 }
       - run: pnpm --dir base install --frozen-lockfile --ignore-scripts
+        if: steps.merge.outputs.clean == 'true'
       - run: pnpm --dir head install --frozen-lockfile --ignore-scripts
+        if: steps.merge.outputs.clean == 'true'
       - id: compare
-        if: steps.parents.outputs.match == 'true'
+        if: steps.merge.outputs.clean == 'true'
         run: |
           set -eu
           checks=$(node base/scripts/breaking.mjs base head)
@@ -52,40 +61,52 @@ jobs:
   comment:
     needs: compare
     if: >-
-      ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository &&
+      ${{ !cancelled() && needs.compare.result != 'skipped' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
           github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
           sparse-checkout: scripts
-      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
+          BASE: ${{ needs.compare.outputs.base }}
           CHECKS: ${{ needs.compare.outputs.checks }}
         with:
           script: |
-            const { marker, comment, protectedFiles, unavailable } = await import(process.cwd() + '/scripts/breaking.mjs');
+            const { marker, comment, protectedFiles, reported, unavailable } = await import(process.cwd() + '/scripts/breaking.mjs');
             const pr = context.payload.pull_request;
             const issue = { ...context.repo, issue_number: pr.number };
-            const comments = await github.paginate(github.rest.issues.listComments, issue);
-            const existing = comments.find(c => c.user.login === 'github-actions[bot]' && c.body?.startsWith(marker));
             let checks;
             try { checks = JSON.parse(process.env.CHECKS); } catch {}
             // Independently check the changed paths in the clean job. GitHub caps
             // listFiles at 3,000, so a partial listing cannot clear the checker.
             const files = await github.paginate(github.rest.pulls.listFiles, { ...context.repo, pull_number: pr.number });
-            if (files.length !== pr.changed_files || files.some(f =>
+            const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: pr.number });
+            if (files.length !== current.changed_files || files.some(f =>
                 protectedFiles.includes(f.filename) || protectedFiles.includes(f.previous_filename))) {
               checks = unavailable('Checker changed or file list incomplete');
             }
-            const { data: current } = await github.rest.pulls.get({ ...context.repo, pull_number: pr.number });
-            if (current.head.sha !== pr.head.sha || current.base.sha !== pr.base.sha) return;
-            const body = comment(pr.head.sha, checks);
+            // The pull request keeps an old base commit when the base branch moves.
+            const { data: tip } = await github.rest.git.getRef({ ...context.repo, ref: 'heads/' + current.base.ref });
+            const head = current.head.sha;
+            const base = tip.object.sha;
+            const comments = await github.paginate(github.rest.issues.listComments, issue);
+            const existing = comments.find(c => c.user?.login === 'github-actions[bot]' && c.body?.startsWith(marker));
+            const headMoved = head !== pr.head.sha;
+            if (headMoved || base !== process.env.BASE) {
+              // Keep the comment of a newer run. Otherwise replace the outdated result.
+              const report = reported(existing?.body);
+              if (report?.head === head && (headMoved || report.base === base)) return;
+              checks = unavailable('Head or base changed during the comparison, re-run this workflow');
+            }
+            const body = comment(head, checks, base);
             if (existing) {
               await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
             } else {

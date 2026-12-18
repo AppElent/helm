@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bounded shared setup (standards/baseline.md); baseline-web.mjs and
+// Bounded shared setup (developer-home toolkit/standards/baseline.md); baseline-web.mjs and
 // baseline-mobile.mjs add their target's steps to the same library.
 //
 // Creates: missing .editorconfig and .gitattributes (LF). With package.json:
