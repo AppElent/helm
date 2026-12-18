@@ -20,6 +20,11 @@ describe("promptOf", () => {
 		expect(staysInTerminal("mcp__helm__post_item")).toBe(true);
 		expect(staysInTerminal("mcp__plugin_helm_helm__get_item")).toBe(true);
 		expect(staysInTerminal("mcp__linear__save_issue")).toBe(false);
+		// Helm added under another name, through the plugin's `server` option.
+		expect(staysInTerminal("mcp__claude_ai_Helm__get_item")).toBe(false);
+		expect(
+			staysInTerminal("mcp__claude_ai_Helm__get_item", "claude.ai Helm"),
+		).toBe(true);
 		expect(promptOf("AskUserQuestion", { questions: [] })).toEqual({
 			type: "skip",
 		});
@@ -57,6 +62,13 @@ describe("promptOf", () => {
 		expect(promptOf("Bash", { command: "x".repeat(MAX_BODY) }).type).toBe(
 			"ask",
 		);
+		// Helm makes each `# ` heading a `## `: a plan just under the limit
+		// with headings would not fit there.
+		const headed = `# A\n${"x".repeat(MAX_BODY - 4)}`;
+		expect(headed.length).toBe(MAX_BODY);
+		expect(promptOf("ExitPlanMode", { plan: headed })).toEqual({
+			type: "tooLong",
+		});
 	});
 });
 

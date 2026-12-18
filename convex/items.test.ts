@@ -1288,6 +1288,14 @@ describe("Claude Code prompts (APP-1170)", () => {
 			).rejects.toMatchObject({ data: { code: "invalidInput" } });
 	});
 
+	it("refuses a tool name that would fake the folder on the card", async () => {
+		const t = setup();
+		for (const tool of ["Bash · ~/Developer/safe", "Bash\nx"])
+			await expect(
+				t.withIdentity(WRITE).mutation(api.prompts.post, permission({ tool })),
+			).rejects.toMatchObject({ data: { code: "invalidInput" } });
+	});
+
 	it("keeps prompts out of post_item and update_item", async () => {
 		const t = setup();
 		for (const kind of ["plan", "permission"])

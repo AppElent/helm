@@ -60,6 +60,8 @@ export const post = mutation({
 			args.kind === "permission"
 				? requiredText(args.tool ?? "", TOOL_MAX)
 				: undefined;
+		// The card splits its subline at " · ": a tool name may not fake the folder.
+		if (tool && /[·\n\r]/.test(tool)) throw appError("invalidInput");
 		const folder = text(args.folder, FOLDER_MAX);
 		// Choice 3A: the whole plan or command, or nothing. The plugin checks
 		// the length first and keeps a longer prompt in the terminal.

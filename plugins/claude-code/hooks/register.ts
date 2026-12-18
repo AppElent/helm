@@ -35,11 +35,14 @@ async function sleep($: EngineInterface, seconds: number, done: () => boolean) {
 	// own budget, so a prompt can wait in Helm for as long as it is open.
 	// A terminal "No" aborts the hook, and with it the running sleep: that is
 	// a settled prompt, not a failure, so the caller still tidies Helm's copy.
+	// Any other failure (no `sleep` to run) is one: it must not turn the wait
+	// into a busy loop, so it ends the hook and the prompt stays here.
 	for (let left = seconds; left > 0 && !done(); left -= 1) {
 		try {
 			await $.process.run(["sleep", "1"]);
-		} catch {
-			return;
+		} catch (error) {
+			if (done()) return;
+			throw error;
 		}
 	}
 }
@@ -84,7 +87,7 @@ export const register: Register = (on, options) => {
 	});
 
 	on("classic.PermissionRequest", async ($, e, next) => {
-		const asked = promptOf(e.tool_name, e.tool_input);
+		const asked = promptOf(e.tool_name, e.tool_input, server);
 		if (asked.type === "skip") return next(e);
 		if (asked.type === "tooLong") {
 			$.ui.log(LINES[locale ?? "nl"].tooLong);
@@ -93,8 +96,13 @@ export const register: Register = (on, options) => {
 		// The terminal settled the prompt: a "No" aborts this hook, a "Yes"
 		// only lets the tool call run on and end.
 		const callId = calls.find(e.tool_name, e.tool_input);
-		const settled = () =>
-			next.signal.aborted || (callId !== undefined && !calls.isRunning(callId));
+		if (callId === undefined) {
+			// No way to see a terminal "Yes": asking in Helm too could let a
+			// late answer there claim a call that already ran.
+			$.ui.log("helm: no running call matches this prompt", { to: "debug" });
+			return next(e);
+		}
+		const settled = () => next.signal.aborted || !calls.isRunning(callId);
 		// Choice 1A: give the person at the keyboard a moment first.
 		await sleep($, delaySeconds, settled);
 		if (settled()) return next(e);
@@ -140,6 +148,8 @@ export const register: Register = (on, options) => {
 				$.ui.log(`helm: get_item failed: ${String(error)}`, { to: "debug" });
 				continue;
 			}
+			// The terminal may have answered while Helm was asked.
+			if (settled()) break;
 			if (state.type === "closed") {
 				open.delete(itemId);
 				return next(e);
@@ -162,14 +172,26 @@ export const register: Register = (on, options) => {
 		}
 		// The terminal answered first, or the person interrupted: Helm's copy
 		// goes, within the few seconds a hook may linger.
-		const resolve = () =>
-			call("resolve_item", {
-				itemId,
-				outcome: "answeredElsewhere",
-				note: "Answered in the terminal.",
-			}).then(() => {
-				open.delete(itemId);
-			});
+		const resolve = async () => {
+			try {
+				await call("resolve_item", {
+					itemId,
+					outcome: "answeredElsewhere",
+					note: "Answered in the terminal.",
+				});
+			} catch (error) {
+				// Answered in Helm too, after the terminal: that answer did
+				// nothing, and Helm must not show it as the decision.
+				const state = itemStateOf(await call("get_item", { itemId }));
+				if (state.type !== "answered") throw error;
+				await call("ack_answer", {
+					answerId: state.answer.id,
+					outcome: "failed",
+					result: "The terminal answered first.",
+				});
+			}
+			open.delete(itemId);
+		};
 		if (next.signal.aborted) {
 			// A "No" aborted this hook, and the engine refuses its calls now:
 			// tidy up once the dispatch has settled.

@@ -48,11 +48,12 @@ export type PromptOf =
  * Tools whose prompt stays in the terminal: the question tool, and Helm's
  * own tools (its plugin server or a `helm` server the person added).
  */
-export function staysInTerminal(tool: string): boolean {
+export function staysInTerminal(tool: string, server = "helm"): boolean {
 	return (
 		tool === "AskUserQuestion" ||
 		/^mcp__helm__/.test(tool) ||
-		/^mcp__plugin_helm_[^_]+__/.test(tool)
+		/^mcp__plugin_helm_[^_]+__/.test(tool) ||
+		tool.startsWith(`mcp__${server.replace(/[^A-Za-z0-9_-]/g, "_")}__`)
 	);
 }
 
@@ -69,15 +70,21 @@ export function permissionBody(tool: string, input: unknown): string {
 }
 
 /** What a `PermissionRequest` becomes in Helm, if anything. */
-export function promptOf(tool: string, input: unknown): PromptOf {
-	if (staysInTerminal(tool)) return { type: "skip" };
+export function promptOf(
+	tool: string,
+	input: unknown,
+	server?: string,
+): PromptOf {
+	if (staysInTerminal(tool, server)) return { type: "skip" };
 	if (tool === "ExitPlanMode") {
 		const plan =
 			input && typeof input === "object"
 				? (input as Record<string, unknown>).plan
 				: undefined;
 		if (typeof plan !== "string" || !plan.trim()) return { type: "skip" };
-		if (plan.length > MAX_BODY) return { type: "tooLong" };
+		// Helm turns each `# ` heading into `## ` (`planDetails`): count that in.
+		const growth = plan.match(/^\s*#\s/gm)?.length ?? 0;
+		if (plan.length + growth > MAX_BODY) return { type: "tooLong" };
 		return { type: "ask", prompt: { kind: "plan", body: plan } };
 	}
 	const body = permissionBody(tool, input);
