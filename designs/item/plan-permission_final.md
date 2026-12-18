@@ -21,11 +21,11 @@ The Helm plugin for Claude Code ([plugins/claude-code](../../plugins/claude-code
 - Detail order: chip, title, question (only while open), the command card or the plan, then the note and the answer. Links and the details disclosure are hidden.
 - The command card: tool header with a copy button, the full command in mono, a "Map: {folder}" footer.
 - The plan renders as Markdown, headings normalized to `##` and `###`.
-- Answered in the terminal: a callout "Al beantwoord in de terminal" with the time. A plan approved in Helm: an ok callout "Akkoord op {date} om {time}. Claude is begonnen."
+- Answered in the terminal: a callout "Al beantwoord in de terminal" with the time. A plan approved in Helm: an ok callout "Akkoord op {date} om {time}, in Helm." (not "Claude is begonnen": the terminal may have answered first, or the session ended)
 - In another chat app (MCP `show_item`): a lock callout "Toestemming geef je in de Helm-app."
 
 ## Build deviations
 
 - **`post_prompt`, not `post_item`.** The plugin posts through a dedicated MCP tool, `post_prompt` (Convex `prompts.post`). Helm builds the title, question, options and summary itself, so an agent cannot word a prompt to mislead. `post_item`, `update_item` and delegation refuse both kinds.
-- **Terminal detection.** A terminal "Yes" does not abort the plugin's permission hook in Claude Code 2.1.348; only the tool call running on shows it. The plugin wraps `tool.call` and treats the end of the matching call as the terminal's answer. A terminal "No" aborts the hook, and Claude Code then refuses the hook's own calls, so the plugin resolves the item half a second later from a timer. Either way the item ends as `answeredElsewhere`.
+- **Terminal detection.** A terminal "Yes" does not abort the plugin's permission hook in Claude Code 2.1.348; only the tool call running on shows it. The plugin wraps `tool.call` to match a prompt to its call, and treats the call's `tool.run` (it was allowed and starts) or its end as the terminal's answer. A prompt it cannot match to one waiting call stays in the terminal only. A Helm answer that lands after the terminal's is acked `failed` ("The terminal answered first."). A terminal "No" aborts the hook, and Claude Code then refuses the hook's own calls, so the plugin resolves the item half a second later from a timer. Either way the item ends as `answeredElsewhere`.
 - **Mobile** lists only open items, so a prompt resolved in the terminal shows the generic "not found" on iOS. Leftover work.

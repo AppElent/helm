@@ -90,7 +90,7 @@ export function PromptClosed({ item }: { item: Item }) {
 	);
 }
 
-/** "Akkoord op {date} om {time}. Claude is begonnen." after a plan's approval. */
+/** "Akkoord op {date} om {time}, in Helm." after a plan's approval. */
 export function planApprovedText(
 	messages: ReturnType<typeof useI18n>["messages"],
 	at: number,

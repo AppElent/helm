@@ -1,6 +1,6 @@
 /**
  * The Helm plugin's own logic, free of the engine so it is unit tested with
- * Vitest (`core.spec.ts`): what a permission request becomes in Helm, what
+ * Vitest (`plugins/claude-code.test.ts`): what a permission request becomes in Helm, what
  * an answer in Helm becomes for Claude Code, and how often to look.
  * Design: designs/item/plan-permission_final.md (APP-1170).
  */
@@ -229,37 +229,151 @@ export function callKeyOf(tool: string, input: unknown): string {
 }
 
 /**
- * The tool calls that are running, so a permission prompt knows when the
- * terminal settled it. A terminal "Yes" does not abort the permission hook:
- * the only sign is that the call itself goes on and ends (spike, Claude
- * Code 2.1.348). `tool.call` starts before the prompt and ends after it.
+ * The tool calls waiting on the terminal, so a permission prompt knows when
+ * the terminal settled it. A terminal "Yes" does not abort the permission
+ * hook: the only sign is that the call goes on to run (`tool.run`, which
+ * fires once a call is allowed) or ends (spike, Claude Code 2.1.348).
+ * `tool.call` starts before the prompt and ends after it.
  */
 export class Calls {
 	private next = 0;
-	private readonly running = new Map<number, { tool: string; key: string }>();
+	private readonly running = new Map<
+		number,
+		{ tool: string; key: string; useId?: string; allowed: boolean }
+	>();
 
 	start(tool: string, input: unknown): number {
 		const id = this.next++;
-		this.running.set(id, { tool, key: callKeyOf(tool, input) });
+		const useId = (input as { tool_use_id?: unknown } | undefined)?.tool_use_id;
+		this.running.set(id, {
+			tool,
+			key: callKeyOf(tool, input),
+			useId: typeof useId === "string" && useId ? useId : undefined,
+			allowed: false,
+		});
 		return id;
+	}
+
+	/** A call was allowed and starts to run: its prompt is settled. */
+	allow(tool: string, input: unknown): void {
+		const useId = (input as { tool_use_id?: unknown } | undefined)?.tool_use_id;
+		const entries = [...this.running.values()].reverse();
+		const entry =
+			(typeof useId === "string" && useId
+				? entries.find((call) => call.useId === useId)
+				: undefined) ??
+			entries.find(
+				(call) => !call.allowed && call.key === callKeyOf(tool, input),
+			);
+		if (entry) entry.allowed = true;
 	}
 
 	end(id: number): void {
 		this.running.delete(id);
 	}
 
-	/** The running call a prompt is about: the latest with the same arguments, else the only one of that tool. */
+	/** The waiting call a prompt is about: the latest with the same arguments, else the only one of that tool. */
 	find(tool: string, input: unknown): number | undefined {
 		const key = callKeyOf(tool, input);
-		const ids = [...this.running.keys()].reverse();
+		const ids = [...this.running.keys()]
+			.reverse()
+			.filter((id) => this.running.get(id)?.allowed === false);
 		const same = ids.find((id) => this.running.get(id)?.key === key);
 		if (same !== undefined) return same;
 		const ofTool = ids.filter((id) => this.running.get(id)?.tool === tool);
 		return ofTool.length === 1 ? ofTool[0] : undefined;
 	}
 
-	isRunning(id: number | undefined): boolean {
-		return id !== undefined && this.running.has(id);
+	/** Whether the call still waits on its prompt: not allowed, not ended. */
+	isWaiting(id: number | undefined): boolean {
+		return id !== undefined && this.running.get(id)?.allowed === false;
+	}
+}
+
+/** One short call to Helm's MCP server: its parsed result. */
+export type HelmCall = (
+	tool: string,
+	args: Record<string, unknown>,
+) => Promise<unknown>;
+
+export type Wait = {
+	call: HelmCall;
+	itemId: string;
+	/** Waits up to `seconds`, sooner once settled; throws if it cannot wait. */
+	sleep: (seconds: number) => Promise<void>;
+	/** The terminal settled the prompt. */
+	settled: () => boolean;
+	/** A terminal "No" aborted the hook: Helm is reached later, not now. */
+	aborted: () => boolean;
+	later: (run: () => void) => void;
+	debug: (line: string) => void;
+	/** Helm's copy is closed. */
+	closed: () => void;
+};
+
+export type Waited =
+	| { type: "answered"; answer: HelmAnswer }
+	| { type: "closed" }
+	| { type: "settled" };
+
+/**
+ * Looks at a posted prompt until Helm or the terminal answers it; whoever
+ * answers first counts. When the terminal did, Helm's copy is closed.
+ */
+export async function waitForAnswer(wait: Wait): Promise<Waited> {
+	for (let attempt = 0; !wait.settled(); attempt += 1) {
+		await wait.sleep(pollDelaySeconds(attempt));
+		if (wait.settled()) break;
+		let state: ItemState;
+		try {
+			state = itemStateOf(await wait.call("get_item", { itemId: wait.itemId }));
+		} catch (error) {
+			// One failed look is not the end: Helm may be back at the next.
+			wait.debug(`helm: get_item failed: ${String(error)}`);
+			continue;
+		}
+		// The terminal may have answered while Helm was asked.
+		if (wait.settled()) break;
+		if (state.type !== "open") {
+			wait.closed();
+			return state;
+		}
+	}
+	const tidy = () =>
+		closeAnsweredElsewhere(wait.call, wait.itemId).then(wait.closed, () => {
+			// Helm is unreachable: the session's end tries again.
+		});
+	// A "No" aborted the hook, and the engine refuses its calls now: tidy up
+	// once the dispatch has settled. Otherwise within the hook's few seconds.
+	if (wait.aborted()) wait.later(() => void tidy());
+	else await tidy();
+	return { type: "settled" };
+}
+
+/**
+ * Closes Helm's copy of a prompt the terminal answered. An answer that came
+ * in Helm after that did nothing: it is acked as failed, so Helm does not
+ * show it as the decision.
+ */
+export async function closeAnsweredElsewhere(
+	call: HelmCall,
+	itemId: string,
+): Promise<void> {
+	try {
+		await call("resolve_item", {
+			itemId,
+			outcome: "answeredElsewhere",
+			note: "Answered in the terminal.",
+		});
+	} catch (error) {
+		const state = itemStateOf(await call("get_item", { itemId }));
+		if (state.type === "open") throw error;
+		if (state.type === "answered")
+			await call("ack_answer", {
+				answerId: state.answer.id,
+				outcome: "failed",
+				result: "The terminal answered first.",
+			});
 	}
 }
 

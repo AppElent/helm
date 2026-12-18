@@ -14,6 +14,8 @@ import {
 	stubClerkJwks,
 } from "../test/helm";
 import { api } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { routeMatches } from "./lib/deliveries";
 
 const WRITE = agent("helm:read helm:write");
 const READ = agent("helm:read");
@@ -1200,7 +1202,7 @@ describe("Claude Code prompts (APP-1170)", () => {
 	const plan = (overrides: Record<string, unknown> = {}) => ({
 		dedupeKey: "claude:s1:plan",
 		kind: "plan" as const,
-		body: "# Fix the wait label\n\n## Steps\n1. Round up\n```ts\n# not a heading\n```",
+		body: "# Fix the wait label\n\n## Steps\n1. Round up\n```ts\n# not a heading\n1. not a step\n```",
 		app: "helm",
 		sessionId: "s1",
 		...overrides,
@@ -1273,7 +1275,7 @@ describe("Claude Code prompts (APP-1170)", () => {
 			kind: "plan",
 			title: "Claude heeft een plan klaar",
 			details:
-				"## Fix the wait label\n\n## Steps\n1. Round up\n# not a heading",
+				"## Fix the wait label\n\n## Steps\n1. Round up\n`# not a heading`\n`1. not a step`",
 			options: [
 				{ label: "Akkoord" },
 				{ label: "Pas aan" },
@@ -1311,6 +1313,19 @@ describe("Claude Code prompts (APP-1170)", () => {
 				patch: { details: "git push --force" },
 			}),
 		).rejects.toMatchObject({ data: { code: "promptNotAllowed" } });
+	});
+
+	it("sends a prompt's answer through no route", async () => {
+		const t = setup();
+		const { item } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, permission());
+		const doc = await t.run((ctx) => ctx.db.get(item.id as Id<"items">));
+		const catchAll = { match: {} } as Doc<"routes">;
+		expect(doc && routeMatches(catchAll, doc)).toBe(false);
+		expect(doc && routeMatches(catchAll, { ...doc, kind: "choice" })).toBe(
+			true,
+		);
 	});
 
 	it("is answered in the Helm app only, with the note as the reason", async () => {

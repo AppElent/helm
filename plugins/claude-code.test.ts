@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	appOf,
 	Calls,
@@ -12,6 +12,8 @@ import {
 	pollDelaySeconds,
 	promptOf,
 	staysInTerminal,
+	type Wait,
+	waitForAnswer,
 } from "./claude-code/hooks/core.ts";
 
 describe("promptOf", () => {
@@ -168,14 +170,145 @@ describe("Calls", () => {
 		const other = calls.start("Bash", { tool: "Bash", command: "pwd" });
 		const id = calls.start("Bash", { tool: "Bash", command: "ls" });
 		expect(calls.find("Bash", { command: "ls" })).toBe(id);
-		expect(calls.isRunning(id)).toBe(true);
+		expect(calls.isWaiting(id)).toBe(true);
 		calls.end(id);
-		expect(calls.isRunning(id)).toBe(false);
+		expect(calls.isWaiting(id)).toBe(false);
 		// The only running call of the tool, when the input differs.
 		expect(calls.find("Bash", { command: "ls -a" })).toBe(other);
 		calls.start("Bash", { command: "date" });
 		expect(calls.find("Bash", { command: "ls -a" })).toBeUndefined();
-		expect(calls.isRunning(undefined)).toBe(false);
+		expect(calls.isWaiting(undefined)).toBe(false);
+	});
+
+	it("settles a prompt once its call runs, not when the call ends", () => {
+		const calls = new Calls();
+		const id = calls.start("Bash", { tool_use_id: "t1", command: "pnpm test" });
+		expect(calls.isWaiting(id)).toBe(true);
+		calls.allow("Bash", { tool_use_id: "t1", command: "pnpm test" });
+		expect(calls.isWaiting(id)).toBe(false);
+		// An allowed call is no longer one a prompt can be about.
+		expect(calls.find("Bash", { command: "pnpm test" })).toBeUndefined();
+		// Without an id, the waiting call with the same arguments.
+		const two = calls.start("Bash", { command: "ls" });
+		calls.allow("Bash", { command: "ls" });
+		expect(calls.isWaiting(two)).toBe(false);
+	});
+});
+
+/** A Helm stand-in: `get_item` answers from `looks`, one per look. */
+function helmWith(looks: unknown[], fail: Record<string, Error> = {}) {
+	const calls: [string, Record<string, unknown>][] = [];
+	const call = vi.fn(async (tool: string, args: Record<string, unknown>) => {
+		calls.push([tool, args]);
+		if (fail[tool]) throw fail[tool];
+		if (tool === "get_item") {
+			const next = looks.shift();
+			if (next instanceof Error) throw next;
+			return next;
+		}
+		return {};
+	});
+	return { call, calls };
+}
+
+const OPEN = { item: { status: "open" } };
+const ANSWERED = {
+	item: { status: "answered" },
+	answer: { id: "a1", choice: "Weigeren", choiceIndex: 1 },
+};
+
+function waitOf(overrides: Partial<Wait> & Pick<Wait, "call">): Wait {
+	return {
+		itemId: "i1",
+		sleep: async () => undefined,
+		settled: () => false,
+		aborted: () => false,
+		later: (run) => run(),
+		debug: () => undefined,
+		closed: () => undefined,
+		...overrides,
+	};
+}
+
+describe("waitForAnswer", () => {
+	it("returns Helm's answer, and looks again after a failed look", async () => {
+		const helm = helmWith([new Error("offline"), OPEN, ANSWERED]);
+		const closed = vi.fn();
+		await expect(
+			waitForAnswer(waitOf({ call: helm.call, closed })),
+		).resolves.toEqual({
+			type: "answered",
+			answer: { id: "a1", choice: "Weigeren", choiceIndex: 1 },
+		});
+		expect(closed).toHaveBeenCalledOnce();
+	});
+
+	it("ignores an answer read after the terminal settled, and closes Helm's copy", async () => {
+		let settled = false;
+		const helm = helmWith([ANSWERED]);
+		const call = vi.fn(async (tool: string, args: Record<string, unknown>) => {
+			const result = await helm.call(tool, args);
+			if (tool === "get_item") settled = true;
+			return result;
+		});
+		await expect(
+			waitForAnswer(waitOf({ call, settled: () => settled })),
+		).resolves.toEqual({ type: "settled" });
+		expect(helm.calls.map(([tool]) => tool)).toContain("resolve_item");
+	});
+
+	it("acks a Helm answer that came after the terminal as failed", async () => {
+		const helm = helmWith([ANSWERED], {
+			resolve_item: new Error("itemClosed"),
+		});
+		await waitForAnswer(waitOf({ call: helm.call, settled: () => true }));
+		expect(helm.calls.at(-1)).toEqual([
+			"ack_answer",
+			{
+				answerId: "a1",
+				outcome: "failed",
+				result: "The terminal answered first.",
+			},
+		]);
+	});
+
+	it("tidies Helm later after a terminal No, and keeps the item when Helm is down", async () => {
+		const helm = helmWith([OPEN], { resolve_item: new Error("offline") });
+		const later = vi.fn();
+		const closed = vi.fn();
+		await waitForAnswer(
+			waitOf({
+				call: helm.call,
+				settled: () => true,
+				aborted: () => true,
+				later,
+				closed,
+			}),
+		);
+		expect(helm.calls).toEqual([]);
+		later.mock.calls[0]?.[0]();
+		await vi.waitFor(() =>
+			expect(helm.calls.map(([tool]) => tool)).toEqual([
+				"resolve_item",
+				"get_item",
+			]),
+		);
+		expect(closed).not.toHaveBeenCalled();
+	});
+
+	it("ends when it cannot wait, instead of looking without pause", async () => {
+		const helm = helmWith([OPEN, OPEN]);
+		await expect(
+			waitForAnswer(
+				waitOf({
+					call: helm.call,
+					sleep: async () => {
+						throw new Error("no sleep");
+					},
+				}),
+			),
+		).rejects.toThrow("no sleep");
+		expect(helm.calls).toEqual([]);
 	});
 });
 

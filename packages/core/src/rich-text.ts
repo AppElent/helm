@@ -104,9 +104,9 @@ export function parseRichBlocks(source: string): RichBlock[] {
 
 /**
  * A Claude Code plan as Helm stores it (APP-1170): `#` headings become the
- * `##` and `###` that `parseRichBlocks` reads, and code fence lines go, so
- * the code inside shows as plain lines (a `#` comment there stays text).
- * Nothing else of the plan changes.
+ * `##` and `###` that `parseRichBlocks` reads, and code fence lines go. A
+ * line inside a fence becomes inline code, so `parseRichBlocks` never reads
+ * it as a heading, step or bullet. Nothing else of the plan changes.
  */
 export function planDetails(markdown: string): string {
 	const lines: string[] = [];
@@ -116,7 +116,12 @@ export function planDetails(markdown: string): string {
 			inFence = !inFence;
 			continue;
 		}
-		const heading = inFence ? null : raw.match(/^\s*(#{1,6})\s+(.*)$/);
+		if (inFence) {
+			// A line with a backtick of its own cannot be wrapped; it stays.
+			lines.push(raw.trim() && !raw.includes("`") ? `\`${raw.trim()}\`` : raw);
+			continue;
+		}
+		const heading = raw.match(/^\s*(#{1,6})\s+(.*)$/);
 		if (heading?.[1] && heading[2] !== undefined) {
 			lines.push(`${heading[1].length <= 2 ? "##" : "###"} ${heading[2]}`);
 			continue;

@@ -1,3 +1,4 @@
+import { fmt } from "@helm/core/i18n";
 import { MESSAGES } from "@helm/core/messages";
 import { DEFAULT_SECTION, LIMITS } from "@helm/core/model";
 import { planDetails } from "@helm/core/rich-text";
@@ -112,7 +113,7 @@ export const post = mutation({
 						title:
 							tool === "Bash"
 								? m.permission.titleCommand
-								: m.permission.titleTool.replace("{tool}", tool ?? ""),
+								: fmt(m.permission.titleTool, { tool: tool ?? "" }),
 						question: m.permission.question,
 						why: m.permission.why,
 						summary: promptSummary(tool ?? "", folder),

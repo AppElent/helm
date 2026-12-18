@@ -5,15 +5,14 @@ import {
 	decisionOf,
 	dedupeKeyOf,
 	folderOf,
-	itemStateOf,
 	LINES,
 	type Locale,
 	localeOf,
 	mcpJson,
 	type Prompt,
-	pollDelaySeconds,
 	promptOf,
 	SESSION_CONTEXT,
+	waitForAnswer,
 } from "./core.ts";
 
 /**
@@ -67,7 +66,8 @@ async function lines(call: Awaited<ReturnType<typeof helm>>) {
 
 export const register: Register = (on, options) => {
 	const server = String(options.server ?? "helm");
-	const delaySeconds = Math.max(0, Number(options.delaySeconds ?? 20));
+	const delay = Number(options.delaySeconds ?? 20);
+	const delaySeconds = Number.isFinite(delay) ? Math.max(0, delay) : 20;
 
 	on("classic.SessionStart", async ($, e, next) => {
 		const result = await next(e);
@@ -86,6 +86,13 @@ export const register: Register = (on, options) => {
 		}
 	});
 
+	// A call that runs was allowed: a terminal "Yes" settles its prompt now,
+	// not when the command ends.
+	on("tool.run", async ($, e, next) => {
+		calls.allow(e.tool, e);
+		return next(e);
+	});
+
 	on("classic.PermissionRequest", async ($, e, next) => {
 		const asked = promptOf(e.tool_name, e.tool_input, server);
 		if (asked.type === "skip") return next(e);
@@ -94,7 +101,7 @@ export const register: Register = (on, options) => {
 			return next(e);
 		}
 		// The terminal settled the prompt: a "No" aborts this hook, a "Yes"
-		// only lets the tool call run on and end.
+		// lets the tool call run.
 		const callId = calls.find(e.tool_name, e.tool_input);
 		if (callId === undefined) {
 			// No way to see a terminal "Yes": asking in Helm too could let a
@@ -102,7 +109,7 @@ export const register: Register = (on, options) => {
 			$.ui.log("helm: no running call matches this prompt", { to: "debug" });
 			return next(e);
 		}
-		const settled = () => next.signal.aborted || !calls.isRunning(callId);
+		const settled = () => next.signal.aborted || !calls.isWaiting(callId);
 		// Choice 1A: give the person at the keyboard a moment first.
 		await sleep($, delaySeconds, settled);
 		if (settled()) return next(e);
@@ -137,67 +144,29 @@ export const register: Register = (on, options) => {
 		open.add(itemId);
 		$.ui.log(text.asked);
 
-		for (let attempt = 0; !settled(); attempt += 1) {
-			await sleep($, pollDelaySeconds(attempt), settled);
-			if (settled()) break;
-			let state: ReturnType<typeof itemStateOf>;
-			try {
-				state = itemStateOf(await call("get_item", { itemId }));
-			} catch (error) {
-				// One failed look is not the end: Helm may be back at the next.
-				$.ui.log(`helm: get_item failed: ${String(error)}`, { to: "debug" });
-				continue;
-			}
-			// The terminal may have answered while Helm was asked.
-			if (settled()) break;
-			if (state.type === "closed") {
-				open.delete(itemId);
-				return next(e);
-			}
-			if (state.type === "answered") {
-				open.delete(itemId);
-				const decision = decisionOf(
-					asked.prompt.kind,
-					state.answer,
-					e.tool_input,
-					language,
-				);
-				$.ui.log(text.answered.replace("{choice}", state.answer.choice));
-				void call("ack_answer", {
-					answerId: state.answer.id,
-					outcome: "done",
-				}).catch(() => undefined);
-				return { decision };
-			}
-		}
-		// The terminal answered first, or the person interrupted: Helm's copy
-		// goes, within the few seconds a hook may linger.
-		const resolve = async () => {
-			try {
-				await call("resolve_item", {
-					itemId,
-					outcome: "answeredElsewhere",
-					note: "Answered in the terminal.",
-				});
-			} catch (error) {
-				// Answered in Helm too, after the terminal: that answer did
-				// nothing, and Helm must not show it as the decision.
-				const state = itemStateOf(await call("get_item", { itemId }));
-				if (state.type !== "answered") throw error;
-				await call("ack_answer", {
-					answerId: state.answer.id,
-					outcome: "failed",
-					result: "The terminal answered first.",
-				});
-			}
-			open.delete(itemId);
-		};
-		if (next.signal.aborted) {
-			// A "No" aborted this hook, and the engine refuses its calls now:
-			// tidy up once the dispatch has settled.
-			$.clock.after(500, () => void resolve().catch(() => undefined));
-		} else {
-			await resolve().catch(() => undefined);
+		const waited = await waitForAnswer({
+			call,
+			itemId,
+			sleep: (seconds) => sleep($, seconds, settled),
+			settled,
+			aborted: () => next.signal.aborted,
+			later: (run) => $.clock.after(500, run),
+			debug: (line) => $.ui.log(line, { to: "debug" }),
+			closed: () => open.delete(itemId),
+		});
+		if (waited.type === "answered") {
+			const decision = decisionOf(
+				asked.prompt.kind,
+				waited.answer,
+				e.tool_input,
+				language,
+			);
+			$.ui.log(text.answered.replace("{choice}", waited.answer.choice));
+			void call("ack_answer", {
+				answerId: waited.answer.id,
+				outcome: "done",
+			}).catch(() => undefined);
+			return { decision };
 		}
 		return next(e);
 	}).catch(($, e, next) => {

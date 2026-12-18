@@ -217,7 +217,7 @@ const en = {
 		answeredInTerminalTitle: "Already answered in the terminal",
 		answeredInTerminal: "at {time}. You don't need to do anything.",
 		planApprovedTitle: "Approved",
-		planApproved: "on {date} at {time}. Claude has started.",
+		planApproved: "on {date} at {time}, in Helm.",
 		appOnly: "You give permission in the Helm app.",
 	},
 	/** The setup proposal card (APP-1176, designs/item/setup-proposal_final.md). */
@@ -491,7 +491,7 @@ const nl = {
 		answeredInTerminalTitle: "Al beantwoord in de terminal",
 		answeredInTerminal: "om {time}. Je hoeft niets te doen.",
 		planApprovedTitle: "Akkoord",
-		planApproved: "op {date} om {time}. Claude is begonnen.",
+		planApproved: "op {date} om {time}, in Helm.",
 		appOnly: "Toestemming geef je in de Helm-app.",
 	},
 	setup: {

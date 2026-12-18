@@ -245,7 +245,7 @@ function Detail({
 				<h1 className="m-0 text-[22px] leading-7 font-semibold text-balance">
 					{item.title}
 				</h1>
-				{item.question && open ? (
+				{item.question && (open || !prompt) ? (
 					<p className="m-0 text-[16px] leading-6 text-ink">
 						<InlineText text={item.question} />
 					</p>
