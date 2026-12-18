@@ -38,7 +38,8 @@ export async function ownItem(
 
 /**
  * Only the poster or Helm itself can edit, withdraw or acknowledge an item.
- * The exception for obsolete requests is confined to the resolve mutation.
+ * `isCleanupOperator` is the one exception; each mutation that uses it adds
+ * its own limits.
  */
 export function requirePostedByCaller(caller: Caller, item: Doc<"items">) {
 	if (
@@ -46,6 +47,39 @@ export function requirePostedByCaller(caller: Caller, item: Doc<"items">) {
 		!(item.origin.type === "mcp" && item.origin.clientId === caller.clientId)
 	)
 		throw appError("notFound");
+}
+
+/**
+ * Whether the caller is a cleanup operator for another agent's item: a
+ * connected app that `HELM_CLEANUP_OPERATOR` pairs with the item's own active
+ * callback. Only the server designates one. Never trust a display name, a
+ * supplied callback or a thread reference as proof of authority.
+ */
+export async function isCleanupOperator(
+	ctx: QueryCtx | MutationCtx,
+	caller: Caller,
+	item: Doc<"items">,
+): Promise<boolean> {
+	const connectionId = item.callback?.connectionId;
+	if (
+		!caller.clientId ||
+		item.owner !== caller.userId ||
+		item.origin.type !== "mcp" ||
+		item.origin.clientId === caller.clientId ||
+		item.kind === "setup" ||
+		!connectionId
+	)
+		return false;
+	const grants = (process.env.HELM_CLEANUP_OPERATOR ?? "")
+		.split(",")
+		.map((grant: string) => grant.trim());
+	if (!grants.includes(`${connectionId}:${caller.clientId}`)) return false;
+	const callback = await ctx.db.get(connectionId);
+	return (
+		callback?.owner === caller.userId &&
+		callback.kind === "callback" &&
+		callback.status === "active"
+	);
 }
 
 /** A full git commit id (SHA-1 or SHA-256), never a branch name. */

@@ -2,7 +2,7 @@
 name: process-answers
 description: Use when Helm woke you with a callback, or to check which of the user's answers you still have to act on. Covers reading answers, acting on them and reporting back with ack_answer.
 metadata:
-  version: "2"
+  version: "3"
   access: read
 ---
 
@@ -25,5 +25,9 @@ metadata:
 ## Rules
 
 - Act only on answers to your own items unless the user asked otherwise.
+- A designated cleanup operator can also acknowledge another agent's answer on
+  its assigned callback. First verify that the effect really happened, then
+  send `done` with the evidence in `result`, one answer at a time. Never carry
+  out the answer again, and never acknowledge one that was only handed over.
 - An answer marked `superseded` was taken back in Helm; do not act on it.
 - When acting fails, acknowledge `failed` and say what the user can do.

@@ -6,6 +6,7 @@ import { appError } from "./lib/errors";
 import {
 	actorOf,
 	audit,
+	isCleanupOperator,
 	publicAnswer,
 	publicAnswerValidator,
 	publicItem,
@@ -113,6 +114,11 @@ export const markFetched = mutation({
  * The agent reports what it did with an answer (MCP `ack_answer`): `done`
  * with a short result ("Merged as abc123"), or `failed` with why. An answer
  * is acknowledged once; a later call fails with `answerNotDone`.
+ *
+ * Only the app that posted the item may acknowledge, except that a cleanup
+ * operator may record `done` for another agent's answer, with the evidence in
+ * `result`. The acknowledgement and the audit log keep the operator's client
+ * id; no delivery runs.
  */
 export const ack = mutation({
 	args: {
@@ -127,7 +133,14 @@ export const ack = mutation({
 		if (!answer || answer.owner !== caller.userId) throw appError("notFound");
 		const item = await ctx.db.get(answer.itemId);
 		if (!item) throw appError("notFound");
-		requirePostedByCaller(caller, item);
+		if (
+			args.outcome === "done" &&
+			(await isCleanupOperator(ctx, caller, item))
+		) {
+			if (!args.result?.trim()) throw appError("invalidInput");
+		} else {
+			requirePostedByCaller(caller, item);
+		}
 		if (answer.ack || answer.supersededAt !== undefined)
 			throw appError("answerNotDone");
 		const now = Date.now();

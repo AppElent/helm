@@ -857,7 +857,7 @@ describe("retiring another agent's obsolete requests", () => {
 		}
 	});
 
-	it("does not grant authority over other items, updates, withdrawals, answers or receipts", async () => {
+	it("does not grant authority over other items, updates, withdrawals, answers or failure reports", async () => {
 		const { t, connectionId, item, args, cleanup } = await prepare();
 		const denied = { data: { code: "notFound" } };
 		for (const outcome of ["answeredElsewhere", "withdrawn"] as const)
@@ -905,7 +905,8 @@ describe("retiring another agent's obsolete requests", () => {
 		await expect(
 			cleanup.mutation(api.answers.ack, {
 				answerId: answer.id,
-				outcome: "done",
+				outcome: "failed",
+				result: "Could not merge",
 			}),
 		).rejects.toMatchObject(denied);
 	});
