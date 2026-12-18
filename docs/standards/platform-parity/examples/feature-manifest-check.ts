@@ -1,5 +1,5 @@
 // The platform-parity standard's checker. Source of truth:
-// developer-home standards/platform-parity/examples/feature-manifest-check.ts;
+// developer-home toolkit/standards/platform-parity/examples/feature-manifest-check.ts;
 // apps copy it to scripts/feature-manifest-check.ts unchanged and call it from
 // scripts/feature-manifest.test.ts (see the standard). Change it upstream
 // first. listRouteFiles lists route files under a route root for one

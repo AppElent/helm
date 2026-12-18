@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when writing or reviewing Convex functions, schema changes, migrations, seeds, tests, or account deletion and export.
-version: 3.0.0
+version: 3.0.1
 applies_to: [backend]
 ---
 

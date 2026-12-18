@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Code Stop hook (standards/verification.md). A session cannot end while
+// Claude Code Stop hook (developer-home toolkit/standards/verification.md). A session cannot end while
 // lint, types or related tests fail on its changes.
 //
 // - No changes against the default branch, or the same changes that passed

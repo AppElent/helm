@@ -1,5 +1,5 @@
 {
-  "description": "Every OAuth scope on the shared Clerk production instance. A new app adds its scopes here in the same PR that adds them to Clerk; every CIMD client gets all of them. See standards/mcp.md, \"OAuth with Clerk\".",
+  "description": "Every OAuth scope on the shared Clerk production instance. A new app adds its scopes here in the same PR that adds them to Clerk; every CIMD client gets all of them. See developer-home toolkit/standards/mcp.md, \"OAuth with Clerk\".",
   "instance": {
     "application": "AppElent",
     "applicationId": "app_2tTlZgaqNubT8pxmsd8C45M3jkp",

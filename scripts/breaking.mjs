@@ -464,9 +464,10 @@ export function compare(base, head) {
 			const migration = content(join(head, path));
 			if (migration?.trim() && migration !== content(join(base, path)))
 				return pass(path + " changed");
-			return schema.status === "unknown" &&
-				schema.evidence.startsWith("Could not")
-				? unknown("Schema unavailable")
+			return schema.status === "unknown"
+				? unknown(
+						"No migration change, check if one is needed: " + schema.evidence,
+					)
 				: fail("No migration change");
 		}),
 	};
@@ -495,7 +496,17 @@ export function validChecks(checks) {
 	});
 }
 
-export function comment(head, checks) {
+// Read the JSON data back from a comment body.
+export function reported(body) {
+	try {
+		return JSON.parse(body.split("\n```json\n")[1].split("\n```")[0]);
+	} catch {
+		return null;
+	}
+}
+
+// Workflows copied before baseline 2.7.0 do not pass the base.
+export function comment(head, checks, base) {
 	if (!validChecks(checks)) checks = unavailable("Comparison unavailable");
 	const rows = names.map((name) => {
 		const { status, evidence } = checks[name];
@@ -511,6 +522,7 @@ export function comment(head, checks) {
 	});
 	const data = JSON.stringify({
 		head,
+		base,
 		checks: Object.fromEntries(
 			names.map((name) => {
 				const { status, evidence } = checks[name];
@@ -520,7 +532,7 @@ export function comment(head, checks) {
 	});
 	return [
 		marker,
-		"### Compatibility at " + head,
+		"### Compatibility at " + head + (base ? " against base " + base : ""),
 		"",
 		"| Check | Result | Evidence |",
 		"| --- | --- | --- |",

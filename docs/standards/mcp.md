@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing an MCP server, its tools, skills, elicitation, tasks, transport, or client authentication.
-version: 4.3.0
+version: 4.5.1
 applies_to: [web, backend]
 ---
 
@@ -102,9 +102,19 @@ AppElent's shared production instance; every CIMD client there gets all of them.
   for it (in AppElent: one Helm `hands` item with the client's name and the
   exact scopes to add) and connects the next app only after it is done.
 
-The nightly round runs a read-only check: `pnpm clerk-cimd` in developer-home compares the
-Dashboard's CIMD clients and custom scopes with the registry and names each
-client that misses scopes.
+Nothing schedules the check for missing scopes. Run it after adding an app's
+scopes and after a new client's first connect:
+
+1. In a signed-in Clerk Dashboard, production instance, open OAuth applications.
+   Save the page text of the Applications tab (all client types) and of the
+   Scopes tab to two files.
+2. In developer-home, run
+   `pnpm clerk-cimd --clients <file> --scopes <file> --json`. It is read-only,
+   compares both files with the registry and names each client that misses scopes.
+3. Before posting a returned Helm item, list the open ones with
+   `app: "Developer Home"`, `section: "hands"` and `limit: 100`. If a client
+   already has one (`dedupeKey` starts with `clerk-cimd:<client_id>:`), update
+   that item instead of posting a second.
 
 Store MCP idempotency keys with an `mcp:` prefix so they cannot collide with the
 app's own operation IDs.
@@ -170,15 +180,23 @@ server-to-client requests, so it cannot elicit.
 `io.modelcontextprotocol/tasks`) only for work that outlasts one request, such as
 a long import or an AI step. Fast tools stay synchronous.
 
-- Answer with `resultType: "task"` only when the request declares the extension,
-  and set `execution.taskSupport` on the tool.
-- Task state lives in the backend (a Convex table keyed by task ID and owner),
-  never in Worker memory: each request builds a new server, and a client may poll
-  `tasks/get` on a new connection. Keep finished results at least an hour and set
-  `ttlMs` to the longest run plus that retention.
-- `tasks/get`, `tasks/update`, and `tasks/cancel` resolve identity and answer
-  "not found" for another user's task. A cancelled task stops its backend work.
-- A task table is a Convex schema change: tier it as such.
+- The server decides per request whether to answer with a task. Answer with
+  `resultType: "task"` only when the request declares the extension.
+- Task state lives in the backend, never in Worker memory: each request builds a
+  new server, and a client may poll `tasks/get` on a new connection.
+- When an existing record already holds the owner, state, and result, read the
+  task from it and use the record's ID as the task ID, so the two cannot disagree.
+  Otherwise add a Convex table keyed by task ID and owner, and tier it as a schema
+  change.
+- When the records expire, keep finished results at least an hour and set `ttlMs`
+  to the longest run plus that retention. When they are never deleted, set `ttlMs`
+  to `null`.
+- `tasks/get`, `tasks/update`, and `tasks/cancel` resolve identity and check the
+  owner. A malformed, unknown, or other user's task ID answers `-32602` "Task not
+  found". A cancelled task stops its backend work.
+- Take the task ID as `v.string()` and normalize it in the function
+  (`ctx.db.normalizeId`). Production Convex hides argument validation errors, so a
+  `v.id()` argument turns a malformed ID into a generic server error.
 
 ## File uploads
 
@@ -224,7 +242,7 @@ domain, as the `services/apex-favicon` Worker does for `appelent.nl`. Still send
 - Views: a component test for each view that writes, covering success, retry with the same key, and the read-only state.
 - Skills: `skills/list` per scope (a read-only token lists no write skill; `skills/get` and `resources/read` of one answer `-32602`), each entry's digests match the served bytes, and `instructions` name no workflow a skill owns.
 - Elicitation: a client declaring `elicitation.form` gets `input_required` and writes once after accept, nothing after decline; a client without it writes on the first call with no `input_required`.
-- Tasks: a task survives a new connection, and another user's task ID reads as "not found".
+- Tasks: a task survives a new connection, and a malformed, unknown, or other user's task ID answers `-32602` "Task not found".
 - End to end: complete a CIMD sign-in with PKCE and consent against the deployed endpoint, then connect a real client (Claude Code: `claude mcp add --transport http <name> <url>`, then `/mcp`) and call a read and a write tool. Connect Claude.ai separately: it uses its own client, callback, and Anthropic's servers, so a working Claude Code connection does not prove it.
 
 ## Troubleshooting
@@ -245,9 +263,15 @@ where the flow stops:
 
 ## Migration
 
+From 4.4: a server that answers with tasks takes task IDs as text and sets no task
+field on its tools. Remove recorded exceptions that this version now allows.
+
+From 4.3: run `pnpm clerk-cimd` yourself after adding an app's scopes or
+connecting a new client; no nightly round does it.
+
 From 4.2: on a shared Clerk instance, give each new CIMD client every scope in
 the registry right after its first connect. AppElent apps add new scopes to
-`standards/mcp/clerk-scopes.json` in developer-home.
+`toolkit/standards/mcp/clerk-scopes.json` in developer-home.
 
 From 4.1: move workflow guidance from `instructions` into skills listed per scope,
 and add elicitation for inferred writes. Both need SDK 2.x; servers that stay on
