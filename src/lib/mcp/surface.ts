@@ -7,12 +7,10 @@ import {
 	ResourceNotFoundError,
 	ResourceTemplate,
 } from "@modelcontextprotocol/server";
-import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import type { ToolContext } from "./tools/define";
-import { agentShape } from "./tools/items";
+import { agentShape, isNotFound, type ToolContext } from "./tools/define";
 import { viewerProfile } from "./tools/profile";
 
 /**
@@ -22,7 +20,7 @@ import { viewerProfile } from "./tools/profile";
  *
  * Resources are not subscribable: the endpoint is a stateless Worker with no
  * stream to push `resources/updated` on. An agent that waits for an answer
- * uses an item callback (the wait-for-an-answer skill) instead.
+ * uses a task or an item callback (the wait-for-an-answer skill) instead.
  */
 
 const COMPLETION_READ = 100;
@@ -74,15 +72,7 @@ async function readOrNotFound<T>(uri: URL, read: () => Promise<T>) {
 	try {
 		return await read();
 	} catch (error) {
-		const code =
-			error instanceof ConvexError
-				? (error.data as { code?: unknown } | undefined)?.code
-				: undefined;
-		if (
-			code === "notFound" ||
-			(error instanceof Error && /ArgumentValidationError/.test(error.message))
-		)
-			throw new ResourceNotFoundError(uri.href);
+		if (isNotFound(error)) throw new ResourceNotFoundError(uri.href);
 		throw error;
 	}
 }

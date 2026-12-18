@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { skillCatalogFor } from "./skills";
 import { registerPrompts, registerResources } from "./surface";
+import { registerTasks } from "./tasks";
 import { accountTools } from "./tools/account";
 import {
 	type AnyToolDefinition,
@@ -48,6 +49,7 @@ export async function createHelmMcpServer(
 		{ instructions: INSTRUCTIONS },
 	);
 	registerTools(server, HELM_MCP_TOOLS, context);
+	registerTasks(server, context);
 	registerViewResources(server, context);
 	registerResources(server, context);
 	await registerPrompts(server, context);

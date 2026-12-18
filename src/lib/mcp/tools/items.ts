@@ -12,22 +12,8 @@ import { refUrl, t3ThreadUrl } from "@helm/core/ref-url";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
 import type { Id } from "../../../../convex/_generated/dataModel";
-import { canWrite, defineTool } from "./define";
-
-/** Times leave as ISO 8601: every `at`, `…At` and `waitingSince` number. */
-export function agentShape(value: unknown): unknown {
-	if (Array.isArray(value)) return value.map(agentShape);
-	if (!value || typeof value !== "object") return value;
-	const out: Record<string, unknown> = {};
-	for (const [key, field] of Object.entries(value)) {
-		out[key] =
-			typeof field === "number" &&
-			(/^at$|At$/.test(key) || key === "waitingSince")
-				? new Date(field).toISOString()
-				: agentShape(field);
-	}
-	return out;
-}
+import { supportsTasks, taskResult } from "../tasks";
+import { agentShape, canWrite, defineTool } from "./define";
 
 const itemId = z
 	.string()
@@ -189,7 +175,7 @@ export const itemTools = [
 		name: "post_item",
 		title: "Post item",
 		description:
-			"Put a decision or hand-off in the user's Helm inbox. Idempotent on dedupeKey: posting the same key with the same content returns the first item (created: false); the same key with other content is refused, so use update_item to change it. Never answer your own item. Propose callbacks and routes with propose_setup. Load the post-a-decision skill first.",
+			"Put a decision or hand-off in the user's Helm inbox. Idempotent on dedupeKey: posting the same key with the same content returns the first item (created: false); the same key with other content is refused, so use update_item to change it. Never answer your own item. Propose callbacks and routes with propose_setup. With blocksWork and options and no callback, a client with MCP Tasks gets a task that completes with the answer. Load the post-a-decision skill first.",
 		access: "write",
 		annotations: { idempotentHint: true },
 		input: {
@@ -235,7 +221,7 @@ export const itemTools = [
 					"Wake you when the user answers. The body never carries the answer: read it with get_item.",
 				),
 		},
-		async run(args, { backend }) {
+		async run(args, { backend }, request) {
 			const { callback, ...rest } = args;
 			const result = await backend.action(api.items.post, {
 				...rest,
@@ -244,6 +230,15 @@ export const itemTools = [
 					connectionId: callback.connectionId as Id<"connections"> | undefined,
 				},
 			});
+			// Not with a callback: that agent chose its own wake-up, and needs the
+			// item it posted. Not without options: nobody can answer those.
+			if (
+				args.blocksWork &&
+				args.options?.length &&
+				!callback &&
+				supportsTasks(request)
+			)
+				return taskResult(result.item);
 			return agentShape(result) as Record<string, unknown>;
 		},
 	}),

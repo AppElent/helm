@@ -20,13 +20,18 @@ import {
 	tierValidator,
 } from "./validators";
 
-/** An item the caller owns, or `notFound` for a missing one and another user's alike. */
+/**
+ * An item the caller owns, or `notFound` for a missing one and another user's
+ * alike. An agent's id may be any text: production hides argument validation
+ * errors, so a malformed id is checked here and is `notFound` too.
+ */
 export async function ownItem(
 	ctx: QueryCtx | MutationCtx,
 	owner: string,
-	itemId: Id<"items">,
+	itemId: string,
 ): Promise<Doc<"items">> {
-	const item = await ctx.db.get(itemId);
+	const id = ctx.db.normalizeId("items", itemId);
+	const item = id && (await ctx.db.get(id));
 	if (!item || item.owner !== owner) throw appError("notFound");
 	return item;
 }

@@ -134,6 +134,8 @@ export function registerTools(
 			try {
 				const value = await tool.run(args as never, context, request);
 				if (isInputRequiredResult(value)) return value;
+				// The SDK passes `resultType: "task"` on; its types do not know it.
+				if (isTaskResult(value)) return value as never;
 				return toolResult(value, tool.summary?.(value as never));
 			} catch (error) {
 				return toolError(error);
@@ -161,15 +163,21 @@ export function registerTools(
 }
 
 /**
- * Form elicitation on protocol revision 2026-07-28, read from the request's
- * own capabilities. An empty `elicitation` object means form mode. The
- * stateless 2025 fallback has no capabilities and no way to elicit.
+ * What the client says it can do, on protocol revision 2026-07-28, where every
+ * request carries it. The stateless 2025 fallback has no capabilities.
  */
-export function supportsFormElicitation(request: ServerContext | undefined) {
+export function clientCapabilities(
+	request: ServerContext | undefined,
+): ClientCapabilities | undefined {
 	const envelope = request?.mcpReq.envelope as
 		| Record<string, ClientCapabilities | undefined>
 		| undefined;
-	const elicitation = envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation;
+	return envelope?.[CLIENT_CAPABILITIES_META_KEY];
+}
+
+/** Form elicitation: an empty `elicitation` object means form mode. */
+export function supportsFormElicitation(request: ServerContext | undefined) {
+	const elicitation = clientCapabilities(request)?.elicitation;
 	if (!elicitation) return false;
 	return elicitation.form !== undefined || elicitation.url === undefined;
 }
@@ -218,7 +226,39 @@ function errorResult(message: string, code?: string): CallToolResult {
 	};
 }
 
+/** An MCP Tasks answer (`../tasks.ts`), which is no tool result to wrap. */
+function isTaskResult(value: unknown): boolean {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		(value as { resultType?: unknown }).resultType === "task"
+	);
+}
+
+/** A missing item, someone else's, or an id that is no item id at all. */
+export function isNotFound(error: unknown): boolean {
+	return (
+		error instanceof ConvexError &&
+		(error.data as { code?: unknown } | undefined)?.code === "notFound"
+	);
+}
+
 /** Milliseconds since the epoch as ISO 8601, for agents. */
 export function isoDate(ms: number | undefined): string | undefined {
 	return typeof ms === "number" ? new Date(ms).toISOString() : undefined;
+}
+
+/** Times leave as ISO 8601: every `at`, `…At` and `waitingSince` number. */
+export function agentShape(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(agentShape);
+	if (!value || typeof value !== "object") return value;
+	const out: Record<string, unknown> = {};
+	for (const [key, field] of Object.entries(value)) {
+		out[key] =
+			typeof field === "number" &&
+			(/^at$|At$/.test(key) || key === "waitingSince")
+				? new Date(field).toISOString()
+				: agentShape(field);
+	}
+	return out;
 }

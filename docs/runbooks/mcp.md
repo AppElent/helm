@@ -65,6 +65,31 @@ route or connection changed since the proposal (`setupStale`). The secret is
 shown once to the user and never reaches the agent; `get_item` returns
 `setup.state` and the new ids.
 
+## Tasks
+
+A client that declares the MCP Tasks extension (`io.modelcontextprotocol/tasks`,
+protocol revision 2026-07-28) gets a task from `post_item` when the item has
+`blocksWork: true`, at least one option and no callback. It polls `tasks/get`
+and receives the answer without a callback or `list_answers` (APP-1171). Code:
+`src/lib/mcp/tasks.ts`.
+
+- **No task table.** The task id is the item id, and the task is read from the
+  item and its current answer: `open` is `working`, `answered` is `completed`,
+  `resolved` and `withdrawn` are `cancelled`. Access is the item's own: another
+  user's task reads as "Task not found".
+- **Lifetime.** `ttlMs` is `null`, because items are kept. Clients are asked to
+  poll every 30 seconds.
+- **Cancel.** `tasks/cancel` withdraws the open item, so the question leaves the
+  inbox. It needs `helm:write` and the client that posted the item. An answer
+  that came first stays.
+- **Reopened item.** Its task reads `working` again, but a client stops polling at
+  `completed`. When the user reopens
+  the item and answers again, the new answer arrives through `list_answers`.
+- **No `execution.taskSupport`.** The 2026-07-28 revision has no such tool field;
+  the server decides per request.
+
+Every other client, and every post with a callback, gets the item as before.
+
 ## Retiring another agent’s request
 
 Set the optional Infisical key `helm-cleanup-operator` in the app folder to
@@ -149,8 +174,8 @@ open items: item ids by id or title, apps by name, and section keys.
 
 Someone else's item reads as not found. Resources are **not subscribable**:
 the endpoint is a stateless Worker with no stream to push
-`notifications/resources/updated` on. Agents that wait use an item callback
-(`set-up-a-callback`).
+`notifications/resources/updated` on. Agents that wait use a task
+([Tasks](#tasks)) or an item callback (`set-up-a-callback`).
 
 ## Connect a client
 
