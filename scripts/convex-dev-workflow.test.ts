@@ -94,6 +94,9 @@ describe("Convex dev workflow", () => {
 			"Push functions to dev",
 			"Function spec",
 		]);
+		expect(workflow.match(/secrets\.CONVEX_DEPLOY_KEY/g)).toHaveLength(
+			keyed.length,
+		);
 		expect(steps).toMatch(
 			/- name: Push functions to dev\n {8}timeout-minutes: 10\n/,
 		);
