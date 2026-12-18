@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item, ItemRef } from "@helm/core/items";
+import { promptHeader } from "@helm/core/model";
 import {
 	handsSteps,
 	headMoved,
@@ -12,6 +13,7 @@ import {
 	leadSummary,
 	parseInline,
 	parseRichBlocks,
+	type RichBlock,
 } from "@helm/core/rich-text";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
@@ -88,12 +90,19 @@ function ItemDetail({ item }: { item: Item }) {
 		n: wait.value,
 	});
 	const steps = item.kind === "hands" ? handsSteps(item.details) : [];
-	const lead = leadSummary(item.summary, item.details, item.kind);
+	const prompt = item.kind === "plan" || item.kind === "permission";
+	// A prompt's summary is its tool and folder, shown in its command block.
+	const lead = prompt
+		? undefined
+		: leadSummary(item.summary, item.details, item.kind);
+	// A plan's "Pas aan" and "Vraag terug" are the note (APP-1170).
+	const needsNote = item.kind === "plan" && !note.trim();
 	const previews = extractVisualPreviews(item);
 	const hasPreviews =
 		previews.images.length > 0 || previews.designLinks.length > 0;
 	const detailBlocks =
 		item.details && item.kind !== "hands" ? parseRichBlocks(item.details) : [];
+	const header = promptHeader(item.summary);
 	const renderInline = (text: string, tone: "text" | "text2" = "text2") => (
 		<AppText tone={tone} selectable>
 			{parseInline(text).map((span, idx) => {
@@ -138,6 +147,69 @@ function ItemDetail({ item }: { item: Item }) {
 			})}
 		</AppText>
 	);
+	const renderBlock = (block: RichBlock, idx: number) => {
+		if (block.type === "image") {
+			if (previews.images.length > 0) return null;
+			return (
+				<Pressable
+					key={idx}
+					onPress={() => void WebBrowser.openBrowserAsync(block.url)}
+					style={[
+						styles.previewCard,
+						{
+							backgroundColor: colors.surface,
+							borderColor: colors.line,
+						},
+					]}
+				>
+					<Image
+						source={{ uri: block.url }}
+						accessibilityLabel={block.alt || t.item.preview}
+						resizeMode="contain"
+						style={styles.previewImage}
+					/>
+				</Pressable>
+			);
+		}
+		if (block.type === "heading") {
+			return (
+				<AppText key={idx} variant="headline">
+					{block.text}
+				</AppText>
+			);
+		}
+		if (block.type === "bullets") {
+			return (
+				<View key={idx} style={styles.bulletList}>
+					{block.items.map((bullet, bIdx) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: static bullet items
+						<View key={bIdx} style={styles.bulletRow}>
+							<AppText tone="text2">•</AppText>
+							<View style={styles.bulletBody}>
+								{renderInline(bullet, "text2")}
+							</View>
+						</View>
+					))}
+				</View>
+			);
+		}
+		if (block.type === "steps") {
+			return (
+				<View key={idx} style={styles.bulletList}>
+					{block.items.map((stepText, sIdx) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: static step items
+						<View key={sIdx} style={styles.bulletRow}>
+							<AppText tone="text2">{`${sIdx + 1}.`}</AppText>
+							<View style={styles.bulletBody}>
+								{renderInline(stepText, "text2")}
+							</View>
+						</View>
+					))}
+				</View>
+			);
+		}
+		return <View key={idx}>{renderInline(block.text, "text2")}</View>;
+	};
 	const prRef = item.refs.find((ref) => ref.kind === "pr");
 	const time = new Date(item.createdAt).toLocaleString(locale, {
 		day: "numeric",
@@ -212,7 +284,10 @@ function ItemDetail({ item }: { item: Item }) {
 	const options = item.options.map((option, index) => {
 		const recommended = index === item.recommended;
 		const enabled =
-			optionEnabled(item, index) && !pending && !(setupBlocked && index === 0);
+			optionEnabled(item, index) &&
+			!pending &&
+			!(setupBlocked && index === 0) &&
+			!(needsNote && index > 0);
 		return { option, index, recommended, enabled };
 	});
 
@@ -235,6 +310,15 @@ function ItemDetail({ item }: { item: Item }) {
 					{item.kind === "datamodel" ? (
 						<Chip label={t.item.dataModel} tone="accent" />
 					) : null}
+					{prompt ? (
+						<Chip
+							label={
+								item.kind === "plan"
+									? t.prompt.plan.kindChip
+									: t.prompt.permission.kindChip
+							}
+						/>
+					) : null}
 					{item.tier ? (
 						<Chip
 							label={fmt(t.item.risk, { tier: item.tier })}
@@ -256,6 +340,54 @@ function ItemDetail({ item }: { item: Item }) {
 				<AppText style={type.question} selectable>
 					{item.question}
 				</AppText>
+			) : null}
+
+			{item.kind === "permission" ? (
+				<View
+					style={[
+						styles.command,
+						{ backgroundColor: colors.surface, borderColor: colors.line },
+					]}
+				>
+					<View
+						style={[
+							styles.commandHeader,
+							{ backgroundColor: colors.surface2, borderColor: colors.line },
+						]}
+					>
+						<AppText variant="footnote" tone="text2" style={styles.bold}>
+							{header.tool}
+						</AppText>
+						<SmallButton
+							label={copied === -1 ? t.item.copied : t.item.copy}
+							onPress={() => void copy(-1, item.details ?? "")}
+						/>
+					</View>
+					<AppText mono selectable style={styles.commandText}>
+						{item.details}
+					</AppText>
+					{header.folder ? (
+						<AppText
+							variant="footnote"
+							tone="text3"
+							style={[styles.commandFooter, { borderColor: colors.line }]}
+						>
+							{`${t.prompt.folder}: ${header.folder}`}
+						</AppText>
+					) : null}
+				</View>
+			) : null}
+
+			{item.kind === "plan" ? (
+				<View
+					style={[
+						styles.command,
+						styles.plan,
+						{ backgroundColor: colors.surface, borderColor: colors.line },
+					]}
+				>
+					{detailBlocks.map(renderBlock)}
+				</View>
 			) : null}
 
 			<View
@@ -397,7 +529,7 @@ function ItemDetail({ item }: { item: Item }) {
 				<TextInput
 					value={note}
 					onChangeText={setNote}
-					placeholder={t.item.note}
+					placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
 					placeholderTextColor={colors.text3}
 					multiline
 					style={[
@@ -477,7 +609,13 @@ function ItemDetail({ item }: { item: Item }) {
 				)}
 			</View>
 
-			{orderedRefs(item).length > 0 || item.links?.length ? (
+			{needsNote ? (
+				<AppText variant="footnote" tone="text3" style={styles.inset}>
+					{t.prompt.plan.needNote}
+				</AppText>
+			) : null}
+
+			{!prompt && (orderedRefs(item).length > 0 || item.links?.length) ? (
 				<GroupedSection header={t.item.links}>
 					{orderedRefs(item).map((ref) => (
 						<GroupedRow
@@ -505,7 +643,7 @@ function ItemDetail({ item }: { item: Item }) {
 				</GroupedSection>
 			) : null}
 
-			{item.details && item.kind !== "hands" ? (
+			{item.details && item.kind !== "hands" && !prompt ? (
 				<View style={styles.block}>
 					<Pressable
 						accessibilityRole="button"
@@ -522,81 +660,7 @@ function ItemDetail({ item }: { item: Item }) {
 					</Pressable>
 					{showDetails ? (
 						<View style={styles.detailBlocks}>
-							{detailBlocks.map((block, idx) => {
-								if (block.type === "image") {
-									if (previews.images.length > 0) return null;
-									return (
-										<Pressable
-											// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
-											key={idx}
-											onPress={() =>
-												void WebBrowser.openBrowserAsync(block.url)
-											}
-											style={[
-												styles.previewCard,
-												{
-													backgroundColor: colors.surface,
-													borderColor: colors.line,
-												},
-											]}
-										>
-											<Image
-												source={{ uri: block.url }}
-												accessibilityLabel={block.alt || t.item.preview}
-												resizeMode="contain"
-												style={styles.previewImage}
-											/>
-										</Pressable>
-									);
-								}
-								if (block.type === "heading") {
-									return (
-										<AppText
-											// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
-											key={idx}
-											variant="headline"
-										>
-											{block.text}
-										</AppText>
-									);
-								}
-								if (block.type === "bullets") {
-									return (
-										// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
-										<View key={idx} style={styles.bulletList}>
-											{block.items.map((bullet, bIdx) => (
-												// biome-ignore lint/suspicious/noArrayIndexKey: static bullet items
-												<View key={bIdx} style={styles.bulletRow}>
-													<AppText tone="text2">•</AppText>
-													<View style={styles.bulletBody}>
-														{renderInline(bullet, "text2")}
-													</View>
-												</View>
-											))}
-										</View>
-									);
-								}
-								if (block.type === "steps") {
-									return (
-										// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
-										<View key={idx} style={styles.bulletList}>
-											{block.items.map((stepText, sIdx) => (
-												// biome-ignore lint/suspicious/noArrayIndexKey: static step items
-												<View key={sIdx} style={styles.bulletRow}>
-													<AppText tone="text2">{`${sIdx + 1}.`}</AppText>
-													<View style={styles.bulletBody}>
-														{renderInline(stepText, "text2")}
-													</View>
-												</View>
-											))}
-										</View>
-									);
-								}
-								return (
-									// biome-ignore lint/suspicious/noArrayIndexKey: static detail blocks
-									<View key={idx}>{renderInline(block.text, "text2")}</View>
-								);
-							})}
+							{detailBlocks.map(renderBlock)}
 						</View>
 					) : null}
 				</View>
@@ -663,4 +727,25 @@ const styles = StyleSheet.create({
 	bulletList: { gap: 6 },
 	bulletRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
 	bulletBody: { flex: 1 },
+	command: {
+		borderRadius: radius.card,
+		borderWidth: StyleSheet.hairlineWidth,
+		overflow: "hidden",
+	},
+	commandHeader: {
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "space-between",
+		paddingLeft: 12,
+		paddingRight: 4,
+		paddingVertical: 4,
+		borderBottomWidth: StyleSheet.hairlineWidth,
+	},
+	commandText: { padding: 12 },
+	commandFooter: {
+		paddingHorizontal: 12,
+		paddingVertical: 6,
+		borderTopWidth: StyleSheet.hairlineWidth,
+	},
+	plan: { padding: 12, gap: 10 },
 });

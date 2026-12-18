@@ -162,6 +162,8 @@ export function toViewItem(item: ServerItem): Item {
 		blocksWork: item.blocksWork,
 		estimateMinutes: item.estimateMinutes,
 		status: item.status,
+		closedAt: item.closedAt,
+		outcome: item.outcome?.type,
 		createdAt: item.waitingSince,
 		version: item.updatedAt,
 	};

@@ -111,6 +111,9 @@ export type Item = {
 	 * version the user saw, so an item changed since then is refused.
 	 */
 	version?: number;
+	/** When a resolved item closed, and why (`resolve_item`). */
+	closedAt?: number;
+	outcome?: "answeredElsewhere" | "obsolete" | "withdrawn";
 };
 
 /** Live PR status from the Code connection, for the item's `pr` ref. */

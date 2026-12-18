@@ -160,7 +160,9 @@ export function ItemRow({
 					SECTION_ICONS[
 						item.kind === "datamodel" ||
 						item.kind === "setup" ||
-						item.kind === "ruleReview"
+						item.kind === "ruleReview" ||
+						item.kind === "plan" ||
+						item.kind === "permission"
 							? item.kind
 							: item.section
 					]
