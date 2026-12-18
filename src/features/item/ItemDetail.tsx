@@ -161,7 +161,7 @@ function Detail({
 
 	return (
 		<article className="mx-auto grid max-w-[760px] gap-6 px-4 pt-5 pb-28 sm:px-8">
-			<nav className="flex items-center gap-2 text-[13px] text-ink-3">
+			<nav className="flex min-w-0 items-center gap-2 text-[13px] text-ink-3">
 				<Link
 					{...backTarget(from)}
 					data-back-link
@@ -184,7 +184,7 @@ function Detail({
 							: messages.sections[item.section]}
 				</Link>
 				<span aria-hidden="true">›</span>
-				<span className="font-mono text-[12px]">{id}</span>
+				<span className="min-w-0 truncate font-mono text-[12px]">{id}</span>
 				{index >= 0 ? (
 					<span className="ml-auto flex items-center gap-1">
 						<span className="mr-1 tabular-nums" title={messages.item.keyHints}>

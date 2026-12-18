@@ -28,6 +28,17 @@ describe("item text", () => {
 		expect(screen.getByText("pnpm verify")).toBeInTheDocument();
 	});
 
+	it("keeps a plan step's code in its sentence with inlineSteps", () => {
+		const { container } = render(
+			<RichText source={"1. Create `notes.md` in the folder"} inlineSteps />,
+			{ wrapper },
+		);
+		expect(container.querySelector("li")?.textContent).toContain(
+			"Create notes.md in the folder",
+		);
+		expect(container.querySelector("code")?.textContent).toBe("notes.md");
+	});
+
 	it("never interprets HTML", () => {
 		const { container } = render(
 			<RichText source={"<img src=x onerror=alert(1)>"} />,

@@ -33,8 +33,15 @@ const calls = new Calls();
 async function sleep($: EngineInterface, seconds: number, done: () => boolean) {
 	// A process wait, not a clock wait: it does not count against the hook's
 	// own budget, so a prompt can wait in Helm for as long as it is open.
-	for (let left = seconds; left > 0 && !done(); left -= 1)
-		await $.process.run(["sleep", "1"]);
+	// A terminal "No" aborts the hook, and with it the running sleep: that is
+	// a settled prompt, not a failure, so the caller still tidies Helm's copy.
+	for (let left = seconds; left > 0 && !done(); left -= 1) {
+		try {
+			await $.process.run(["sleep", "1"]);
+		} catch {
+			return;
+		}
+	}
 }
 
 async function helm($: EngineInterface, server: string) {
@@ -155,12 +162,21 @@ export const register: Register = (on, options) => {
 		}
 		// The terminal answered first, or the person interrupted: Helm's copy
 		// goes, within the few seconds a hook may linger.
-		open.delete(itemId);
-		await call("resolve_item", {
-			itemId,
-			outcome: "answeredElsewhere",
-			note: "Answered in the terminal.",
-		}).catch(() => undefined);
+		const resolve = () =>
+			call("resolve_item", {
+				itemId,
+				outcome: "answeredElsewhere",
+				note: "Answered in the terminal.",
+			}).then(() => {
+				open.delete(itemId);
+			});
+		if (next.signal.aborted) {
+			// A "No" aborted this hook, and the engine refuses its calls now:
+			// tidy up once the dispatch has settled.
+			$.clock.after(500, () => void resolve().catch(() => undefined));
+		} else {
+			await resolve().catch(() => undefined);
+		}
 		return next(e);
 	}).catch(($, e, next) => {
 		// A failing hook leaves the prompt in the terminal, as if unhooked.

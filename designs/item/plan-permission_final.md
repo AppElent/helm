@@ -27,5 +27,5 @@ The Helm plugin for Claude Code ([plugins/claude-code](../../plugins/claude-code
 ## Build deviations
 
 - **`post_prompt`, not `post_item`.** The plugin posts through a dedicated MCP tool, `post_prompt` (Convex `prompts.post`). Helm builds the title, question, options and summary itself, so an agent cannot word a prompt to mislead. `post_item`, `update_item` and delegation refuse both kinds.
-- **Terminal detection.** A terminal "Yes" does not abort the plugin's permission hook in Claude Code 2.1.348; only the tool call running on shows it. The plugin wraps `tool.call` and treats the end of the matching call as the terminal's answer. A terminal "No" aborts the hook. Either way the plugin resolves the item with `answeredElsewhere`.
+- **Terminal detection.** A terminal "Yes" does not abort the plugin's permission hook in Claude Code 2.1.348; only the tool call running on shows it. The plugin wraps `tool.call` and treats the end of the matching call as the terminal's answer. A terminal "No" aborts the hook, and Claude Code then refuses the hook's own calls, so the plugin resolves the item half a second later from a timer. Either way the item ends as `answeredElsewhere`.
 - **Mobile** lists only open items, so a prompt resolved in the terminal shows the generic "not found" on iOS. Leftover work.
