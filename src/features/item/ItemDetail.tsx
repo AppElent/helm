@@ -496,31 +496,33 @@ function Detail({
 
 			{prompt ? null : <Links item={item} snapshot={snapshot} />}
 
-			<details className="group rounded-[var(--radius-card)] border border-line bg-surface">
-				<summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold marker:hidden">
-					{messages.item.details}
-				</summary>
-				<div className="grid gap-3 border-t border-line px-4 py-3 text-[13px] leading-5 text-ink-2">
-					{item.details && item.kind !== "hands" && !prompt ? (
-						<RichText
-							source={item.details}
-							hideImages={previews.images.length > 0}
-						/>
-					) : null}
-					<p className="m-0">
-						{item.origin.type === "mcp"
-							? fmt(messages.item.postedBy, {
-									agent: item.origin.client,
-									time: formatDateTime(item.createdAt, locale),
-								})
-							: fmt(messages.item.pulledFrom, {
-									provider: messages.providers[item.origin.provider],
-									time: formatDateTime(item.createdAt, locale),
-								})}
-					</p>
-					<RouteLine item={item} snapshot={snapshot} />
-				</div>
-			</details>
+			{prompt ? null : (
+				<details className="group rounded-[var(--radius-card)] border border-line bg-surface">
+					<summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold marker:hidden">
+						{messages.item.details}
+					</summary>
+					<div className="grid gap-3 border-t border-line px-4 py-3 text-[13px] leading-5 text-ink-2">
+						{item.details && item.kind !== "hands" && !prompt ? (
+							<RichText
+								source={item.details}
+								hideImages={previews.images.length > 0}
+							/>
+						) : null}
+						<p className="m-0">
+							{item.origin.type === "mcp"
+								? fmt(messages.item.postedBy, {
+										agent: item.origin.client,
+										time: formatDateTime(item.createdAt, locale),
+									})
+								: fmt(messages.item.pulledFrom, {
+										provider: messages.providers[item.origin.provider],
+										time: formatDateTime(item.createdAt, locale),
+									})}
+						</p>
+						<RouteLine item={item} snapshot={snapshot} />
+					</div>
+				</details>
+			)}
 		</article>
 	);
 }

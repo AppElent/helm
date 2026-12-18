@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item, ItemRef } from "@helm/core/items";
-import { promptHeader } from "@helm/core/model";
+import { isPromptKind, promptHeader } from "@helm/core/model";
 import {
 	handsSteps,
 	headMoved,
@@ -90,7 +90,7 @@ function ItemDetail({ item }: { item: Item }) {
 		n: wait.value,
 	});
 	const steps = item.kind === "hands" ? handsSteps(item.details) : [];
-	const prompt = item.kind === "plan" || item.kind === "permission";
+	const prompt = isPromptKind(item.kind);
 	// A prompt's summary is its tool and folder, shown in its command block.
 	const lead = prompt
 		? undefined

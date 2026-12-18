@@ -1,5 +1,5 @@
 import { fmt } from "@helm/core/i18n";
-import { promptHeader } from "@helm/core/model";
+import { isPromptKind, promptHeader } from "@helm/core/model";
 import type { Item } from "@helm/core/view";
 import { ClipboardList, SquareTerminal } from "lucide-react";
 import { Chip, CopyButton, Icon } from "../../components/ui";
@@ -9,7 +9,7 @@ import { RichText } from "./rich-text";
 
 /** Whether an item is a Claude Code prompt (APP-1170). */
 export function isPrompt(item: Pick<Item, "kind">): boolean {
-	return item.kind === "plan" || item.kind === "permission";
+	return isPromptKind(item.kind);
 }
 
 /** The kind chip of a prompt: "toestemming" or "plan", with its icon. */

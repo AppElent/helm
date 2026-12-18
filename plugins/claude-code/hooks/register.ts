@@ -171,7 +171,7 @@ export const register: Register = (on, options) => {
 		return next(e);
 	}).catch(($, e, next) => {
 		// A failing hook leaves the prompt in the terminal, as if unhooked.
-		$.ui.log(LINES[locale ?? "nl"].unreachable);
+		$.ui.log(LINES[locale ?? "nl"].failed);
 		return next(e);
 	});
 

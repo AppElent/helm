@@ -1288,6 +1288,13 @@ describe("Claude Code prompts (APP-1170)", () => {
 					.withIdentity(WRITE)
 					.mutation(api.prompts.post, plan({ dedupeKey: "k2", body })),
 			).rejects.toMatchObject({ data: { code: "invalidInput" } });
+		// The limit is on the plan as written, though Helm's headings add to it.
+		const full = `# A\n${"x".repeat(20000 - 4)}`;
+		await expect(
+			t
+				.withIdentity(WRITE)
+				.mutation(api.prompts.post, plan({ dedupeKey: "k3", body: full })),
+		).resolves.toMatchObject({ created: true });
 	});
 
 	it("refuses a tool name that would fake the folder on the card", async () => {

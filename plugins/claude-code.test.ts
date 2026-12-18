@@ -64,13 +64,6 @@ describe("promptOf", () => {
 		expect(promptOf("Bash", { command: "x".repeat(MAX_BODY) }).type).toBe(
 			"ask",
 		);
-		// Helm makes each `# ` heading a `## `: a plan just under the limit
-		// with headings would not fit there.
-		const headed = `# A\n${"x".repeat(MAX_BODY - 4)}`;
-		expect(headed.length).toBe(MAX_BODY);
-		expect(promptOf("ExitPlanMode", { plan: headed })).toEqual({
-			type: "tooLong",
-		});
 	});
 });
 

@@ -16,6 +16,7 @@ export const LINES = {
 		asked: "Helm: ook gevraagd in Helm. Wie het eerst antwoordt, telt.",
 		unreachable: "Helm: niet bereikbaar. Antwoord hier.",
 		tooLong: "Helm: te lang voor Helm. Antwoord hier.",
+		failed: "Helm: de plugin liep vast. Antwoord hier.",
 		answered: "Helm: beantwoord in Helm ({choice}).",
 		denied: "Geweigerd in Helm.",
 	},
@@ -23,6 +24,7 @@ export const LINES = {
 		asked: "Helm: also asked in Helm. Whoever answers first counts.",
 		unreachable: "Helm: unreachable. Answer here.",
 		tooLong: "Helm: too long for Helm. Answer here.",
+		failed: "Helm: the plugin failed. Answer here.",
 		answered: "Helm: answered in Helm ({choice}).",
 		denied: "Denied in Helm.",
 	},
@@ -82,9 +84,7 @@ export function promptOf(
 				? (input as Record<string, unknown>).plan
 				: undefined;
 		if (typeof plan !== "string" || !plan.trim()) return { type: "skip" };
-		// Helm turns each `# ` heading into `## ` (`planDetails`): count that in.
-		const growth = plan.match(/^\s*#\s/gm)?.length ?? 0;
-		if (plan.length + growth > MAX_BODY) return { type: "tooLong" };
+		if (plan.length > MAX_BODY) return { type: "tooLong" };
 		return { type: "ask", prompt: { kind: "plan", body: plan } };
 	}
 	const body = permissionBody(tool, input);

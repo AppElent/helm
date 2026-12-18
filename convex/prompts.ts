@@ -66,10 +66,12 @@ export const post = mutation({
 		const folder = text(args.folder, FOLDER_MAX);
 		// Choice 3A: the whole plan or command, or nothing. The plugin checks
 		// the length first and keeps a longer prompt in the terminal.
+		// The limit is on what Claude Code wrote, as the plugin counts it; the
+		// stored plan may grow a little (`planDetails`).
+		if (args.body.length > LIMITS.details) throw appError("invalidInput");
 		const body =
 			args.kind === "plan" ? planDetails(args.body) : args.body.trimEnd();
-		if (!body.trim() || body.length > LIMITS.details)
-			throw appError("invalidInput");
+		if (!body.trim()) throw appError("invalidInput");
 		const postHash = await sha256Hex(
 			canonicalJson({
 				kind: args.kind,
