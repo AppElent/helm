@@ -5,6 +5,7 @@ import {
 	DEFAULT_MIN_MINUTES,
 	deviceRuleMessage,
 	ITEM_STATUSES,
+	isPromptKind,
 	LIMITS,
 	needsRecentSignIn,
 	TIERS,
@@ -337,7 +338,9 @@ function matches(rule: Rule, item: Doc<"items">) {
 		!rule.enabled ||
 		item.origin.type !== "mcp" ||
 		item.kind === "setup" ||
-		item.kind === "ruleReview"
+		item.kind === "ruleReview" ||
+		// A Claude Code prompt is answered by its owner only (APP-1170).
+		isPromptKind(item.kind)
 	)
 		return false;
 	// A poster can override the section. A choice rule must never authorize a merge.

@@ -129,6 +129,7 @@ describe("Helm MCP endpoint", () => {
 			"list_open_items",
 			"list_routes",
 			"post_item",
+			"post_prompt",
 			"propose_setup",
 			"resolve_item",
 			"show_connections",
@@ -530,6 +531,57 @@ describe("setup proposals (APP-1176)", () => {
 			expect(backend.calls).toEqual([]);
 		},
 	);
+
+	it("posts a Claude Code prompt through prompts.post", async () => {
+		const backend = fakeBackend({
+			"prompts:post": () => ({
+				item: { id: "item_7", kind: "permission", createdAt: 0 },
+				created: true,
+			}),
+		});
+		const out = await callTool(backend, "post_prompt", {
+			dedupeKey: "claude:s1:p1",
+			kind: "permission",
+			tool: "Bash",
+			body: "git push origin feat/x",
+			folder: "~/Developer/helm",
+			app: "helm",
+			sessionId: "s1",
+		});
+		expect(out.isError).toBeUndefined();
+		expect(backend.calls[0]).toMatchObject({
+			kind: "mutation",
+			name: "prompts:post",
+			args: { kind: "permission", tool: "Bash", sessionId: "s1" },
+		});
+		expect(out.structuredContent).toMatchObject({
+			item: { id: "item_7", createdAt: "1970-01-01T00:00:00.000Z" },
+			created: true,
+		});
+	});
+
+	it("refuses a plan over the details limit before calling Convex", async () => {
+		const backend = fakeBackend();
+		const out = await callTool(backend, "post_prompt", {
+			dedupeKey: "claude:s1:p2",
+			kind: "plan",
+			body: "x".repeat(20001),
+			sessionId: "s1",
+		});
+		expect(out.isError).toBe(true);
+		expect(backend.calls).toEqual([]);
+	});
+
+	it.each(["plan", "permission"])("keeps %s out of post_item", async (kind) => {
+		const backend = fakeBackend();
+		const out = await callTool(backend, "post_item", {
+			dedupeKey: "k",
+			kind,
+			title: "t",
+		});
+		expect(out.isError).toBe(true);
+		expect(backend.calls).toEqual([]);
+	});
 
 	it("keeps setup out of post_item", async () => {
 		const backend = fakeBackend();

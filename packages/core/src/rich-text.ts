@@ -103,6 +103,35 @@ export function parseRichBlocks(source: string): RichBlock[] {
 }
 
 /**
+ * A Claude Code plan as Helm stores it (APP-1170): `#` headings become the
+ * `##` and `###` that `parseRichBlocks` reads, and code fence lines go. A
+ * line inside a fence becomes inline code, so `parseRichBlocks` never reads
+ * it as a heading, step or bullet. Nothing else of the plan changes.
+ */
+export function planDetails(markdown: string): string {
+	const lines: string[] = [];
+	let inFence = false;
+	for (const raw of markdown.replace(/\r\n?/g, "\n").split("\n")) {
+		if (/^\s*(```|~~~)/.test(raw)) {
+			inFence = !inFence;
+			continue;
+		}
+		if (inFence) {
+			// A line with a backtick of its own cannot be wrapped; it stays.
+			lines.push(raw.trim() && !raw.includes("`") ? `\`${raw.trim()}\`` : raw);
+			continue;
+		}
+		const heading = raw.match(/^\s*(#{1,6})\s+(.*)$/);
+		if (heading?.[1] && heading[2] !== undefined) {
+			lines.push(`${heading[1].length <= 2 ? "##" : "###"} ${heading[2]}`);
+			continue;
+		}
+		lines.push(raw);
+	}
+	return lines.join("\n").trim();
+}
+
+/**
  * Extracts inline screenshots (`![alt](url)` in details or image URLs in links)
  * and visual design links so Helm can render previews above the answer buttons.
  */
@@ -170,7 +199,14 @@ export function leadSummary(
 ): { text: string; fromDetails: boolean } | undefined {
 	const trimmed = summary?.trim();
 	if (trimmed) return { text: trimmed, fromDetails: false };
-	if (!details?.trim() || kind === "hands") return undefined;
+	// Hands steps and Claude Code prompts show their details whole instead.
+	if (
+		!details?.trim() ||
+		kind === "hands" ||
+		kind === "plan" ||
+		kind === "permission"
+	)
+		return undefined;
 	const parts: string[] = [];
 	let length = 0;
 	for (const block of parseRichBlocks(details)) {

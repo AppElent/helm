@@ -21,6 +21,7 @@ const en = {
 		ruleDeleted: "rule deleted",
 		appOnly: {
 			ruleReview: "Review this rule in the Helm app.",
+			prompt: "You give permission in the Helm app.",
 			merge:
 				"Merging needs Face ID or a fresh sign-in, so you answer this one in Helm.",
 			release:
@@ -127,6 +128,7 @@ const nl = {
 		ruleDeleted: "regel verwijderd",
 		appOnly: {
 			ruleReview: "Beoordeel deze regel in de Helm-app.",
+			prompt: "Toestemming geef je in de Helm-app.",
 			merge:
 				"Mergen en uitrollen vragen Face ID of opnieuw inloggen; dit beantwoord je in Helm.",
 			release:

@@ -46,6 +46,13 @@ export const ITEM_KINDS = [
 	/** A proposed set of callbacks and routes (APP-1176), from `propose_setup`. */
 	"setup",
 	"ruleReview",
+	/**
+	 * A Claude Code plan review and permission prompt (APP-1170), posted only
+	 * by the Helm Claude Code plugin through `post_prompt`. Helm writes their
+	 * options; see `PROMPT_KINDS`.
+	 */
+	"plan",
+	"permission",
 ] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
@@ -62,7 +69,60 @@ export const DEFAULT_SECTION: Record<ItemKind, Section> = {
 	triage: "triaged",
 	setup: "choice",
 	ruleReview: "choice",
+	plan: "choice",
+	permission: "choice",
 };
+
+/**
+ * Claude Code prompts (APP-1170). Helm builds their title, question and
+ * options in the owner's language; the plugin sends only the plan or the
+ * command. They are answered in the Helm app alone, never by a rule.
+ */
+export const PROMPT_KINDS = [
+	"plan",
+	"permission",
+] as const satisfies readonly ItemKind[];
+export type PromptKind = (typeof PROMPT_KINDS)[number];
+
+export function isPromptKind(kind: ItemKind): kind is PromptKind {
+	return (PROMPT_KINDS as readonly ItemKind[]).includes(kind);
+}
+
+/**
+ * The options of a prompt, by index. A plan's "Pas aan" and "Vraag terug"
+ * need a note, because the note is what Claude reads.
+ */
+export const PROMPT_OPTIONS = {
+	permission: { allow: 0, deny: 1 },
+	plan: { approve: 0, change: 1, askBack: 2 },
+} as const;
+
+/**
+ * A permission's tool and folder, from its summary (`Bash · ~/Developer/helm`,
+ * written by `prompts.post`): the header and footer of its command block.
+ */
+export function promptHeader(summary: string | undefined): {
+	tool: string;
+	folder?: string;
+} {
+	const value = summary?.trim() ?? "";
+	const at = value.indexOf(" · ");
+	return at < 0
+		? { tool: value }
+		: { tool: value.slice(0, at), folder: value.slice(at + 3) };
+}
+
+/** Whether picking this option of a prompt needs a note. */
+export function promptNoteRequired(
+	kind: ItemKind,
+	choiceIndex: number,
+): boolean {
+	return (
+		kind === "plan" &&
+		(choiceIndex === PROMPT_OPTIONS.plan.change ||
+			choiceIndex === PROMPT_OPTIONS.plan.askBack)
+	);
+}
 
 /**
  * Kinds that need the full Helm app to answer (v2.2): a merge or release
@@ -76,6 +136,8 @@ export const APP_ONLY_KINDS = [
 	"datamodel",
 	"setup",
 	"ruleReview",
+	"plan",
+	"permission",
 ] as const satisfies readonly ItemKind[];
 
 export function isAppOnlyKind(kind: ItemKind): boolean {

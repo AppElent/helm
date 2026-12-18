@@ -6,7 +6,9 @@
 		"test/**/*.ts",
 		"e2e/**/*.ts",
 		"convex/**/*.test.ts",
-		"packages/core/src/**/*.test.ts"
+		"packages/core/src/**/*.test.ts",
+		"plugins/**/core.ts",
+		"plugins/*.test.ts"
 	],
 	"exclude": ["node_modules", "docs/standards"],
 	"compilerOptions": {

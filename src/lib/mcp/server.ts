@@ -31,7 +31,7 @@ export const INSTRUCTIONS = `Helm shows the user only what is waiting for them: 
 - Answer on the user's behalf only with answer_for_user, only where their rule allows it, and give a reason. Never answer your own question.
 - Read answers to your items with list_answers or get_item, act on them, then report back with ack_answer.
 - When the user is here, show an item with show_item (or ask it with ask_item where the client can ask) and what is open with show_inbox; the user answers on the card.
-- For merge, release, design, datamodel, setup and rule review, users make their own picks in Helm. Propose callbacks and routes with propose_setup. Never ask for secrets.
+- For merge, release, design, datamodel, setup, rule review and Claude Code plan and permission prompts, users make their own picks in Helm. Propose callbacks and routes with propose_setup. Never ask for secrets.
 - IDs come from Helm's tools; never invent them. "Not found" covers both a missing item and one that is not the user's.
 - Workflows and rules are this server's skills: where the client offers them, load the one that matches the request.`;
 

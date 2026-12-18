@@ -1,3 +1,4 @@
+import { isPromptKind } from "@helm/core/model";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -17,6 +18,9 @@ export function routeMatches(
 	route: Doc<"routes">,
 	item: Doc<"items">,
 ): boolean {
+	// A plan or permission answer is for the waiting Claude Code session only
+	// (APP-1170): no route sends it on.
+	if (isPromptKind(item.kind)) return false;
 	const { match } = route;
 	if (match.section && match.section !== item.section) return false;
 	if (match.kind && match.kind !== item.kind) return false;

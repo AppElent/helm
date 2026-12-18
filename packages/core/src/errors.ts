@@ -37,6 +37,8 @@ const CODE_LIST = {
 	providerRevoked: true,
 	setupNotAllowed: true,
 	setupStale: true,
+	promptNotAllowed: true,
+	noteRequired: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));

@@ -20,7 +20,10 @@ export type ItemKind =
 	| "triage"
 	/** A setup proposal: callbacks and routes an agent proposes (APP-1176). */
 	| "setup"
-	| "ruleReview";
+	| "ruleReview"
+	/** Claude Code prompts (APP-1170). */
+	| "plan"
+	| "permission";
 
 export type ItemStatus = "open" | "answered" | "resolved" | "withdrawn";
 

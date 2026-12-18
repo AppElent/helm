@@ -14,6 +14,8 @@ import {
 	stubClerkJwks,
 } from "../test/helm";
 import { api } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { routeMatches } from "./lib/deliveries";
 
 const WRITE = agent("helm:read helm:write");
 const READ = agent("helm:read");
@@ -1182,5 +1184,240 @@ describe("items.listOpen app filter", () => {
 					.query(api.items.listOpen, { app: "FOUNDRY", section: "choice" })
 			).map((i) => i.id),
 		).toEqual([item.id]);
+	});
+});
+
+describe("Claude Code prompts (APP-1170)", () => {
+	const permission = (overrides: Record<string, unknown> = {}) => ({
+		dedupeKey: "claude:s1:p1",
+		kind: "permission" as const,
+		tool: "Bash",
+		body: "git push origin feat/x",
+		folder: "~/Developer/helm",
+		app: "helm",
+		sessionId: "s1",
+		agent: "Claude Code",
+		...overrides,
+	});
+	const plan = (overrides: Record<string, unknown> = {}) => ({
+		dedupeKey: "claude:s1:plan",
+		kind: "plan" as const,
+		body: "# Fix the wait label\n\n## Steps\n1. Round up\n```ts\n# not a heading\n1. not a step\n```",
+		app: "helm",
+		sessionId: "s1",
+		...overrides,
+	});
+
+	it("posts a permission with Helm's own words in the owner's language", async () => {
+		const t = setup();
+		const { item, created } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, permission());
+		expect(created).toBe(true);
+		expect(item).toMatchObject({
+			kind: "permission",
+			section: "choice",
+			title: "Claude wil een commando uitvoeren",
+			question: "Mag dit?",
+			summary: "Bash · ~/Developer/helm",
+			details: "git push origin feat/x",
+			options: [
+				{ label: "Toestaan", consequence: "Eén keer, voor dit commando." },
+				{ label: "Weigeren", consequence: "Je notitie is de reden." },
+			],
+			blocksWork: true,
+			app: "helm",
+			refs: [{ kind: "thread", provider: "claude", externalId: "s1" }],
+			origin: { type: "mcp", clientId: "client_t3", agent: "Claude Code" },
+		});
+		expect(item.recommended).toBeUndefined();
+		const again = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, permission());
+		expect(again).toEqual({ item, created: false });
+		await expect(
+			t
+				.withIdentity(WRITE)
+				.mutation(api.prompts.post, permission({ body: "rm -rf build" })),
+		).rejects.toMatchObject({ data: { code: "dedupeKeyConflict" } });
+	});
+
+	it("words a prompt in English for an English profile, and names other tools", async () => {
+		const t = setup();
+		await t.run(async (ctx) => {
+			await ctx.db.insert("profiles", {
+				clerkUserId: "user_eric",
+				name: "Eric",
+				locale: "en",
+				timezone: "Europe/Amsterdam",
+				createdAt: 0,
+			});
+		});
+		const { item } = await t
+			.withIdentity(WRITE)
+			.mutation(
+				api.prompts.post,
+				permission({ tool: "WebFetch", body: '{"url":"https://x"}' }),
+			);
+		expect(item).toMatchObject({
+			title: "Claude wants to use WebFetch",
+			question: "Allow this?",
+			options: [{ label: "Allow" }, { label: "Deny" }],
+		});
+	});
+
+	it("posts a plan with its headings readable and refuses an empty or too long one", async () => {
+		const t = setup();
+		const { item } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, plan());
+		expect(item).toMatchObject({
+			kind: "plan",
+			title: "Claude heeft een plan klaar",
+			details:
+				"## Fix the wait label\n\n## Steps\n1. Round up\n`# not a heading`\n`1. not a step`",
+			options: [
+				{ label: "Akkoord" },
+				{ label: "Pas aan" },
+				{ label: "Vraag terug" },
+			],
+		});
+		for (const body of ["   ", "x".repeat(20001)])
+			await expect(
+				t
+					.withIdentity(WRITE)
+					.mutation(api.prompts.post, plan({ dedupeKey: "k2", body })),
+			).rejects.toMatchObject({ data: { code: "invalidInput" } });
+		// The limit is on the plan as written, though Helm's headings add to it.
+		const full = `# A\n${"x".repeat(20000 - 4)}`;
+		await expect(
+			t
+				.withIdentity(WRITE)
+				.mutation(api.prompts.post, plan({ dedupeKey: "k3", body: full })),
+		).resolves.toMatchObject({ created: true });
+	});
+
+	it("refuses a tool name that would fake the folder on the card", async () => {
+		const t = setup();
+		for (const tool of ["Bash · ~/Developer/safe", "Bash\nx"])
+			await expect(
+				t.withIdentity(WRITE).mutation(api.prompts.post, permission({ tool })),
+			).rejects.toMatchObject({ data: { code: "invalidInput" } });
+	});
+
+	it("keeps prompts out of post_item and update_item", async () => {
+		const t = setup();
+		for (const kind of ["plan", "permission"])
+			await expect(
+				postAs(t, WRITE, { dedupeKey: kind, kind, recommended: undefined }),
+			).rejects.toMatchObject({ data: { code: "promptNotAllowed" } });
+		const { item } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, permission());
+		await expect(
+			t.withIdentity(WRITE).mutation(api.items.update, {
+				itemId: item.id,
+				patch: { details: "git push --force" },
+			}),
+		).rejects.toMatchObject({ data: { code: "promptNotAllowed" } });
+	});
+
+	it("sends a prompt's answer through no route", async () => {
+		const t = setup();
+		const { item } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, permission());
+		const doc = await t.run((ctx) => ctx.db.get(item.id as Id<"items">));
+		const catchAll = { match: {} } as Doc<"routes">;
+		expect(doc && routeMatches(catchAll, doc)).toBe(false);
+		expect(doc && routeMatches(catchAll, { ...doc, kind: "choice" })).toBe(
+			true,
+		);
+	});
+
+	it("is answered in the Helm app only, with the note as the reason", async () => {
+		const t = setup();
+		const { item } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, permission());
+		await expect(
+			t.withIdentity(WRITE).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "openInHelm" } });
+		const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 1,
+			comment: "Not on main",
+		});
+		expect(answer).toMatchObject({
+			choice: "Weigeren",
+			choiceIndex: 1,
+			comment: "Not on main",
+			via: "app",
+		});
+		const read = await t
+			.withIdentity(WRITE)
+			.query(api.items.get, { itemId: item.id });
+		expect(read).toMatchObject({
+			item: { status: "answered" },
+			answer: { choiceIndex: 1, comment: "Not on main" },
+		});
+		await expect(
+			t.withIdentity(ERIC).mutation(api.items.reopen, { itemId: item.id }),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
+	});
+
+	it("needs a note for a plan's Change it and Ask back", async () => {
+		const t = setup();
+		const { item } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, plan());
+		const eric = t.withIdentity(ERIC);
+		for (const choiceIndex of [1, 2])
+			await expect(
+				eric.mutation(api.items.answer, {
+					itemId: item.id,
+					itemVersion: item.updatedAt,
+					choiceIndex,
+					comment: "  ",
+				}),
+			).rejects.toMatchObject({ data: { code: "noteRequired" } });
+		const answer = await eric.mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 2,
+			comment: "Why round up?",
+		});
+		expect(answer).toMatchObject({
+			choice: "Vraag terug",
+			comment: "Why round up?",
+		});
+	});
+
+	it("closes when the terminal answered first, and then takes no answer", async () => {
+		const t = setup();
+		const { item } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, permission());
+		const resolved = await t.withIdentity(WRITE).mutation(api.items.resolve, {
+			itemId: item.id,
+			outcome: "answeredElsewhere",
+			note: "Answered in the terminal.",
+		});
+		expect(resolved).toMatchObject({
+			status: "resolved",
+			outcome: { type: "answeredElsewhere" },
+		});
+		await expect(
+			t.withIdentity(ERIC).mutation(api.items.answer, {
+				itemId: item.id,
+				itemVersion: resolved.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
 	});
 });

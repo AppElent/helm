@@ -36,6 +36,13 @@ import { ConfirmCallout } from "../answering/confirm";
 import { type ListSource, rowsFor } from "../inbox/rows";
 import { Outcome, SetupCard } from "../setup/SetupCard";
 import { OpenInT3 } from "./OpenInT3";
+import {
+	isPrompt,
+	PromptBody,
+	PromptChip,
+	PromptClosed,
+	planApprovedText,
+} from "./PromptBody";
 import { InlineText, RichText } from "./rich-text";
 
 /**
@@ -94,6 +101,7 @@ function Detail({
 	const moved = headMoved(item, pr);
 	const id = displayId(item);
 	const open = item.status === "open";
+	const prompt = isPrompt(item);
 	const answer = snapshot.answers.find((a) => a.itemId === item.id);
 	const proposal = useSetupProposal(item);
 	// A setup item is approved only from its loaded, open, current change: a
@@ -140,14 +148,20 @@ function Detail({
 	const existing =
 		item.kind === "datamodel" ? splitExistingData(item.summary) : undefined;
 	const summary = existing ? existing.rest : item.summary;
-	const lead = leadSummary(summary, item.details, item.kind);
+	// A prompt's summary is its tool and folder, shown in its command block.
+	const lead = prompt
+		? undefined
+		: leadSummary(summary, item.details, item.kind);
+	const note = queue.note(item.id);
+	// A plan's "Pas aan" and "Vraag terug" are the note (APP-1170).
+	const needsNote = item.kind === "plan" && !note.trim();
 	const previews = extractVisualPreviews(item);
 	const hasPreviews =
 		previews.images.length > 0 || previews.designLinks.length > 0;
 
 	return (
 		<article className="mx-auto grid max-w-[760px] gap-6 px-4 pt-5 pb-28 sm:px-8">
-			<nav className="flex items-center gap-2 text-[13px] text-ink-3">
+			<nav className="flex min-w-0 items-center gap-2 text-[13px] text-ink-3">
 				<Link
 					{...backTarget(from)}
 					data-back-link
@@ -170,7 +184,7 @@ function Detail({
 							: messages.sections[item.section]}
 				</Link>
 				<span aria-hidden="true">›</span>
-				<span className="font-mono text-[12px]">{id}</span>
+				<span className="min-w-0 truncate font-mono text-[12px]">{id}</span>
 				{index >= 0 ? (
 					<span className="ml-auto flex items-center gap-1">
 						<span className="mr-1 tabular-nums" title={messages.item.keyHints}>
@@ -207,6 +221,7 @@ function Detail({
 					{item.kind === "datamodel" ? (
 						<Chip tone="accent">{messages.item.dataModel}</Chip>
 					) : null}
+					{prompt ? <PromptChip item={item} /> : null}
 					{item.tier ? (
 						<Chip>
 							{fmt(messages.item.tier, {
@@ -230,12 +245,15 @@ function Detail({
 				<h1 className="m-0 text-[22px] leading-7 font-semibold text-balance">
 					{item.title}
 				</h1>
-				{item.question ? (
+				{item.question && (open || !prompt) ? (
 					<p className="m-0 text-[16px] leading-6 text-ink">
 						<InlineText text={item.question} />
 					</p>
 				) : null}
 			</header>
+
+			{prompt ? <PromptClosed item={item} /> : null}
+			{prompt ? <PromptBody item={item} /> : null}
 
 			{moved && pr ? (
 				<div
@@ -378,6 +396,7 @@ function Detail({
 							const off =
 								(moved && isMergeOption(item, option)) ||
 								blockedApprove ||
+								(needsNote && i > 0) ||
 								queue.isSending(item.id);
 							return (
 								<button
@@ -437,9 +456,13 @@ function Detail({
 						id="item-note"
 						ref={noteRef}
 						rows={2}
-						value={queue.note(item.id)}
+						value={note}
 						onChange={(event) => queue.setNote(item.id, event.target.value)}
-						placeholder={messages.item.notePlaceholder}
+						placeholder={
+							prompt
+								? messages.prompt.notePlaceholder
+								: messages.item.notePlaceholder
+						}
 						className="min-h-16 w-full resize-y rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
 					/>
 				</section>
@@ -452,7 +475,15 @@ function Detail({
 						time: formatTime(answer.at, locale),
 					})}
 				/>
-			) : proposal?.state === "applied" ? null : answer?.delegate ? (
+			) : proposal?.state === "applied" ? null : item.kind === "plan" &&
+				answer &&
+				answer.choice === item.options[0]?.label ? (
+				<Outcome
+					tone="ok"
+					title={messages.prompt.planApprovedTitle}
+					body={planApprovedText(messages, answer.at, locale)}
+				/>
+			) : answer?.delegate ? (
 				<DelegateAnswer answer={answer} />
 			) : answer ? (
 				<p className="m-0 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3 text-sm">
@@ -463,33 +494,35 @@ function Detail({
 				</p>
 			) : null}
 
-			<Links item={item} snapshot={snapshot} />
+			{prompt ? null : <Links item={item} snapshot={snapshot} />}
 
-			<details className="group rounded-[var(--radius-card)] border border-line bg-surface">
-				<summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold marker:hidden">
-					{messages.item.details}
-				</summary>
-				<div className="grid gap-3 border-t border-line px-4 py-3 text-[13px] leading-5 text-ink-2">
-					{item.details && item.kind !== "hands" ? (
-						<RichText
-							source={item.details}
-							hideImages={previews.images.length > 0}
-						/>
-					) : null}
-					<p className="m-0">
-						{item.origin.type === "mcp"
-							? fmt(messages.item.postedBy, {
-									agent: item.origin.client,
-									time: formatDateTime(item.createdAt, locale),
-								})
-							: fmt(messages.item.pulledFrom, {
-									provider: messages.providers[item.origin.provider],
-									time: formatDateTime(item.createdAt, locale),
-								})}
-					</p>
-					<RouteLine item={item} snapshot={snapshot} />
-				</div>
-			</details>
+			{prompt ? null : (
+				<details className="group rounded-[var(--radius-card)] border border-line bg-surface">
+					<summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold marker:hidden">
+						{messages.item.details}
+					</summary>
+					<div className="grid gap-3 border-t border-line px-4 py-3 text-[13px] leading-5 text-ink-2">
+						{item.details && item.kind !== "hands" && !prompt ? (
+							<RichText
+								source={item.details}
+								hideImages={previews.images.length > 0}
+							/>
+						) : null}
+						<p className="m-0">
+							{item.origin.type === "mcp"
+								? fmt(messages.item.postedBy, {
+										agent: item.origin.client,
+										time: formatDateTime(item.createdAt, locale),
+									})
+								: fmt(messages.item.pulledFrom, {
+										provider: messages.providers[item.origin.provider],
+										time: formatDateTime(item.createdAt, locale),
+									})}
+						</p>
+						<RouteLine item={item} snapshot={snapshot} />
+					</div>
+				</details>
+			)}
 		</article>
 	);
 }

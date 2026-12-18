@@ -1,3 +1,4 @@
+import { isPromptKind } from "@helm/core/model";
 import { setupChangesText, setupGroupCount } from "@helm/core/setup";
 import type { App } from "@modelcontextprotocol/ext-apps";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -70,6 +71,7 @@ function SetupBrief({ text, setup }: { text: ViewText; setup: ViewSetup }) {
 function appOnlyNotice(text: ViewText, item: ViewItem) {
 	if (item.kind === "setup") return text.v.appOnly.setup;
 	if (item.kind === "ruleReview") return text.v.appOnly.ruleReview;
+	if (isPromptKind(item.kind)) return text.v.appOnly.prompt;
 	return item.kind === "merge" || item.kind === "release"
 		? text.v.appOnly.merge
 		: text.v.appOnly.design;

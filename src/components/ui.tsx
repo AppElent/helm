@@ -3,6 +3,7 @@ import {
 	ArrowUpToLine,
 	Check,
 	CircleHelp,
+	ClipboardList,
 	Copy,
 	FlaskConical,
 	GitMerge,
@@ -13,6 +14,7 @@ import {
 	PenTool,
 	Signpost,
 	SlidersHorizontal,
+	SquareTerminal,
 	Table,
 	TriangleAlert,
 	UserRoundCheck,
@@ -146,7 +148,13 @@ export function AppDot({ app }: { app: string }) {
 }
 
 export const SECTION_ICONS: Record<
-	SectionKey | "datamodel" | "setup" | "ruleReview" | "unsure",
+	| SectionKey
+	| "datamodel"
+	| "setup"
+	| "ruleReview"
+	| "plan"
+	| "permission"
+	| "unsure",
 	LucideIcon
 > = {
 	new: Inbox,
@@ -155,6 +163,8 @@ export const SECTION_ICONS: Record<
 	datamodel: Table,
 	setup: SlidersHorizontal,
 	ruleReview: UserRoundCheck,
+	plan: ClipboardList,
+	permission: SquareTerminal,
 	merge: GitMerge,
 	test: FlaskConical,
 	release: ArrowUpToLine,

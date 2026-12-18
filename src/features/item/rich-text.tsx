@@ -92,9 +92,12 @@ function Step({ text }: { text: string }) {
 export function RichText({
 	source,
 	hideImages = false,
+	inlineSteps = false,
 }: {
 	source: string;
 	hideImages?: boolean;
+	/** Keep each step's `code` in its sentence (plans), not as copy rows (hand-offs). */
+	inlineSteps?: boolean;
 }): ReactNode {
 	const { messages } = useI18n();
 	return (
@@ -145,7 +148,13 @@ export function RichText({
 									<span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[12px] font-semibold text-ink-2">
 										{n + 1}
 									</span>
-									<Step text={item} />
+									{inlineSteps ? (
+										<span className="min-w-0">
+											<InlineText text={item} />
+										</span>
+									) : (
+										<Step text={item} />
+									)}
 								</li>
 							))}
 						</ol>

@@ -99,6 +99,8 @@ const VIEW_KINDS: readonly ItemKind[] = [
 	"hands",
 	"setup",
 	"ruleReview",
+	"plan",
+	"permission",
 ];
 
 /** The stored model names options by index; the view by id. */
@@ -160,6 +162,8 @@ export function toViewItem(item: ServerItem): Item {
 		blocksWork: item.blocksWork,
 		estimateMinutes: item.estimateMinutes,
 		status: item.status,
+		closedAt: item.closedAt,
+		outcome: item.outcome?.type,
 		createdAt: item.waitingSince,
 		version: item.updatedAt,
 	};
