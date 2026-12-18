@@ -1,0 +1,164 @@
+name: Mobile Update (production)
+
+# Publishes the iPhone app's JavaScript to the `production` channel, the one
+# the store app follows (docs/standards/releases.md). How to release, publish a
+# hotfix and recover: docs/runbooks/mobile-releases.md.
+#
+# Once a day it publishes the newest commit that has been on `preview` for 24
+# hours, when the app bundles something new, production Convex has it, and
+# something on `production` has its runtime fingerprint. Otherwise it publishes
+# nothing and the summary says why.
+#
+# A manual run with `ref` and `sha` publishes a `release/<version>` hotfix
+# branch instead, only after Eric's yes. The run itself always starts from
+# main, so main's gates decide and the `production` Environment can stay
+# limited to main.
+on:
+  schedule:
+    # 07:23 in Amsterdam in winter, 08:23 in summer.
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Hotfix branch to publish, release/<version> (only after Eric's yes). Empty runs the daily update.
+        type: string
+        default: ""
+      sha:
+        description: With ref, the full commit Eric approved; it must be the branch head
+        type: string
+        default: ""
+      force:
+        description: Publish even when nothing on production has this fingerprint (only after Eric's yes)
+        type: boolean
+        default: false
+
+concurrency:
+  group: mobile-update-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      # No deployment record: the backend gate reads the web deploy's records.
+      deployment: false
+    permissions:
+      # Moves the ota-production tag.
+      contents: write
+      # The backend gate.
+      deployments: read
+    env:
+      CANDIDATE: ${{ github.workspace }}/../candidate
+    steps:
+      - name: Check tokens
+        id: tokens
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          REF: ${{ inputs.ref }}
+        run: |
+          if [ -n "$EXPO_TOKEN" ] && [ -n "$SENTRY_AUTH_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          message="EXPO_TOKEN or SENTRY_AUTH_TOKEN is missing from the production Environment, so nothing was published. Run pnpm env:apply production --only github."
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$REF" ]; then
+            echo "::error::$message"
+            exit 1
+          fi
+          echo "::warning::$message"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: steps.tokens.outputs.ready == 'true'
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        if: steps.tokens.outputs.ready == 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.tokens.outputs.ready == 'true'
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - if: steps.tokens.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Pick the commit
+        id: pick
+        if: steps.tokens.outputs.ready == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+          SHA: ${{ inputs.sha }}
+        run: node apps/mobile/scripts/production-candidate.mjs
+
+      # The code comes from the candidate, the gate and publish scripts from
+      # main. The scripts are not bundled and not in the fingerprint.
+      - name: Check out the commit
+        if: steps.pick.outputs.commit != ''
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+        run: |
+          git worktree add --detach "$CANDIDATE" "$COMMIT"
+          cd "$CANDIDATE"
+          git checkout "$GITHUB_SHA" -- apps/mobile/scripts
+          pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Match fingerprints
+        id: match
+        if: steps.pick.outputs.commit != ''
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: node "$CANDIDATE/apps/mobile/scripts/channel-runtime.mjs" production --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT" ${{ inputs.force && '--force' || '' }}
+
+      - name: Store build due
+        if: steps.match.outputs.due != ''
+        env:
+          REF: ${{ steps.pick.outputs.ref }}
+        run: |
+          if [ -n "$REF" ]; then
+            echo "::error::Nothing on production has the fingerprint of $REF, so no installed app would load it. Nothing was published."
+            exit 1
+          fi
+          echo "::warning::Store build due: nothing on production has this fingerprint."
+
+      - name: eas update
+        id: publish
+        if: steps.match.outputs.platforms != ''
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          LABEL: ${{ steps.pick.outputs.label }}
+        run: |
+          EXPO_NO_DOTENV=1 node "$CANDIDATE/apps/mobile/scripts/publish-update.mjs" production \
+            --without-build --defer-upload --platform ios --non-interactive --message "$LABEL"
+
+      # Before the source maps: the update is live, so the next run must know.
+      - name: Move ota-production
+        if: steps.match.outputs.platforms != ''
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+          REF: ${{ steps.pick.outputs.ref }}
+          LABEL: ${{ steps.pick.outputs.label }}
+        run: |
+          echo "Published \`$LABEL\` (commit \`$COMMIT\`, from \`${REF:-main}\`) to \`production\`. Check Sentry for the new release." >> "$GITHUB_STEP_SUMMARY"
+          for attempt in 1 2 3; do
+            if git push -f origin "$COMMIT:refs/tags/ota-production"; then
+              exit 0
+            fi
+            sleep "$((attempt * 5))"
+          done
+          message="The update is live, but ota-production did not move to $COMMIT. Do not rerun: move the tag by hand (docs/runbooks/mobile-releases.md)."
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::$message"
+          exit 1
+
+      # Also when the tag did not move: only this run has the published dist/.
+      - name: Upload source maps
+        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: EXPO_NO_DOTENV=1 node "$CANDIDATE/apps/mobile/scripts/publish-update.mjs" production --upload-only

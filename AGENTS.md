@@ -20,6 +20,7 @@ Helm shows one person only what is waiting for them: decisions and hand-offs fro
 | Adding or changing an environment variable | [env.manifest.ts](env.manifest.ts) and [Environments](docs/standards/environments.md) |
 | Running checks | `pnpm verify` (CI runs it, then `pnpm build`) |
 | Running the phone app | [Mobile run](docs/standards/mobile-run.md) |
+| Making a store release, or publishing, fixing or rolling back a production app update | [Mobile releases](docs/runbooks/mobile-releases.md) |
 | Checking a change live on dev, signed in and with real Linear data | [Live checks](docs/runbooks/live-checks.md): use the test identity, not Eric's account |
 | Merging a change to `convex/`, `packages/core` or the lockfile | Check that the [Convex dev](.github/workflows/convex-dev.yml) run for the merge is green |
 
