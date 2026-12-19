@@ -204,6 +204,25 @@ function ItemDetail({ item }: { item: Item }) {
 				</View>
 			);
 		}
+		if (block.type === "code") {
+			// A plan's code keeps its indentation; long lines scroll sideways (APP-1899).
+			return (
+				<ScrollView
+					key={idx}
+					horizontal
+					testID="code-block"
+					style={[
+						styles.codeBlock,
+						{ backgroundColor: colors.surface2, borderColor: colors.line },
+					]}
+					contentContainerStyle={styles.codeBlockContent}
+				>
+					<AppText variant="footnote" mono selectable>
+						{block.text}
+					</AppText>
+				</ScrollView>
+			);
+		}
 		if (block.type === "steps") {
 			return (
 				<View key={idx} style={styles.bulletList}>
@@ -754,6 +773,11 @@ const styles = StyleSheet.create({
 	previewCaption: { paddingHorizontal: 12, paddingVertical: 8 },
 	detailBlocks: { gap: 10 },
 	bulletList: { gap: 6 },
+	codeBlock: {
+		borderRadius: radius.card,
+		borderWidth: StyleSheet.hairlineWidth,
+	},
+	codeBlockContent: { paddingHorizontal: 12, paddingVertical: 10 },
 	bulletRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
 	bulletBody: { flex: 1 },
 	command: {

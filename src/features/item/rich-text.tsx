@@ -9,8 +9,9 @@ import { useI18n } from "../../lib/i18n";
 
 /**
  * Safe Markdown renderer for Helm items: `code`, **bold**, [links](https://...),
- * headings, images (`![alt](https://...)`), "- " bullets, and "1. " steps
- * (each step's code becomes a copy row). No HTML is ever interpreted.
+ * headings, images (`![alt](https://...)`), "- " bullets, "1. " steps
+ * (each step's code becomes a copy row) and fenced code blocks, which keep
+ * their indentation. No HTML is ever interpreted.
  */
 export function InlineText({ text }: { text: string }) {
 	const spans = parseInline(text);
@@ -158,6 +159,23 @@ export function RichText({
 								</li>
 							))}
 						</ol>
+					);
+				}
+				if (block.type === "code") {
+					// A labelled, focusable region, so a keyboard can scroll a long line (axe scrollable-region-focusable).
+					return (
+						// biome-ignore lint/a11y/useSemanticElements: the pre is the code, and also the scroll region
+						<pre
+							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+							key={i}
+							role="region"
+							aria-label={messages.item.codeBlock}
+							// biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard must reach the scroll region
+							tabIndex={0}
+							className="m-0 overflow-x-auto rounded-[var(--radius-card)] border border-line bg-surface-2 px-3 py-2.5 font-mono text-[13px] leading-5 [tab-size:4] whitespace-pre text-ink focus-visible:outline-2 focus-visible:outline-accent"
+						>
+							<code>{block.text}</code>
+						</pre>
 					);
 				}
 				if (block.type === "bullets") {

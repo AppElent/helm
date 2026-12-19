@@ -1276,7 +1276,7 @@ describe("Claude Code prompts (APP-1170)", () => {
 			kind: "plan",
 			title: "Claude heeft een plan klaar",
 			details:
-				"## Fix the wait label\n\n## Steps\n1. Round up\n`# not a heading`\n`1. not a step`",
+				"## Fix the wait label\n\n## Steps\n1. Round up\n```ts\n# not a heading\n1. not a step\n```",
 			options: [
 				{ label: "Akkoord" },
 				{ label: "Pas aan" },

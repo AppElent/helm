@@ -1,3 +1,5 @@
+import { closesFence, type Fence, openingFence } from "./rich-text.ts";
+
 /**
  * Helm's domain model, shared by Convex, the MCP server, web and iOS.
  *
@@ -129,16 +131,15 @@ export function promptPreview(item: {
 	if (item.kind === "permission") return lines[0];
 	// Prefer the plan's first prose line; a plan of only code shows its code.
 	let code: string | undefined;
-	let fenced = false;
+	let fence: Fence | undefined;
 	for (const line of lines) {
-		if (line.startsWith("```")) {
-			fenced = !fenced;
+		if (fence) {
+			if (closesFence(line, fence)) fence = undefined;
+			else code ??= line;
 			continue;
 		}
-		if (fenced) {
-			code ??= line;
-			continue;
-		}
+		fence = openingFence(line);
+		if (fence) continue;
 		const text = line
 			.replace(/^(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/, "")
 			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
