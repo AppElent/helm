@@ -48,7 +48,7 @@ export function PromptBody({ item }: { item: Item }) {
 				<span>{tool}</span>
 				<CopyButton value={body} compact />
 			</div>
-			<pre className="m-0 overflow-x-auto px-3 py-2.5 font-mono text-[13px] leading-5 break-all whitespace-pre-wrap text-ink">
+			<pre className="m-0 overflow-x-auto px-3 py-2.5 font-mono text-[13px] leading-5 wrap-break-word whitespace-pre-wrap text-ink">
 				{body}
 			</pre>
 			{folder ? (

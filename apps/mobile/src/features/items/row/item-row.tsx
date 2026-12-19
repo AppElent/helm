@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item } from "@helm/core/items";
+import { promptPreview } from "@helm/core/model";
 import {
 	optionEnabled,
 	rowAction,
@@ -60,6 +61,8 @@ export function ItemRow({
 		item.section === "triaged" ? unsureChip(t, item.uncertainty) : undefined;
 	const priority = priorityName(t, item.triage?.priority);
 	const setup = useSetupProposal(item);
+	// Prompts share one question, so their row shows the command or plan (APP-1838).
+	const subtitle = promptPreview(item) ?? item.question ?? item.summary;
 
 	const answer = (index: number) => {
 		swipe.current?.close();
@@ -151,9 +154,14 @@ export function ItemRow({
 								<AppText variant="headline" numberOfLines={1}>
 									{rowTitle(item.title, item.displayId)}
 								</AppText>
-								{item.question || item.summary ? (
-									<AppText variant="subheadline" tone="text2" numberOfLines={1}>
-										{item.question ?? item.summary}
+								{subtitle ? (
+									<AppText
+										variant="subheadline"
+										tone="text2"
+										mono={item.kind === "permission"}
+										numberOfLines={1}
+									>
+										{subtitle}
 									</AppText>
 								) : null}
 								<View

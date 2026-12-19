@@ -153,6 +153,8 @@ export type Answer = {
 	/** A snapshot, so Beantwoord still reads after the item is resolved. */
 	item: Pick<Item, "title" | "section" | "app" | "refs" | "options">;
 	choice: string;
+	/** Index of the chosen option in the item's options (APP-1838). */
+	choiceIndex: number;
 	note?: string;
 	headSha?: string;
 	at: number;

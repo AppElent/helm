@@ -42,8 +42,9 @@ const mockItem = {
 	version: 1,
 	origin: { type: "mcp", client: "OpenBot" },
 } as unknown as Item;
+let mockCurrent: Item = mockItem;
 jest.mock("../../../data/helm-data", () => ({
-	useItem: () => mockItem,
+	useItem: () => mockCurrent,
 	useSetupProposal: () => null,
 }));
 
@@ -56,4 +57,51 @@ it("opens the T3 thread in Links in the T3 app", async () => {
 	);
 	await fireEvent.press(screen.getByRole("button", { name: /Thread/ }));
 	expect(openURL).toHaveBeenCalledWith(THREAD.url);
+});
+
+const prompt = (overrides: Partial<Item>) =>
+	({
+		...mockItem,
+		kind: "permission",
+		section: "choice",
+		title: "Claude wil een opdracht uitvoeren",
+		question: "Toestaan?",
+		summary: "Bash · ~/Developer/helm",
+		details: "pnpm verify",
+		options: [{ label: "Sta toe" }, { label: "Weiger" }],
+		refs: [],
+		...overrides,
+	}) as Item;
+
+describe("a prompt the terminal answered first (APP-1838)", () => {
+	afterEach(() => {
+		mockCurrent = mockItem;
+	});
+
+	it("says so, shows the command and offers no answer", async () => {
+		mockCurrent = prompt({
+			status: "resolved",
+			outcome: "answeredElsewhere",
+			closedAt: Date.now(),
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.getByText(/Already answered in the terminal/)).toBeTruthy();
+		expect(screen.getByText("pnpm verify")).toBeTruthy();
+		expect(screen.queryByText("Toestaan?")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Sta toe" })).toBeNull();
+	});
+
+	it("keeps other closed items out of reach", async () => {
+		mockCurrent = prompt({ status: "resolved", outcome: "obsolete" });
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.queryByText("pnpm verify")).toBeNull();
+	});
 });

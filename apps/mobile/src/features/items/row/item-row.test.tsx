@@ -196,3 +196,20 @@ describe("a setup row (APP-1338)", () => {
 		expect(screen.queryByText("setup")).toBeNull();
 	});
 });
+
+it("shows a permission's command instead of the shared question (APP-1838)", async () => {
+	await wrap(
+		<ItemRow
+			item={item({
+				section: "choice",
+				kind: "permission",
+				question: "Toestaan?",
+				details: "pnpm verify\npnpm build",
+				options: [{ label: "Sta toe" }, { label: "Weiger" }],
+			})}
+			now={NOW}
+		/>,
+	);
+	expect(screen.getByText("pnpm verify")).toBeTruthy();
+	expect(screen.queryByText("Toestaan?")).toBeNull();
+});

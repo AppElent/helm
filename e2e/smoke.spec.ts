@@ -387,3 +387,27 @@ test("Delegation keeps the selected agent and lets the owner disable the rule", 
 		"ag-hoe",
 	);
 });
+
+test("Claude Code prompts: rows tell them apart, the terminal and Helm answers show (APP-1838)", async ({
+	page,
+}) => {
+	await page.goto("/sectie/choice?seed=prompts");
+	await expect(page.getByText(/^pnpm exec vitest run/)).toBeVisible();
+	await expect(page.getByText("Inboxrijen voor prompts")).toBeVisible();
+
+	await page.goto("/i/prompt-3?seed=prompts");
+	await expect(
+		page
+			.getByRole("status")
+			.filter({ hasText: "Al beantwoord in de terminal" }),
+	).toBeVisible();
+	await expect(page.getByRole("button", { name: /Sta toe/ })).toHaveCount(0);
+
+	await page.goto("/i/prompt-2?seed=prompts");
+	await page.getByRole("textbox").fill("Ga je gang.");
+	await page.getByRole("button", { name: /Akkoord/ }).click();
+	// After the 5 s undo, the plan shows its approval, matched on choiceIndex.
+	await page.waitForTimeout(6_000);
+	await page.goBack();
+	await expect(page.getByText(/op .* om .*, in Helm\./)).toBeVisible();
+});

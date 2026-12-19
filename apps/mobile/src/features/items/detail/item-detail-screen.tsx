@@ -51,6 +51,15 @@ const REF_SYMBOLS: Record<ItemRef["kind"], SymbolViewProps["name"]> = {
 	error: "exclamationmark.triangle",
 };
 
+/** A Claude Code prompt that closed because the terminal answered it first. */
+function answeredInTerminal(item: Item): boolean {
+	return (
+		isPromptKind(item.kind) &&
+		item.status !== "open" &&
+		item.outcome === "answeredElsewhere"
+	);
+}
+
 /** Item detail (P2, P3): everything needed to answer, then the answer. */
 export function ItemDetailScreen({ id }: { id: string }) {
 	const { messages: t } = useI18n();
@@ -58,7 +67,8 @@ export function ItemDetailScreen({ id }: { id: string }) {
 	const item = useItem(id);
 	if (item === undefined)
 		return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
-	if (item === null || item.status !== "open") {
+	// A closed item opens only when it is a prompt the terminal answered first.
+	if (item === null || (item.status !== "open" && !answeredInTerminal(item))) {
 		return (
 			<View style={[styles.missing, { backgroundColor: colors.bg }]}>
 				<AppText tone="text2">{t.item.notFound}</AppText>
@@ -91,6 +101,7 @@ function ItemDetail({ item }: { item: Item }) {
 	});
 	const steps = item.kind === "hands" ? handsSteps(item.details) : [];
 	const prompt = isPromptKind(item.kind);
+	const closed = item.status !== "open";
 	// A prompt's summary is its tool and folder, shown in its command block.
 	const lead = prompt
 		? undefined
@@ -329,14 +340,30 @@ function ItemDetail({ item }: { item: Item }) {
 						<Chip label={t.inbox.blocksWork} tone="accent" />
 					) : null}
 					{moved ? <Chip label={t.item.headMovedChip} tone="danger" /> : null}
-					<Chip
-						label={fmt(t.item.waits, { age })}
-						tone={wait.overdue ? "danger" : "neutral"}
-					/>
+					{closed ? null : (
+						<Chip
+							label={fmt(t.item.waits, { age })}
+							tone={wait.overdue ? "danger" : "neutral"}
+						/>
+					)}
 				</View>
 			</View>
 
-			{item.question ? (
+			{closed ? (
+				<Banner
+					symbol="apple.terminal"
+					tone="neutral"
+					title={t.prompt.answeredInTerminalTitle}
+					body={fmt(t.prompt.answeredInTerminal, {
+						time: new Date(item.closedAt ?? item.createdAt).toLocaleTimeString(
+							locale,
+							{ hour: "2-digit", minute: "2-digit" },
+						),
+					})}
+				/>
+			) : null}
+
+			{item.question && !closed ? (
 				<AppText style={type.question} selectable>
 					{item.question}
 				</AppText>
@@ -522,34 +549,82 @@ function ItemDetail({ item }: { item: Item }) {
 				/>
 			) : null}
 
-			<View style={styles.block}>
-				<AppText variant="footnote" tone="text2" style={styles.inset}>
-					{t.item.answer.toUpperCase()}
-				</AppText>
-				<TextInput
-					value={note}
-					onChangeText={setNote}
-					placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
-					placeholderTextColor={colors.text3}
-					multiline
-					style={[
-						type.body,
-						styles.note,
-						{
-							color: colors.text,
-							backgroundColor: colors.surface,
-							borderColor: colors.line,
-						},
-					]}
-				/>
-				{item.kind === "hands" ? (
-					<View style={styles.grid}>
-						{options.map(({ option, index, recommended, enabled }) => (
-							<View key={option.label} style={styles.gridCell}>
+			{closed ? null : (
+				<View style={styles.block}>
+					<AppText variant="footnote" tone="text2" style={styles.inset}>
+						{t.item.answer.toUpperCase()}
+					</AppText>
+					<TextInput
+						value={note}
+						onChangeText={setNote}
+						placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
+						placeholderTextColor={colors.text3}
+						multiline
+						style={[
+							type.body,
+							styles.note,
+							{
+								color: colors.text,
+								backgroundColor: colors.surface,
+								borderColor: colors.line,
+							},
+						]}
+					/>
+					{item.kind === "hands" ? (
+						<View style={styles.grid}>
+							{options.map(({ option, index, recommended, enabled }) => (
+								<View key={option.label} style={styles.gridCell}>
+									<SmallButton
+										grow
+										filled={recommended}
+										label={option.label}
+										disabled={!enabled}
+										busy={
+											pending?.input.choiceIndex === index &&
+											pending.phase === "sending"
+										}
+										onPress={() => void answer(index)}
+									/>
+								</View>
+							))}
+						</View>
+					) : (
+						options.map(({ option, index, recommended, enabled }) => (
+							<View
+								key={option.label}
+								style={[
+									styles.option,
+									{
+										backgroundColor: recommended
+											? colors.selected
+											: colors.surface,
+										borderColor: recommended ? colors.accent : colors.line,
+										opacity: enabled || pending ? 1 : 0.45,
+									},
+								]}
+							>
+								<View style={styles.optionText}>
+									<View style={styles.optionTitle}>
+										<AppText variant="headline">{option.label}</AppText>
+										{recommended ? (
+											<Chip label={t.item.recommended} tone="accent" />
+										) : null}
+									</View>
+									{option.consequence ? (
+										<AppText variant="subheadline" tone="text2">
+											{option.consequence}
+										</AppText>
+									) : null}
+								</View>
 								<SmallButton
-									grow
 									filled={recommended}
-									label={option.label}
+									label={
+										pending?.input.choiceIndex === index
+											? proposal && index === 0
+												? t.setup.applying
+												: t.item.sending
+											: option.label
+									}
 									disabled={!enabled}
 									busy={
 										pending?.input.choiceIndex === index &&
@@ -558,58 +633,12 @@ function ItemDetail({ item }: { item: Item }) {
 									onPress={() => void answer(index)}
 								/>
 							</View>
-						))}
-					</View>
-				) : (
-					options.map(({ option, index, recommended, enabled }) => (
-						<View
-							key={option.label}
-							style={[
-								styles.option,
-								{
-									backgroundColor: recommended
-										? colors.selected
-										: colors.surface,
-									borderColor: recommended ? colors.accent : colors.line,
-									opacity: enabled || pending ? 1 : 0.45,
-								},
-							]}
-						>
-							<View style={styles.optionText}>
-								<View style={styles.optionTitle}>
-									<AppText variant="headline">{option.label}</AppText>
-									{recommended ? (
-										<Chip label={t.item.recommended} tone="accent" />
-									) : null}
-								</View>
-								{option.consequence ? (
-									<AppText variant="subheadline" tone="text2">
-										{option.consequence}
-									</AppText>
-								) : null}
-							</View>
-							<SmallButton
-								filled={recommended}
-								label={
-									pending?.input.choiceIndex === index
-										? proposal && index === 0
-											? t.setup.applying
-											: t.item.sending
-										: option.label
-								}
-								disabled={!enabled}
-								busy={
-									pending?.input.choiceIndex === index &&
-									pending.phase === "sending"
-								}
-								onPress={() => void answer(index)}
-							/>
-						</View>
-					))
-				)}
-			</View>
+						))
+					)}
+				</View>
+			)}
 
-			{needsNote ? (
+			{needsNote && !closed ? (
 				<AppText variant="footnote" tone="text3" style={styles.inset}>
 					{t.prompt.plan.needNote}
 				</AppText>

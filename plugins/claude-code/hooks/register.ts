@@ -59,7 +59,9 @@ async function lines(call: Awaited<ReturnType<typeof helm>>) {
 		const profile = (await call("get_profile", {}).catch(() => undefined)) as
 			| { locale?: string }
 			| undefined;
-		locale = localeOf(profile?.locale);
+		// Remember only what Helm said: a failed read asks again next time.
+		if (!profile) return { locale: "nl" as const, text: LINES.nl };
+		locale = localeOf(profile.locale);
 	}
 	return { locale, text: LINES[locale] };
 }
@@ -97,7 +99,15 @@ export const register: Register = (on, options) => {
 		const asked = promptOf(e.tool_name, e.tool_input, server);
 		if (asked.type === "skip") return next(e);
 		if (asked.type === "tooLong") {
-			$.ui.log(LINES[locale ?? "nl"].tooLong);
+			// Ask Helm for the owner's language first, so even the session's
+			// first line is in it (APP-1838). Unreachable: Dutch, Helm's default.
+			const language =
+				locale ??
+				(await helm($, server)
+					.then(lines)
+					.then((found) => found.locale)
+					.catch(() => "nl" as const));
+			$.ui.log(LINES[language].tooLong);
 			return next(e);
 		}
 		// The terminal settled the prompt: a "No" aborts this hook, a "Yes"

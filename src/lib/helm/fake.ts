@@ -299,6 +299,7 @@ export function createFakeHelm(
 						options: item.options,
 					},
 					choice: option.label,
+					choiceIndex: item.options.indexOf(option),
 					note: note?.trim() || undefined,
 					// Only a merge approval is pinned to the head it was given on.
 					headSha:

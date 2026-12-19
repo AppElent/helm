@@ -112,6 +112,43 @@ export function promptHeader(summary: string | undefined): {
 		: { tool: value.slice(0, at), folder: value.slice(at + 3) };
 }
 
+/**
+ * One line that tells prompts apart in an inbox row (APP-1838): the first
+ * line of a permission's command, or the first line of a plan's text without
+ * its Markdown marks. Undefined for other kinds or an empty body.
+ */
+export function promptPreview(item: {
+	kind: ItemKind;
+	details?: string;
+}): string | undefined {
+	if (!isPromptKind(item.kind)) return undefined;
+	const lines = (item.details ?? "")
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line.length > 0);
+	if (item.kind === "permission") return lines[0];
+	// Prefer the plan's first prose line; a plan of only code shows its code.
+	let code: string | undefined;
+	let fenced = false;
+	for (const line of lines) {
+		if (line.startsWith("```")) {
+			fenced = !fenced;
+			continue;
+		}
+		if (fenced) {
+			code ??= line;
+			continue;
+		}
+		const text = line
+			.replace(/^(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/, "")
+			.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+			.replace(/\*\*|__|`|(?<!\w)[*_]|[*_](?!\w)/g, "")
+			.trim();
+		if (text) return text;
+	}
+	return code;
+}
+
 /** Whether picking this option of a prompt needs a note. */
 export function promptNoteRequired(
 	kind: ItemKind,

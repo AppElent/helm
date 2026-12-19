@@ -94,6 +94,9 @@ export type Item = {
 	blocksWork: boolean;
 	estimateMinutes?: number;
 	status: ItemStatus;
+	/** When a resolved item closed, and why (`resolve_item`). */
+	closedAt?: number;
+	outcome?: "answeredElsewhere" | "obsolete" | "withdrawn";
 	/** Item creation, or the source's creation time for pulled items. */
 	createdAt: number;
 	/** The server's `updatedAt`: an answer names the version it saw (`itemChanged`). */
