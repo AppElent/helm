@@ -236,7 +236,9 @@ export default defineSchema({
 		])
 		.index("by_owner_section_status", ["owner", "section", "status"])
 		.index("by_owner_appKey_status", ["owner", "appKey", "status"])
-		.index("by_owner_updated", ["owner", "updatedAt"]),
+		.index("by_owner_updated", ["owner", "updatedAt"])
+		/** Across owners: the sweep of stale Claude Code prompts (APP-1898). */
+		.index("by_status_kind_created", ["status", "kind", "createdAt"]),
 
 	/** The user's answer to an item. An item has at most one current answer. */
 	answers: defineTable({
@@ -414,7 +416,7 @@ export default defineSchema({
 	/** Who did what to an item. */
 	audit: defineTable({
 		owner: v.string(),
-		/** `user`, or `agent:<client id>`, or `helm` for deliveries. */
+		/** `user`, or `agent:<client id>`, or `helm` for deliveries and the prompt sweep. */
 		actor: v.string(),
 		action: v.string(),
 		itemId: v.optional(v.id("items")),

@@ -30,6 +30,9 @@ claude --plugin-dir <helm checkout>/plugins/claude-code
   command, Toestaan and Weigeren. A note with Weigeren is the reason Claude gets.
 - The terminal keeps its prompt. When it answers first, Helm's card closes as
   "Al beantwoord in de terminal".
+- When the session ends, its open cards close. A card whose session was killed,
+  or whose plugin reloaded mid-prompt, closes on its own 24 to 25 hours after it
+  was asked (Helm's hourly sweep). The terminal keeps its prompt either way.
 - When Helm cannot be reached, the prompt stays in the terminal with one line
   saying so. A prompt over 20,000 characters stays in the terminal too.
 - `AskUserQuestion` and Helm's own tools never go to Helm.

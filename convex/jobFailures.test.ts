@@ -76,6 +76,7 @@ describe("every cron", () => {
 		expect(all.map(([cron]) => cron)).toEqual([
 			"deliveries safety net",
 			"pull issue sources",
+			"close stale Claude Code prompts",
 			REPORT,
 		]);
 		for (const [cron, job] of all) {
@@ -94,6 +95,16 @@ describe("every cron", () => {
 		};
 		expect(all["deliveries safety net"].args[0]).toEqual({
 			fn: "deliveries:sweep",
+			args: {},
+		});
+	});
+
+	test("the prompt sweep closes stale Claude Code prompts (APP-1898)", () => {
+		const { crons: all } = crons as unknown as {
+			crons: Record<string, { args: unknown[] }>;
+		};
+		expect(all["close stale Claude Code prompts"].args[0]).toEqual({
+			fn: "prompts:sweep",
 			args: {},
 		});
 	});

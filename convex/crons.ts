@@ -26,6 +26,15 @@ crons.interval(
 	viaScheduler(internal.sync.tick, {}),
 );
 
+// Claude Code prompts whose session is gone (APP-1898): closed a day after
+// the post. Idempotent: a closed prompt is not open any more.
+crons.interval(
+	"close stale Claude Code prompts",
+	{ hours: 1 },
+	internal.jobFailures.runCron,
+	viaScheduler(internal.prompts.sweep, {}),
+);
+
 crons.interval(
 	"report failed jobs to Sentry",
 	{ minutes: 60 },
