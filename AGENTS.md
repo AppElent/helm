@@ -26,6 +26,8 @@ Helm shows one person only what is waiting for them: decisions and hand-offs fro
 
 CI keeps the shared dev deployment (`patient-shrimp-973`) on `main`: after every merge that changes the backend, the Convex dev workflow pushes `main`'s functions there. A manual push of `main` to shared dev is only the fallback when that run failed; rerun the workflow on `main` first.
 
+Deploy re-runs refuse to roll staging or production back once `main` has a newer Deploy run. Never re-run a Deploy run from before that guard (APP-1853): it deploys its older commit. To roll back, revert on `main`.
+
 A worktree without a Convex project runs on a local anonymous backend:
 
 1. Run `CONVEX_AGENT_MODE=anonymous npx convex dev`.
