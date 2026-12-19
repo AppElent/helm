@@ -13,9 +13,10 @@ import {
 	setupEnv,
 	stubClerkJwks,
 } from "../test/helm";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { routeMatches } from "./lib/deliveries";
+import { PROMPT_OPEN_MS } from "./prompts";
 
 const WRITE = agent("helm:read helm:write");
 const READ = agent("helm:read");
@@ -1419,5 +1420,44 @@ describe("Claude Code prompts (APP-1170)", () => {
 				choiceIndex: 0,
 			}),
 		).rejects.toMatchObject({ data: { code: "itemClosed" } });
+	});
+
+	it("closes a prompt a day after its post when its session is gone (APP-1898)", async () => {
+		const postedAt = Date.UTC(2026, 11, 19, 18);
+		vi.useFakeTimers({ toFake: ["Date"], now: postedAt });
+		const t = setup();
+		const { item: asked } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, permission());
+		const { item: planned } = await t
+			.withIdentity(WRITE)
+			.mutation(api.prompts.post, plan());
+		const { item: decided } = await postAs(t, WRITE);
+
+		// The next morning the prompts still wait: they can be answered.
+		vi.setSystemTime(postedAt + PROMPT_OPEN_MS - 60_000);
+		expect(await t.mutation(internal.prompts.sweep, {})).toBe(0);
+
+		vi.setSystemTime(postedAt + PROMPT_OPEN_MS + 60_000);
+		expect(await t.mutation(internal.prompts.sweep, {})).toBe(2);
+		const view = t.withIdentity(ERIC);
+		for (const id of [asked.id, planned.id])
+			expect(await view.query(api.items.get, { itemId: id })).toMatchObject({
+				item: { status: "resolved", outcome: { type: "obsolete" } },
+			});
+		// Only prompts: other items stay open however old.
+		expect((await view.query(api.items.listOpen, {})).map((i) => i.id)).toEqual(
+			[decided.id],
+		);
+		const closed = await view.query(api.items.get, { itemId: asked.id });
+		await expect(
+			view.mutation(api.items.answer, {
+				itemId: asked.id,
+				itemVersion: closed.item.updatedAt,
+				choiceIndex: 0,
+			}),
+		).rejects.toMatchObject({ data: { code: "itemClosed" } });
+		// Idempotent: the next hour finds nothing.
+		expect(await t.mutation(internal.prompts.sweep, {})).toBe(0);
 	});
 });

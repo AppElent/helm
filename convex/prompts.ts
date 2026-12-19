@@ -3,8 +3,8 @@ import { MESSAGES } from "@helm/core/messages";
 import { DEFAULT_SECTION, LIMITS } from "@helm/core/model";
 import { planDetails } from "@helm/core/rich-text";
 import { type Infer, v } from "convex/values";
-import { mutation } from "./_generated/server";
-import { appKeyOf } from "./items";
+import { internalMutation, mutation } from "./_generated/server";
+import { appKeyOf, nextVersion } from "./items";
 import { requireCaller } from "./lib/auth";
 import { canonicalJson, sha256Hex } from "./lib/crypto";
 import { appError } from "./lib/errors";
@@ -20,6 +20,17 @@ import {
 const TOOL_MAX = 80;
 const FOLDER_MAX = 500;
 const SESSION_MAX = 200;
+
+/**
+ * How long a plan or permission prompt stays open in Helm (APP-1898). The
+ * plugin keeps its open prompts in memory, so a killed session or a reloaded
+ * plugin cannot close them; the hourly sweep does, this long after the post.
+ * Long enough to answer a prompt from the evening the next morning. A live
+ * session whose prompt is closed here keeps it in the terminal.
+ */
+export const PROMPT_OPEN_MS = 24 * 60 * 60_000;
+/** Prompts one sweep closes; the next hour takes the rest. */
+const SWEEP_BATCH = 100;
 
 const postPromptResult = v.object({
 	item: publicItemValidator,
@@ -168,3 +179,48 @@ export const post = mutation({
 function promptSummary(tool: string, folder: string | undefined): string {
 	return folder ? `${tool} · ${folder}` : tool;
 }
+
+/**
+ * Closes plan and permission prompts that are open longer than
+ * `PROMPT_OPEN_MS` as `obsolete` (APP-1898): their session is most likely
+ * gone. Hourly cron; returns how many it closed.
+ */
+export const sweep = internalMutation({
+	args: {},
+	returns: v.number(),
+	handler: async (ctx) => {
+		const now = Date.now();
+		let closed = 0;
+		for (const kind of ["plan", "permission"] as const) {
+			const stale = await ctx.db
+				.query("items")
+				.withIndex("by_status_kind_created", (q) =>
+					q
+						.eq("status", "open")
+						.eq("kind", kind)
+						.lt("createdAt", now - PROMPT_OPEN_MS),
+				)
+				.take(SWEEP_BATCH);
+			for (const item of stale) {
+				await ctx.db.patch(item._id, {
+					status: "resolved",
+					outcome: {
+						type: "obsolete",
+						note: "No answer within 24 hours: the Claude Code session is likely gone.",
+					},
+					closedAt: now,
+					updatedAt: nextVersion(item),
+				});
+				await audit(ctx, {
+					owner: item.owner,
+					actor: "helm",
+					action: "resolved",
+					itemId: item._id,
+					detail: "obsolete",
+				});
+				closed++;
+			}
+		}
+		return closed;
+	},
+});
