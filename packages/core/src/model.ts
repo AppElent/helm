@@ -112,6 +112,32 @@ export function promptHeader(summary: string | undefined): {
 		: { tool: value.slice(0, at), folder: value.slice(at + 3) };
 }
 
+/**
+ * One line that tells prompts apart in an inbox row (APP-1838): the first
+ * line of a permission's command, or the first line of a plan's text without
+ * its Markdown marks. Undefined for other kinds or an empty body.
+ */
+export function promptPreview(item: {
+	kind: ItemKind;
+	details?: string;
+}): string | undefined {
+	if (!isPromptKind(item.kind)) return undefined;
+	const lines = (item.details ?? "")
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line.length > 0);
+	if (item.kind === "permission") return lines[0];
+	for (const line of lines) {
+		if (line.startsWith("```")) continue;
+		const text = line
+			.replace(/^(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/, "")
+			.replace(/\*\*|__|`/g, "")
+			.trim();
+		if (text) return text;
+	}
+	return undefined;
+}
+
 /** Whether picking this option of a prompt needs a note. */
 export function promptNoteRequired(
 	kind: ItemKind,

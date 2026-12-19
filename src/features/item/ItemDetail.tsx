@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import { headMoved, isMergeOption } from "@helm/core/inbox";
+import { PROMPT_OPTIONS } from "@helm/core/model";
 import { t3ThreadRefUrl } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
 import { displayId, type Item, prHead, type Ref } from "@helm/core/view";
@@ -477,7 +478,7 @@ function Detail({
 				/>
 			) : proposal?.state === "applied" ? null : item.kind === "plan" &&
 				answer &&
-				answer.choice === item.options[0]?.label ? (
+				answer.choiceIndex === PROMPT_OPTIONS.plan.approve ? (
 				<Outcome
 					tone="ok"
 					title={messages.prompt.planApprovedTitle}

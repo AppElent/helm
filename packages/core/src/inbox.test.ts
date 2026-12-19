@@ -195,6 +195,7 @@ describe("answers", () => {
 		itemId: "i1",
 		item: makeItem(),
 		choice: "Mergen",
+		choiceIndex: 0,
 		at: NOW,
 		deliveries: [],
 	};

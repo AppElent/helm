@@ -97,7 +97,13 @@ export const register: Register = (on, options) => {
 		const asked = promptOf(e.tool_name, e.tool_input, server);
 		if (asked.type === "skip") return next(e);
 		if (asked.type === "tooLong") {
-			$.ui.log(LINES[locale ?? "nl"].tooLong);
+			// Ask Helm for the owner's language first, so even the session's
+			// first line is in it (APP-1838). Unreachable: Dutch, Helm's default.
+			const language = await helm($, server)
+				.then(lines)
+				.then((found) => found.locale)
+				.catch(() => locale ?? "nl");
+			$.ui.log(LINES[language].tooLong);
 			return next(e);
 		}
 		// The terminal settled the prompt: a "No" aborts this hook, a "Yes"

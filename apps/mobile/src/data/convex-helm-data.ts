@@ -316,6 +316,17 @@ export const convexHelmData: HelmData = {
 		const open = useOpenItems();
 		return useMemo(() => open?.map(toItem), [open]);
 	},
+	useClosedItems() {
+		// The same subscription as useAnswers: closed items come with their answer, if any.
+		const rows = useQuery(api.items.listAnswered, NO_ARGS);
+		return useMemo(
+			() =>
+				rows
+					?.filter((row) => row.item.status !== "open")
+					.map((row) => toItem(row.item)),
+			[rows],
+		);
+	},
 	useAnswers() {
 		const rows = useQuery(api.items.listAnswered, NO_ARGS);
 		const connections = useQuery(api.connections.list, NO_ARGS);

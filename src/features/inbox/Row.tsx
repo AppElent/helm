@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import { type InboxRow, oneTapOptions, type RowStack } from "@helm/core/inbox";
+import { promptPreview } from "@helm/core/model";
 import { rowTitle, stackWaitText } from "@helm/core/phone-inbox";
 import {
 	type SetupProposal,
@@ -140,6 +141,8 @@ export function ItemRow({
 	const queue = useAnswerQueue();
 	const taps = oneTapOptions(item, snapshot.prStatus[item.id]);
 	const id = displayId(item);
+	// Prompts look alike by title: show the command or plan (APP-1838).
+	const preview = promptPreview(item);
 	const choose = (optionId: string, label: string) => {
 		const choice: Choice = {
 			kind: "item",
@@ -180,6 +183,16 @@ export function ItemRow({
 				>
 					{rowTitle(item.title, id)}
 				</Link>
+				{preview ? (
+					<p
+						className={cx(
+							"m-0 truncate text-[13px] leading-5 text-ink-2",
+							item.kind === "permission" && "font-mono text-[12.5px]",
+						)}
+					>
+						{preview}
+					</p>
+				) : null}
 				<Meta id={id} app={item.app} createdAt={item.createdAt} now={now}>
 					<SetupMeta proposal={snapshot.setup[item.id]} />
 					{item.blocksWork ? <Chip tone="accent">{row.blocksWork}</Chip> : null}

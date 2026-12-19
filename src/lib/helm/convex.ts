@@ -199,6 +199,7 @@ function toViewAnswer(
 			options: item.options,
 		},
 		choice: row.answer.choice,
+		choiceIndex: row.answer.choiceIndex,
 		note: row.answer.comment,
 		delegate: row.answer.delegate,
 		rule: row.answer.rule,

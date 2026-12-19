@@ -106,6 +106,11 @@ export type HelmActions = {
 
 export type HelmData = {
 	useItems(): Item[] | undefined;
+	/**
+	 * Recently closed items (APP-1838), so the detail of a prompt the terminal
+	 * answered first can say so instead of "not found".
+	 */
+	useClosedItems(): Item[] | undefined;
 	useAnswers(): Answer[] | undefined;
 	useSettings(): NotificationSettings | undefined;
 	useDevices(): DeviceSummary[] | undefined;
@@ -178,9 +183,15 @@ export function useItems() {
 }
 
 export function useItem(id: string): Item | null | undefined {
-	const items = useHelmData().useItems();
-	if (items === undefined) return undefined;
-	return items.find((item) => item.id === id) ?? null;
+	const data = useHelmData();
+	const items = data.useItems();
+	const closed = data.useClosedItems();
+	const open = items?.find((item) => item.id === id);
+	if (open) return open;
+	if (items === undefined || closed === undefined) return undefined;
+	return (
+		closed.find((item) => item.id === id && item.status !== "open") ?? null
+	);
 }
 
 export function useAnswers() {

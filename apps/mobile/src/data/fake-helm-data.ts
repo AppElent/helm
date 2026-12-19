@@ -434,6 +434,8 @@ export function createFakeHelmData(
 		actions,
 		setScenario: (next) => set(() => fakeState(clock(), next)),
 		useItems: () => use((s) => s.items),
+		// The fake keeps answered items in `items`; useItem reads closed ones here.
+		useClosedItems: () => use((s) => s.items),
 		useAnswers: () => use((s) => s.answers),
 		useSettings: () => use((s) => s.settings),
 		useDevices: () => use((s) => s.devices),

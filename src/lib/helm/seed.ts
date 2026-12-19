@@ -592,6 +592,7 @@ export function demoState(now: number): HelmState {
 				options: [{ id: "merge", label: "Mergen" }],
 			},
 			choice: "Mergen",
+			choiceIndex: 0,
 			at: now - 40 * 60_000,
 			deliveries: [
 				{
@@ -633,6 +634,7 @@ export function demoState(now: number): HelmState {
 				options: [{ id: "later", label: "Later" }],
 			},
 			choice: "Later",
+			choiceIndex: 0,
 			at: now - 62 * 60_000,
 			deliveries: [
 				{
@@ -656,6 +658,7 @@ export function demoState(now: number): HelmState {
 				options: [{ id: "merge", label: "Mergen" }],
 			},
 			choice: "Mergen",
+			choiceIndex: 0,
 			headSha: "3f2a1c9",
 			at: failedAt,
 			deliveries: [
@@ -691,6 +694,7 @@ export function demoState(now: number): HelmState {
 				options: [{ id: "kg", label: "Kilo's" }],
 			},
 			choice: "Kilo's",
+			choiceIndex: 0,
 			note: "Ponden alleen als instelling.",
 			at: now - 27 * HOUR,
 			deliveries: [],
@@ -708,6 +712,7 @@ export function demoState(now: number): HelmState {
 				options: [{ id: "confirm", label: "Klopt" }],
 			},
 			choice: "Klopt",
+			choiceIndex: 0,
 			at: now - 28 * HOUR,
 			deliveries: [],
 		},
@@ -1036,6 +1041,8 @@ export function emptyState(): HelmState {
  * `?seed=<name>` in the Playwright build: `no-source` (Linear connected,
  * nothing pulled yet: W7b, W9h), `source-failed` (a failing and a disabled
  * source: W7, W9e, W9i) and `linear-revoked` (Test says revoked: W9d).
+ * `prompts` adds Claude Code prompts (APP-1838): two open, and one the
+ * terminal answered first.
  */
 export function sourceScenario(
 	name: string,
@@ -1092,6 +1099,8 @@ export function sourceScenario(
 				],
 			})),
 		};
+	if (name === "prompts")
+		return { ...demo, items: [...promptItems(now), ...demo.items] };
 	if (name === "linear-revoked")
 		return {
 			...demo,
@@ -1102,4 +1111,81 @@ export function sourceScenario(
 			})),
 		};
 	return undefined;
+}
+
+/** Claude Code prompts for the `prompts` scenario (APP-1838). */
+function promptItems(now: number): Item[] {
+	const CLAUDE = { type: "mcp", client: "Claude Code" } as const;
+	const permission = (
+		id: string,
+		details: string,
+		extra: Partial<Item> = {},
+	): Item => ({
+		id,
+		origin: CLAUDE,
+		section: "choice",
+		kind: "permission",
+		title: "Claude wil een opdracht uitvoeren",
+		app: "helm",
+		why: "Claude Code heeft jouw toestemming hiervoor nodig.",
+		question: "Toestaan?",
+		summary: "Bash · ~/Developer/helm",
+		details,
+		options: [
+			{
+				id: "0",
+				label: "Sta toe",
+				consequence: "Eenmalig, voor deze opdracht.",
+			},
+			{ id: "1", label: "Weiger", consequence: "Je notitie is de reden." },
+		],
+		recommended: undefined,
+		links: [],
+		refs: [],
+		hasCallback: false,
+		blocksWork: false,
+		status: "open",
+		createdAt: now - 3 * 60_000,
+		...extra,
+	});
+	return [
+		permission(
+			"prompt-1",
+			"pnpm exec vitest run packages/core/src/model.test.ts --reporter=verbose && pnpm --filter @helm/mobile test",
+		),
+		{
+			...permission("prompt-2", ""),
+			kind: "plan",
+			title: "Claude heeft een plan klaar",
+			question: "Akkoord met dit plan?",
+			why: "Claude Code begint pas als jij het plan goedkeurt.",
+			summary: undefined,
+			details:
+				"# Inboxrijen voor prompts\n\n1. Toon de opdracht of de eerste planregel in de rij.\n2. Voeg `promptPreview` toe aan `@helm/core/model`.",
+			options: [
+				{
+					id: "0",
+					label: "Akkoord",
+					consequence: "Claude begint aan het plan.",
+				},
+				{
+					id: "1",
+					label: "Pas aan",
+					consequence: "Je notitie zegt wat anders moet.",
+				},
+				{
+					id: "2",
+					label: "Vraag terug",
+					consequence: "Claude antwoordt op je vraag.",
+				},
+			],
+			createdAt: now - 8 * 60_000,
+		},
+		permission("prompt-3", "git push origin feat/app-1838-plugin-follow-ups", {
+			status: "resolved",
+			outcome: "answeredElsewhere",
+			closedAt: now - 60_000,
+			createdAt: now - 2 * 60_000,
+		}),
+	];
 }
