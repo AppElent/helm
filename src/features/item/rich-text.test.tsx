@@ -22,6 +22,17 @@ describe("item text", () => {
 		]);
 	});
 
+	it("shows a fenced code block in a monospace block that keeps its indentation", () => {
+		const { container } = render(
+			<RichText source={"Zo:\n```ts\nif (x) {\n  y();\n}\n```"} inlineSteps />,
+			{ wrapper },
+		);
+		const pre = container.querySelector("pre");
+		expect(pre?.className).toContain("font-mono");
+		expect(pre?.className).toContain("whitespace-pre");
+		expect(pre?.textContent).toBe("if (x) {\n  y();\n}");
+	});
+
 	it("turns the code in a step into its own copy row", () => {
 		render(<RichText source={"1. Run: `pnpm verify`"} />, { wrapper });
 		expect(screen.getByText("Run:")).toBeInTheDocument();

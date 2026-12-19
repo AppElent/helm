@@ -16,6 +16,7 @@ export type RichBlock =
 	| { type: "image"; alt: string; url: string }
 	| { type: "steps"; items: string[] }
 	| { type: "bullets"; items: string[] }
+	| { type: "code"; text: string }
 	| { type: "text"; text: string };
 
 export type ImagePreview = { alt: string; url: string };
@@ -23,6 +24,41 @@ export type DesignPreviewLink = { label: string; url: string };
 
 const IMAGE_LINE = /^!\[([^\]]*)\]\((\S+?)\)$/;
 const HEADING_LINE = /^(#{2,3})\s+(.+)$/;
+/** A fence line: three or more backticks or tildes, then an optional info string. */
+const FENCE_LINE = /^\s*(`{3,}|~{3,})(.*)$/;
+
+/** The fence a line opens, or undefined. A backtick fence's info has no backtick. */
+function openingFence(line: string): string | undefined {
+	const match = line.match(FENCE_LINE);
+	if (!match?.[1]) return undefined;
+	if (match[1].startsWith("`") && match[2]?.includes("`")) return undefined;
+	return match[1];
+}
+
+/** Whether a line closes a fence opened with `fence`: as long or longer, nothing after it. */
+function closesFence(line: string, fence: string): boolean {
+	const trimmed = line.trim();
+	return (
+		trimmed.length >= fence.length &&
+		trimmed.split("").every((char) => char === fence[0])
+	);
+}
+
+/** A code block's lines without their shared indentation or blank edges. */
+function codeText(lines: string[]): string {
+	let start = 0;
+	let end = lines.length;
+	while (start < end && !lines[start]?.trim()) start++;
+	while (end > start && !lines[end - 1]?.trim()) end--;
+	const body = lines.slice(start, end).map((line) => line.trimEnd());
+	const indent = Math.min(
+		...body
+			.filter((line) => line.trim())
+			.map((line) => line.length - line.trimStart().length),
+	);
+	return body.map((line) => line.slice(indent)).join("\n");
+}
+
 const IMAGE_URL_EXT = /\.(?:png|jpe?g|webp|gif)(?:[?#].*)?$/i;
 const DESIGN_PREVIEW_URL =
 	/claude\.ai\/artifact\/|\/designs\/|\.html(?:[?#].*)?$/i;
@@ -59,10 +95,29 @@ export function parseInline(text: string): InlineSpan[] {
 	return spans.length > 0 ? spans : [{ type: "text", text }];
 }
 
-/** Parses block-level Markdown into headings, images, steps, bullets, and paragraphs. */
+/**
+ * Parses block-level Markdown into headings, images, steps, bullets, code
+ * blocks and paragraphs. A fenced block (``` or ~~~) keeps its lines as
+ * written, indentation included; one never closed runs to the end.
+ */
 export function parseRichBlocks(source: string): RichBlock[] {
 	const blocks: RichBlock[] = [];
+	let fence: string | undefined;
+	let code: string[] = [];
+	const endCode = () => {
+		const text = codeText(code);
+		if (text) blocks.push({ type: "code", text });
+		fence = undefined;
+		code = [];
+	};
 	for (const raw of source.split(/\r?\n/)) {
+		if (fence) {
+			if (closesFence(raw, fence)) endCode();
+			else code.push(raw.replace(/\t/g, "    "));
+			continue;
+		}
+		fence = openingFence(raw);
+		if (fence) continue;
 		const line = raw.trim();
 		if (!line) continue;
 		const image = line.match(IMAGE_LINE);
@@ -99,26 +154,28 @@ export function parseRichBlocks(source: string): RichBlock[] {
 			blocks.push({ type: "text", text: line });
 		}
 	}
+	if (fence) endCode();
 	return blocks;
 }
 
 /**
  * A Claude Code plan as Helm stores it (APP-1170): `#` headings become the
- * `##` and `###` that `parseRichBlocks` reads, and code fence lines go. A
- * line inside a fence becomes inline code, so `parseRichBlocks` never reads
- * it as a heading, step or bullet. Nothing else of the plan changes.
+ * `##` and `###` that `parseRichBlocks` reads. Code fences stay, with every
+ * line inside them as written, so the plan's code keeps its indentation
+ * (APP-1899). Nothing else of the plan changes.
  */
 export function planDetails(markdown: string): string {
 	const lines: string[] = [];
-	let inFence = false;
+	let fence: string | undefined;
 	for (const raw of markdown.replace(/\r\n?/g, "\n").split("\n")) {
-		if (/^\s*(```|~~~)/.test(raw)) {
-			inFence = !inFence;
+		if (fence) {
+			if (closesFence(raw, fence)) fence = undefined;
+			lines.push(raw);
 			continue;
 		}
-		if (inFence) {
-			// A line with a backtick of its own cannot be wrapped; it stays.
-			lines.push(raw.trim() && !raw.includes("`") ? `\`${raw.trim()}\`` : raw);
+		fence = openingFence(raw);
+		if (fence) {
+			lines.push(raw);
 			continue;
 		}
 		const heading = raw.match(/^\s*(#{1,6})\s+(.*)$/);

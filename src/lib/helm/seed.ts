@@ -1161,7 +1161,7 @@ function promptItems(now: number): Item[] {
 			why: "Claude Code begint pas als jij het plan goedkeurt.",
 			summary: undefined,
 			details:
-				"# Inboxrijen voor prompts\n\n1. Toon de opdracht of de eerste planregel in de rij.\n2. Voeg `promptPreview` toe aan `@helm/core/model`.",
+				'## Inboxrijen voor prompts\n\n1. Toon de opdracht of de eerste planregel in de rij.\n2. Voeg `promptPreview` toe aan `@helm/core/model`:\n\n```ts\nexport function promptPreview(item: PromptItem) {\n  if (item.kind === "permission") {\n    return firstLine(item.details);\n  }\n  return firstProse(item.details) ?? firstCode(item.details);\n}\n```',
 			options: [
 				{
 					id: "0",

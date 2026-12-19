@@ -105,3 +105,28 @@ describe("a prompt the terminal answered first (APP-1838)", () => {
 		expect(screen.queryByText("pnpm verify")).toBeNull();
 	});
 });
+
+describe("a plan's code block (APP-1899)", () => {
+	afterEach(() => {
+		mockCurrent = mockItem;
+	});
+
+	it("shows the code in a monospace block with its indentation", async () => {
+		mockCurrent = prompt({
+			kind: "plan",
+			title: "Claude heeft een plan",
+			summary: undefined,
+			details: "## Plan\n```ts\nif (x) {\n  y();\n}\n```",
+			options: [{ label: "Akkoord" }],
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+		const block = screen.getByTestId("code-block");
+		const code = screen.getByText("if (x) {\n  y();\n}");
+		expect(block).toContainElement(code);
+		expect(code).toHaveStyle({ fontFamily: "Menlo" });
+	});
+});

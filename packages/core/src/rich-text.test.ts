@@ -4,6 +4,7 @@ import {
 	leadSummary,
 	parseInline,
 	parseRichBlocks,
+	planDetails,
 } from "./rich-text.ts";
 
 describe("rich-text", () => {
@@ -44,6 +45,68 @@ describe("rich-text", () => {
 			{ type: "text", text: "![bad](javascript:alert(1))" },
 			{ type: "bullets", items: ["punt"] },
 			{ type: "steps", items: ["Stap `x`"] },
+		]);
+	});
+
+	it("keeps a fenced code block's lines and indentation as one code block", () => {
+		expect(
+			parseRichBlocks(
+				"Zo:\n```ts\nfunction f() {\n\treturn [\n    1,\n  ];\n}\n```\n- daarna",
+			),
+		).toEqual([
+			{ type: "text", text: "Zo:" },
+			{
+				type: "code",
+				text: "function f() {\n    return [\n    1,\n  ];\n}",
+			},
+			{ type: "bullets", items: ["daarna"] },
+		]);
+	});
+
+	it("never reads a code block's lines as headings, steps, bullets or images", () => {
+		expect(
+			parseRichBlocks(
+				"~~~\n## kop\n1. stap\n- punt\n![x](https://example.com/x.png)\n```\n~~~",
+			),
+		).toEqual([
+			{
+				type: "code",
+				text: "## kop\n1. stap\n- punt\n![x](https://example.com/x.png)\n```",
+			},
+		]);
+	});
+
+	it("strips a code block's shared indent and blank edges, and runs an unclosed fence to the end", () => {
+		expect(
+			parseRichBlocks(
+				"1. Stap\n   ```\n\n   a\n     b\n\n   ```\n````\nopen\n```",
+			),
+		).toEqual([
+			{ type: "steps", items: ["Stap"] },
+			{ type: "code", text: "a\n  b" },
+			{ type: "code", text: "open\n```" },
+		]);
+		expect(parseRichBlocks("```\n\n```")).toEqual([]);
+		expect(parseRichBlocks("```not `a` fence\ntekst")).toEqual([
+			{ type: "text", text: "```not `a` fence" },
+			{ type: "text", text: "tekst" },
+		]);
+	});
+
+	it("stores a plan with its headings as Helm reads them and its code fences whole", () => {
+		const plan = planDetails(
+			"# Plan\r\n\r\n#### Detail\n```ts\n# not a heading\n  if (x) {\n    y();\n  }\n```",
+		);
+		expect(plan).toBe(
+			"## Plan\n\n### Detail\n```ts\n# not a heading\n  if (x) {\n    y();\n  }\n```",
+		);
+		expect(parseRichBlocks(plan)).toEqual([
+			{ type: "heading", level: 2, text: "Plan" },
+			{ type: "heading", level: 3, text: "Detail" },
+			{
+				type: "code",
+				text: "# not a heading\n  if (x) {\n    y();\n  }",
+			},
 		]);
 	});
 
