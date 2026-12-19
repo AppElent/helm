@@ -162,11 +162,17 @@ export function RichText({
 					);
 				}
 				if (block.type === "code") {
+					// A labelled, focusable region, so a keyboard can scroll a long line (axe scrollable-region-focusable).
 					return (
+						// biome-ignore lint/a11y/useSemanticElements: the pre is the code, and also the scroll region
 						<pre
 							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
 							key={i}
-							className="m-0 overflow-x-auto rounded-[var(--radius-card)] border border-line bg-surface-2 px-3 py-2.5 font-mono text-[13px] leading-5 whitespace-pre text-ink"
+							role="region"
+							aria-label={messages.item.codeBlock}
+							// biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard must reach the scroll region
+							tabIndex={0}
+							className="m-0 overflow-x-auto rounded-[var(--radius-card)] border border-line bg-surface-2 px-3 py-2.5 font-mono text-[13px] leading-5 [tab-size:4] whitespace-pre text-ink focus-visible:outline-2 focus-visible:outline-accent"
 						>
 							<code>{block.text}</code>
 						</pre>

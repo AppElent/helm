@@ -50,15 +50,10 @@ describe("rich-text", () => {
 
 	it("keeps a fenced code block's lines and indentation as one code block", () => {
 		expect(
-			parseRichBlocks(
-				"Zo:\n```ts\nfunction f() {\n\treturn [\n    1,\n  ];\n}\n```\n- daarna",
-			),
+			parseRichBlocks("Zo:\n```ts\n    return [\n\t1,\n  ];\n}\n```\n- daarna"),
 		).toEqual([
 			{ type: "text", text: "Zo:" },
-			{
-				type: "code",
-				text: "function f() {\n    return [\n    1,\n  ];\n}",
-			},
+			{ type: "code", text: "    return [\n\t1,\n  ];\n}" },
 			{ type: "bullets", items: ["daarna"] },
 		]);
 	});
@@ -76,20 +71,30 @@ describe("rich-text", () => {
 		]);
 	});
 
-	it("strips a code block's shared indent and blank edges, and runs an unclosed fence to the end", () => {
+	it("strips only the fence's own indent and blank edges, and runs an unclosed fence to the end", () => {
 		expect(
 			parseRichBlocks(
-				"1. Stap\n   ```\n\n   a\n     b\n\n   ```\n````\nopen\n```",
+				"1. Stap\n   ```\n\n   a\n     b\n c\n\n   ```\n````\nopen\n```",
 			),
 		).toEqual([
 			{ type: "steps", items: ["Stap"] },
-			{ type: "code", text: "a\n  b" },
+			{ type: "code", text: "a\n  b\nc" },
 			{ type: "code", text: "open\n```" },
 		]);
 		expect(parseRichBlocks("```\n\n```")).toEqual([]);
 		expect(parseRichBlocks("```not `a` fence\ntekst")).toEqual([
 			{ type: "text", text: "```not `a` fence" },
 			{ type: "text", text: "tekst" },
+		]);
+	});
+
+	it("reads four spaces before a fence as text, not as an opening or closing fence", () => {
+		expect(parseRichBlocks("    ```\ntekst")).toEqual([
+			{ type: "text", text: "```" },
+			{ type: "text", text: "tekst" },
+		]);
+		expect(parseRichBlocks("```\na\n    ```\n```")).toEqual([
+			{ type: "code", text: "a\n    ```" },
 		]);
 	});
 

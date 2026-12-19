@@ -35,6 +35,15 @@ describe("promptPreview", () => {
 		).toBe("const a = 1;");
 	});
 
+	it("reads tilde and longer fences as code, as the stored plan keeps them (APP-1899)", () => {
+		expect(
+			promptPreview({ kind: "plan", details: "~~~md\n```\n# x\n~~~\nDo it" }),
+		).toBe("Do it");
+		expect(
+			promptPreview({ kind: "plan", details: "````\n```\nconst a = 1;\n````" }),
+		).toBe("```");
+	});
+
 	it("keeps underscores inside words", () => {
 		expect(
 			promptPreview({ kind: "plan", details: "Rename snake_case_name" }),
