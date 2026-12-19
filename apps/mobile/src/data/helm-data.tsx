@@ -107,8 +107,9 @@ export type HelmActions = {
 export type HelmData = {
 	useItems(): Item[] | undefined;
 	/**
-	 * Recently closed items (APP-1838), so the detail of a prompt the terminal
-	 * answered first can say so instead of "not found".
+	 * Recently closed items (APP-1838): the 50 last changed, from the answered
+	 * list. The detail of a prompt the terminal answered first can say so
+	 * instead of "not found"; an older one is not found.
 	 */
 	useClosedItems(): Item[] | undefined;
 	useAnswers(): Answer[] | undefined;

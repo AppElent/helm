@@ -320,10 +320,8 @@ export const convexHelmData: HelmData = {
 		// The same subscription as useAnswers: closed items come with their answer, if any.
 		const rows = useQuery(api.items.listAnswered, NO_ARGS);
 		return useMemo(
-			() =>
-				rows
-					?.filter((row) => row.item.status !== "open")
-					.map((row) => toItem(row.item)),
+			// The server lists closed items only.
+			() => rows?.map((row) => toItem(row.item)),
 			[rows],
 		);
 	},

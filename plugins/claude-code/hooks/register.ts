@@ -59,7 +59,9 @@ async function lines(call: Awaited<ReturnType<typeof helm>>) {
 		const profile = (await call("get_profile", {}).catch(() => undefined)) as
 			| { locale?: string }
 			| undefined;
-		locale = localeOf(profile?.locale);
+		// Remember only what Helm said: a failed read asks again next time.
+		if (!profile) return { locale: "nl" as const, text: LINES.nl };
+		locale = localeOf(profile.locale);
 	}
 	return { locale, text: LINES[locale] };
 }
@@ -99,10 +101,12 @@ export const register: Register = (on, options) => {
 		if (asked.type === "tooLong") {
 			// Ask Helm for the owner's language first, so even the session's
 			// first line is in it (APP-1838). Unreachable: Dutch, Helm's default.
-			const language = await helm($, server)
-				.then(lines)
-				.then((found) => found.locale)
-				.catch(() => locale ?? "nl");
+			const language =
+				locale ??
+				(await helm($, server)
+					.then(lines)
+					.then((found) => found.locale)
+					.catch(() => "nl" as const));
 			$.ui.log(LINES[language].tooLong);
 			return next(e);
 		}

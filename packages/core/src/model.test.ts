@@ -23,10 +23,22 @@ describe("promptPreview", () => {
 		);
 	});
 
-	it("skips a plan's code fence line", () => {
+	it("prefers prose over a plan's code, and shows code when that is all", () => {
+		expect(
+			promptPreview({
+				kind: "plan",
+				details: "```ts\nconst a = 1;\n```\nThen *ship* [it](https://x.y)",
+			}),
+		).toBe("Then ship it");
 		expect(
 			promptPreview({ kind: "plan", details: "```ts\nconst a = 1;\n```" }),
 		).toBe("const a = 1;");
+	});
+
+	it("keeps underscores inside words", () => {
+		expect(
+			promptPreview({ kind: "plan", details: "Rename snake_case_name" }),
+		).toBe("Rename snake_case_name");
 	});
 
 	it("is undefined for other kinds and empty prompts", () => {
