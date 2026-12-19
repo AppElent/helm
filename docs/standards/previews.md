@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing pull-request preview deployments.
-version: 5.1.2
+version: 5.3.0
 applies_to: [web, backend]
 ---
 
@@ -16,6 +16,7 @@ A same-repository pull request labelled `preview:web` gets an isolated, disposab
 - Closing a PR always runs cleanup, whatever its labels. Cleanup tolerates only an absent preview: Cloudflare error 10007 or 10090 (Worker not found; current Wrangler reports 10090) for the Worker; no match or HTTP 404 for the Convex preview. A run without the deploy key skips the Convex step (below). Any other failure fails the job.
 - Unrelated label changes neither deploy nor cancel a running deploy: gate each job on the label and keep concurrency at job level.
 - Build previews with a wrangler env that clears routes, `"pr": { "workers_dev": true, "routes": [] }`, and set `CLOUDFLARE_ENV: pr` on the job. Without it, `wrangler deploy --name APP_NAME-pr-<N>` still carries the top-level `routes` and moves the production custom domain to the PR Worker ([build-time env selection](deployments.md)).
+- Set each secret only in the `env` of the steps that use it, never on the workflow or a job, so checkout, setup actions and dependency install scripts never see it ([deployments](deployments.md)). Non-secret `vars` may stay on the job. In the [template](previews/templates/preview.yml), `PREVIEW_CONVEX_DEPLOY_KEY` sits on the backend deploy step and `Delete Convex preview`, and `PREVIEW_CLOUDFLARE_API_TOKEN` on `Deploy isolated Worker`, `Apply Worker runtime values` and `Delete Worker`. A step the app adds sets only the secrets it uses.
 - A guard step fails the job when the deploy output mentions `custom domain`. If a preview claimed the domain, redeploy production to take it back.
 - Existing custom staging/production environment names and routes survive.
 - The seed function is safe for a fresh disposable backend and never writes production resources.
@@ -35,11 +36,16 @@ A same-repository pull request labelled `preview:web` gets an isolated, disposab
 
 - Run an isolated PR pilot: distinct Convex and Worker identities, seeded data, public build URL, auth redirects, refresh, and, on removing the label, deletion of both the Convex preview `pr-<N>` and the Worker.
 - After a preview build, `jq .routes dist/server/wrangler.json` shows no routes.
+- In the run log, the env block of checkout, the setup actions and `pnpm install` lists no secret, in both `deploy` and `cleanup`.
 - Run the Convex step with a PR number that has no preview: it reports no preview to delete and succeeds.
 - Close a PR that never deployed: `cleanup` passes, and its log shows Wrangler's `[code: 10007]` or `[code: 10090]`.
 - "No Convex preview to delete" while the project lists other previews is normal: other open PRs' previews count. It does not mean the management API's fields changed; the step fails on its own when previews lack `previewIdentifier`.
 
 ## Migration
+
+From 5.2: in `.github/workflows/preview.yml`, move `CLOUDFLARE_API_TOKEN` and `CONVEX_DEPLOY_KEY` from the `env` of the `deploy` and `cleanup` jobs to the steps that use them, as in the [template](previews/templates/preview.yml): `CONVEX_DEPLOY_KEY` (from `PREVIEW_CONVEX_DEPLOY_KEY`) on the backend deploy step, `CLOUDFLARE_API_TOKEN` (from `PREVIEW_CLOUDFLARE_API_TOKEN`) on `Deploy isolated Worker`, `Apply Worker runtime values` and `Delete Worker`. `CLOUDFLARE_ACCOUNT_ID` and other `vars` may stay on the job. Give any step the app added, such as a seed, only the secrets it uses, and do the same for any other secret a job holds.
+
+From 5.1: in `.github/workflows/preview.yml`, replace `actions/checkout` v4.4.0, `actions/setup-node` v4.4.0 and `pnpm/action-setup` v4.3.0 in both jobs with the template's Node 24 pins: `actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0`, `actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0`, `pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0`. The jobs keep `cache: pnpm`.
 
 From 5.0: replace the `Delete Convex preview` step and add `pull-requests: read` to the `cleanup` job's permissions. The next PR close deletes previews left behind by closed PRs.
 

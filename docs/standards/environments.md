@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when adding, routing, or checking environment variables and secrets.
-version: 4.3.1
+version: 4.3.2
 applies_to: [all]
 ---
 
@@ -175,10 +175,11 @@ lands each value in the same destination, from one data-only manifest.
    pnpm env:apply preview --only worker --pr 12   # --pr names per-PR destinations
    ```
 
-4. CI holds values in the job env under their variable names and passes `--ci`.
+4. CI holds values in the step env under their variable names and passes `--ci`;
+   secrets go only on the steps that use them ([deployments](deployments.md)).
    Without `INFISICAL_TOKEN`, `check <environment> --ci` only verifies that every
-   GitHub-routed name is set, and `apply <environment> --ci` reads values from the job
-   env. With a machine identity exported as `INFISICAL_TOKEN`, CI loads the source and
+   GitHub-routed name is set, and `apply <environment> --ci` reads values from the
+   step env. With a machine identity exported as `INFISICAL_TOKEN`, CI loads the source and
    compares as usual.
 
 The manifest is trusted code run after Node's type stripping: keep it self-contained,

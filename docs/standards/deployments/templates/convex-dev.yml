@@ -63,7 +63,7 @@ jobs:
             *) echo "::error::CONVEX_DEPLOY_KEY in the dev Environment is missing or not a dev: key for <deployment>."; exit 1 ;;
           esac
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # "Re-run jobs" on an older run keeps its older commit, which would roll
       # dev back to older functions. Start a new run on main instead.
@@ -77,8 +77,8 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
 
@@ -94,8 +94,9 @@ jobs:
       # `runAll` in convex/migrations.ts, then wait on `status` until each one
       # is complete. `runAll` returns after the first batch, so its exit code
       # proves nothing. A failed or canceled migration, or one still running at
-      # MIGRATION_TIMEOUT, fails the run and names it; a rerun resumes where it
-      # stopped. A status that lists another series than the first read means
+      # MIGRATION_TIMEOUT, fails the run and names it; the next run resumes where it
+      # stopped. Run it for the newest commit on main: the stale re-run guard
+      # fails a re-run of an older commit. A status that lists another series than the first read means
       # another deploy changed the backend, and fails the run too. Leave the step out while the app has no convex/migrations.ts.
       - name: Run migrations
         timeout-minutes: 30
@@ -164,7 +165,7 @@ jobs:
             # its own series: its status proves nothing about this one.
             listed=$(jq -c '[.[].name]' "$out")
             if [ "$listed" != "$series" ]; then
-              echo "::error::migrations:status now lists $listed, not the series this run started: $series. Another deploy changed this backend; rerun this workflow once it is done."
+              echo "::error::migrations:status now lists $listed, not the series this run started: $series. Another deploy changed this backend; once it is done, run this workflow again for the newest commit on main."
               exit 1
             fi
             open=$(jq -r '[.[] | select(.state != "success") | .name] | join(", ")' "$out")
@@ -178,7 +179,7 @@ jobs:
             if [ -n "$failed" ]; then
               report
               while IFS= read -r line; do
-                echo "::error::Migration $line. Fix it and rerun this workflow; it resumes where it stopped."
+                echo "::error::Migration $line. Fix it and run this workflow again for the newest commit on main; it resumes where it stopped."
               done <<< "$failed"
               exit 1
             fi
@@ -202,7 +203,7 @@ jobs:
               if [ $((SECONDS - stale_since)) -ge "$MIGRATION_STALE" ]; then
                 report
                 while IFS= read -r line; do
-                  echo "::error::Migration $line, unchanged for ${MIGRATION_STALE}s since this run resumed it: it failed again on the same row, or its batch never started. Fix it and rerun this workflow; it resumes where it stopped."
+                  echo "::error::Migration $line, unchanged for ${MIGRATION_STALE}s since this run resumed it: it failed again on the same row, or its batch never started. Fix it and run this workflow again for the newest commit on main; it resumes where it stopped."
                 done <<< "$stale"
                 exit 1
               fi
@@ -211,7 +212,7 @@ jobs:
             fi
             if [ "$SECONDS" -ge "$deadline" ]; then
               report
-              echo "::error::Migrations not complete after ${MIGRATION_TIMEOUT}s: $open. Check the summary and rerun this workflow to resume."
+              echo "::error::Migrations not complete after ${MIGRATION_TIMEOUT}s: $open. Check the summary and run this workflow again for the newest commit on main to resume."
               exit 1
             fi
           done
