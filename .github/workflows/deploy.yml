@@ -9,6 +9,10 @@ name: Deploy
 #
 # A manual "Run workflow" redeploys main through the same chain; any other ref
 # runs only the checks.
+#
+# Never use "Re-run jobs" on a Deploy run from before the stale re-run guard
+# (APP-1853): it runs its own commit's workflow, without the guard, and puts
+# that older backend and Worker back. To roll back, revert on main.
 on:
   push:
     branches: [main]
@@ -34,7 +38,8 @@ jobs:
     needs: checks
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/deploy-web.yml
-    permissions: { contents: read }
+    # actions: read lets the stale re-run guard list this workflow's runs.
+    permissions: { contents: read, actions: read }
     with:
       environment: staging
       worker: helm-staging
@@ -44,7 +49,7 @@ jobs:
   production:
     needs: staging
     uses: ./.github/workflows/deploy-web.yml
-    permissions: { contents: read }
+    permissions: { contents: read, actions: read }
     with:
       environment: production
       worker: helm
