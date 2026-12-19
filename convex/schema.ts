@@ -416,7 +416,7 @@ export default defineSchema({
 	/** Who did what to an item. */
 	audit: defineTable({
 		owner: v.string(),
-		/** `user`, or `agent:<client id>`, or `helm` for deliveries. */
+		/** `user`, or `agent:<client id>`, or `helm` for deliveries and the prompt sweep. */
 		actor: v.string(),
 		action: v.string(),
 		itemId: v.optional(v.id("items")),

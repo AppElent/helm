@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import { MESSAGES } from "@helm/core/messages";
-import { DEFAULT_SECTION, LIMITS } from "@helm/core/model";
+import { DEFAULT_SECTION, LIMITS, PROMPT_KINDS } from "@helm/core/model";
 import { planDetails } from "@helm/core/rich-text";
 import { type Infer, v } from "convex/values";
 import { internalMutation, mutation } from "./_generated/server";
@@ -191,7 +191,7 @@ export const sweep = internalMutation({
 	handler: async (ctx) => {
 		const now = Date.now();
 		let closed = 0;
-		for (const kind of ["plan", "permission"] as const) {
+		for (const kind of PROMPT_KINDS) {
 			const stale = await ctx.db
 				.query("items")
 				.withIndex("by_status_kind_created", (q) =>
@@ -206,7 +206,7 @@ export const sweep = internalMutation({
 					status: "resolved",
 					outcome: {
 						type: "obsolete",
-						note: "No answer within 24 hours: the Claude Code session is likely gone.",
+						note: `No answer within ${PROMPT_OPEN_MS / 3_600_000} hours: the Claude Code session is likely gone.`,
 					},
 					closedAt: now,
 					updatedAt: nextVersion(item),
