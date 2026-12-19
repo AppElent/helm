@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing repository, package-manager, formatter, type, test, or CI configuration, or when installing or updating the toolkit.
-version: 2.8.0
+version: 2.9.0
 applies_to: [all]
 ---
 
@@ -92,6 +92,8 @@ Run from the repository root.
 - Install, check, typecheck, test, and build pass for every target.
 
 ## Migration
+
+From 2.8: in `.github/workflows/ci.yml` and `.github/workflows/breaking.yml`, replace the Node 20 action pins (`actions/checkout` v4, `actions/setup-node` v4, `pnpm/action-setup` v4, `actions/github-script` v7) with the templates' Node 24 pins: `actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0`, `actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0`, `pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0` and `actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0`. Add `package-manager-cache: false` to the `setup-node` step in `breaking.yml`'s `compare` job: `actions/setup-node` v5 turns on dependency caching when `package.json` has a `packageManager` field, and that job checks out into `base/` and `head/`, so the root has no lockfile to cache. Keep app-owned pins and steps. `scripts/baseline.mjs` now writes the same pins into a new `ci.yml`.
 
 From 2.7: sync the toolkit. `migration_present` now reports unknown instead of fail when the schema result is unknown and no migration changed. Update project notes that describe the old result. The PR that syncs the checker reports its own comparison as unavailable.
 

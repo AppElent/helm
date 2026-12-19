@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing an Expo Router app, its native configuration, or its EAS build profiles.
-version: 4.4.1
+version: 4.6.0
 applies_to: [mobile]
 ---
 
@@ -38,6 +38,7 @@ Expo apps share one stack while preserving native identity and release boundarie
 
 - The starter `eas.json`: development enables a development client and internal distribution, `preview-internal` is the internal (ad hoc) build on the `preview` channel, and production uses remote version ownership. There is no store-distribution preview profile: TestFlight takes the production build ([mobile distribution](mobile-distribution.md)). Review them before the first EAS build, add profile-specific environment and channel mappings explicitly, and keep existing release profiles intact.
 - Builds on phones, TestFlight, over-the-air updates, runtime fingerprints, and CI builds: [mobile distribution](mobile-distribution.md).
+- The CI build workflow sets `EXPO_TOKEN` only in the `env` of the steps that use it, never on the workflow or a job, so checkout, setup actions and dependency install scripts never see it. In the [template](mobile-baseline/templates/eas-local-build.yml) those are `Check Expo token` and `eas build --local`.
 
 ### Local iOS builds
 
@@ -80,9 +81,14 @@ Expo apps share one stack while preserving native identity and release boundarie
 - Types, app tests, and Expo dependency checks pass.
 - An actual development or internal build runs on a device or simulator: cold and warm launch, login and logout, navigation, keyboard, safe areas, scaling, offline and error states, and backend reachability. On an iOS simulator, run it with [`scripts/run-mobile.mjs`](mobile-run.md). Native interactions need native verification, not screenshots of the web app; follow the applicable [iOS](ios-design.md) and [Android](android-design.md) rules.
 - Device Hub loads and the intended device connects.
+- In a CI build's run log, the env block of checkout, the setup actions and `pnpm install` lists no `EXPO_TOKEN`.
 - A missing provider credential or untested device path is reported as outstanding work.
 
 ## Migration
+
+From 4.5: in `eas-local-build.yml`, move `EXPO_TOKEN` from the `build` job's `env` to the `Check Expo token` and `eas build --local` steps, as in the [template](mobile-baseline/templates/eas-local-build.yml). Do the same for any other secret a job in the app's build workflows holds.
+
+From 4.4: in `eas-local-build.yml` and `mobile-runtime.yml`, replace `actions/checkout` v4.4.0, `actions/setup-node` v4.4.0, `pnpm/action-setup` v4.3.0 and `actions/github-script` v7.1.0 with the templates' Node 24 pins: `actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0`, `actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0`, `pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0` and `actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0`. Add `package-manager-cache: false` to the `setup-node` step of the job that checks production Convex drift. `actions/setup-node` v5 turns on dependency caching when `package.json` has a `packageManager` field, so a job that sets up Node without installing pnpm sets `package-manager-cache: false`, as the template does.
 
 From 4.3: export the existing `VARIANTS` array in the app’s [fingerprint helper](mobile-baseline/templates/fingerprint.mjs) so the compatibility workflow can check every configured runtime. Keep the app’s own variant names.
 

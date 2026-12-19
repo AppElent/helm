@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when enabling or changing Dependabot, or reviewing automated dependency PRs.
-version: 5.0.0
+version: 5.0.1
 applies_to: [web, mobile, backend]
 ---
 
@@ -20,7 +20,7 @@ Dependabot delivers security fixes and routine bumps as small, reviewable PRs; a
 - List peer-linked packages by exact name in one group before the dependency-type groups. Dependabot compares match specificity and can prefer a production or development group over an earlier wildcard match. Exact names outrank both fallbacks, keeping a plugin and its host together. Ignore rules still apply.
 - In a pnpm workspace, the npm ecosystem entry uses only the workspace root (`directory: "/"`). The root job reads the `packages:` globs in `pnpm-workspace.yaml` and updates every member package. Entries for member directories (`/apps/mobile`, `/packages/core`) fail with `misconfigured_tooling`, so those packages get no updates, security fixes included (AppElent/golf-app#36, APP-21).
 - `cooldown.default-days` is at least the pnpm `minimumReleaseAge` (in days); otherwise proposed lockfiles fail frozen installs.
-- Workflows and composite actions pin every action from another repository to its full 40-character commit SHA, with the exact version in a trailing comment: `uses: actions/checkout@<sha> # v4.4.0`. A tag can be moved to other code; a SHA cannot. Dependabot's `github-actions` entry reads the comment and updates SHA and comment together. Local actions (`uses: ./.github/actions/setup`) need no pin.
+- Workflows and composite actions pin every action from another repository to its full 40-character commit SHA, with the exact version in a trailing comment: `uses: actions/checkout@<sha> # v5.1.0`. A tag can be moved to other code; a SHA cannot. Dependabot's `github-actions` entry reads the comment and updates SHA and comment together. Local actions (`uses: ./.github/actions/setup`) need no pin.
 - The `github-actions` entry lists every directory that holds a composite action next to `/` (`directories: ["/", "/.github/actions/*"]`); `/` alone covers only `.github/workflows`.
 - Workflows that need Actions secrets skip Dependabot PRs (`github.event.pull_request.user.login != 'dependabot[bot]'`), or the needed values are added as Dependabot secrets. Never switch to `pull_request_target` to supply them.
 - **Default:** a workflow labels each Dependabot PR with its blast radius. Copy the [labeler template](dependency-updates/templates/dependabot-blast-radius.yml) unchanged; it holds nothing app-specific.
