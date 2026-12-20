@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing pull-request preview deployments.
-version: 5.3.0
+version: 5.4.0
 applies_to: [web, backend]
 ---
 
@@ -42,6 +42,8 @@ A same-repository pull request labelled `preview:web` gets an isolated, disposab
 - "No Convex preview to delete" while the project lists other previews is normal: other open PRs' previews count. It does not mean the management API's fields changed; the step fails on its own when previews lack `previewIdentifier`.
 
 ## Migration
+
+From 5.3: in `.github/workflows/preview.yml`, move the action pins in both jobs to the template's current majors: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`, `actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0`, `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1`. Keep `cache: pnpm`, and `package-manager-cache: false` where no install runs: since v6, `actions/setup-node` turns on caching by itself only for npm, so a pnpm job caches only through `cache: pnpm`. `actions/checkout` v7 refuses to check out fork code in `pull_request_target` and `workflow_run` workflows; the templates use neither.
 
 From 5.2: in `.github/workflows/preview.yml`, move `CLOUDFLARE_API_TOKEN` and `CONVEX_DEPLOY_KEY` from the `env` of the `deploy` and `cleanup` jobs to the steps that use them, as in the [template](previews/templates/preview.yml): `CONVEX_DEPLOY_KEY` (from `PREVIEW_CONVEX_DEPLOY_KEY`) on the backend deploy step, `CLOUDFLARE_API_TOKEN` (from `PREVIEW_CLOUDFLARE_API_TOKEN`) on `Deploy isolated Worker`, `Apply Worker runtime values` and `Delete Worker`. `CLOUDFLARE_ACCOUNT_ID` and other `vars` may stay on the job. Give any step the app added, such as a seed, only the secrets it uses, and do the same for any other secret a job holds.
 

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSafeProjectPath } from './lib/env/files.mjs';
 import { manifestWarnings, validateManifest } from './lib/project/manifest.mjs';
-import { agentPermissionFindings, GUARD_FILE, GUARD_SOURCE } from './lib/project/agent-permissions.mjs';
+import { agentPermissionFindings, GUARD_FILE, GUARD_SOURCE, QUESTION_GUARD_FILE, QUESTION_GUARD_SOURCE } from './lib/project/agent-permissions.mjs';
 import { STOP_FILE, STOP_SOURCE, stopCheckFindings } from './lib/project/stop-checks.mjs';
 
 export async function checkProject(root) {
@@ -39,6 +39,8 @@ export async function checkProject(root) {
     settingsText: await read('.claude/settings.json'),
     guardText: await read(GUARD_FILE),
     sourceText: await read(GUARD_SOURCE),
+    questionGuardText: await read(QUESTION_GUARD_FILE),
+    questionSourceText: await read(QUESTION_GUARD_SOURCE),
   })) add(finding.level, finding.message);
   for (const finding of stopCheckFindings({
     settingsText: await read('.claude/settings.json'),
