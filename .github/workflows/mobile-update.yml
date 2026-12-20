@@ -41,17 +41,17 @@ jobs:
       contents: write
       # Lists deploy.yml's runs to find a newer commit.
       actions: read
+    # Secrets go on the steps that use them, never here, so checkout, the setup
+    # actions and pnpm install never see them (APP-1866, APP-1920). Both are
+    # repository scope, written by `pnpm env:apply preview --only github`.
     env:
-      # Repository scope, written by `pnpm env:apply preview --only github`.
-      EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
-      # Repository scope, PREVIEW_SENTRY_AUTH_TOKEN: uploads the update's source
-      # maps. Without it the update publishes with a warning, stacks minified.
-      SENTRY_AUTH_TOKEN: ${{ secrets.PREVIEW_SENTRY_AUTH_TOKEN }}
       CHANNEL: preview
       TAG: ota-preview
       FORCE: ${{ inputs.force && 'true' || 'false' }}
     steps:
       - name: Check Expo token
+        env:
+          EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
             echo "::warning::PREVIEW_EXPO_TOKEN is not set, so no preview update was published. Run pnpm env:apply preview --only github." | tee -a "$GITHUB_STEP_SUMMARY"
@@ -133,11 +133,18 @@ jobs:
         id: match
         if: steps.changed.outputs.changed == 'true'
         working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
         run: node scripts/channel-runtime.mjs "$CHANNEL" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT" ${{ inputs.force && '--force' || '' }}
 
       # The script labels the update: `<version> · <d mmm> · <short sha>`.
+      # PREVIEW_SENTRY_AUTH_TOKEN uploads the update's source maps. Without it
+      # the update publishes with a warning, stacks minified.
       - name: eas update
         if: steps.match.outputs.platforms != ''
+        env:
+          EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.PREVIEW_SENTRY_AUTH_TOKEN }}
         run: |
           EXPO_NO_DOTENV=1 node apps/mobile/scripts/publish-update.mjs "$CHANNEL" --without-build \
             --platform ios --non-interactive
