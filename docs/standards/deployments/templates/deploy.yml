@@ -1,19 +1,19 @@
-# Adapt before use: APP_NAME, the staging Wrangler environment (or drop the
-# staging branch of each expression), extra VITE_* values, SMOKE_URL,
-# post-deploy steps such as seeds, and the Run migrations step (drop it while
-# the app has no convex/migrations.ts). Pairs with environments.md (the GitHub
-# Environments and their values) and the CI workflow, which must accept
-# `workflow_call`.
+# Adapt before use: APP_NAME in each worker, and the steps in deploy-web.yml,
+# which every deploy job calls. Copy both files to .github/workflows/. The CI
+# workflow must accept `workflow_call`.
 name: Deploy
 
-# Default dispatch, used below: push to main deploys staging (or production
-# when there is no staging); workflow_dispatch deploys production from main only.
-# Alternate dispatch, for a repo that already has it: a production job needs
-# the staging job, sets environment: production, and runs only on main. That
-# chain is that repo's production path. Keep whichever dispatch the repo
-# already uses. Do not add the other path for the same commit. A chained
-# production job takes the Guard stale re-run step too, with the same GH_TOKEN
-# and `actions: read`, as its first step.
+# A push to main deploys staging, then production chained after it: the
+# production job needs the staging job, so each shipping merge reaches
+# production once staging and its smoke check pass, through the same steps
+# for the same commit. A merged revert therefore reaches production on its own.
+#
+# "Run workflow" (workflow_dispatch) redeploys main the same way: staging, then
+# production. From any other ref the first deploy job fails at its Environment's
+# branch rule or at the ref guard, so nothing deploys.
+#
+# Without staging, delete the staging job and let production need checks: a
+# push then deploys production directly.
 #
 # Never re-run an older run to roll back: revert the change on main instead,
 # and let that merge deploy (deployments.md).
@@ -33,10 +33,12 @@ on:
 # Staging and production share one group: when they share a Convex backend,
 # two runs must never deploy or migrate it at once, or one run's migration
 # step would read the other's code. GitHub keeps one waiting run per group and
-# a newer run replaces it (shown as cancelled): when a push replaced a
-# production dispatch, dispatch it again.
+# a newer run replaces it (shown as cancelled); the newer run deploys the
+# newer main to both environments. A manual run from another ref gets a group
+# of its own, so it never replaces a waiting run for main and then fails at
+# the ref guard, leaving production behind.
 concurrency:
-  group: deploy
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy' || format('deploy-refused-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -45,255 +47,21 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions: { contents: read }
 
-  deploy:
+  staging:
     needs: checks
-    runs-on: ubuntu-latest
-    environment: ${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
+    uses: ./.github/workflows/deploy-web.yml
     # actions: read lets the stale re-run guard list this workflow's runs.
     permissions: { contents: read, actions: read }
-    env:
-      # Every value is scoped to the GitHub Environment; this file maps each
-      # to one name and never selects between environments with expressions.
-      # Secrets never go here: each step that uses one sets it in its own
-      # env, so install scripts and third-party actions never see them.
-      ENVIRONMENT_NAME: ${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
-      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
-      # Custom domain for the smoke check. Empty falls back to the workers.dev
-      # URL wrangler prints. Set it on each GitHub Environment that has one.
-      SMOKE_URL: ${{ vars.SMOKE_URL }}
-      # The Cloudflare Vite plugin picks the Wrangler env at build time and
-      # `wrangler deploy` follows dist/server/wrangler.json; --env is ignored.
-      # wrangler.jsonc: top-level = APP_NAME (production), env.staging = APP_NAME-staging.
-      CLOUDFLARE_ENV: ${{ github.event_name != 'workflow_dispatch' && 'staging' || '' }}
-      EXPECTED_WORKER: ${{ github.event_name == 'workflow_dispatch' && 'APP_NAME' || 'APP_NAME-staging' }}
-    steps:
-      - name: Guard production ref
-        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
-        run: |
-          echo "::error::Production deploys run from main only (got ${GITHUB_REF})."
-          exit 1
+    with:
+      environment: staging
+      worker: APP_NAME-staging
+    secrets: inherit
 
-      # "Re-run jobs" on an older run keeps its older commit, which would put an
-      # older backend and Worker back. Fail a re-run when a newer commit on main
-      # has its own push run of this workflow. GitHub starts no run for a push
-      # that only touches paths-ignore, so a failed deploy can still be retried
-      # after such commits. A first attempt is never blocked.
-      - name: Guard stale re-run
-        if: github.run_attempt != '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          workflow=${GITHUB_WORKFLOW_REF%@*}
-          workflow=${workflow##*/}
-          if ! runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=push&per_page=100"); then
-            echo "::error::Could not list the runs of $workflow to check for a newer commit. Check that the job has actions: read, then re-run."
-            exit 1
-          fi
-          if ! newer=$(jq -er --argjson n "$GITHUB_RUN_NUMBER" --arg sha "$GITHUB_SHA" \
-            '[.workflow_runs[] | select(.run_number > $n and .head_sha != $sha)] | max_by(.run_number) // {} | "\(.head_sha // "") \(.run_number // "")"' <<< "$runs"); then
-            echo "::error::Could not read the runs of $workflow to check for a newer commit."
-            exit 1
-          fi
-          read -r sha number <<< "$newer" || true
-          if [ -n "$sha" ]; then
-            # A manual run deploys production, so it is no way to retry staging.
-            next="re-run run #$number instead"
-            [ "$ENVIRONMENT_NAME" = production ] && next="$next, or run this workflow on main"
-            echo "::error::This run deploys $GITHUB_SHA, but main has the newer commit $sha with its own run #$number. Re-running this one would roll $ENVIRONMENT_NAME back; $next. To roll back, revert on main."
-            exit 1
-          fi
-
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-
-      # An Environment without its own CONVEX_DEPLOY_KEY silently inherits a
-      # repo-level one (often the preview key), so check the prefix first.
-      # `check --ci` verifies every GitHub-routed name, so this step holds
-      # every secret.
-      - name: Check environment
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: |
-          case "$CONVEX_DEPLOY_KEY" in
-            prod:*) ;;
-            *) echo "::error::CONVEX_DEPLOY_KEY in the $ENVIRONMENT_NAME Environment is missing or not a prod: key."; exit 1 ;;
-          esac
-          node scripts/env.mjs check "$ENVIRONMENT_NAME" --ci
-
-      # The deploy key alone picks the Convex deployment, which exposes its URL
-      # to --cmd as $CONVEX_URL; the build reads VITE_CONVEX_URL.
-      - name: Convex deploy + build
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
-        run: |
-          pnpm exec convex deploy \
-            --cmd-url-env-var-name CONVEX_URL \
-            --cmd "VITE_CONVEX_URL=\$CONVEX_URL pnpm build"
-
-      # Backfills (convex.md, Migrations): start every migration listed in
-      # `runAll` in convex/migrations.ts, then wait on `status` until each one
-      # is complete. `runAll` returns after the first batch, so its exit code
-      # proves nothing. A failed or canceled migration, or one still running at
-      # MIGRATION_TIMEOUT, fails the run and names it; the next run resumes where it
-      # stopped. Run it for the newest commit on main: the stale re-run guard
-      # fails a re-run of an older commit. A status that lists another series than the first read means
-      # another deploy changed the backend, and fails the run too. Leave the step out while the app has no convex/migrations.ts.
-      # Staging may share production data. Remove the condition only for
-      # a separate staging backend that needs its own migrations.
-      - name: Run migrations
-        if: env.ENVIRONMENT_NAME == 'production'
-        timeout-minutes: 30
-        env:
-          MIGRATION_TIMEOUT: 1200 # seconds to wait for every listed migration
-          MIGRATION_POLL: 10
-          MIGRATION_STALE: 300 # seconds a failure from before this run may stay unchanged
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-        run: |
-          out="$RUNNER_TEMP/migrations.json"
-          before="$RUNNER_TEMP/migrations-before.json"
-          status() {
-            if ! pnpm exec convex run migrations:status > "$out" 2>/dev/null; then
-              echo "::error::Could not read migrations:status. Check the backend logs."
-              exit 1
-            fi
-            jq -es 'length == 1 and (.[0] | type == "array" and all(.[];
-              (.name | type == "string" and length > 0) and
-              (.state | type == "string") and (.processed | type == "number") and
-              (.state != "success" or .isDone == true)))' "$out" > /dev/null || {
-              echo "::error::Invalid migrations:status response."
-              exit 1
-            }
-          }
-          report() {
-            {
-              echo "### Migrations"
-              echo
-              echo "| Migration | Status | Processed |"
-              echo "| --- | --- | --- |"
-              jq -r '.[] | "| \(.name) | \(.state) | \(.processed) |"' "$out"
-            } >> "$GITHUB_STEP_SUMMARY"
-          }
-          # Each failed or canceled migration, as "name state", whose
-          # entry is (stale) or is not (current) what it was before runAll.
-          stopped() {
-            jq -r --arg cmp "$1" --slurpfile b "$before" '
-              ($b[0] | map({key: .name, value: {state, error, cursor, processed}}) | from_entries) as $was
-              | .[] | select(.state == "failed" or .state == "canceled")
-              | select(({state, error, cursor, processed} == $was[.name]) == ($cmp == "stale"))
-              | "\(.name) \(.state)"' "$out"
-          }
-          status
-          if [ "$(jq length "$out")" -eq 0 ]; then
-            echo "### Migrations: none listed in runAll" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          cp "$out" "$before"
-          series=$(jq -c '[.[].name]' "$before")
-          # The CLI can print a first-batch error even on exit 0. Only
-          # publish the status fields below, never the raw return value.
-          start_series() {
-            if ! pnpm exec convex run migrations:runAll > /dev/null 2>&1; then
-              echo "::error::Could not start migrations:runAll. Check the backend logs."
-              exit 1
-            fi
-          }
-          inherited=$(jq 'any(.[]; .state == "inProgress")' "$before")
-          start_series
-          deadline=$((SECONDS + MIGRATION_TIMEOUT))
-          stale_since=""
-          while :; do
-            sleep "$MIGRATION_POLL"
-            status
-            # Another run that deployed this backend meanwhile answers with
-            # its own series: its status proves nothing about this one.
-            listed=$(jq -c '[.[].name]' "$out")
-            if [ "$listed" != "$series" ]; then
-              echo "::error::migrations:status now lists $listed, not the series this run started: $series. Another deploy changed this backend; once it is done, run this workflow again for the newest commit on main."
-              exit 1
-            fi
-            open=$(jq -r '[.[] | select(.state != "success") | .name] | join(", ")' "$out")
-            if [ -z "$open" ] && [ "$SECONDS" -lt "$deadline" ]; then
-              report
-              echo "Every migration is complete."
-              exit 0
-            fi
-            # A failure written during this run fails it at once.
-            failed=$(stopped current)
-            if [ -n "$failed" ]; then
-              report
-              while IFS= read -r line; do
-                echo "::error::Migration $line. Fix it and run this workflow again for the newest commit on main; it resumes where it stopped."
-              done <<< "$failed"
-              exit 1
-            fi
-            # runAll is a no-op while an older worker runs. That worker
-            # only knows its original series. Start any remaining work once
-            # when it goes idle, keeping the original deadline.
-            active=$(jq 'any(.[]; .state == "inProgress")' "$out")
-            if [ "$inherited" = true ] && [ "$SECONDS" -lt "$deadline" ] && [ "$active" = false ]; then
-              inherited=false
-              start_series
-              continue
-            fi
-            # A migration that had failed before this run keeps that status
-            # until its resumed batch runs, which waits in the scheduler behind
-            # the migrations before it. Once no worker is active, an
-            # unchanged failure for MIGRATION_STALE means its batch failed
-            # again on the same row, or never started.
-            stale=$(stopped stale)
-            if [ -n "$stale" ] && [ "$active" = false ]; then
-              stale_since=${stale_since:-$SECONDS}
-              if [ $((SECONDS - stale_since)) -ge "$MIGRATION_STALE" ]; then
-                report
-                while IFS= read -r line; do
-                  echo "::error::Migration $line, unchanged for ${MIGRATION_STALE}s since this run resumed it: it failed again on the same row, or its batch never started. Fix it and run this workflow again for the newest commit on main; it resumes where it stopped."
-                done <<< "$stale"
-                exit 1
-              fi
-            else
-              stale_since=""
-            fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              report
-              echo "::error::Migrations not complete after ${MIGRATION_TIMEOUT}s: $open. Check the summary and run this workflow again for the newest commit on main to resume."
-              exit 1
-            fi
-          done
-
-      # A build for the wrong env would replace another environment's Worker.
-      - name: Guard Worker name
-        run: |
-          built=$(jq -r .name dist/server/wrangler.json)
-          if [ "$built" != "$EXPECTED_WORKER" ]; then
-            echo "::error::Built Worker is $built, expected $EXPECTED_WORKER. Check CLOUDFLARE_ENV."
-            exit 1
-          fi
-
-      - name: Deploy Worker
-        id: worker
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -o pipefail
-          pnpm exec wrangler deploy 2>&1 | tee "$RUNNER_TEMP/wrangler.log"
-          url="$SMOKE_URL"
-          [ -n "$url" ] || url=$(grep -oE "https://$EXPECTED_WORKER\.[^ ]+workers\.dev" "$RUNNER_TEMP/wrangler.log" | head -1)
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-
-      - name: Smoke check
-        env:
-          URL: ${{ steps.worker.outputs.url }}
-        run: |
-          if [ -z "$URL" ]; then
-            echo "::error::No smoke URL for $EXPECTED_WORKER. Set SMOKE_URL on this Environment, or confirm wrangler printed a workers.dev URL."
-            exit 1
-          fi
-          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors -o /dev/null -w "%{http_code} $URL\n" "$URL"
+  production:
+    needs: staging
+    uses: ./.github/workflows/deploy-web.yml
+    permissions: { contents: read, actions: read }
+    with:
+      environment: production
+      worker: APP_NAME
+    secrets: inherit

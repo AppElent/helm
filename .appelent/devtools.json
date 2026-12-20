@@ -3,8 +3,8 @@
   "repository": "AppElent/developer-home",
   "scope": "project",
   "ref": "main",
-  "commit": "8dbf3abdd8d1828424f47e89aab2d1ff667fe7fa",
-  "manifestHash": "4356647a02a2f4c78aaccc5b3b298d624e07713f56042277f7cfc18375435683",
+  "commit": "ca3bfe639ec8b1cb6c557c3dcaeec5b883a3451e",
+  "manifestHash": "7aab6f87fae45830cf6486f79126c66459e4641834993b2d3b20fdb8ae29fddb",
   "files": {
     "docs/adr/.template.md": {
       "sha256": "f28b286102fb1a00512455a06896e5da3c47d67a14b0ee6c08fa84258af24adf",
@@ -212,11 +212,11 @@
       "sha256": "7e3038e14552072b0a9baa1fc3bd2c83152df7cd13f42edd647b9de195bda646"
     },
     "docs/standards/deployments.md": {
-      "sha256": "5cef24393e6a4bc968cb6313405f19a9b0383be1e7013793fd7ee13eb163a676",
-      "version": "3.5.0"
+      "sha256": "6ba04cea25c7115d93da922b9946fe583cf0f9cdc2bab7e4aa49efb079068603",
+      "version": "3.6.0"
     },
     "docs/standards/deployments/templates/deploy.yml": {
-      "sha256": "daed34ffd5bcd961119321c6e55cc149de06adc480eeb7010742c1e430e7abb8"
+      "sha256": "100d03a966cf09d1c36d7e662d0907a07bc1cbb1a50b106a269c6b4cb4786e17"
     },
     "docs/standards/deployments/templates/main-ruleset.json": {
       "sha256": "7d1e6ec6bfce7142748b1cac25b6301052ed441d201d6a312d74a6e18761140a"
@@ -572,6 +572,9 @@
     },
     "scripts/breaking.mjs": {
       "sha256": "ccaa8e4876752d035a0bcf672bdfe66a6a23b94782d8f8a68043dad5a767529e"
+    },
+    "docs/standards/deployments/templates/deploy-web.yml": {
+      "sha256": "20eff4459bd5d6a1bef9ff5bfb72dec1c2499a57981f06d68d1f9d5e457871b2"
     }
   },
   "blocks": {
