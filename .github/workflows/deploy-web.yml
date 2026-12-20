@@ -30,15 +30,10 @@ jobs:
     env:
       # Environment-scoped: each GitHub Environment holds its own copies, as
       # declared in env.manifest.ts and checked by `Check environment`.
+      # Secrets never go here: each step that uses one sets it in its own env,
+      # so checkout, the setup actions and install scripts never see them.
       ENVIRONMENT_NAME: ${{ inputs.environment }}
-      # Only production changes the backend: staging never gets a deploy key,
-      # even one left in its Environment or at repo scope.
-      CONVEX_DEPLOY_KEY: ${{ inputs.environment == 'production' && secrets.CONVEX_DEPLOY_KEY || '' }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-      # Uploads the build's hidden source maps to Sentry `helm`; without it the
-      # build skips the upload (vite.config.ts) and stacks stay minified.
-      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
       # Public values are variables: the build inlines them into the bundle.
       VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
       VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
@@ -87,8 +82,14 @@ jobs:
       # Fails the deploy rather than shipping a half-configured environment. An
       # Environment without its own CONVEX_DEPLOY_KEY silently inherits the
       # repo one, so production checks the prefix first. `--ci` checks the job
-      # env instead of calling APIs.
+      # env instead of calling APIs, so this step holds every secret. Only
+      # production changes the backend: staging never gets a deploy key, even
+      # one left in its Environment or at repo scope.
       - name: Check environment
+        env:
+          CONVEX_DEPLOY_KEY: ${{ inputs.environment == 'production' && secrets.CONVEX_DEPLOY_KEY || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           if [ "$ENVIRONMENT_NAME" = production ]; then
             case "$CONVEX_DEPLOY_KEY" in
@@ -100,10 +101,18 @@ jobs:
 
       # CONVEX_DEPLOY_KEY alone picks the target deployment. Convex exposes that
       # deployment's URL to --cmd as $CONVEX_URL; bridge it to VITE_CONVEX_URL,
-      # which the app reads at build time.
+      # which the app reads at build time. SENTRY_AUTH_TOKEN uploads the
+      # build's hidden source maps to Sentry `helm`; without it the build skips
+      # the upload (vite.config.ts) and stacks stay minified.
       - name: Convex deploy + build
         if: inputs.environment == 'production'
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::warning::No SENTRY_AUTH_TOKEN: this build skips the Sentry source map upload." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           # shellcheck disable=SC2016 # $CONVEX_URL expands inside convex deploy
           pnpm exec convex deploy \
             --cmd-url-env-var-name CONVEX_URL \
@@ -114,7 +123,13 @@ jobs:
       # reaches this job.
       - name: Build
         if: inputs.environment != 'production'
-        run: pnpm build
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::warning::No SENTRY_AUTH_TOKEN: this build skips the Sentry source map upload." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          pnpm build
 
       # Maps are for Sentry only. The upload deletes the client maps, but a
       # build without SENTRY_AUTH_TOKEN keeps them, so never serve any.
@@ -124,9 +139,6 @@ jobs:
           if find dist/client -name '*.map' | grep -q .; then
             echo "::error::Source maps left in dist/client."
             exit 1
-          fi
-          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
-            echo "::warning::No SENTRY_AUTH_TOKEN: source maps were not uploaded to Sentry." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       # A build for the wrong env would replace another environment's Worker.
@@ -139,6 +151,8 @@ jobs:
           fi
 
       - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec wrangler deploy
 
       # The origin answers, and the MCP endpoint's OAuth discovery points at
