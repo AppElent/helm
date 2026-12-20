@@ -77,11 +77,14 @@ export const BASELINE_DENY = Object.freeze([
 export const GUARD_FILE = '.claude/hooks/irreversible-guard.mjs';
 export const GUARD_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/irreversible-guard.mjs"';
 export const GUARD_SOURCE = 'docs/standards/agent-permissions/irreversible-guard.mjs';
+export const QUESTION_GUARD_FILE = '.claude/hooks/unattended-question-guard.mjs';
+export const QUESTION_GUARD_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/unattended-question-guard.mjs"';
+export const QUESTION_GUARD_SOURCE = 'docs/standards/agent-permissions/unattended-question-guard.mjs';
 
 // Returns check-project findings for one project. `settingsText` is the text
 // of .claude/settings.json (null when absent); `guardText` and `sourceText` are
 // the installed hook and the distributed copy (null when absent).
-export function agentPermissionFindings({ settingsText, guardText, sourceText }) {
+export function agentPermissionFindings({ settingsText, guardText, sourceText, questionGuardText = null, questionSourceText = null }) {
   if (settingsText === null) return [{ level: 'info', message: 'No .claude/settings.json; agent deny baseline not checked' }];
   let settings;
   try { settings = JSON.parse(settingsText); }
@@ -103,5 +106,12 @@ export function agentPermissionFindings({ settingsText, guardText, sourceText })
     : { level: 'fail', message: `.claude/settings.json: register ${GUARD_COMMAND} as a Bash PreToolUse hook` });
   if (guardText === null) findings.push({ level: 'fail', message: `${GUARD_FILE}: missing; copy it from ${GUARD_SOURCE}` });
   else if (sourceText !== null && guardText !== sourceText) findings.push({ level: 'warn', message: `${GUARD_FILE}: differs from ${GUARD_SOURCE}; copy the current version` });
+  const asks = entries.some(entry =>
+    entry?.matcher === 'AskUserQuestion' && Array.isArray(entry.hooks) && entry.hooks.some(hook => hook?.type === 'command' && hook.command === QUESTION_GUARD_COMMAND));
+  findings.push(asks
+    ? { level: 'pass', message: `.claude/settings.json: ${QUESTION_GUARD_FILE} runs as an AskUserQuestion PreToolUse hook` }
+    : { level: 'fail', message: `.claude/settings.json: register ${QUESTION_GUARD_COMMAND} as an AskUserQuestion PreToolUse hook` });
+  if (questionGuardText === null) findings.push({ level: 'fail', message: `${QUESTION_GUARD_FILE}: missing; copy it from ${QUESTION_GUARD_SOURCE}` });
+  else if (questionSourceText !== null && questionGuardText !== questionSourceText) findings.push({ level: 'warn', message: `${QUESTION_GUARD_FILE}: differs from ${QUESTION_GUARD_SOURCE}; copy the current version` });
   return findings;
 }

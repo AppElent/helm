@@ -17,6 +17,15 @@
 						"command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/env-guard.mjs\""
 					}
 				]
+			},
+			{
+				"matcher": "AskUserQuestion",
+				"hooks": [
+					{
+						"type": "command",
+						"command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/unattended-question-guard.mjs\""
+					}
+				]
 			}
 		],
 		"Stop": [

@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing an Expo Router app, its native configuration, or its EAS build profiles.
-version: 4.6.0
+version: 4.8.0
 applies_to: [mobile]
 ---
 
@@ -85,6 +85,10 @@ Expo apps share one stack while preserving native identity and release boundarie
 - A missing provider credential or untested device path is reported as outstanding work.
 
 ## Migration
+
+From 4.7: in `eas-local-build.yml` and `mobile-runtime.yml`, move the action pins to the templates' current majors: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`, `actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0`, `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1` and `actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0`. Keep `cache: pnpm`, and `package-manager-cache: false` where no install runs: since v6, `actions/setup-node` turns on caching by itself only for npm, so a pnpm job caches only through `cache: pnpm`. If an app-owned `github-script` step calls `require('@actions/github')` or declares `const getOctokit`, use the injected `getOctokit` instead: v9 ships `@actions/github` as ESM only.
+
+From 4.6: in `eas-local-build.yml`, replace `actions/setup-java` v4.9.1 and `actions/upload-artifact` v4.6.2 with the template's Node 24 pins: `actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0` and `actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0`. Their inputs and artifact names are unchanged.
 
 From 4.5: in `eas-local-build.yml`, move `EXPO_TOKEN` from the `build` job's `env` to the `Check Expo token` and `eas build --local` steps, as in the [template](mobile-baseline/templates/eas-local-build.yml). Do the same for any other secret a job in the app's build workflows holds.
 

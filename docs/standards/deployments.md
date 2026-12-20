@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing how a web app and its backend deploy to staging or production, or how main reaches the shared dev backend.
-version: 3.6.0
+version: 3.7.0
 applies_to: [web, backend]
 ---
 
@@ -60,6 +60,8 @@ From 2.x, copy the [deploy workflow](deployments/templates/deploy.yml) and the [
 - In an app with migrations, each production and dev-push run summary has a Migrations table, and a run with a failed migration is red before its Worker step.
 
 ## Migration
+
+From 3.6.0: in the app's `deploy-web.yml` and `convex-dev.yml` workflows, move the action pins to the templates' current majors: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`, `actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0`, `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1`. Keep `cache: pnpm`, and `package-manager-cache: false` where no install runs: since v6, `actions/setup-node` turns on caching by itself only for npm, so a pnpm job caches only through `cache: pnpm`. `actions/checkout` v7 refuses to check out fork code in `pull_request_target` and `workflow_run` workflows; the templates use neither.
 
 From 3.5.0: the template now chains production after staging, as the standard's default already did, and moves the deploy steps into `deploy-web.yml`, called once per environment. An app that already chains production needs no change. An app whose `workflow_dispatch` deploys production only: add the chained `production` job, and make the dispatch a redeploy of `main` through both jobs; a merged revert then reaches production without a manual run.
 
