@@ -58,10 +58,13 @@ jobs:
 
   # The iPhone app's JavaScript as an OTA update on `preview`, once production
   # Convex (which preview builds call) has deployed. Skipped when nothing the
-  # app bundles changed, or when no installed build has this fingerprint.
+  # app bundles changed, when no installed build has this fingerprint, or when
+  # a newer commit on main has its own push run of this workflow (APP-1914).
   mobile-preview:
     needs: production
     uses: ./.github/workflows/mobile-update.yml
     permissions:
       contents: write
+      # Lets mobile-update.yml list this workflow's runs to find a newer commit.
+      actions: read
     secrets: inherit
