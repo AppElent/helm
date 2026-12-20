@@ -55,6 +55,7 @@ beforeEach(() => {
 			'case "$1" in',
 			'  ls-remote) printf "%s\\trefs/heads/main\\n" "$TIP" ;;',
 			'  rev-parse) if [ "$2" = HEAD ]; then echo "$HEAD_SHA"; fi ;;',
+			'  merge-base) exit "$TAG_BEHIND_EXIT" ;;',
 			'  diff) exit "$DIFF_EXIT" ;;',
 			"esac",
 		].join("\n"),
@@ -73,12 +74,14 @@ function publish(opts: {
 	tip?: string;
 	runs?: Run[] | null;
 	appChanged?: boolean;
+	tagAhead?: boolean;
 }) {
 	const head = opts.head ?? code;
 	const output = join(dir, "output");
 	const summary = join(dir, "summary");
 	writeFileSync(output, "");
 	writeFileSync(summary, "");
+	// As GitHub runs a `run:` step with no `shell:` (bash -e {0}).
 	const result = spawnSync("bash", ["-e", "-c", script], {
 		encoding: "utf8",
 		env: {
@@ -97,6 +100,7 @@ function publish(opts: {
 					? ""
 					: JSON.stringify({ workflow_runs: opts.runs ?? [] }),
 			DIFF_EXIT: opts.appChanged === false ? "0" : "1",
+			TAG_BEHIND_EXIT: opts.tagAhead ? "1" : "0",
 			FORCE: "false",
 			TAG: "ota-preview",
 		},
@@ -167,6 +171,19 @@ describe("Mobile Update (preview) workflow", () => {
 		});
 		expect(result.changed).toBe("false");
 		expect(result.summary).toContain("Nothing the app bundles changed");
+	});
+
+	it("never moves ota-preview back from a newer commit published another way", () => {
+		const result = publish({
+			workflow: "deploy.yml",
+			runNumber: 40,
+			tip: newerCode,
+			runs: [{ run_number: 40, head_sha: code }],
+			tagAhead: true,
+		});
+		expect(result.status).toBe(0);
+		expect(result.changed).toBe("false");
+		expect(result.summary).toContain("is already on a newer commit");
 	});
 
 	it("fails rather than publishes when it cannot list deploy.yml's runs", () => {

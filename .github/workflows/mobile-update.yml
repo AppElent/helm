@@ -8,7 +8,8 @@ name: Mobile Update (preview)
 #
 # Skipped when nothing the app bundles changed since the last publish (the
 # `ota-preview` tag), so a web-only merge does not show "Update ready" for
-# nothing.
+# nothing. Also skipped when a newer commit has its own Deploy run, or when
+# `ota-preview` is already past this commit, so a re-run never moves it back.
 #
 # Gated by the runtime fingerprint: an update is published only when something
 # on the channel already runs this fingerprint, an earlier update or a finished
@@ -100,6 +101,14 @@ jobs:
               echo "changed=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
+          fi
+          # Never move the preview back: a manual run or a push without its own
+          # Deploy run may already have published a newer commit.
+          if [ "$FORCE" != true ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null &&
+            ! git merge-base --is-ancestor "$TAG" HEAD; then
+            echo "Skipped: \`$TAG\` is already on a newer commit than this one." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           # convex/_generated and ota-label.mjs: the app imports both from the root.
           if [ "$FORCE" != true ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null &&
