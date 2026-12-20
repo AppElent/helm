@@ -60,7 +60,7 @@ jobs:
             *) echo "::error::CONVEX_DEPLOY_KEY in the dev Environment is missing or not a dev: key for patient-shrimp-973."; exit 1 ;;
           esac
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # "Re-run jobs" on an older run keeps its older commit, which would roll
       # dev back to older functions. Start a new run on main instead.
@@ -74,8 +74,8 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with: { node-version: 22.15.0, cache: pnpm }
       - run: pnpm install --frozen-lockfile
 
