@@ -111,7 +111,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then
-            echo "::warning::No SENTRY_AUTH_TOKEN: source maps were not uploaded to Sentry." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::warning::No SENTRY_AUTH_TOKEN: this build skips the Sentry source map upload." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           # shellcheck disable=SC2016 # $CONVEX_URL expands inside convex deploy
           pnpm exec convex deploy \
@@ -127,7 +127,7 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           if [ -z "$SENTRY_AUTH_TOKEN" ]; then
-            echo "::warning::No SENTRY_AUTH_TOKEN: source maps were not uploaded to Sentry." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::warning::No SENTRY_AUTH_TOKEN: this build skips the Sentry source map upload." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
           pnpm build
 
