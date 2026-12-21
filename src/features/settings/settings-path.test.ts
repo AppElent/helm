@@ -43,6 +43,7 @@ describe("/instellingen/$tab (APP-1093)", () => {
 		expect(settingsTabFromSlug("meldingen")).toBe("notifications");
 		expect(settingsTabFromSlug("secties")).toBe("sections");
 		expect(settingsTabFromSlug("connections")).toBe("connections");
+		expect(settingsTabFromSlug("wat-is-er-nieuw")).toBe("whats-new");
 		expect(settingsTabFromSlug("nope")).toBeUndefined();
 	});
 });
