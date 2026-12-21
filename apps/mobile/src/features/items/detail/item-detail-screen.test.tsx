@@ -111,6 +111,20 @@ it("shows a T3 thread without a link as a row that opens nothing (APP-1940)", as
 	}
 });
 
+it("opens a Linear issue in Links in the Linear app, not the in-app browser", async () => {
+	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+	const { openBrowserAsync } = jest.requireMock("expo-web-browser");
+	openBrowserAsync.mockClear();
+	await render(
+		<LocaleProvider config={i18nConfig}>
+			<ItemDetailScreen id={mockItem.id} />
+		</LocaleProvider>,
+	);
+	await fireEvent.press(screen.getByRole("button", { name: /APP-1/ }));
+	expect(openURL).toHaveBeenCalledWith("https://linear.app/x");
+	expect(openBrowserAsync).not.toHaveBeenCalled();
+});
+
 const prompt = (overrides: Partial<Item>) =>
 	({
 		...mockItem,
