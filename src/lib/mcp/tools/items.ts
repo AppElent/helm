@@ -93,7 +93,7 @@ const content = {
 		.max(LIMITS.details)
 		.optional()
 		.describe(
-			"Markdown with the evidence: what changed, proof, risks. For a hands item, put the steps as numbered lines (`1. `), one command per step in backticks; the phone copies a step's longest backtick span.",
+			"Markdown with the evidence: what changed, proof, risks. For a hands item, put the steps as numbered lines (`1. `), each one sentence with its values in place; mark only what the user pastes or types in backticks (it copies on tap), and write names, environments and menu paths as plain text.",
 		),
 	question: z.string().max(LIMITS.question).optional(),
 	options: z

@@ -5,6 +5,7 @@ import {
 	parseInline,
 	parseRichBlocks,
 	planDetails,
+	stepParts,
 } from "./rich-text.ts";
 
 describe("rich-text", () => {
@@ -158,5 +159,75 @@ describe("rich-text", () => {
 			fromDetails: true,
 		});
 		expect(leadSummary(undefined, "1. Doe dit", "hands")).toBeUndefined();
+	});
+
+	describe("step values (APP-1941)", () => {
+		// The Spotify item of 21 Dec 2026, as the poster wrote it.
+		const spotify = [
+			"1. Open de Spotify developer dashboard en klik **Create app**: naam `Arcade Club content`, redirect URI `http://127.0.0.1:8888/callback`, vink **Web API** aan.",
+			"2. Run `pnpm infisical secrets set spotify-client-secret --env=dev --path=/arcade-club` en plak het secret.",
+			"3. Zet in Infisical, omgeving dev, map /arcade-club het secret `spotify-client-id` met de Client ID.",
+		].join("\n");
+
+		it("keeps two short values at their place in the sentence, in order", () => {
+			const [first] = parseRichBlocks(spotify);
+			if (first?.type !== "steps") throw Error("expected steps");
+			expect(stepParts(first.items[0] ?? "")).toEqual([
+				{
+					type: "line",
+					spans: [
+						{
+							type: "text",
+							text: "Open de Spotify developer dashboard en klik ",
+						},
+						{ type: "bold", text: "Create app" },
+						{ type: "text", text: ": naam " },
+						{ type: "code", text: "Arcade Club content" },
+						{ type: "text", text: ", redirect URI " },
+						{ type: "code", text: "http://127.0.0.1:8888/callback" },
+						{ type: "text", text: ", vink " },
+						{ type: "bold", text: "Web API" },
+						{ type: "text", text: " aan." },
+					],
+				},
+			]);
+		});
+
+		it("gives a long value its own copy block where the sentence names it", () => {
+			const [first] = parseRichBlocks(spotify);
+			if (first?.type !== "steps") throw Error("expected steps");
+			expect(stepParts(first.items[1] ?? "")).toEqual([
+				{ type: "line", spans: [{ type: "text", text: "Run" }] },
+				{
+					type: "copy",
+					text: "pnpm infisical secrets set spotify-client-secret --env=dev --path=/arcade-club",
+				},
+				{
+					type: "line",
+					spans: [{ type: "text", text: "en plak het secret." }],
+				},
+			]);
+		});
+
+		it("drops what is left of a sentence that is only punctuation", () => {
+			expect(
+				stepParts("Run: `pnpm builds build helm preview-internal ios`."),
+			).toEqual([
+				{ type: "line", spans: [{ type: "text", text: "Run:" }] },
+				{ type: "copy", text: "pnpm builds build helm preview-internal ios" },
+			]);
+		});
+
+		it("numbers steps that resume after a code block from their own number", () => {
+			expect(
+				parseRichBlocks("1. Open\n```\na\nb\n```\n2. Plak").map(
+					(block) => block.type === "steps" && block,
+				),
+			).toEqual([
+				{ type: "steps", items: ["Open"] },
+				false,
+				{ type: "steps", items: ["Plak"], start: 2 },
+			]);
+		});
 	});
 });

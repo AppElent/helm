@@ -26,11 +26,14 @@ metadata:
    - `why`: one line on why this needs the user and not you.
    - `summary`: 1–3 plain sentences shown above the answer buttons saying what changed, what the user is approving, and your recommendation. Always fill `summary` on `merge`, `design`, `datamodel`, `release`, and `choice` items so the card is readable at a glance.
    - `details`: Markdown with the evidence (what changed, proof, risks). Supports `**bold**`, `` `code` ``, `[links](https://...)`, headings (`##`), bullets, and inline images (`![label](https://...)`). For `design` or UI `merge` items, include rendered screenshots via `![label](https://...)` plus clickable preview `links` — Helm displays them as a visual preview gallery above the answer buttons.
-     For a `hands` item, write the steps as numbered lines (`1. `, `2. `).
-     Put one command per step, in backticks: the phone shows a Copy button
-     that copies the step's longest backtick span. Steps show `**bold**` and
-     backtick code inline; other Markdown and indented sub-lines under a step
-     do not appear in the step list.
+     For a `hands` item, write the steps as numbered lines (`1. `, `2. `),
+     each one sentence with its values in place. Mark only what the user
+     pastes or types as `` `code` ``: a value in backticks stays in the
+     sentence and copies on tap; one over 32 characters gets its own copy row
+     right where it is named. Names, environments, folders and menu paths
+     (`dev`, `/arcade-club`, Settings › API) are plain text or `**bold**`.
+     A multi-line value goes in a fenced block directly after its step. Keep
+     each step on one line: indented sub-lines under a step do not show.
    - `refs`: the issue, PR, thread or design. A `merge` item needs a `pr` ref
      with its `headSha`; without it, the user cannot approve it.
    - On a `merge` item, set `merges: true` on exactly the one option that

@@ -78,7 +78,7 @@ export type Item = {
 	question?: string;
 	why?: string;
 	summary?: string;
-	/** Markdown. For `hands`, numbered steps; backtick code becomes a copy row. */
+	/** Markdown. For `hands`, numbered steps; backtick values copy on tap (APP-1941). */
 	details?: string;
 	/** For `datamodel`: the "Bestaande data" line. */
 	existingData?: string;
