@@ -1,5 +1,10 @@
 import type { Item } from "@helm/core/items";
-import { t3NewThreadUrl, t3Prompt } from "@helm/core/t3-link";
+import {
+	t3ChoicePrompt,
+	t3ChoiceThreadUrl,
+	t3NewThreadUrl,
+	t3Prompt,
+} from "@helm/core/t3-link";
 import * as Clipboard from "expo-clipboard";
 import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
@@ -17,7 +22,8 @@ import { useColors } from "../../../ui/theme";
 /**
  * "Samen afmaken in T3" (designs/item/open-in-t3_final.md): opens T3 Code with
  * a new thread and the standard prompt filled in. Nothing reaches an agent
- * until Eric sends it.
+ * until Eric sends it. On an open choice it is "Bespreek in T3" (APP-1942): a
+ * thread to talk the choice through, while the answer stays here.
  */
 export function OpenInT3Card({ item }: { item: Item }) {
 	const { messages: t } = useI18n();
@@ -28,7 +34,9 @@ export function OpenInT3Card({ item }: { item: Item }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 
-	if (item.kind !== "hands" || item.status !== "open") return null;
+	const link = t3LinkOf(item);
+	if (!link) return null;
+	const title = link.choice ? copy.discussTitle : copy.title;
 
 	const fail = (key: "failed" | "copyFailed") => {
 		setError(key);
@@ -39,12 +47,12 @@ export function OpenInT3Card({ item }: { item: Item }) {
 	const open = async () => {
 		setError(undefined);
 		// Rejects when no app on this phone handles the link.
-		await Linking.openURL(t3NewThreadUrl(item)).catch(() => fail("failed"));
+		await Linking.openURL(link.url).catch(() => fail("failed"));
 	};
 
 	const copyPrompt = async () => {
 		try {
-			await Clipboard.setStringAsync(t3Prompt(item));
+			await Clipboard.setStringAsync(link.prompt);
 		} catch {
 			fail("copyFailed");
 			return;
@@ -58,7 +66,7 @@ export function OpenInT3Card({ item }: { item: Item }) {
 	return (
 		<View
 			role="group"
-			aria-label={copy.title}
+			aria-label={title}
 			testID="open-in-t3"
 			style={[
 				styles.card,
@@ -75,9 +83,9 @@ export function OpenInT3Card({ item }: { item: Item }) {
 					/>
 				</View>
 				<View style={styles.headerText}>
-					<AppText variant="headline">{copy.title}</AppText>
+					<AppText variant="headline">{title}</AppText>
 					<AppText variant="subheadline" tone="text2">
-						{copy.body}
+						{link.choice ? copy.discussBody : copy.body}
 					</AppText>
 				</View>
 			</View>
@@ -130,6 +138,22 @@ export function OpenInT3Card({ item }: { item: Item }) {
 			) : null}
 		</View>
 	);
+}
+
+/** The prompt and link for an open manual item or choice, else nothing. */
+function t3LinkOf(
+	item: Item,
+): { choice: boolean; prompt: string; url: string } | undefined {
+	if (item.status !== "open") return undefined;
+	if (item.kind === "hands") {
+		return { choice: false, prompt: t3Prompt(item), url: t3NewThreadUrl(item) };
+	}
+	if (item.kind !== "choice") return undefined;
+	return {
+		choice: true,
+		prompt: t3ChoicePrompt(item),
+		url: t3ChoiceThreadUrl(item),
+	};
 }
 
 const styles = StyleSheet.create({
