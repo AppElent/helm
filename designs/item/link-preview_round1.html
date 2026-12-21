@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helm · Linkvoorbeeld (APP-1944) · ronde 1</title>
+<style>
+:root{--font:-apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;--mono:"SF Mono",Menlo,"JetBrains Mono",ui-monospace,monospace}
+.dark{--bg:#0E1013;--bg2:#121519;--surface:#171A1F;--surface2:#1F232A;--surface3:#262B33;--line:#232830;--line2:#30363F;--text:#ECEEF1;--text2:#A3ACB8;--text3:#6E7783;--accent:#F2A93B;--accentText:#F5B851;--onAccent:#1C1406;--accentSoft:rgba(242,169,59,.11);--ok:#46C083;--danger:#F0705F;--scrim:rgba(0,0,0,.55)}
+.light{--bg:#F5F6F8;--bg2:#FFFFFF;--surface:#FFFFFF;--surface2:#F1F3F6;--surface3:#E8EBEF;--line:#E6E9ED;--line2:#D6DBE1;--text:#14171C;--text2:#57606C;--text3:#8A929D;--accent:#F2A93B;--accentText:#9A5800;--onAccent:#1C1406;--accentSoft:rgba(242,169,59,.14);--ok:#1E9A5C;--danger:#CF4336;--scrim:rgba(0,0,0,.28)}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--font);background:#2a2d33;color:#ECEEF1;padding:32px 40px 80px}
+h1{font-size:26px;margin:0 0 6px}
+h2{font-size:18px;margin:48px 0 6px}
+p.lead{color:#A3ACB8;max-width:900px;line-height:1.5;margin:0 0 8px;font-size:14px}
+.row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start;margin-top:18px}
+.cap{font-size:12px;color:#A3ACB8;margin:10px 0 0;max-width:300px;line-height:1.45}
+.cap b{color:#ECEEF1}
+/* phone */
+.phone{width:300px;height:620px;border-radius:44px;background:var(--bg);border:8px solid #000;position:relative;overflow:hidden;color:var(--text);font-size:15px}
+.status{height:40px;display:flex;justify-content:space-between;align-items:center;padding:6px 26px 0;font-size:13px;font-weight:600}
+.nav{padding:4px 16px 8px;display:flex;align-items:center;gap:6px;color:var(--accentText);font-size:15px}
+.title{padding:0 16px;font-size:21px;font-weight:650;line-height:1.2}
+.meta{padding:4px 16px 12px;color:var(--text2);font-size:13px}
+.ghdr{padding:14px 32px 6px;font-size:12px;color:var(--text2);text-transform:uppercase;letter-spacing:.04em}
+.group{margin:0 16px;background:var(--surface);border-radius:12px;overflow:hidden}
+.grow{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.grow:last-child{border-bottom:0}
+.grow .ic{width:22px;height:22px;border-radius:6px;background:var(--surface3);display:grid;place-items:center;font-size:12px;color:var(--text2)}
+.grow .t{flex:1;min-width:0}
+.grow .t div:first-child{font-size:15px}
+.grow .t div:last-child{font-size:12px;color:var(--text2)}
+.chev{color:var(--text3)}
+.chip{font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--surface3);color:var(--text2);white-space:nowrap}
+.chip.ok{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.chip.bad{color:var(--danger);background:color-mix(in srgb,var(--danger) 14%,transparent)}
+.chip.acc{color:var(--accentText);background:var(--accentSoft)}
+.pressed{background:var(--surface2)}
+/* sheet */
+.scrim{position:absolute;inset:0;background:var(--scrim)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--bg2);border-radius:14px 14px 0 0;padding:8px 0 26px}
+.grab{width:36px;height:5px;border-radius:3px;background:var(--line2);margin:0 auto 10px}
+.shead{display:flex;align-items:flex-start;gap:10px;padding:0 18px 12px}
+.shead .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:13px;flex:none}
+.logo.linear{background:#5E6AD2;color:#fff}
+.logo.gh{background:var(--text);color:var(--bg)}
+.shead .k{font-family:var(--mono);font-size:12px;color:var(--text2)}
+.shead .h{font-size:17px;font-weight:650;line-height:1.25;margin-top:2px}
+.close{margin-left:auto;width:28px;height:28px;border-radius:50%;background:var(--surface3);display:grid;place-items:center;color:var(--text2);font-size:13px;flex:none}
+.fields{margin:0 16px;background:var(--surface);border-radius:12px}
+.f{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.f:last-child{border-bottom:0}
+.f span:first-child{color:var(--text2)}
+.f span:last-child{text-align:right}
+.btn{margin:14px 16px 0;height:48px;border-radius:12px;background:var(--accent);color:var(--onAccent);font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;font-size:16px}
+.btn2{margin:8px 16px 0;height:44px;border-radius:12px;background:var(--surface2);color:var(--accentText);display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px}
+.sk{height:12px;border-radius:6px;background:var(--surface3);width:90px;display:inline-block}
+.note{font-size:12px;color:var(--text3);padding:10px 20px 0}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:40px;background:var(--surface3);color:var(--text);padding:8px 14px;border-radius:999px;font-size:13px}
+/* web */
+.web{width:760px;height:560px;background:var(--bg);border-radius:12px;border:1px solid #000;overflow:hidden;color:var(--text);font-size:13.5px;display:flex;position:relative}
+.side{width:170px;background:var(--bg2);border-right:1px solid var(--line);padding:16px 12px;color:var(--text2);font-size:12.5px;line-height:2}
+.side b{color:var(--text);font-size:14px}
+.main{flex:1;padding:22px 28px;position:relative}
+.main h3{margin:0;font-size:21px;font-weight:650}
+.wm{color:var(--text2);font-size:12px;margin:4px 0 16px}
+.lbl{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--text3);margin:0 0 8px}
+.wl{border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden;width:380px}
+.wl .grow{padding:9px 12px}
+.wl .grow .t div:first-child{font-size:13.5px}
+.wl .grow.hl{background:var(--surface2)}
+.pop{position:absolute;width:330px;background:var(--surface);border:1px solid var(--line2);border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.35);padding:14px 0 12px}
+.pop .shead{padding:0 14px 10px}
+.pop .shead .h{font-size:15px}
+.pop .fields{margin:0 12px;background:var(--surface2)}
+.pop .f{padding:8px 12px;font-size:13px}
+.pop .wb{display:flex;gap:8px;margin:12px 12px 0}
+.wbtn{flex:1;height:34px;border-radius:8px;background:var(--accent);color:var(--onAccent);font-weight:600;display:flex;align-items:center;justify-content:center;font-size:13px}
+.wbtn2{height:34px;padding:0 12px;border-radius:8px;background:var(--surface3);color:var(--text);display:flex;align-items:center;font-size:13px}
+.kbd{font-family:var(--mono);font-size:11px;color:var(--text3);padding:8px 14px 0}
+table.spec{border-collapse:collapse;margin-top:14px;font-size:13px;max-width:1000px}
+table.spec td,table.spec th{border:1px solid #444;padding:6px 10px;text-align:left;vertical-align:top;color:#D6DBE1}
+table.spec th{color:#fff;background:#33373e}
+.rec{background:#33373e;border-left:4px solid #F2A93B;padding:12px 16px;border-radius:6px;max-width:1000px;font-size:14px;line-height:1.5;margin-top:14px}
+</style>
+</head>
+<body>
+<h1>Linkvoorbeeld in Helm · ronde 1</h1>
+<p class="lead">APP-1944. Een tik op een Linear-issue of GitHub-PR bij een item laat eerst zien wat het is, in Helm. Eén tik verder opent het in de Linear- of GitHub-app. Gebouwd op de goedgekeurde Helm-tokens (<code>designs/helm_final.md</code>) en de bestaande Links-sectie van het itemdetail. Patroon geleend van T3 Code (issue-overzicht vóór doorklikken) en de iOS Mail/Kalender-sheets (medium detent, één hoofdknop).</p>
+<p class="lead">Stap 1 (al gebouwd in deze branch): Linear- en GitHub-links openen op iOS altijd via iOS, dus in de app als die er is en anders in Safari; nooit meer in de in-app browser. Andere weblinks blijven in de in-app browser.</p>
+
+<h2>iOS · issue (donker)</h2>
+<div class="row">
+ <div>
+  <div class="phone dark">
+   <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+   <div class="nav">‹ Nu</div>
+   <div class="title">Linkvoorbeeld: eerst in Helm, dan de app</div>
+   <div class="meta">Helm · Developer Home · 12 min</div>
+   <div class="ghdr">Links</div>
+   <div class="group">
+    <div class="grow pressed"><div class="ic">◎</div><div class="t"><div>Issue APP-1944</div><div>Linear · In Progress</div></div><span class="chev">›</span></div>
+    <div class="grow"><div class="ic">⑂</div><div class="t"><div>PR #93</div><div>GitHub · AppElent/helm</div></div><span class="chip ok">Groen</span></div>
+    <div class="grow"><div class="ic">▤</div><div class="t"><div>Thread</div><div>T3</div></div><span class="chev">›</span></div>
+   </div>
+   <div class="scrim"></div>
+   <div class="sheet">
+    <div class="grab"></div>
+    <div class="shead"><div class="logo linear">L</div><div><div class="k">APP-1944 · Linear</div><div class="h">Helm: a Linear issue or GitHub PR link opens a short preview in Helm first</div></div><div class="close">✕</div></div>
+    <div class="fields">
+     <div class="f"><span>Status</span><span class="chip acc">In Progress</span></div>
+     <div class="f"><span>Toegewezen aan</span><span>Eric Jansen</span></div>
+     <div class="f"><span>Project</span><span>Helm</span></div>
+     <div class="f"><span>Prioriteit</span><span>Hoog</span></div>
+    </div>
+    <div class="btn">Openen in Linear ↗</div>
+    <div class="btn2">⧉ Link kopiëren</div>
+   </div>
+  </div>
+  <p class="cap"><b>Geladen.</b> Sheet met medium detent, sleep omlaag of ✕ sluit. Velden: status, toegewezen aan, project, prioriteit. Hoofdknop opent de Linear-app (stap 1), anders Safari.</p>
+ </div>
+
+ <div>
+  <div class="phone dark">
+   <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+   <div class="nav">‹ Nu</div>
+   <div class="title">Linkvoorbeeld: eerst in Helm, dan de app</div>
+   <div class="meta">Helm · Developer Home · 12 min</div>
+   <div class="scrim"></div>
+   <div class="sheet">
+    <div class="grab"></div>
+    <div class="shead"><div class="logo linear">L</div><div><div class="k">APP-1944 · Linear</div><div class="h"><span class="sk" style="width:150px"></span><br><span class="sk" style="width:140px;margin-top:6px"></span></div></div><div class="close">✕</div></div>
+    <div class="fields">
+     <div class="f"><span>Status</span><span class="chip">In Progress</span></div>
+     <div class="f"><span>Toegewezen aan</span><span class="sk"></span></div>
+     <div class="f"><span>Project</span><span class="sk"></span></div>
+     <div class="f"><span>Prioriteit</span><span class="sk" style="width:50px"></span></div>
+    </div>
+    <div class="btn">Openen in Linear ↗</div>
+    <div class="btn2">⧉ Link kopiëren</div>
+   </div>
+  </div>
+  <p class="cap"><b>Laden.</b> De sleutel en de status die het item al heeft staan er meteen; de rest heeft een placeholder. De knoppen werken al. Eerder geopend? Dan staat de laatste versie er direct (cache) en wordt die stil ververst.</p>
+ </div>
+
+ <div>
+  <div class="phone dark">
+   <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+   <div class="nav">‹ Nu</div>
+   <div class="title">Linkvoorbeeld: eerst in Helm, dan de app</div>
+   <div class="meta">Helm · Developer Home · 12 min</div>
+   <div class="ghdr">Links</div>
+   <div class="group">
+    <div class="grow pressed"><div class="ic">◎</div><div class="t"><div>Issue ENG-88</div><div>Linear</div></div><span class="chev">›</span></div>
+   </div>
+   <div style="position:absolute;inset:auto 0 0 0;top:300px;display:grid;place-items:center;color:var(--text3);font-size:13px;text-align:center;padding:0 30px">→ opent direct de Linear-app<br>(geen sheet)</div>
+  </div>
+  <p class="cap"><b>Niet te lezen.</b> Geen Linear-verbinding, een andere workspace, geen toegang of Linear onbereikbaar: geen sheet en geen foutmelding, de link opent direct in de app (stap 1). Helm weet dat vóór de tik: zonder bruikbare verbinding opent de rij meteen.</p>
+ </div>
+</div>
+
+<h2>iOS · PR (licht)</h2>
+<div class="row">
+ <div>
+  <div class="phone light">
+   <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+   <div class="nav">‹ Nu</div>
+   <div class="title">Mergen: linkvoorbeeld</div>
+   <div class="meta">Helm · Developer Home · 3 min</div>
+   <div class="scrim"></div>
+   <div class="sheet">
+    <div class="grab"></div>
+    <div class="shead"><div class="logo gh">GH</div><div><div class="k">AppElent/helm #93 · GitHub</div><div class="h">feat: link preview in Helm, then the Linear or GitHub app (APP-1944)</div></div><div class="close">✕</div></div>
+    <div class="fields">
+     <div class="f"><span>Status</span><span class="chip ok">Open</span></div>
+     <div class="f"><span>Checks</span><span class="chip ok">Geslaagd</span></div>
+     <div class="f"><span>Review</span><span>Goedgekeurd</span></div>
+     <div class="f"><span>Commit</span><span style="font-family:var(--mono);font-size:12.5px">92f9de4</span></div>
+    </div>
+    <div class="btn">Openen in GitHub ↗</div>
+    <div class="btn2">⧉ Link kopiëren</div>
+   </div>
+  </div>
+  <p class="cap"><b>PR.</b> Status (Open, Gemerged, Gesloten, Concept), checks (Geslaagd, Mislukt, Bezig) en review (Goedgekeurd, Wijzigingen gevraagd, Wacht op review) uit de Code-verbinding. Commit is de kop van de PR.</p>
+ </div>
+ <div>
+  <div class="phone light">
+   <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+   <div class="nav">‹ Nu</div>
+   <div class="title">Mergen: linkvoorbeeld</div>
+   <div class="meta">Helm · Developer Home · 3 min</div>
+   <div class="scrim"></div>
+   <div class="sheet">
+    <div class="grab"></div>
+    <div class="shead"><div class="logo gh">GH</div><div><div class="k">AppElent/helm #93 · GitHub</div><div class="h">feat: link preview in Helm, then the Linear or GitHub app (APP-1944)</div></div><div class="close">✕</div></div>
+    <div class="fields">
+     <div class="f"><span>Status</span><span class="chip ok">Open</span></div>
+     <div class="f"><span>Checks</span><span class="chip bad">Mislukt</span></div>
+     <div class="f"><span>Review</span><span>Wijzigingen gevraagd</span></div>
+     <div class="f"><span>Commit</span><span style="font-family:var(--mono);font-size:12.5px">a41c0d2</span></div>
+    </div>
+    <div class="btn">Openen in GitHub ↗</div>
+    <div class="btn2">⧉ Link kopiëren</div>
+    <div class="toast">Link gekopieerd</div>
+   </div>
+  </div>
+  <p class="cap"><b>Mislukt + gekopieerd.</b> Rode chip bij mislukte checks. Na "Link kopiëren" een korte bevestiging; de sheet blijft open.</p>
+ </div>
+ <div>
+  <div class="phone light" style="font-size:17px">
+   <div class="status"><span>9:41</span><span>●●● 100%</span></div>
+   <div class="scrim"></div>
+   <div class="sheet" style="top:70px">
+    <div class="grab"></div>
+    <div class="shead"><div class="logo linear">L</div><div><div class="k" style="font-size:14px">APP-1944 · Linear</div><div class="h" style="font-size:21px">Helm: a Linear issue or GitHub PR link opens a short preview in Helm first, then the Linear or GitHub app</div></div><div class="close">✕</div></div>
+    <div class="fields">
+     <div class="f" style="font-size:17px;flex-direction:column;align-items:flex-start;gap:2px"><span>Status</span><span class="chip acc" style="font-size:14px">In Progress</span></div>
+     <div class="f" style="font-size:17px;flex-direction:column;align-items:flex-start;gap:2px"><span>Toegewezen aan</span><span>Eric Jansen</span></div>
+     <div class="f" style="font-size:17px;flex-direction:column;align-items:flex-start;gap:2px"><span>Project</span><span>Helm</span></div>
+    </div>
+    <div class="btn" style="font-size:18px">Openen in Linear ↗</div>
+   </div>
+  </div>
+  <p class="cap"><b>Grote tekst.</b> Bij grote Dynamic Type groeit de sheet naar de grote detent, staan label en waarde onder elkaar en loopt de titel door (niet afgekapt).</p>
+ </div>
+</div>
+
+<h2>Web · popover bij de link (donker en licht)</h2>
+<div class="row">
+ <div>
+  <div class="web dark">
+   <div class="side"><b>Helm</b><br>Nu · 4<br>Keuzes · 2<br>Wacht<br>Nieuw<br>Triaged</div>
+   <div class="main">
+    <h3>Linkvoorbeeld: eerst in Helm</h3>
+    <div class="wm">Helm · Developer Home · 12 min</div>
+    <div class="lbl">Links</div>
+    <div class="wl">
+     <div class="grow hl"><div class="ic">◎</div><div class="t"><div>Issue APP-1944</div><div>Linear · In Progress</div></div><span class="chev">›</span></div>
+     <div class="grow"><div class="ic">⑂</div><div class="t"><div>PR #93</div><div>GitHub · AppElent/helm</div></div><span class="chip ok">Groen</span></div>
+    </div>
+    <div class="pop" style="left:190px;top:150px">
+     <div class="shead"><div class="logo linear">L</div><div><div class="k">APP-1944 · Linear</div><div class="h">Helm: a Linear issue or GitHub PR link opens a short preview in Helm first</div></div></div>
+     <div class="fields">
+      <div class="f"><span>Status</span><span class="chip acc">In Progress</span></div>
+      <div class="f"><span>Toegewezen aan</span><span>Eric Jansen</span></div>
+      <div class="f"><span>Project</span><span>Helm</span></div>
+      <div class="f"><span>Prioriteit</span><span>Hoog</span></div>
+     </div>
+     <div class="wb"><div class="wbtn">Openen in Linear ↗</div><div class="wbtn2">⧉ Kopiëren</div></div>
+     <div class="kbd">Enter opent · Esc sluit · ⌘-klik op de link opent direct</div>
+    </div>
+   </div>
+  </div>
+  <p class="cap" style="max-width:760px"><b>Web.</b> Klik op de rij opent een popover onder de rij; focus gaat naar "Openen in Linear". "Openen" opent een nieuw tabblad, zoals nu. ⌘/Ctrl-klik en middelklik slaan de popover over. Zonder verbinding opent de klik direct een tabblad.</p>
+ </div>
+ <div>
+  <div class="web light">
+   <div class="side"><b>Helm</b><br>Nu · 4<br>Keuzes · 2<br>Wacht<br>Nieuw<br>Triaged</div>
+   <div class="main">
+    <h3>Mergen: linkvoorbeeld</h3>
+    <div class="wm">Helm · Developer Home · 3 min</div>
+    <div class="lbl">Links</div>
+    <div class="wl">
+     <div class="grow"><div class="ic">◎</div><div class="t"><div>Issue APP-1944</div><div>Linear · In Progress</div></div><span class="chev">›</span></div>
+     <div class="grow hl"><div class="ic">⑂</div><div class="t"><div>PR #93</div><div>GitHub · AppElent/helm</div></div><span class="chip ok">Groen</span></div>
+    </div>
+    <div class="pop" style="left:190px;top:196px">
+     <div class="shead"><div class="logo gh">GH</div><div><div class="k">AppElent/helm #93 · GitHub</div><div class="h">feat: link preview in Helm, then the Linear or GitHub app</div></div></div>
+     <div class="fields">
+      <div class="f"><span>Status</span><span class="chip ok">Open</span></div>
+      <div class="f"><span>Checks</span><span class="chip">Bezig</span></div>
+      <div class="f"><span>Review</span><span>Wacht op review</span></div>
+     </div>
+     <div class="wb"><div class="wbtn">Openen in GitHub ↗</div><div class="wbtn2">⧉ Kopiëren</div></div>
+    </div>
+   </div>
+  </div>
+  <p class="cap"><b>PR, licht, checks bezig.</b></p>
+ </div>
+</div>
+
+<h2>Gedrag per link</h2>
+<table class="spec">
+<tr><th>Link</th><th>iOS</th><th>Web</th></tr>
+<tr><td>Linear-issue-ref, Helm kan hem lezen</td><td>Sheet → "Openen in Linear" via iOS (app, anders Safari)</td><td>Popover → nieuw tabblad</td></tr>
+<tr><td>GitHub-PR-ref, Code-verbinding kan hem lezen</td><td>Sheet → "Openen in GitHub"</td><td>Popover → nieuw tabblad</td></tr>
+<tr><td>Linear/GitHub-ref die Helm niet kan lezen</td><td>Direct de app (geen sheet)</td><td>Direct nieuw tabblad</td></tr>
+<tr><td>Linear/GitHub-link in tekst of bij "Links"</td><td>Direct de app (stap 1, geen sheet)</td><td>Nieuw tabblad, zoals nu</td></tr>
+<tr><td>Andere weblink</td><td>In-app browser, zoals nu</td><td>Nieuw tabblad, zoals nu</td></tr>
+<tr><td>T3-thread</td><td>T3-app, zoals nu</td><td>T3-app, zoals nu</td></tr>
+<tr><td>Offline, met cache</td><td>Sheet met laatste versie + "Laatst bijgewerkt 10:24"</td><td>Idem</td></tr>
+<tr><td>Offline, zonder cache</td><td>Direct de app</td><td>Direct nieuw tabblad</td></tr>
+</table>
+
+<h2>Keuzes</h2>
+<div class="rec">
+<b>Aanbeveling.</b> Sheet op iOS (medium detent) en popover op web, alleen voor issue- en PR-<i>refs</i>; gewone links in tekst gaan meteen naar de app. Velden alleen lezen, geen bewerken (buiten scope). Gegevens via een nieuwe Convex-actie die met de verbinding van de gebruiker leest (Linear voor issues, Code-verbinding voor PR's), met een korte cache per ref zodat een tweede tik direct is. Geen nieuwe tabel nodig voor de eerste versie.<br><br>
+<b>Alternatieven.</b> (a) Volledig scherm in de navigatiestack in plaats van een sheet: meer ruimte, maar een extra stap terug, terwijl het doel juist snel doorklikken is. (b) Op web een zijpaneel in plaats van een popover: botst met het itemdetail dat al rechts staat. (c) Ook links in tekst een voorbeeld geven: meer werk en ruis, weinig winst.
+</div>
+</body>
+</html>
