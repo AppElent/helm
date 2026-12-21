@@ -1,4 +1,9 @@
-import { t3NewThreadUrl, t3Prompt } from "@helm/core/t3-link";
+import {
+	t3ChoicePrompt,
+	t3ChoiceThreadUrl,
+	t3NewThreadUrl,
+	t3Prompt,
+} from "@helm/core/t3-link";
 import type { Item } from "@helm/core/view";
 import { Check, Copy, ExternalLink, SquareTerminal } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -9,7 +14,8 @@ import { useI18n } from "../../lib/i18n";
  * "Samen afmaken in T3" (designs/item/open-in-t3_final.md): opens T3 Code with
  * a new thread and the standard prompt filled in. Nothing reaches an agent
  * until Eric sends it. A browser cannot tell whether T3 opened, so the prompt
- * can also be copied.
+ * can also be copied. On an open choice it is "Bespreek in T3" (APP-1942): a
+ * thread to talk the choice through, while the answer stays here.
  */
 export function OpenInT3({ item }: { item: Item }) {
 	const { messages } = useI18n();
@@ -20,11 +26,12 @@ export function OpenInT3({ item }: { item: Item }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 
-	if (item.kind !== "hands" || item.status !== "open") return null;
+	const link = t3LinkOf(item);
+	if (!link) return null;
 
 	const copy = async () => {
 		try {
-			await navigator.clipboard.writeText(t3Prompt(item));
+			await navigator.clipboard.writeText(link.prompt);
 		} catch {
 			setError(true);
 			return;
@@ -49,14 +56,16 @@ export function OpenInT3({ item }: { item: Item }) {
 				</span>
 				<div className="grid min-w-0 flex-1 gap-0.5">
 					<h3 id={titleId} className="m-0 text-sm font-semibold text-ink">
-						{t.title}
+						{link.choice ? t.discussTitle : t.title}
 					</h3>
-					<p className="m-0 text-[13px] leading-5 text-ink-2">{t.body}</p>
+					<p className="m-0 text-[13px] leading-5 text-ink-2">
+						{link.choice ? t.discussBody : t.body}
+					</p>
 				</div>
 			</div>
 			<div className="flex flex-wrap items-center gap-2">
 				<a
-					href={t3NewThreadUrl(item)}
+					href={link.url}
 					className={buttonClass("secondary")}
 					data-t3-key
 					aria-keyshortcuts="T"
@@ -86,4 +95,24 @@ export function OpenInT3({ item }: { item: Item }) {
 			</div>
 		</section>
 	);
+}
+
+/** The prompt and link for an open manual item or choice, else nothing. */
+function t3LinkOf(
+	item: Item,
+): { choice: boolean; prompt: string; url: string } | undefined {
+	if (item.status !== "open") return undefined;
+	if (item.kind === "hands") {
+		return { choice: false, prompt: t3Prompt(item), url: t3NewThreadUrl(item) };
+	}
+	if (item.kind !== "choice") return undefined;
+	const index = item.options.findIndex(
+		(option) => option.id === item.recommended,
+	);
+	const choice = { ...item, recommended: index < 0 ? undefined : index };
+	return {
+		choice: true,
+		prompt: t3ChoicePrompt(choice),
+		url: t3ChoiceThreadUrl(choice),
+	};
 }

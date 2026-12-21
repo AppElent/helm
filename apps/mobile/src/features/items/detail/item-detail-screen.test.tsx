@@ -59,6 +59,29 @@ it("opens the T3 thread in Links in the T3 app", async () => {
 	expect(openURL).toHaveBeenCalledWith(THREAD.url);
 });
 
+it("shows a T3 thread without a link as a row that opens nothing (APP-1940)", async () => {
+	const openURL = jest
+		.spyOn(Linking, "openURL")
+		.mockClear()
+		.mockResolvedValue(undefined);
+	mockCurrent = {
+		...mockItem,
+		refs: [{ kind: "thread", provider: "T3", externalId: THREAD.id, url: "" }],
+	} as unknown as Item;
+	try {
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.getByText(/Thread/)).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /Thread/ })).toBeNull();
+		expect(openURL).not.toHaveBeenCalled();
+	} finally {
+		mockCurrent = mockItem;
+	}
+});
+
 const prompt = (overrides: Partial<Item>) =>
 	({
 		...mockItem,

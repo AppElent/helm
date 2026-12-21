@@ -60,3 +60,18 @@ export function refUrl(
 ): string | undefined {
 	return webUrl(value) ?? (isT3ThreadRef(ref) ? t3ThreadUrl(value) : undefined);
 }
+
+/**
+ * Where tapping a ref goes: a T3 thread link opens the T3 app, an http(s) link
+ * the browser. `undefined` when the ref has no link it may carry, such as a T3
+ * thread ref posted without its `url`: web and iOS then show it as plain text,
+ * not as a link that leads nowhere (APP-1940).
+ */
+export function refLink(
+	ref: RefTarget & { url?: string },
+): { url: string; opens: "app" | "web" } | undefined {
+	const thread = t3ThreadRefUrl(ref);
+	if (thread) return { url: thread, opens: "app" };
+	const web = webUrl(ref.url);
+	return web ? { url: web, opens: "web" } : undefined;
+}

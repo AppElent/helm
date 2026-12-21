@@ -1,7 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import { headMoved, isMergeOption } from "@helm/core/inbox";
 import { PROMPT_OPTIONS } from "@helm/core/model";
-import { t3ThreadRefUrl } from "@helm/core/ref-url";
+import { refLink } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
 import { displayId, type Item, prHead, type Ref } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -626,7 +626,14 @@ function refLabel(ref: Ref, messages: Messages): string {
 	return fmt(messages.refs[ref.kind], { id: ref.externalId });
 }
 
-function Links({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
+/** The refs and links of an item; exported for its tests. */
+export function Links({
+	item,
+	snapshot,
+}: {
+	item: Item;
+	snapshot: HelmSnapshot;
+}) {
 	const { messages } = useI18n();
 	const pr = snapshot.prStatus[item.id];
 	if (item.refs.length === 0 && item.links.length === 0) return null;
@@ -642,43 +649,55 @@ function Links({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
 									sha: ref.headSha ?? "",
 								})
 							: (ref.state ?? ref.note);
-					// A T3 thread link opens the T3 app, not a new tab (APP-1087).
-					const t3Thread = t3ThreadRefUrl(ref);
+					// A T3 thread link opens the T3 app, not a new tab (APP-1087). A
+					// ref without a link it may carry is plain text (APP-1940).
+					const link = refLink(ref);
+					const body = (
+						<>
+							<span className="grid min-w-0 flex-1">
+								<span className="font-medium">{refLabel(ref, messages)}</span>
+								{subline ? (
+									<span className="truncate text-[12.5px] text-ink-3">
+										{messages.providers[ref.provider]} · {subline}
+									</span>
+								) : (
+									<span className="text-[12.5px] text-ink-3">
+										{messages.providers[ref.provider]}
+									</span>
+								)}
+							</span>
+							{ref.kind === "pr" && pr ? (
+								<span className="hidden gap-1 sm:flex">
+									<PrChips
+										pr={pr}
+										moved={headMoved(item, pr)}
+										messages={messages}
+									/>
+								</span>
+							) : null}
+						</>
+					);
 					return (
 						<li key={`${ref.kind}-${ref.externalId}`}>
-							<a
-								href={t3Thread ?? safeExternalUrl(ref.url)}
-								target={t3Thread ? undefined : "_blank"}
-								rel="noreferrer"
-								className="flex items-center gap-3 px-4 py-2.5 text-sm text-ink no-underline hover:bg-surface-2"
-							>
-								<span className="grid min-w-0 flex-1">
-									<span className="font-medium">{refLabel(ref, messages)}</span>
-									{subline ? (
-										<span className="truncate text-[12.5px] text-ink-3">
-											{messages.providers[ref.provider]} · {subline}
-										</span>
-									) : (
-										<span className="text-[12.5px] text-ink-3">
-											{messages.providers[ref.provider]}
-										</span>
-									)}
-								</span>
-								{ref.kind === "pr" && pr ? (
-									<span className="hidden gap-1 sm:flex">
-										<PrChips
-											pr={pr}
-											moved={headMoved(item, pr)}
-											messages={messages}
-										/>
-									</span>
-								) : null}
-								<Icon
-									icon={ExternalLink}
-									size={14}
-									className="shrink-0 text-ink-3"
-								/>
-							</a>
+							{link ? (
+								<a
+									href={link.url}
+									target={link.opens === "web" ? "_blank" : undefined}
+									rel="noreferrer"
+									className="flex items-center gap-3 px-4 py-2.5 text-sm text-ink no-underline hover:bg-surface-2"
+								>
+									{body}
+									<Icon
+										icon={ExternalLink}
+										size={14}
+										className="shrink-0 text-ink-3"
+									/>
+								</a>
+							) : (
+								<div className="flex items-center gap-3 px-4 py-2.5 text-sm text-ink">
+									{body}
+								</div>
+							)}
 						</li>
 					);
 				})}

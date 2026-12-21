@@ -318,6 +318,34 @@ test("Samen afmaken in T3 links to a new thread with the prompt, on a manual ite
 	await shot("dark");
 });
 
+test("Bespreek in T3 on a choice opens a thread about it and keeps the answers (APP-1942)", async ({
+	page,
+	context,
+}) => {
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await page.goto("/i/app-219");
+	const card = page.getByRole("group", { name: "Bespreek in T3" });
+	await expect(card).toBeVisible();
+	const answers = page.getByRole("region", { name: "Antwoord" });
+	await expect(
+		answers.getByRole("button", { name: /Vaste kolom/ }),
+	).toBeVisible();
+	await card.scrollIntoViewIfNeeded();
+	await page.screenshot({
+		path: `e2e/screenshots/app-1942-${test.info().project.name}.png`,
+	});
+	const href = await card
+		.getByRole("link", { name: /Open in T3/ })
+		.getAttribute("href");
+	const prompt = new URL(href ?? "").searchParams.get("prompt");
+	expect(prompt).toContain("1. Vaste kolom (recommended)");
+	expect(prompt).toContain("Do not answer, resolve or change it");
+	await card.getByRole("button", { name: "Kopieer prompt" }).click();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+		prompt,
+	);
+});
+
 test("T opens T3 from the keyboard (APP-1208)", async ({ page }) => {
 	test.skip(isPhone(page), "keyboard shortcuts are for desktop");
 	await page.goto("/i/app-19");

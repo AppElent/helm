@@ -40,6 +40,16 @@ The MCP server offers these once you are connected. Those about writing need \`$
 
 ${skills}
 
+## Point at your work
+
+Give each ref in \`refs\` the link that opens it, so the user can tap it. A T3 thread carries its \`t3-thread://v2/<environment>/<threadId>\` link, which opens the thread in T3:
+
+\`\`\`json
+{ "kind": "thread", "provider": "t3", "externalId": "<threadId>", "url": "t3-thread://v2/<environment>/<threadId>" }
+\`\`\`
+
+A ref without a link still shows, but only as text.
+
 ## Be woken by an answer
 
 Pass an https URL as \`callback.url\` in \`post_item\`, or the id of a callback connection the user saved as \`callback.connectionId\`. Helm POSTs to it when the user answers. The body never carries the answer: read it with \`get_item\`. Load the set-up-a-callback skill for the details, or set-up-helm to propose a saved callback or route.

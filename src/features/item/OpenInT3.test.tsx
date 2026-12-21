@@ -1,4 +1,9 @@
-import { t3NewThreadUrl, t3Prompt } from "@helm/core/t3-link";
+import {
+	t3ChoicePrompt,
+	t3ChoiceThreadUrl,
+	t3NewThreadUrl,
+	t3Prompt,
+} from "@helm/core/t3-link";
 import type { Item } from "@helm/core/view";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -6,11 +11,14 @@ import { demoState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { OpenInT3 } from "./OpenInT3";
 
-const found = demoState(Date.UTC(2026, 11, 8, 12)).items.find(
-	(candidate) => candidate.id === "app-19",
-);
-if (!found) throw new Error("seed has no app-19");
-const item: Item = found;
+const seeded = (id: string): Item => {
+	const found = demoState(Date.UTC(2026, 11, 8, 12)).items.find(
+		(candidate) => candidate.id === id,
+	);
+	if (!found) throw new Error(`seed has no ${id}`);
+	return found;
+};
+const item = seeded("app-19");
 const writeText = vi.fn<(text: string) => Promise<void>>();
 
 const view = (shown: Item) =>
@@ -58,4 +66,28 @@ it("clears a failed copy on retry and resets the label after 2 seconds", async (
 	act(() => vi.advanceTimersByTime(2_000));
 	expect(screen.getByRole("button", { name: "Kopieer prompt" })).toBeTruthy();
 	expect(screen.getByRole("status").textContent).toBe("");
+});
+
+it("offers an open choice a thread to talk it through, next to the answer", async () => {
+	const choice = seeded("app-219");
+	view(choice);
+	expect(screen.getByRole("heading", { name: "Bespreek in T3" })).toBeTruthy();
+	const prompted = { ...choice, recommended: 0 };
+	expect(
+		screen.getByRole("link", { name: "Open in T3" }).getAttribute("href"),
+	).toBe(t3ChoiceThreadUrl(prompted));
+	await pressCopy();
+	expect(writeText).toHaveBeenLastCalledWith(t3ChoicePrompt(prompted));
+	expect(t3ChoicePrompt(prompted)).toContain("1. Vaste kolom (recommended)");
+});
+
+it("shows on no other kind", () => {
+	view(seeded("app-736"));
+	expect(screen.getByTestId("open-in-t3")).toBeTruthy();
+	const merge = demoState(Date.UTC(2026, 11, 8, 12)).items.find(
+		(candidate) => candidate.kind === "merge",
+	);
+	if (!merge) throw new Error("seed has no merge item");
+	const { container } = view(merge);
+	expect(container.querySelector("[data-testid=open-in-t3]")).toBeNull();
 });
