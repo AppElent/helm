@@ -66,7 +66,7 @@ export const FEATURES = defineFeatures([
 		kind: "floor",
 		status: "pending-port",
 		platforms: [],
-		reason: `Helm is invite-only: people use an existing AppElent account, and the allowlist admits them (${ADR}).`,
+		reason: `Every AppElent account has its own Helm (APP-1946): people sign in with an existing AppElent account, and there is no separate sign-up (${ADR}).`,
 		routes: {},
 	},
 	{

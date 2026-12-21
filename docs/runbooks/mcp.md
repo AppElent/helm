@@ -217,7 +217,7 @@ the endpoint is a stateless Worker with no stream to push
   `via` says which surface claims it.
 - No resource subscriptions (see Resources).
 - Views follow the user's Helm language even when the host's differs.
-- Per account (APP-1946): at most 300 open posted items and 200 new posts in
+- Per account (APP-1946): at most 200 open posted items and 120 new posts in
   any rolling hour, across `post_item`, `post_prompt` and `propose_setup`
   (`USER_LIMITS` in `packages/core/src/model.ts`). Past them a post fails with
   `openItemsLimit` or `postRateLimit` and nothing is stored; resolve stale

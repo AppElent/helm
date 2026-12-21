@@ -13,10 +13,14 @@ const HOUR_MS = 60 * 60 * 1000;
  * Refuses a new posted item when the owner is at a per-account limit
  * (`USER_LIMITS`): too many open posted items (`openItemsLimit`) or too many
  * posts in the last hour (`postRateLimit`). Call it after the dedupeKey
- * lookup, so a retry of an earlier post still returns that item.
+ * lookup, so a retry of an earlier post still returns that item. Reads at
+ * most `openPosted + postsPerHour` items, each once: the open ones serve
+ * both counts.
  */
 export async function assertCanPost(ctx: QueryCtx, owner: string) {
+	const since = Date.now() - HOUR_MS;
 	let open = 0;
+	let recent = 0;
 	for (const origin of POSTED_ORIGINS) {
 		const rows = await ctx.db
 			.query("items")
@@ -26,10 +30,11 @@ export async function assertCanPost(ctx: QueryCtx, owner: string) {
 			.take(USER_LIMITS.openPosted - open);
 		open += rows.length;
 		if (open >= USER_LIMITS.openPosted) throw appError("openItemsLimit");
+		recent += rows.filter((row) => row.createdAt >= since).length;
 	}
-	const since = Date.now() - HOUR_MS;
-	let recent = 0;
+	if (recent >= USER_LIMITS.postsPerHour) throw appError("postRateLimit");
 	for (const status of ITEM_STATUSES) {
+		if (status === "open") continue;
 		for (const origin of POSTED_ORIGINS) {
 			const rows = await ctx.db
 				.query("items")

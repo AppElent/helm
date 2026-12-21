@@ -287,9 +287,9 @@ const en = {
 		noteRequired:
 			"Write a note first: Claude reads it as what to change or as your question.",
 		openItemsLimit:
-			"Helm holds at most 300 open items per account. Answer or close some first.",
+			"Helm holds at most 200 open items per account. Answer or close some first.",
 		postRateLimit:
-			"Helm takes at most 200 new items per account per hour. Try again later.",
+			"Helm takes at most 120 new items per account per hour. Try again later.",
 		sourcesLimit:
 			"You can have at most 5 issue sources turned on. Turn one off first, or save this one turned off.",
 	},
@@ -585,9 +585,9 @@ const nl = {
 		noteRequired:
 			"Schrijf eerst een notitie: Claude leest die als wat er anders moet of als je vraag.",
 		openItemsLimit:
-			"Helm bewaart hoogstens 300 open items per account. Beantwoord of sluit er eerst een paar.",
+			"Helm bewaart hoogstens 200 open items per account. Beantwoord of sluit er eerst een paar.",
 		postRateLimit:
-			"Helm neemt hoogstens 200 nieuwe items per account per uur aan. Probeer het later opnieuw.",
+			"Helm neemt hoogstens 120 nieuwe items per account per uur aan. Probeer het later opnieuw.",
 		sourcesLimit:
 			"Je kunt hoogstens 5 issuebronnen aan hebben. Zet er eerst een uit, of bewaar deze uitgeschakeld.",
 	},

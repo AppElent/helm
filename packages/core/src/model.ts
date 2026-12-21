@@ -346,9 +346,13 @@ export type AuditAction =
  */
 export const USER_LIMITS = {
 	/** Open items an agent or the app posted (not pulled issues). */
-	openPosted: 300,
-	/** New posted items in any rolling hour; a repeated dedupeKey is free. */
-	postsPerHour: 200,
+	openPosted: 200,
+	/**
+	 * New posted items in any rolling hour; a repeated dedupeKey is free.
+	 * With `openPosted`, one post reads at most 320 items, inside Convex's
+	 * read budget even at the largest item size.
+	 */
+	postsPerHour: 120,
 } as const;
 
 /** Limits every writer shares; Convex enforces them. */
