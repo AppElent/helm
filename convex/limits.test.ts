@@ -102,6 +102,21 @@ describe("open posted items per account", () => {
 			created: true,
 		});
 	});
+	it("refuses to reopen an answered item at the cap", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE, { dedupeKey: "answered" });
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+		});
+		await seed(t, USER_LIMITS.openPosted, {
+			createdAt: NOW - 2 * 60 * MINUTE,
+		});
+		await expect(
+			t.withIdentity(ERIC).mutation(api.items.reopen, { itemId: item.id }),
+		).rejects.toMatchObject({ data: { code: "openItemsLimit" } });
+	});
 });
 
 describe("posts per hour per account", () => {

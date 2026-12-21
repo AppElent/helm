@@ -1,6 +1,6 @@
 import { ITEM_STATUSES, USER_LIMITS } from "@helm/core/model";
 import { SOURCE_MAX_ENABLED } from "@helm/core/sources";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { appError } from "./errors";
 
@@ -19,19 +19,8 @@ const HOUR_MS = 60 * 60 * 1000;
  */
 export async function assertCanPost(ctx: QueryCtx, owner: string) {
 	const since = Date.now() - HOUR_MS;
-	let open = 0;
-	let recent = 0;
-	for (const origin of POSTED_ORIGINS) {
-		const rows = await ctx.db
-			.query("items")
-			.withIndex("by_owner_status_origin_created", (q) =>
-				q.eq("owner", owner).eq("status", "open").eq("origin.type", origin),
-			)
-			.take(USER_LIMITS.openPosted - open);
-		open += rows.length;
-		if (open >= USER_LIMITS.openPosted) throw appError("openItemsLimit");
-		recent += rows.filter((row) => row.createdAt >= since).length;
-	}
+	const open = await openPostedBelowCap(ctx, owner);
+	let recent = open.filter((row) => row.createdAt >= since).length;
 	if (recent >= USER_LIMITS.postsPerHour) throw appError("postRateLimit");
 	for (const status of ITEM_STATUSES) {
 		if (status === "open") continue;
@@ -50,6 +39,31 @@ export async function assertCanPost(ctx: QueryCtx, owner: string) {
 			if (recent >= USER_LIMITS.postsPerHour) throw appError("postRateLimit");
 		}
 	}
+}
+
+/**
+ * Refuses to reopen a posted item when the owner already has
+ * `USER_LIMITS.openPosted` open posted items (`openItemsLimit`). A reopen
+ * is not a new post, so the hourly count does not apply.
+ */
+export async function assertCanReopen(ctx: QueryCtx, owner: string) {
+	await openPostedBelowCap(ctx, owner);
+}
+
+/** The owner's open posted items, or `openItemsLimit` at the cap. */
+async function openPostedBelowCap(ctx: QueryCtx, owner: string) {
+	const open: Doc<"items">[] = [];
+	for (const origin of POSTED_ORIGINS) {
+		const rows = await ctx.db
+			.query("items")
+			.withIndex("by_owner_status_origin_created", (q) =>
+				q.eq("owner", owner).eq("status", "open").eq("origin.type", origin),
+			)
+			.take(USER_LIMITS.openPosted - open.length);
+		open.push(...rows);
+		if (open.length >= USER_LIMITS.openPosted) throw appError("openItemsLimit");
+	}
+	return open;
 }
 
 /**

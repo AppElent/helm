@@ -50,7 +50,7 @@ import {
 	requirePostedByCaller,
 	text,
 } from "./lib/items";
-import { assertCanPost } from "./lib/limits";
+import { assertCanPost, assertCanReopen } from "./lib/limits";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { agentSetupOf, agentSetupValidator } from "./lib/setup";
 import {
@@ -717,6 +717,8 @@ export const reopen = mutation({
 			isPromptKind(item.kind)
 		)
 			throw appError("itemClosed");
+		if (item.origin.type === "mcp" || item.origin.type === "app")
+			await assertCanReopen(ctx, caller.userId);
 		const now = Date.now();
 		const previous = await currentAnswer(ctx, item._id);
 		if (previous) {
