@@ -500,6 +500,25 @@ export function createFakeHelm(
 			call(() => {
 				set({ ...state, devices: state.devices.filter((d) => d.id !== id) });
 			}),
+		// The fake has one page: the whole in-memory state.
+		exportPage: () =>
+			call(() => ({
+				table: "state",
+				rows: [structuredClone(state)],
+				next: null,
+			})),
+		deleteData: () =>
+			call(() => {
+				set({
+					...state,
+					items: [],
+					answers: [],
+					connections: [],
+					routes: [],
+					devices: [],
+				});
+				return { done: true };
+			}),
 
 		connect: ({ kind, provider }) =>
 			call(() => {

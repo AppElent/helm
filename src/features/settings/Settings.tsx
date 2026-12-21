@@ -17,6 +17,7 @@ import { browserLocale, useI18n } from "../../lib/i18n";
 import { followsSystemLocale, markSystemLocale } from "../../lib/i18n/system";
 import { useSession } from "../../lib/session";
 import { useAnswerQueue } from "../answering/answer-queue";
+import { AccountData } from "./AccountData";
 import { ConnectionsTab } from "./Connections";
 import { DelegationTab } from "./Delegation";
 import { ReportProblem } from "./ReportProblem";
@@ -343,6 +344,7 @@ function AccountTab() {
 					</Button>
 				</SettingRow>
 			</Panel>
+			<AccountData />
 			<ReportProblem />
 		</div>
 	);

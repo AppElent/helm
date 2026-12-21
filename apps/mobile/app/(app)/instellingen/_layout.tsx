@@ -56,6 +56,7 @@ export default function SettingsStack() {
 				name="account"
 				options={{ title: t.settings.account.title }}
 			/>
+			<Stack.Screen name="privacy" options={{ title: t.privacy.title }} />
 		</Stack>
 	);
 }

@@ -37,6 +37,7 @@ export function ClerkSession({ children }: { children: ReactNode }) {
 
 	const value = useMemo<Session>(
 		() => ({
+			userId: user?.id,
 			name: user?.fullName ?? undefined,
 			email: user?.primaryEmailAddress?.emailAddress,
 			signOut: () => void signOut({ redirectUrl: "/sign-in" }),

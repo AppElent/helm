@@ -49,6 +49,10 @@ export type ConvexLike = {
 		onUpdate(callback: () => void): () => void;
 		localQueryResult(): FunctionReturnType<Q> | undefined;
 	};
+	query<Q extends FunctionReference<"query">>(
+		query: Q,
+		args: Q["_args"],
+	): Promise<FunctionReturnType<Q>>;
 	mutation<M extends FunctionReference<"mutation">>(
 		mutation: M,
 		args: M["_args"],
@@ -803,6 +807,10 @@ export function createConvexHelm(
 					deviceId: id as Id<"devices">,
 				});
 			}),
+		exportPage: (cursor) =>
+			call(async () => await client.query(api.account.exportPage, { cursor })),
+		deleteData: (args) =>
+			call(async () => await client.action(api.account.deleteData, args)),
 
 		connect: ({ provider }) => call(() => startOAuth(provider)),
 		reconnect: (id) =>

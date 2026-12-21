@@ -11,11 +11,11 @@ Web and iPhone are equal. Helm shows one person what is waiting for them; that p
 
 ## Floor in the scaffold
 
-The scaffold ships sign-in and language on both platforms. These floor features are `pending-port` with no platforms yet, and come before Helm opens beyond the invite list:
+The scaffold ships sign-in and language on both platforms. These floor features were `pending-port` with no platforms, and come before Helm opens beyond the invite list:
 
 - **Sign-up:** Helm is invite-only. People use an existing AppElent account, and `HELM_ALLOWED_USER_IDS` admits them.
 - **Password reset:** sign-in is by email code, so there is no Helm password.
 - **Account and profile editing:** Instellingen shows the signed-in account; editing comes with APP-1049.
-- **Account deletion and data export:** come with the first user data beyond the `profiles` row.
+- **Account deletion and data export:** done (APP-1953). Instellingen, Account, on both platforms: download everything Helm stores as JSON, and delete your Helm data after a recent sign-in. The shared AppElent account stays; the account portal (APP-483) deletes it.
 - **Theme:** both apps follow the system setting; a manual choice comes later.
-- **Privacy page:** needed before Helm opens beyond the invite list.
+- **Privacy page:** done (APP-1953). `/privacy` on the web, public, and the same text on iOS, linked from sign-in and Instellingen, Account.
