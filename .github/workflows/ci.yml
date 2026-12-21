@@ -1,0 +1,34 @@
+name: CI
+on:
+  pull_request:
+  # Deploy owns main pushes. A second run on the same ref cancels its checks.
+  workflow_call:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # Keep the id `check` and give the job no `name:` or matrix: the main ruleset requires
+  # a status check named `check`, and Software Factory reads it as the typecheck, tests,
+  # and lint gate.
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Manifest and .env.example only; needs no credentials.
+      - run: pnpm env:check
+      # Biome, repository checks, typecheck, and tests for every target.
+      - run: pnpm verify
+      # Catches bundling, plugin, and SSR-compile failures that types and tests miss.
+      # A check build: tagged `ci`, it never reports to Sentry, and without
+      # SENTRY_AUTH_TOKEN it uploads no source maps and creates no release.
+      - run: pnpm build
+        env:
+          VITE_SENTRY_ENVIRONMENT: ci

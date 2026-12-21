@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helm — ontwerp ronde 2 (APP-1046)</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",sans-serif;--mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace}
+body{font-family:var(--sans);background:#E7E9ED;color:#15181D;-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* ---------- canvas chrome ---------- */
+.cv{padding:48px 56px 120px;min-width:1400px}
+.cv-head{display:flex;align-items:flex-end;justify-content:space-between;gap:40px;margin-bottom:36px}
+.cv-head h1{font-size:34px;letter-spacing:-.02em;display:flex;align-items:center;gap:12px}
+.cv-head h1 .logo{width:40px;height:40px;border-radius:11px;background:#15181D;color:#F2A93B;display:grid;place-items:center}
+.cv-head h1 .logo svg{width:24px;height:24px}
+.cv-head p{color:#58616D;max-width:760px;margin-top:6px}
+.cv-meta{font-size:12.5px;color:#58616D;text-align:right;line-height:1.7}
+.sec{margin-top:64px}
+.sec>h2{font-size:22px;letter-spacing:-.01em;margin-bottom:4px}
+.sec>.lede{color:#58616D;max-width:860px;margin-bottom:22px}
+.board-row{display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap}
+.board{display:flex;flex-direction:column;gap:10px}
+.board>.lbl{font-size:12.5px;color:#58616D;display:flex;gap:10px;align-items:baseline}
+.board>.lbl b{color:#15181D;font-weight:650}
+.note-card{background:#fff;border:1px solid #D9DDE3;border-radius:14px;padding:20px 22px}
+.note-card h3{font-size:15px;margin-bottom:8px}
+.note-card ul{padding-left:18px;color:#3A414B}
+.note-card li{margin:4px 0}
+/* choices */
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:1300px}
+.ch{background:#fff;border:1px solid #D9DDE3;border-radius:14px;padding:18px 20px}
+.ch .k{font-size:11.5px;font-weight:700;color:#A55F00;letter-spacing:.04em;text-transform:uppercase}
+.ch h3{font-size:16px;margin:4px 0 10px}
+.ch .op{display:grid;grid-template-columns:22px 1fr;gap:4px 8px;font-size:13.5px;color:#3A414B;margin:6px 0}
+.ch .op .b{width:20px;height:20px;border-radius:6px;background:#F1F3F6;font-size:11.5px;font-weight:700;display:grid;place-items:center;color:#58616D}
+.ch .op.rec .b{background:#F2A93B;color:#1C1406}
+.ch .op.rec strong::after{content:"aanbevolen";margin-left:8px;font-size:11px;font-weight:700;color:#A55F00;background:rgba(242,169,59,.16);padding:1px 6px;border-radius:5px}
+.ch .why{font-size:13px;color:#58616D;margin-top:10px;border-top:1px solid #EEF0F3;padding-top:10px}
+/* before/after */
+.ba{display:grid;grid-template-columns:200px 1fr 1fr;max-width:1300px;background:#fff;border:1px solid #D9DDE3;border-radius:14px;overflow:hidden}
+.ba>div{padding:12px 16px;border-top:1px solid #EEF0F3;font-size:13.5px;color:#3A414B}
+.ba>.h{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;font-weight:700;color:#8A929D;border-top:0;background:#F7F8FA}
+.ba>.t{font-weight:650;color:#15181D}
+/* table of sections */
+.st{width:100%;max-width:1300px;border-collapse:separate;border-spacing:0;background:#fff;border:1px solid #D9DDE3;border-radius:14px;overflow:hidden;font-size:13.5px}
+.st th{text-align:left;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:#8A929D;background:#F7F8FA;padding:10px 14px;font-weight:700}
+.st td{padding:11px 14px;border-top:1px solid #EEF0F3;vertical-align:top;color:#3A414B}
+.st td:first-child{white-space:nowrap;font-weight:650;color:#15181D}
+.st td:first-child span{display:inline-flex;align-items:center;gap:8px}
+.yes{color:#1E9A5C;font-weight:650}.no{color:#8A929D}
+/* ---------- themes ---------- */
+.dark{--bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#262B33;--line:#232830;--line2:#30363F;--tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc:#F2A93B;--acc-tx:#F5B851;--acc-ink:#1C1406;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);--ok:#46C083;--ok-soft:rgba(70,192,131,.13);--bad:#F0705F;--bad-soft:rgba(240,112,95,.13);--sel:#1C2027;--shadow:0 10px 30px rgba(0,0,0,.45)}
+.light{--bg:#F5F6F8;--bg2:#FFFFFF;--surf:#FFFFFF;--surf2:#F1F3F6;--surf3:#E8EBEF;--line:#E6E9ED;--line2:#D6DBE1;--tx:#14171C;--tx2:#57606C;--tx3:#8A929D;--acc:#F2A93B;--acc-tx:#9A5800;--acc-ink:#1C1406;--acc-soft:rgba(242,169,59,.14);--acc-line:rgba(214,140,30,.6);--ok:#1E9A5C;--ok-soft:rgba(30,154,92,.1);--bad:#CF4336;--bad-soft:rgba(207,67,54,.09);--sel:#FFF5E6;--shadow:0 10px 30px rgba(20,23,28,.12)}
+.dark,.light{background:var(--bg);color:var(--tx)}
+/* shared atoms */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--surf2);color:var(--tx);font:600 13px/1 var(--sans);white-space:nowrap}
+.btn.pri{background:var(--acc);color:var(--acc-ink);border-color:transparent}
+.btn.ghost{background:transparent}
+.btn.sm{height:26px;padding:0 9px;font-size:12.5px;border-radius:7px}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1;padding:4px 7px;border-radius:6px;background:var(--surf2);color:var(--tx2);white-space:nowrap}
+.chip.warn{background:var(--acc-soft);color:var(--acc-tx)}
+.chip.bad{background:var(--bad-soft);color:var(--bad)}
+.chip.ok{background:var(--ok-soft);color:var(--ok)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.g{background:#3FB97A}.f{background:#E9743A}.a{background:#9B87F5}.fw{background:#3FA9D6}.dh{background:#8A94A3}
+.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em}
+.tile{width:28px;height:28px;border-radius:8px;background:var(--surf2);color:var(--tx2);display:grid;place-items:center;flex:none}
+.tile.hot{background:var(--acc-soft);color:var(--acc-tx)}
+.kbd{font:600 10.5px/1 var(--mono);color:var(--tx3);border:1px solid var(--line2);border-radius:4px;padding:2px 4px}
+.old{color:var(--bad)}
+/* ---------- web app ---------- */
+.web{width:1280px;height:900px;display:grid;grid-template-columns:228px 492px 1fr;border-radius:14px;overflow:hidden;box-shadow:0 1px 0 rgba(0,0,0,.04),0 18px 50px rgba(20,23,28,.18);font-size:14px}
+.web.wide2{grid-template-columns:228px 1fr}
+.side{background:var(--bg2);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:2px}
+.brand{display:flex;align-items:center;gap:9px;padding:4px 8px 14px;font-weight:700;font-size:15.5px;letter-spacing:-.01em}
+.brand .lg{width:26px;height:26px;border-radius:8px;background:var(--acc);color:var(--acc-ink);display:grid;place-items:center}
+.brand .lg svg{width:17px;height:17px;stroke-width:2}
+.nav{display:flex;align-items:center;gap:10px;padding:6px 9px;border-radius:8px;color:var(--tx2);font-size:13.5px}
+.nav .n{margin-left:auto;font-size:12px;color:var(--tx3);font-variant-numeric:tabular-nums}
+.nav .n.hot{color:var(--acc-tx);font-weight:650}
+.nav.on{background:var(--surf2);color:var(--tx)}
+.nav.big{font-weight:650;color:var(--tx);font-size:14px}
+.nav-h{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;padding:16px 9px 6px}
+.side .sp{flex:1}
+.list{border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+.lh{padding:20px 20px 12px}
+.lh h1{font-size:22px;letter-spacing:-.02em;line-height:1.2}
+.lh .sub{color:var(--tx2);font-size:13px;margin-top:3px}
+.lh .sub b{color:var(--tx);font-weight:650}
+.tools{display:flex;gap:8px;padding:0 20px 12px;align-items:center}
+.search{flex:1;height:30px;border-radius:8px;border:1px solid var(--line2);background:var(--surf);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--tx3);font-size:13px}
+.grp{display:flex;justify-content:space-between;align-items:center;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;padding:14px 20px 6px}
+.row{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 20px;border-top:1px solid var(--line)}
+.row.sel{background:var(--sel)}
+.row .t{font-weight:600;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .q{color:var(--tx2);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.row .m{display:flex;gap:8px;align-items:center;color:var(--tx3);font-size:11.5px;margin-top:4px}
+.row .m .sepd{width:3px;height:3px;border-radius:50%;background:var(--tx3)}
+.row .r{display:flex;gap:6px;align-items:center}
+.stack{margin:6px 12px;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:var(--surf)}
+.stack .sh{display:flex;align-items:center;gap:12px;padding:10px 12px}
+.stack .sh .t{font-weight:600;font-size:13.5px}
+.stack .sh .q{color:var(--tx2);font-size:12.5px}
+.stack .row{padding:9px 12px 9px 52px;grid-template-columns:minmax(0,1fr) auto}
+.stack .more{padding:8px 12px 10px 52px;font-size:12.5px;color:var(--tx2);border-top:1px solid var(--line)}
+.fade{position:relative}
+.fade::after{content:"";position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(transparent,var(--bg))}
+/* detail */
+.det{background:var(--bg2);padding:22px 32px;overflow:hidden;display:flex;flex-direction:column;gap:18px}
+.crumbs{display:flex;align-items:center;gap:8px;color:var(--tx3);font-size:12.5px}
+.crumbs .sp{flex:1}
+.det h2{font-size:21px;letter-spacing:-.015em;line-height:1.25}
+.det .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ask{font-size:17px;font-weight:650;line-height:1.35;letter-spacing:-.01em}
+.lab{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;margin-bottom:5px}
+.why{background:var(--surf2);border-radius:12px;padding:12px 14px}
+.why p{font-size:13.5px}
+.body{font-size:13.5px;color:var(--tx2);line-height:1.55}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;border:1px solid var(--line2);border-radius:12px;padding:11px 14px;background:var(--surf)}
+.opt .ol{font-weight:650;font-size:14.5px;display:flex;gap:8px;align-items:center}
+.opt .oc{grid-column:1;color:var(--tx2);font-size:12.5px;line-height:1.45}
+.opt .os{grid-row:1/span 2;grid-column:2;display:flex;gap:8px;align-items:center}
+.opt.rec{border-color:var(--acc-line);background:var(--acc-soft)}
+.opt.rec .go{background:var(--acc);color:var(--acc-ink);border-color:transparent}
+.ta{border:1px solid var(--line2);border-radius:10px;background:var(--surf);color:var(--tx3);font-size:13px;padding:9px 12px;height:58px}
+.links{display:flex;gap:8px;flex-wrap:wrap}
+.lnk{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border-radius:8px;border:1px solid var(--line);color:var(--tx2);font-size:12.5px;background:var(--surf)}
+.lnk svg{width:14px;height:14px}
+.foot{margin-top:auto;color:var(--tx3);font-size:12px;display:flex;gap:10px;align-items:center}
+.disc{display:flex;align-items:center;gap:8px;color:var(--tx2);font-size:13px;border-top:1px solid var(--line);padding-top:12px}
+.callout{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:auto 1fr;gap:10px;font-size:13px;color:var(--tx2)}
+.callout b{color:var(--tx)}
+/* triaged table */
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--tx3);font-weight:650;text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tbl td{padding:10px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl td.ti{font-weight:600;max-width:330px}
+.tbl td.ti div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tbl td.ti small{display:block;font-weight:400;color:var(--tx3);font-size:12px;margin-top:2px}
+.pick{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:6px;border:1px solid var(--line);font-size:12px;color:var(--tx2);position:relative}
+.seg{display:inline-flex;background:var(--surf2);border-radius:9px;padding:3px}
+.seg span{padding:5px 12px;border-radius:7px;font-size:12.5px;font-weight:600;color:var(--tx2)}
+.seg span.on{background:var(--surf);color:var(--tx);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.menu{position:absolute;top:28px;left:0;z-index:3;width:150px;background:var(--surf);border:1px solid var(--line2);border-radius:10px;box-shadow:var(--shadow);padding:5px}
+.menu div{padding:6px 8px;border-radius:6px;font-size:12.5px;color:var(--tx);display:flex;justify-content:space-between}
+.menu div.on{background:var(--surf2)}
+/* small state panels */
+.panel{width:400px;border-radius:14px;overflow:hidden;box-shadow:0 12px 34px rgba(20,23,28,.16)}
+.panel .ph{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:650;display:flex;justify-content:space-between;align-items:center}
+.panel .pb{padding:18px}
+.empty{text-align:center;padding:38px 18px}
+.empty .big{width:52px;height:52px;border-radius:15px;background:var(--surf2);color:var(--acc-tx);display:grid;place-items:center;margin:0 auto 14px}
+.empty .big svg{width:28px;height:28px}
+.empty h4{font-size:16px}
+.empty p{color:var(--tx2);font-size:13px;margin:4px 0 16px}
+.sk{height:10px;border-radius:5px;background:var(--surf3)}
+.banner{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:12px 14px;border-radius:12px;font-size:13px}
+.banner.bad{background:var(--bad-soft);color:var(--tx)}
+.banner.bad svg{color:var(--bad)}
+.banner .acts{grid-column:2;display:flex;gap:8px;margin-top:8px}
+.toast{display:flex;align-items:center;gap:12px;background:#15181D;color:#ECEEF1;border-radius:12px;padding:10px 12px 10px 14px;font-size:13px;box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.light .toast{background:#15181D}
+.toast .u{margin-left:auto;color:#F5B851;font-weight:650}
+.toast .ring{width:18px;height:18px;border-radius:50%;border:2px solid #3A3F47;border-top-color:#F5B851}
+.spin{width:13px;height:13px;border-radius:50%;border:2px solid rgba(28,20,6,.25);border-top-color:#1C1406}
+/* settings */
+.set{padding:28px 40px;overflow:hidden;background:var(--bg2)}
+.set h1{font-size:22px;letter-spacing:-.02em}
+.set .sub{color:var(--tx2);font-size:13px;margin:4px 0 22px}
+.sg{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:22px;max-width:720px;background:var(--surf)}
+.sg .sgh{padding:12px 16px;font-weight:650;font-size:13.5px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.sg .sgh small{font-weight:400;color:var(--tx3);font-size:12.5px}
+.sr{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.sg .sgh+.sr{border-top:0}
+.sr .d{color:var(--tx3);font-size:12.5px}
+.sr .rt{margin-left:auto;display:flex;gap:8px;align-items:center}
+.tg{width:36px;height:22px;border-radius:11px;background:var(--surf3);position:relative;flex:none}
+.tg::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:2px;left:2px;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.tg.on{background:var(--ok)}
+.tg.on::after{left:16px}
+.time{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line2);border-radius:7px;padding:4px 8px;color:var(--tx)}
+/* ---------- iPhone ---------- */
+.board>.phone{margin:12px 12px 0}
+.phone{width:390px;height:844px;border-radius:54px;position:relative;overflow:hidden;box-shadow:0 0 0 11px #0A0B0D,0 0 0 12px #2A2D33,0 24px 60px rgba(20,23,28,.3);font-size:17px;flex:none}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:20px;background:#000;z-index:5}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 40px;font-size:16px;font-weight:650}
+.sb .bat{display:flex;gap:6px;align-items:center}
+.sb .bat i{width:25px;height:12px;border-radius:4px;border:1.5px solid currentColor;opacity:.9;position:relative}
+.sb .bat i::after{content:"";position:absolute;inset:1.5px;right:5px;background:currentColor;border-radius:1.5px}
+.nb{display:flex;justify-content:space-between;align-items:center;padding:4px 16px;height:44px;color:var(--acc-tx);font-size:17px}
+.nb .r{display:flex;gap:10px}
+.cb{width:36px;height:36px;border-radius:50%;background:var(--surf2);display:grid;place-items:center;color:var(--tx)}
+.cb svg{width:18px;height:18px}
+.lt{font-size:34px;font-weight:700;letter-spacing:-.02em;padding:0 16px;line-height:1.15}
+.lsub{padding:2px 16px 12px;color:var(--tx2);font-size:15px}
+.lsub b{color:var(--tx);font-weight:600}
+.chips{display:flex;gap:8px;padding:0 16px 10px;overflow:hidden}
+.pc{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:16px;background:var(--surf2);font-size:14px;font-weight:600;color:var(--tx2);white-space:nowrap}
+.pc b{color:var(--tx3);font-weight:600}
+.pc.on{background:var(--tx);color:var(--bg)}
+.pc.on b{color:var(--bg);opacity:.7}
+.ih{font-size:13px;color:var(--tx3);text-transform:uppercase;letter-spacing:.03em;padding:14px 20px 6px}
+.ir{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:12px;padding:11px 16px 11px 16px;align-items:center;position:relative;background:var(--bg)}
+.ir+.ir::before{content:"";position:absolute;left:58px;right:0;top:0;height:1px;background:var(--line)}
+.ir .tile{width:30px;height:30px}
+.ir .t{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
+.ir .q{font-size:14px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ir .m{display:flex;gap:7px;align-items:center;font-size:12.5px;color:var(--tx3);margin-top:3px}
+.ir .r{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.pill{height:30px;padding:0 13px;border-radius:15px;background:var(--surf2);color:var(--tx);font-size:14px;font-weight:650;display:inline-flex;align-items:center;gap:5px}
+.pill.pri{background:var(--acc);color:var(--acc-ink)}
+.tabbar{position:absolute;left:0;right:0;bottom:0;height:84px;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding-top:8px;background:var(--bg2)}
+.tabbar div{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:600;color:var(--tx3);position:relative;width:80px}
+.tabbar div svg{width:25px;height:25px;stroke-width:1.6}
+.tabbar div.on{color:var(--acc-tx)}
+.tabbar .bd{position:absolute;top:-3px;left:46px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;border-radius:9px;padding:1px 6px}
+.home{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:var(--tx);opacity:.9;z-index:6}
+.pd{padding:0 18px;display:flex;flex-direction:column;gap:16px}
+.pd h2{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+.pd .ask{font-size:19px}
+.pd .why p,.pd .body{font-size:15px}
+.popt{border:1px solid var(--line2);border-radius:14px;padding:12px 14px;background:var(--surf)}
+.popt .ol{font-size:17px;font-weight:650;display:flex;justify-content:space-between;align-items:center}
+.popt .oc{font-size:13.5px;color:var(--tx2);margin-top:3px;line-height:1.4}
+.popt.rec{border-color:var(--acc-line);background:var(--acc-soft)}
+.popt.rec .ol .chip{background:var(--acc);color:var(--acc-ink);font-weight:700}
+.step{display:grid;grid-template-columns:24px 1fr;gap:10px;font-size:15px}
+.step .no{width:22px;height:22px;border-radius:50%;background:var(--surf2);color:var(--tx2);font-size:12px;font-weight:700;display:grid;place-items:center}
+.code{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;background:var(--surf2);border-radius:9px;padding:7px 8px 7px 10px;font-family:var(--mono);font-size:13px;color:var(--tx)}
+.code svg{color:var(--tx2)}
+.grpd{margin:0 16px;border-radius:12px;background:var(--surf);overflow:hidden}
+.gr{display:flex;align-items:center;gap:12px;padding:11px 14px;font-size:16px;position:relative}
+.gr+.gr::before{content:"";position:absolute;left:56px;right:0;top:0;height:1px;background:var(--line)}
+.gr .rt{margin-left:auto;display:flex;gap:8px;align-items:center;color:var(--tx3);font-size:15px}
+.gh{font-size:13px;color:var(--tx3);text-transform:uppercase;letter-spacing:.03em;padding:18px 32px 7px}
+.gf{font-size:13px;color:var(--tx3);padding:7px 32px 0;line-height:1.4}
+.swipe{display:grid;grid-template-columns:96px 1fr;background:var(--acc)}
+.swipe .sa{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--acc-ink);font-size:13px;font-weight:700}
+.swipe .ir{transform:translateX(0);border-radius:0}
+/* lock screen + island */
+.lock{background:#1D2633;color:#fff}
+.lock .date{text-align:center;font-size:20px;font-weight:600;margin-top:42px;opacity:.85}
+.lock .clock{text-align:center;font-size:92px;font-weight:700;letter-spacing:-.02em;line-height:1;margin-top:2px;opacity:.92}
+.la{position:absolute;left:14px;right:14px;bottom:170px;border-radius:24px;background:rgba(18,19,22,.78);padding:14px 16px 15px;backdrop-filter:blur(20px)}
+.la .top{display:flex;align-items:center;gap:8px;font-size:13.5px;color:#A3ACB8}
+.la .top .lg{width:22px;height:22px;border-radius:7px;background:#F2A93B;color:#1C1406;display:grid;place-items:center}
+.la .top .lg svg{width:15px;height:15px;stroke-width:2.1}
+.la .top b{margin-left:auto;color:#fff;font-size:15px}
+.la .hl{font-size:18px;font-weight:650;margin-top:10px;letter-spacing:-.01em}
+.la .sl{font-size:14px;color:#A3ACB8;margin-top:1px}
+.la .sl em{font-style:normal;color:#F5B851;font-weight:600}
+.la .cnt{display:flex;gap:14px;margin-top:12px;font-size:13.5px;color:#D7DBE0}
+.la .cnt span{display:inline-flex;align-items:center;gap:5px}
+.la .cnt svg{width:14px;height:14px;color:#A3ACB8}
+.lockbtns{position:absolute;bottom:52px;left:46px;right:46px;display:flex;justify-content:space-between}
+.lockbtns div{width:50px;height:50px;border-radius:50%;background:rgba(255,255,255,.14)}
+.isl-wrap{background:#fff;border:1px solid #D9DDE3;margin-top:12px;border-radius:20px;padding:26px 20px;display:flex;flex-direction:column;gap:22px;width:430px}
+.isl-wrap .cap{font-size:12.5px;color:#58616D;margin-bottom:6px}
+.di{background:#000;color:#fff;border-radius:22px;height:37px;display:flex;align-items:center;justify-content:space-between;padding:0 14px 0 10px;width:252px;margin:0 auto;font-size:15px;font-weight:650}
+.di .l{display:flex;align-items:center;gap:7px}
+.di .lg{width:22px;height:22px;border-radius:7px;background:#F2A93B;color:#1C1406;display:grid;place-items:center}
+.di .lg svg{width:14px;height:14px;stroke-width:2.2}
+.di .rt{color:#F5B851}
+.dimin{display:flex;gap:10px;justify-content:center;align-items:center}
+.dimin .pillx{background:#000;border-radius:22px;height:37px;width:126px}
+.dimin .m{background:#000;border-radius:50%;width:37px;height:37px;display:grid;place-items:center;position:relative}
+.dimin .m .lg{width:22px;height:22px;border-radius:7px;background:#F2A93B;color:#1C1406;display:grid;place-items:center}
+.dimin .m .lg svg{width:14px;height:14px;stroke-width:2.2}
+.dimin .m sup{position:absolute;top:-3px;right:-5px;background:#F2A93B;color:#1C1406;font-size:10px;font-weight:800;border-radius:8px;padding:1px 4px}
+.dix{background:#000;color:#fff;border-radius:44px;padding:16px 20px 18px;width:372px;margin:0 auto}
+.dix .top{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#A3ACB8}
+.dix .top .l{display:flex;gap:8px;align-items:center;color:#fff;font-weight:650;font-size:15px}
+.dix .top .lg{width:24px;height:24px;border-radius:7px;background:#F2A93B;color:#1C1406;display:grid;place-items:center}
+.dix .top .lg svg{width:15px;height:15px;stroke-width:2.2}
+.dix .hl{font-size:17px;font-weight:650;margin-top:10px}
+.dix .sl{font-size:13.5px;color:#A3ACB8}
+.dix .bt{margin-top:12px;height:40px;border-radius:20px;background:#2A2D33;color:#fff;font-weight:650;font-size:15px;display:grid;place-items:center}
+.insp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:1300px}
+.insp a{display:block;background:#fff;border:1px solid #D9DDE3;border-radius:12px;padding:14px 16px;color:#15181D;text-decoration:none}
+.insp a b{display:block;font-size:14px}
+.insp a span{font-size:13px;color:#58616D}
+.insp a i{font-style:normal;font-size:12px;color:#A55F00}
+.tok{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;max-width:1300px}
+.sw{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sw div{width:92px;font-size:11px;color:#58616D}
+.sw div i{display:block;height:44px;border-radius:9px;border:1px solid rgba(0,0,0,.08);margin-bottom:5px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:0 0 22px;max-width:720px}
+.tabs span{padding:8px 12px;font-size:13.5px;font-weight:600;color:var(--tx2);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span.on{color:var(--tx);border-color:var(--acc)}
+.conn{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 16px;border-top:1px solid var(--line)}
+.sg .sgh+.conn{border-top:0}
+.conn .lgo{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-weight:800;font-size:14px;color:#fff}
+.conn .nm{font-weight:650;font-size:14px;display:flex;gap:8px;align-items:center}
+.conn .ds{color:var(--tx3);font-size:12.5px;margin-top:2px}
+.conn .src{grid-column:2/-1;display:flex;gap:6px;flex-wrap:wrap;margin-top:-4px}
+.modal-bg{position:absolute;inset:0;background:rgba(5,6,8,.55);display:grid;place-items:center;z-index:9}
+.modal{width:460px;background:var(--surf);border:1px solid var(--line2);border-radius:16px;box-shadow:var(--shadow);padding:22px}
+.modal h3{font-size:17px}
+.modal p{color:var(--tx2);font-size:13.5px;margin:6px 0 14px}
+.secret{font-family:var(--mono);font-size:13px;background:var(--surf2);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;word-break:break-all}
+.rt-row{display:grid;grid-template-columns:200px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 16px;border-top:1px solid var(--line);font-size:13.5px}
+.sg .sgh+.rt-row{border-top:0}
+.rt-row .sn{display:flex;gap:9px;align-items:center;font-weight:600}
+.rt-row .ac{display:flex;gap:6px;flex-wrap:wrap}
+.act{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 8px;border-radius:7px;border:1px solid var(--line2);color:var(--tx);background:var(--surf)}
+.act i{width:14px;height:14px;border-radius:4px;display:grid;place-items:center;font-style:normal;font-size:9px;font-weight:800;color:#fff}
+.rt-edit{padding:14px 16px 16px 16px;border-top:1px solid var(--line);background:var(--surf2)}
+.rt-edit .ln{display:grid;grid-template-columns:22px 170px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--surf);border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:8px;font-size:13px}
+.tpl{font-family:var(--mono);font-size:12px;color:var(--tx2);background:var(--surf2);border-radius:6px;padding:5px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.onb{max-width:640px;margin:56px auto 0;text-align:left}
+.onb h1{font-size:28px;letter-spacing:-.02em}
+.onb>p{color:var(--tx2);margin:6px 0 26px;font-size:15px}
+.ostep{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:14px;align-items:start;padding:16px 18px;border:1px solid var(--line);border-radius:14px;margin-bottom:10px;background:var(--surf)}
+.ostep .no{width:30px;height:30px;border-radius:50%;background:var(--surf2);display:grid;place-items:center;font-weight:700;font-size:13px;color:var(--tx2)}
+.ostep.done .no{background:var(--ok-soft);color:var(--ok)}
+.ostep.cur{border-color:var(--acc-line)}
+.ostep.cur .no{background:var(--acc);color:var(--acc-ink)}
+.ostep h4{font-size:15px}
+.ostep p{color:var(--tx2);font-size:13.5px;margin-top:2px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="i-helm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="1.8"/><path d="M12 2.2v4M12 17.8v4M2.2 12h4M17.8 12h4M5.1 5.1l2.8 2.8M16.1 16.1l2.8 2.8M5.1 18.9l2.8-2.8M16.1 7.9l2.8-2.8"/></symbol>
+  <symbol id="i-nieuw" viewBox="0 0 24 24"><path d="M3 13.5 5.6 5.8A1.2 1.2 0 0 1 6.7 5h10.6a1.2 1.2 0 0 1 1.1.8L21 13.5V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/></symbol>
+  <symbol id="i-triaged" viewBox="0 0 24 24"><path d="M10 6h10M10 12h10M10 18h10"/><path d="m3.5 6 1.3 1.3L7.3 4.8M3.5 12l1.3 1.3 2.5-2.5"/><circle cx="5.3" cy="18" r="1"/></symbol>
+  <symbol id="i-twijfel" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><path d="M12 17.2h.01"/></symbol>
+  <symbol id="i-design" viewBox="0 0 24 24"><path d="M12 19.5 19.5 12l2 2L14 21.5z"/><path d="m18 13-1.4-7L3 2.5 6.5 16l7 1.4z"/><path d="m3 2.5 7.1 7.1"/><circle cx="11.2" cy="11.2" r="1.8"/></symbol>
+  <symbol id="i-merge" viewBox="0 0 24 24"><circle cx="18" cy="18" r="2.6"/><circle cx="6" cy="6" r="2.6"/><path d="M6 21V8.6a9 9 0 0 0 9.4 9.4"/></symbol>
+  <symbol id="i-test" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6.2L4.8 18.4A1.8 1.8 0 0 0 6.4 21h11.2a1.8 1.8 0 0 0 1.6-2.6L14 9.2V3"/><path d="M7.3 15h9.4"/></symbol>
+  <symbol id="i-release" viewBox="0 0 24 24"><path d="M12 16V4M6.5 9.5 12 4l5.5 5.5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-hand" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/></symbol>
+  <symbol id="i-choice" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M5 5.5h11l3 3-3 3H5z"/></symbol>
+  <symbol id="i-feedback" viewBox="0 0 24 24"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-pr" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 3.5 10.5 6 13 8.5"/></symbol>
+  <symbol id="i-issue" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3M12.5 15h4.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13.5 5.6 5.8A1.2 1.2 0 0 1 6.7 5h10.6a1.2 1.2 0 0 1 1.1.8L21 13.5V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13.5h5l1.5 2.5h5l1.5-2.5h5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+  <symbol id="i-done" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16 10"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M9 9.5V20"/></symbol>
+ </defs>
+</svg>
+
+<style>
+.iseg{display:flex;margin:0 16px 10px;background:var(--surf2);border-radius:9px;padding:2px}
+.iseg span{flex:1;text-align:center;padding:6px 0;font-size:13.5px;font-weight:600;color:var(--tx2);border-radius:7px}
+.iseg span.on{background:var(--surf3);color:var(--tx)}
+.light .iseg span.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.45);backdrop-filter:blur(6px);z-index:7}
+.ctx{position:absolute;z-index:8;left:16px;right:16px}
+.ctx .card{background:var(--surf);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.ctx .menu2{width:250px;background:rgba(40,43,49,.96);border-radius:13px;overflow:hidden;color:#ECEEF1}
+.ctx .menu2 div{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;font-size:16px;border-top:1px solid rgba(255,255,255,.08)}
+.ctx .menu2 div:first-child{border-top:0}
+.ctx .menu2 small{color:#A3ACB8;font-size:14px}
+.ctx .menu2 .sepx{height:7px;padding:0;background:rgba(0,0,0,.35)}
+.faceid{position:absolute;left:50%;top:300px;transform:translateX(-50%);width:170px;height:170px;border-radius:30px;background:rgba(40,43,49,.92);z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff;font-size:15px;font-weight:600}
+.faceid svg{width:64px;height:64px;stroke:#fff;stroke-width:1.4;fill:none}
+.dl{border-radius:12px;background:var(--surf);overflow:hidden}
+.dl .dr{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:center;padding:11px 14px;font-size:15px;position:relative}
+.dl .dr+.dr::before{content:"";position:absolute;left:48px;right:0;top:0;height:1px;background:var(--line)}
+.dl .dr small{display:block;color:var(--tx3);font-size:12.5px}
+.blk{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:650;color:var(--acc-tx);background:var(--acc-soft);border-radius:5px;padding:2px 6px}
+.chg{max-width:1300px}
+.chg li b{color:#15181D}
+</style>
+<div class="cv">
+
+<div class="cv-head">
+ <div>
+  <h1><span class="logo"><svg class="i"><use href="#i-helm"/></svg></span>Helm — ontwerp ronde 2</h1>
+  <p>Aanvulling op ronde 1: de iPhone-schermen die nog ontbraken (Triaged, Beantwoord, Verbindingen, Routes), de Face ID-stap voor mergen en uitrollen, en het oranje "blokkeert werk" uit het datamodel. Ronde 1 blijft het hoofdcanvas met de acht keuzes.</p>
+ </div>
+ <div class="cv-meta">APP-1046 · deel van APP-1045<br>Ronde 2 · 30 nov 2026 · Designer<br>Ronde 1: claude.ai/artifact/Smb4CJvsCL9bzLJVTqLujW</div>
+</div>
+
+<section class="sec" style="margin-top:8px">
+ <h2>Wat er verandert ten opzichte van ronde 1</h2>
+ <div class="note-card chg"><ul>
+  <li><b>Oranje betekent nu "blokkeert werk"</b> (veld <span class="mono">blocksWork</span>): een chip in de regel, een oranje telling in Secties en bovenaan in Nu. Rood blijft voor wachten langer dan een week. In ronde 1 was oranje nog "na een week".</li>
+  <li><b>Duur</b> komt uit <span class="mono">estimateMinutes</span> en staat alleen bij Met de hand en Testen ("~25 min").</li>
+  <li><b>Face ID</b> is de bevestiging vóór een antwoord bij Mergen of Uitrollen als je langer dan 5 minuten geleden bevestigde. Ook bij één tik in de lijst. Lukt Face ID niet, dan valt het terug op de toegangscode.</li>
+  <li>De acht keuzes uit ronde 1 staan nog open; deze schermen volgen de aanbevelingen (2A, 3A, 4A, 5A, 8A).</li>
+ </ul></div>
+</section>
+
+<section class="sec">
+ <h2>iPhone · Face ID en blokkeert werk</h2>
+ <p class="lede">F1 laat Nu zien met het nieuwe oranje. F2 is de stap tussen de tik op Mergen en het versturen.</p>
+ <div class="board-row">
+
+  <div class="board"><div class="lbl"><b>F1</b> Nu · donker · met "blokkeert werk"</div>
+   <div class="phone dark"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span></span><span class="r"><span class="cb"><svg class="i"><use href="#i-search"/></svg></span><span class="cb"><svg class="i"><use href="#i-gear"/></svg></span></span></div>
+    <div class="lt">Nu</div>
+    <div class="lsub"><b>24 wachten op jou</b> · <span style="color:var(--acc-tx);font-weight:600">3 blokkeren werk</span></div>
+    <div class="chips"><span class="pc on">Alles <b>24</b></span><span class="pc">Blokkeert <b>3</b></span><span class="pc">Mergen <b>10</b></span><span class="pc">Twijfel <b>4</b></span></div>
+    <div class="ih">Langer dan een week</div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-release"/></svg></span><div style="min-width:0"><div class="t">Gather naar de App Store</div><div class="q">Mag Gather nu naar productie?</div><div class="m"><span class="dot g"></span>Gather · <span class="old">10d</span></div></div><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+    <div class="ir"><span class="tile hot"><svg class="i"><use href="#i-hand"/></svg></span><div style="min-width:0"><div class="t">Apple-sleutels klaarzetten</div><div class="q">Nodig voor de release van Gather</div><div class="m"><span class="blk">blokkeert werk</span>~25 min · <span class="old">10d</span></div></div><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-test"/></svg></span><div style="min-width:0"><div class="t">Fairway web: inloggen testen</div><div class="q">Klaar om op je toestel te testen</div><div class="m">~5 min · <span class="old">9d</span></div></div><span class="pill pri">Werkt</span></div>
+    <div class="ih">Laatste 48 uur</div>
+    <div class="ir"><span class="tile hot"><svg class="i"><use href="#i-merge"/></svg></span><div style="min-width:0"><div class="t">Lid verlaat Groep</div><div class="q">PR #691 opnieuw mergen?</div><div class="m"><span class="blk">blokkeert werk</span>Gather · 26u</div></div><span class="pill pri">Mergen</span></div>
+    <div class="ir"><span class="tile hot"><svg class="i"><use href="#i-table"/></svg></span><div style="min-width:0"><div class="t">Index op vastgezette notities</div><div class="q">Mag de index gebouwd worden?</div><div class="m"><span class="blk">blokkeert werk</span>Gather · 25u</div></div><svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></div>
+    <div class="tabbar"><div class="on"><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="bd">24</span></div><div><svg class="i"><use href="#i-grid"/></svg>Secties</div><div><svg class="i"><use href="#i-done"/></svg>Beantwoord</div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>F2</b> Mergen · Face ID vóór versturen · donker</div>
+   <div class="phone dark"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Nu</span></div>
+    <div class="pd">
+     <div><div style="display:flex;gap:6px;margin-bottom:8px"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip mono">APP-881</span><span class="blk">blokkeert werk</span></div><h2>Lid verlaat Groep</h2></div>
+     <div class="ask">PR #691 opnieuw mergen op <span class="mono" style="font-size:16px">3d0f56f</span>?</div>
+     <div class="popt rec"><div class="ol">Mergen <span class="chip">Advies</span></div><div class="oc">Squash-merge op 3d0f56f, door tot productie.</div></div>
+     <div class="popt"><div class="ol">Niet nu</div><div class="oc">PR blijft open.</div></div>
+    </div>
+    <div class="dim"></div>
+    <div class="faceid"><svg viewBox="0 0 64 64"><path d="M6 20V12a6 6 0 0 1 6-6h8M44 6h8a6 6 0 0 1 6 6v8M58 44v8a6 6 0 0 1-6 6h-8M20 58h-8a6 6 0 0 1-6-6v-8"/><path d="M22 24v5M42 24v5M32 24v12h-3M24 44c4.5 4 11.5 4 16 0"/></svg>Face ID</div>
+    <div style="position:absolute;left:0;right:0;top:500px;z-index:8;text-align:center;color:#fff;font-size:14px;padding:0 50px;line-height:1.4">Bevestig "Mergen" voor APP-881.<br><span style="color:#A3ACB8">Lukt het niet: Gebruik toegangscode.</span></div>
+    <div class="home" style="z-index:9"></div>
+   </div></div>
+
+ </div>
+</section>
+
+<section class="sec">
+ <h2>iPhone · Triaged</h2>
+ <p class="lede">Standaard alleen Twijfel. "Klopt" staat in de regel; de rest (prio, risico, soort, app, Ga door) zit in het contextmenu bij lang drukken en in de swipe naar links. Zo blijft elke actie uit Regie bereikbaar zonder tabel.</p>
+ <div class="board-row">
+
+  <div class="board"><div class="lbl"><b>T1</b> Triaged · donker · Twijfel</div>
+   <div class="phone dark"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Secties</span><span class="r"><span class="cb"><svg class="i"><use href="#i-search"/></svg></span></span></div>
+    <div class="lt">Triaged</div>
+    <div class="lsub">De triage deed dit zelf. Kijk alleen waar de agent twijfelt.</div>
+    <div class="iseg"><span class="on">Twijfel 4</span><span>Alles 27</span></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-twijfel"/></svg></span><div style="min-width:0"><div class="t">Arcade 2FA: live check</div><div class="q">Risico high, prio laag. Klopt dat?</div><div class="m"><span class="dot a"></span>APP-832 · 6d</div></div><span class="pill pri">Klopt</span></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-twijfel"/></svg></span><div style="min-width:0"><div class="t">Convex-fouten niet in Sentry</div><div class="q">Geen app gekozen</div><div class="m">APP-1044 · 6u</div></div><span class="pill">Kies app</span></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-twijfel"/></svg></span><div style="min-width:0"><div class="t">Clerk: betaalde functies uit</div><div class="q">Agent wacht op jouw besluit</div><div class="m"><span class="dot dh"></span>APP-1014 · 32u</div></div><span class="pill">Ga door</span></div>
+    <div class="ir"><span class="tile"><svg class="i"><use href="#i-twijfel"/></svg></span><div style="min-width:0"><div class="t">Helm 0: scaffold</div><div class="q">Geen app gekozen</div><div class="m">APP-1047 · 2u</div></div><span class="pill">Kies app</span></div>
+    <div class="gf" style="padding:14px 20px">Houd een regel vast voor prio, risico, soort en app. Tik opent het issue in Helm met een link naar Linear.</div>
+    <div class="tabbar"><div><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="bd">24</span></div><div class="on"><svg class="i"><use href="#i-grid"/></svg>Secties</div><div><svg class="i"><use href="#i-done"/></svg>Beantwoord</div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>T2</b> Lang drukken · contextmenu · donker</div>
+   <div class="phone dark"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="dim"></div>
+    <div class="ctx" style="top:190px">
+     <div class="card"><div style="font-weight:650;font-size:16px">Arcade 2FA: live check met een echte gebruiker</div><div style="color:var(--tx2);font-size:14px;margin-top:2px">APP-832 · Arcade Club · Backlog</div><div style="display:flex;gap:6px;margin-top:8px"><span class="chip warn">risico high</span><span class="chip">prio laag</span><span class="chip">Improvement</span></div></div>
+     <div class="menu2">
+      <div>Klopt<svg class="i" style="width:18px;height:18px"><use href="#i-check"/></svg></div>
+      <div class="sepx"></div>
+      <div>Prio<small>Laag ›</small></div>
+      <div>Risico<small>High ›</small></div>
+      <div>Soort<small>Improvement ›</small></div>
+      <div>App<small>Arcade Club ›</small></div>
+      <div class="sepx"></div>
+      <div>Ga door zonder mij<svg class="i" style="width:18px;height:18px"><use href="#i-chev"/></svg></div>
+      <div>Open in Linear<svg class="i" style="width:18px;height:18px"><use href="#i-issue"/></svg></div>
+     </div>
+    </div>
+    <div class="home" style="z-index:9"></div>
+   </div></div>
+
+ </div>
+</section>
+
+<section class="sec">
+ <h2>iPhone · Beantwoord</h2>
+ <p class="lede">Wat je beantwoordde en wat Helm ermee deed, per route-actie. Een mislukte levering komt ook bovenaan in Nu (ronde 1, S5).</p>
+ <div class="board-row">
+
+  <div class="board"><div class="lbl"><b>B1</b> Beantwoord · licht</div>
+   <div class="phone light" style="--bg:#F2F3F6"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"></div>
+    <div class="lt">Beantwoord</div>
+    <div class="gh">Vandaag</div>
+    <div class="grpd">
+     <div class="gr" style="font-size:15px"><div style="min-width:0"><div style="font-weight:600">Agenda toont maaltijden en taken</div><div style="font-size:13px;color:var(--tx3)">Mergen · 13:12 · APP-343</div></div><span class="rt"><span class="chip bad">Niet aangekomen</span></span></div>
+     <div class="gr" style="font-size:15px"><div style="min-width:0"><div style="font-weight:600">Notities: regels naar boodschappen</div><div style="font-size:13px;color:var(--tx3)">Mergen · 14:02 · APP-350</div></div><span class="rt"><span class="chip ok">Verwerkt</span></span></div>
+     <div class="gr" style="font-size:15px"><div style="min-width:0"><div style="font-weight:600">Add household chores module</div><div style="font-size:13px;color:var(--tx3)">Later · 13:40 · GATHER-8</div></div><span class="rt"><span class="chip warn">Bezig</span></span></div>
+    </div>
+    <div class="gh">Gisteren</div>
+    <div class="grpd">
+     <div class="gr" style="font-size:15px"><div style="min-width:0"><div style="font-weight:600">Client secret Gather TV dev</div><div style="font-size:13px;color:var(--tx3)">Later · 21:05 · APP-642</div></div><span class="rt"><span class="chip ok">Verwerkt</span></span></div>
+     <div class="gr" style="font-size:15px"><div style="min-width:0"><div style="font-weight:600">Waar komt RPE bij een set?</div><div style="font-size:13px;color:var(--tx3)">Vaste kolom · 18:30 · APP-219</div></div><span class="rt"><span class="chip ok">Verwerkt</span></span></div>
+    </div>
+    <div class="tabbar"><div><svg class="i"><use href="#i-inbox"/></svg>Nu<span class="bd">24</span></div><div><svg class="i"><use href="#i-grid"/></svg>Secties</div><div class="on"><svg class="i"><use href="#i-done"/></svg>Beantwoord</div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>B2</b> Beantwoord item · levering mislukt · licht</div>
+   <div class="phone light" style="--bg:#F2F3F6"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Beantwoord</span></div>
+    <div class="pd">
+     <div><div style="display:flex;gap:6px;margin-bottom:8px"><span class="chip"><span class="dot g"></span>Gather</span><span class="chip mono">APP-343</span></div><h2>Agenda toont maaltijden en taken</h2></div>
+     <div class="why" style="background:var(--surf)"><div class="lab">Jouw antwoord</div><p><b>Mergen</b> · 13:12<br><span style="color:var(--tx2)">Notitie: "Na de merge graag ook de Watch-build."</span></p></div>
+     <div><div class="lab">Wat Helm ermee deed · route Mergen</div>
+      <div class="dl">
+       <div class="dr"><svg class="i" style="color:var(--ok)"><use href="#i-done"/></svg><div>Linear-opmerking<small>13:12 · geplaatst op APP-343</small></div><span></span></div>
+       <div class="dr"><svg class="i" style="color:var(--bad)"><use href="#i-alert"/></svg><div>Webhook OpenBot<small>3 pogingen · GitHub weigerde: PR veranderde (nu 9c1e0a2)</small></div><span></span></div>
+       <div class="dr"><svg class="i" style="color:var(--tx3)"><use href="#i-term"/></svg><div>Opgehaald via MCP<small>door OpenBot · Head of Engineering, 13:13</small></div><span></span></div>
+      </div></div>
+     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <span class="pill pri" style="justify-content:center;height:44px;border-radius:12px;font-size:16px">Item heropenen</span>
+      <span class="pill" style="justify-content:center;height:44px;border-radius:12px;font-size:16px">Opnieuw versturen</span>
+     </div>
+     <div class="gf" style="padding:0">Heropenen geeft je de vraag terug met de nieuwe commit. Opnieuw versturen helpt alleen bij een storing, niet bij een gewijzigde PR.</div>
+    </div>
+    <div class="home"></div>
+   </div></div>
+
+ </div>
+</section>
+
+<section class="sec">
+ <h2>iPhone · Verbindingen en Routes</h2>
+ <p class="lede">Dezelfde inhoud als web W5 en W6, als native lijsten onder Instellingen. Koppelen via OAuth opent het inlogscherm van de dienst in een systeemsheet.</p>
+ <div class="board-row">
+
+  <div class="board"><div class="lbl"><b>V1</b> Verbindingen · donker</div>
+   <div class="phone dark" style="--surf:#1A1D23"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Instellingen</span><span style="font-weight:600">Voeg toe</span></div>
+    <div class="lt" style="font-size:30px">Verbindingen</div>
+    <div class="gh">Diensten</div>
+    <div class="grpd">
+     <div class="gr"><span class="tile" style="background:#5E6AD2;color:#fff;font-weight:800;font-size:13px">L</span><div><div>Linear</div><div style="font-size:13px;color:var(--tx3)">AppElent · 2 bronnen</div></div><span class="rt"><span class="chip ok">Verbonden</span><svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile" style="background:#362D59;color:#fff;font-weight:800;font-size:13px">S</span><div><div>Sentry</div><div style="font-size:13px;color:var(--bad)">Toegang ingetrokken</div></div><span class="rt"><span class="pill pri" style="height:28px;font-size:13px">Verbind</span></span></div>
+     <div class="gr"><span class="tile" style="color:var(--acc-tx)"><svg class="i"><use href="#i-term"/></svg></span><div><div>Webhook · OpenBot</div><div style="font-size:13px;color:var(--tx3)">geheim …a91f · 14:02</div></div><span class="rt"><span class="chip ok">Actief</span><svg class="i"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="gh">Agents via MCP</div>
+    <div class="grpd">
+     <div class="gr"><span class="tile" style="font-weight:800;font-size:11px">T3</span><div><div>T3 Code</div><div style="font-size:13px;color:var(--tx3)">31 items · 12:41</div></div><span class="rt"><svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile" style="font-weight:800;font-size:11px">OB</span><div><div>Head of Engineering</div><div style="font-size:13px;color:var(--tx3)">8 items · 14:17</div></div><span class="rt"><svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr"><span class="tile" style="font-weight:800;font-size:11px">OB</span><div><div>Maintainer</div><div style="font-size:13px;color:var(--tx3)">2 items · gisteren</div></div><span class="rt"><svg class="i"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="gh">Agent koppelen</div>
+    <div class="grpd"><div class="gr" style="font-family:var(--mono);font-size:13.5px">helm.appelent.nl/mcp<span class="rt" style="color:var(--acc-tx)"><svg class="i"><use href="#i-copy"/></svg></span></div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V2</b> Routes · licht</div>
+   <div class="phone light" style="--bg:#F2F3F6"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Instellingen</span></div>
+    <div class="lt" style="font-size:30px">Routes</div>
+    <div class="gf" style="padding:4px 32px 0">Waar je antwoord heen gaat. Agents halen het daarnaast altijd zelf op via MCP.</div>
+    <div class="gh">Beslissen</div>
+    <div class="grpd">
+     <div class="gr" style="font-size:15.5px">Design &amp; datamodel<span class="rt" style="font-size:13.5px">Opmerking, label<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr" style="font-size:15.5px">Mergen<span class="rt" style="font-size:13.5px">Opmerking, webhook<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr" style="font-size:15.5px">Uitrollen<span class="rt" style="font-size:13.5px">Opmerking, webhook<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr" style="font-size:15.5px">Keuzes<span class="rt" style="font-size:13.5px">Opmerking<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr" style="font-size:15.5px">Feedback<span class="rt" style="font-size:13.5px">Sentry, issue<svg class="i"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="gh">Doen</div>
+    <div class="grpd">
+     <div class="gr" style="font-size:15.5px">Testen<span class="rt" style="font-size:13.5px">Opmerking, status<svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr" style="font-size:15.5px">Met de hand<span class="rt" style="font-size:13.5px">Opmerking, webhook<svg class="i"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="gh">Bekijken</div>
+    <div class="grpd"><div class="gr" style="font-size:15.5px">Nieuw en Triaged<span class="rt" style="font-size:13.5px">Velden in Linear</span></div></div>
+    <div class="home"></div>
+   </div></div>
+
+  <div class="board"><div class="lbl"><b>V3</b> Route Mergen · licht</div>
+   <div class="phone light" style="--bg:#F2F3F6"><div class="island"></div>
+    <div class="sb"><span>9:41</span><span class="bat"><i></i></span></div>
+    <div class="nb"><span style="display:flex;align-items:center;gap:2px"><svg class="i" style="width:22px;height:22px"><use href="#i-back"/></svg>Routes</span><span style="font-weight:600">Bewerk</span></div>
+    <div class="lt" style="font-size:30px">Mergen</div>
+    <div class="gh">Acties, in deze volgorde</div>
+    <div class="grpd">
+     <div class="gr" style="font-size:15.5px"><span class="tile" style="background:#5E6AD2;color:#fff;font-weight:800;font-size:12px">L</span><div><div>Linear-opmerking</div><div style="font-size:12.5px;color:var(--tx3);font-family:var(--mono)">[Helm] {naam}: {keuze}. {notitie}</div></div><span class="rt"><svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr" style="font-size:15.5px"><span class="tile" style="background:#2A2F37;color:#F2A93B"><svg class="i"><use href="#i-term"/></svg></span><div><div>Webhook · OpenBot</div><div style="font-size:12.5px;color:var(--tx3)">ondertekend · met headSha</div></div><span class="rt"><svg class="i"><use href="#i-chev"/></svg></span></div>
+     <div class="gr" style="font-size:15.5px;color:var(--acc-tx)">+ Actie toevoegen</div>
+    </div>
+    <div class="gh">Laatste 7 dagen</div>
+    <div class="grpd">
+     <div class="gr" style="font-size:15.5px">Geleverd<span class="rt">23</span></div>
+     <div class="gr" style="font-size:15.5px">Mislukt<span class="rt" style="color:var(--bad)">1<svg class="i" style="color:var(--tx3)"><use href="#i-chev"/></svg></span></div>
+    </div>
+    <div class="grpd" style="margin-top:22px"><div class="gr" style="font-size:15.5px;color:var(--acc-tx);justify-content:center">Probeer met laatste antwoord</div></div>
+    <div class="gf">Stuurt het laatste antwoord in Mergen opnieuw door deze route, gemarkeerd als test.</div>
+    <div class="home"></div>
+   </div></div>
+
+ </div>
+</section>
+
+<section class="sec">
+ <h2>Nog open na ronde 2</h2>
+ <div class="note-card" style="max-width:1300px"><ul>
+  <li>De acht keuzes uit ronde 1. Na Erics antwoorden maak ik de final, met een Markdown-companion voor de bouw.</li>
+  <li>"Probeer met laatste antwoord" in de route-instellingen: moet de ontvanger een testlevering kunnen herkennen? Ik stel een veld <span class="mono">test: true</span> in de webhook voor; dat is aan Head of Engineering.</li>
+  <li>Grotere tekst (Dynamic Type) en het helm-icoon voor de app: in de final.</li>
+ </ul></div>
+</section>
+
+</div>
+</body>
+</html>

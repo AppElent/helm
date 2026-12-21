@@ -1,0 +1,170 @@
+name: Deploy web
+
+# One web target, called by deploy.yml. Production: Convex functions first,
+# then the Worker, so the backend is complete before the new frontend can be
+# reached. Staging is a frontend on production Convex and ships only its Worker.
+# Ends with a smoke check of the custom domain and the MCP OAuth discovery.
+#
+# Called workflows see the caller's run: github.workflow_ref, run_number and
+# run_attempt below are those of deploy.yml, so the stale re-run guard lists
+# deploy.yml's push runs.
+on:
+  workflow_call:
+    inputs:
+      # The GitHub Environment; production is the top-level Wrangler config.
+      environment: { type: string, required: true }
+      # The Worker this target must build; the deploy refuses any other.
+      worker: { type: string, required: true }
+      # The Worker's custom domain, for the smoke check.
+      url: { type: string, required: true }
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ inputs.url }}
+    # actions: read lets the stale re-run guard list deploy.yml's runs.
+    permissions: { contents: read, actions: read }
+    env:
+      # Environment-scoped: each GitHub Environment holds its own copies, as
+      # declared in env.manifest.ts and checked by `Check environment`.
+      # Secrets never go here: each step that uses one sets it in its own env,
+      # so checkout, the setup actions and install scripts never see them.
+      ENVIRONMENT_NAME: ${{ inputs.environment }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      # Public values are variables: the build inlines them into the bundle.
+      VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+      VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+      # The Cloudflare Vite plugin picks the Worker at build time from
+      # CLOUDFLARE_ENV; production is the top-level config, so it builds with
+      # an empty value.
+      CLOUDFLARE_ENV: ${{ inputs.environment != 'production' && inputs.environment || '' }}
+      EXPECTED_WORKER: ${{ inputs.worker }}
+    steps:
+      # "Re-run jobs" on an older run keeps its older commit, which would put an
+      # older backend and Worker back. Fail a re-run when a newer commit on main
+      # has its own push run of deploy.yml. GitHub starts no run for a push
+      # that only touches paths-ignore, so a failed deploy can still be retried
+      # after such commits. A first attempt is never blocked. "Re-run failed
+      # jobs" can re-run the production job alone, so it guards itself too.
+      - name: Guard stale re-run
+        if: github.run_attempt != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          workflow=${GITHUB_WORKFLOW_REF%@*}
+          workflow=${workflow##*/}
+          if ! runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=push&per_page=100"); then
+            echo "::error::Could not list the runs of $workflow to check for a newer commit. Check that the job has actions: read, then re-run."
+            exit 1
+          fi
+          if ! newer=$(jq -er --argjson n "$GITHUB_RUN_NUMBER" --arg sha "$GITHUB_SHA" \
+            '[.workflow_runs[] | select(.run_number > $n and .head_sha != $sha)] | max_by(.run_number) // {} | "\(.head_sha // "") \(.run_number // "")"' <<< "$runs"); then
+            echo "::error::Could not read the runs of $workflow to check for a newer commit."
+            exit 1
+          fi
+          read -r sha number <<< "$newer" || true
+          if [ -n "$sha" ]; then
+            echo "::error::This run deploys $GITHUB_SHA, but main has the newer commit $sha with its own run #$number. Re-running this one would roll $ENVIRONMENT_NAME back; re-run run #$number instead, or run this workflow on main. To roll back, revert on main."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      # Fails the deploy rather than shipping a half-configured environment. An
+      # Environment without its own CONVEX_DEPLOY_KEY silently inherits the
+      # repo one, so production checks the prefix first. `--ci` checks the job
+      # env instead of calling APIs, so this step holds every secret. Only
+      # production changes the backend: staging never gets a deploy key, even
+      # one left in its Environment or at repo scope.
+      - name: Check environment
+        env:
+          CONVEX_DEPLOY_KEY: ${{ inputs.environment == 'production' && secrets.CONVEX_DEPLOY_KEY || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ "$ENVIRONMENT_NAME" = production ]; then
+            case "$CONVEX_DEPLOY_KEY" in
+              prod:*) ;;
+              *) echo "::error::CONVEX_DEPLOY_KEY in the production Environment is missing or not a prod: key."; exit 1 ;;
+            esac
+          fi
+          node scripts/env.mjs check "$ENVIRONMENT_NAME" --ci
+
+      # CONVEX_DEPLOY_KEY alone picks the target deployment. Convex exposes that
+      # deployment's URL to --cmd as $CONVEX_URL; bridge it to VITE_CONVEX_URL,
+      # which the app reads at build time. SENTRY_AUTH_TOKEN uploads the
+      # build's hidden source maps to Sentry `helm`; without it the build skips
+      # the upload (vite.config.ts) and stacks stay minified.
+      - name: Convex deploy + build
+        if: inputs.environment == 'production'
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::warning::No SENTRY_AUTH_TOKEN: this build skips the Sentry source map upload." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          # shellcheck disable=SC2016 # $CONVEX_URL expands inside convex deploy
+          pnpm exec convex deploy \
+            --cmd-url-env-var-name CONVEX_URL \
+            --cmd 'VITE_CONVEX_URL=$CONVEX_URL pnpm build'
+
+      # Staging is a frontend on production Convex: VITE_CONVEX_URL comes from
+      # the staging Environment as the production URL, and no deploy key
+      # reaches this job.
+      - name: Build
+        if: inputs.environment != 'production'
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::warning::No SENTRY_AUTH_TOKEN: this build skips the Sentry source map upload." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          pnpm build
+
+      # Maps are for Sentry only. The upload deletes the client maps, but a
+      # build without SENTRY_AUTH_TOKEN keeps them, so never serve any.
+      - name: Remove public source maps
+        run: |
+          find dist/client -name '*.map' -delete
+          if find dist/client -name '*.map' | grep -q .; then
+            echo "::error::Source maps left in dist/client."
+            exit 1
+          fi
+
+      # A build for the wrong env would replace another environment's Worker.
+      - name: Guard Worker name
+        run: |
+          built=$(jq -r .name dist/server/wrangler.json)
+          if [ "$built" != "$EXPECTED_WORKER" ]; then
+            echo "::error::Built Worker is $built, expected $EXPECTED_WORKER. Check CLOUDFLARE_ENV."
+            exit 1
+          fi
+
+      - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec wrangler deploy
+
+      # The origin answers, and the MCP endpoint's OAuth discovery points at
+      # this host's /mcp.
+      - name: Smoke check
+        env:
+          URL: ${{ inputs.url }}
+        run: |
+          curl -fsS --retry 10 --retry-delay 6 --retry-all-errors -o /dev/null -w "%{http_code} $URL\n" "$URL"
+          resource=$(curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$URL/.well-known/oauth-protected-resource/mcp" | jq -r .resource)
+          if [ "$resource" != "$URL/mcp" ]; then
+            echo "::error::$URL/.well-known/oauth-protected-resource/mcp names resource '$resource', expected $URL/mcp."
+            exit 1
+          fi
+          echo "MCP resource: $resource" | tee -a "$GITHUB_STEP_SUMMARY"

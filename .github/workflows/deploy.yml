@@ -1,0 +1,70 @@
+name: Deploy
+
+# A merge to main: checks → staging → production. Production deploys the commit
+# staging just ran, through the same steps, once staging's smoke check passed.
+#
+# Staging (helm-stg.appelent.nl) is a frontend on the production Convex
+# deployment laudable-seal-93 (env.manifest.ts): only the production job
+# changes the backend, a few minutes after staging's Worker.
+#
+# A manual "Run workflow" redeploys main through the same chain; any other ref
+# runs only the checks.
+#
+# Never use "Re-run jobs" on a Deploy run from before the stale re-run guard
+# (APP-1853): it runs its own commit's workflow, without the guard, and puts
+# that older backend and Worker back. To roll back, revert on main.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "designs/**"
+      - "docs/**"
+      - "*.md"
+  workflow_dispatch:
+
+# One Deploy run at a time, in the order they started; nothing in flight is
+# cancelled.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  # The same suite as pull requests, because admins can bypass required checks.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions: { contents: read }
+
+  staging:
+    needs: checks
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy-web.yml
+    # actions: read lets the stale re-run guard list this workflow's runs.
+    permissions: { contents: read, actions: read }
+    with:
+      environment: staging
+      worker: helm-staging
+      url: https://helm-stg.appelent.nl
+    secrets: inherit
+
+  production:
+    needs: staging
+    uses: ./.github/workflows/deploy-web.yml
+    permissions: { contents: read, actions: read }
+    with:
+      environment: production
+      worker: helm
+      url: https://helm.appelent.nl
+    secrets: inherit
+
+  # The iPhone app's JavaScript as an OTA update on `preview`, once production
+  # Convex (which preview builds call) has deployed. Skipped when nothing the
+  # app bundles changed, when no installed build has this fingerprint, or when
+  # a newer commit on main has its own push run of this workflow (APP-1914).
+  mobile-preview:
+    needs: production
+    uses: ./.github/workflows/mobile-update.yml
+    permissions:
+      contents: write
+      # Lets mobile-update.yml list this workflow's runs to find a newer commit.
+      actions: read
+    secrets: inherit

@@ -1,0 +1,19 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "helm",
+	"compatibility_date": "2026-11-01",
+	"compatibility_flags": ["nodejs_compat"],
+	"main": "src/server.ts",
+	"routes": [{ "pattern": "helm.appelent.nl", "custom_domain": true }],
+	// Production is the top-level config, on the helm.appelent.nl custom domain.
+	// `staging` is what a merge to main deploys (.github/workflows/deploy.yml),
+	// on helm-stg.appelent.nl; `pr` is the route-free per-PR preview.
+	"env": {
+		"staging": {
+			"name": "helm-staging",
+			"workers_dev": true,
+			"routes": [{ "pattern": "helm-stg.appelent.nl", "custom_domain": true }]
+		},
+		"pr": { "name": "helm-pr", "workers_dev": true, "routes": [] }
+	}
+}

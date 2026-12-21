@@ -1,0 +1,113 @@
+{
+	"$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+	"vcs": {
+		"enabled": true,
+		"clientKind": "git",
+		"useIgnoreFile": true
+	},
+	"files": {
+		"includes": [
+			"**",
+			"!**/.claude",
+			"!designs",
+			"!convex/_generated",
+			"!**/src/routeTree.gen.ts",
+			"!scripts/lib",
+			"!scripts/baseline*.mjs",
+			"!scripts/breaking.mjs",
+			"!scripts/check-mobile-structure.mjs",
+			"!scripts/check-project.mjs",
+			"!scripts/env.mjs",
+			"!scripts/sync-devtools.mjs",
+			"!scripts/run-mobile.mjs",
+			"!scripts/store-screenshots.mjs",
+			"!scripts/workspace.mjs",
+			"!docs/standards",
+			"!.appelent",
+			"!**/*.md"
+		]
+	},
+	"formatter": {
+		"enabled": true,
+		"indentStyle": "tab"
+	},
+	"javascript": {
+		"formatter": {
+			"quoteStyle": "double"
+		}
+	},
+	"css": {
+		"parser": {
+			"tailwindDirectives": true
+		}
+	},
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended"
+		}
+	},
+	"overrides": [
+		{
+			"includes": ["apps/mobile/**"],
+			"linter": {
+				"rules": {
+					"correctness": {
+						"noReactNativeRawText": {
+							"level": "error",
+							"options": {
+								"skip": ["AppText"]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
+			"includes": [
+				"apps/mobile/src/**",
+				"apps/mobile/app/**",
+				"!**/*.test.*",
+				"!apps/mobile/src/convex/query-cache.tsx",
+				"!apps/mobile/src/convex/api.ts"
+			],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"**/convex/_generated",
+											"**/convex/_generated/**"
+										],
+										"message": "Import api, Doc and Id from apps/mobile/src/convex/api (docs/standards/repo-layout.md)."
+									}
+								],
+								"paths": {
+									"convex/react": {
+										"importNames": [
+											"useQuery",
+											"useQueries",
+											"usePaginatedQuery"
+										],
+										"message": "Import query hooks from src/convex/query-cache (see docs/standards/convex-query-caching.md)."
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	]
+}

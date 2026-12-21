@@ -1,0 +1,98 @@
+@import "tailwindcss";
+
+/*
+ * Helm Design System tokens (designs/helm_final.md, "Tokens"). The theme
+ * follows the system. Keep in step with apps/mobile/src/ui/theme.ts.
+ */
+:root {
+	color-scheme: light dark;
+	--bg: #f5f6f8;
+	--bg-2: #ffffff;
+	--surface: #ffffff;
+	--surface-2: #f1f3f6;
+	--surface-3: #e8ebef;
+	--line: #e6e9ed;
+	--line-2: #d6dbe1;
+	--text: #14171c;
+	--text-2: #57606c;
+	--text-3: #626b77;
+	--accent: #f2a93b;
+	--accent-text: #9a5800;
+	--on-accent: #1c1406;
+	--accent-soft: rgba(242, 169, 59, 0.14);
+	--ok: #1e9a5c;
+	--danger: #cf4336;
+	--selected: #fff5e6;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--bg: #0e1013;
+		--bg-2: #121519;
+		--surface: #171a1f;
+		--surface-2: #1f232a;
+		--surface-3: #262b33;
+		--line: #232830;
+		--line-2: #30363f;
+		--text: #eceef1;
+		--text-2: #a3acb8;
+		--text-3: #8a939f;
+		--accent-text: #f5b851;
+		--accent-soft: rgba(242, 169, 59, 0.11);
+		--ok: #46c083;
+		--danger: #f0705f;
+		--selected: #1c2027;
+	}
+}
+
+@theme inline {
+	--color-bg: var(--bg);
+	--color-bg-2: var(--bg-2);
+	--color-surface: var(--surface);
+	--color-surface-2: var(--surface-2);
+	--color-surface-3: var(--surface-3);
+	--color-line: var(--line);
+	--color-line-2: var(--line-2);
+	--color-ink: var(--text);
+	--color-ink-2: var(--text-2);
+	--color-ink-3: var(--text-3);
+	--color-accent: var(--accent);
+	--color-accent-text: var(--accent-text);
+	--color-on-accent: var(--on-accent);
+	--color-accent-soft: var(--accent-soft);
+	--color-ok: var(--ok);
+	--color-danger: var(--danger);
+	--color-selected: var(--selected);
+	--radius-control: 8px;
+	--radius-card: 12px;
+	--radius-panel: 14px;
+	--font-sans:
+		-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, "Segoe UI",
+		system-ui, sans-serif;
+	--font-mono: "SF Mono", "JetBrains Mono", ui-monospace, monospace;
+}
+
+html,
+body {
+	background: var(--bg);
+	color: var(--text);
+}
+
+/* Inputs stay readable on iOS without disabling pinch zoom. */
+@media (max-width: 767px) {
+	input,
+	select,
+	textarea {
+		font-size: 16px;
+	}
+}
+
+/* The undo ring empties over the 5 s undo window (toaster.tsx). */
+@keyframes helm-countdown {
+	from {
+		stroke-dashoffset: 0;
+	}
+	to {
+		stroke-dashoffset: var(--helm-ring);
+	}
+}

@@ -1,0 +1,1158 @@
+// Triaged's field edits on pulled rows (APP-1198), against a fake Linear API.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	ANNA,
+	agent,
+	clearEnv,
+	ERIC,
+	STRANGER,
+	setup,
+	setupEnv,
+	type T,
+} from "../test/helm";
+import { api, internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { encryptSecret } from "./lib/crypto";
+
+const NOW = Date.UTC(2026, 11, 4, 12);
+const ISSUE = "uuid-1";
+const TEAM = "t1";
+
+beforeEach(() => {
+	setupEnv();
+	vi.useFakeTimers();
+	vi.setSystemTime(NOW);
+});
+afterEach(() => {
+	clearEnv();
+	vi.unstubAllGlobals();
+	vi.useRealTimers();
+});
+
+type Label = { id: string; name: string; parent?: string };
+
+/** A fake Linear with one issue, its labels, label groups and projects. */
+function stubLinear(issueLabels: Label[] = []) {
+	const linear = {
+		/** Every `issueUpdate` input, in order. */
+		updates: [] as Record<string, unknown>[],
+		/** Answer every request with this HTTP status instead. */
+		status: undefined as number | undefined,
+		requests: 0,
+		/** The issue's `updatedAt` (ms): each update Linear takes moves it on. */
+		clock: NOW,
+		/** How far each update moves the clock; 0 stamps updates alike. */
+		step: 1_000,
+		/** Extra Soort labels, after Feature and Bug. */
+		moreTypes: [] as Label[],
+		/** Extra workspace labels, after the ones below. */
+		moreLabels: [] as {
+			id: string;
+			name: string;
+			isGroup: boolean;
+			team: { id: string } | null;
+		}[],
+		/** Hold each update's response here instead of answering it. */
+		hold: false,
+		held: [] as (() => void)[],
+		/** Every project with its teams; Linear filters a team's own. */
+		projects: [
+			{ id: "p-other-team", name: "Helm", teams: ["t2"] },
+			{ id: "p-helm", name: "Helm", teams: [TEAM] },
+		],
+		/** The last query each request named, for the shape checks. */
+		queries: [] as string[],
+		/** The team the issue is in now, as the confined team check reads it. */
+		issueTeam: TEAM as string | null,
+	};
+	const groups: Record<string, Label[]> = {
+		"g-type": [
+			{ id: "l-feature", name: "Feature" },
+			{ id: "l-bug", name: "Bug" },
+		],
+		"g-risk": [
+			{ id: "l-low", name: "Risico: laag" },
+			{ id: "l-med", name: "Risico: midden" },
+			{ id: "l-high", name: "Risico: hoog" },
+		],
+	};
+	const workspaceLabels = [
+		{ id: "l-app-helm", name: "app:helm", isGroup: false, team: null },
+		{ id: "l-app-gather", name: "app:gather", isGroup: false, team: null },
+		{
+			id: "l-app-other",
+			name: "app:foundry",
+			isGroup: false,
+			team: { id: "t2" },
+		},
+	];
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (_url: string, init: RequestInit) => {
+			linear.requests++;
+			if (linear.status) return new Response("no", { status: linear.status });
+			const { query, variables } = JSON.parse(String(init.body));
+			linear.queries.push(query);
+			const issue = {
+				id: ISSUE,
+				team: { id: TEAM },
+				labels: {
+					nodes: issueLabels.map((l) => ({
+						id: l.id,
+						name: l.name,
+						parent: l.parent ? { id: l.parent } : null,
+					})),
+				},
+			};
+			if (query.includes("IssueTeam"))
+				return Response.json({
+					data: {
+						issue: {
+							id: ISSUE,
+							team: linear.issueTeam ? { id: linear.issueTeam } : null,
+						},
+					},
+				});
+			if (query.includes("GroupLabels")) {
+				// Linear types a label filter's id as ID, not String.
+				if (!query.includes("$parent: ID!")) {
+					return Response.json({
+						errors: [{ message: "Variable type mismatch" }],
+					});
+				}
+				// 250 a page, as the query asks.
+				const children =
+					variables.parent === "g-type"
+						? [...(groups["g-type"] ?? []), ...linear.moreTypes]
+						: groups[variables.parent];
+				const all = children ?? [];
+				const start = Number(variables.after ?? 0);
+				const end = Math.min(start + 250, all.length);
+				const issueLabels = {
+					nodes: all.slice(start, end),
+					pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
+				};
+				return Response.json({
+					data: query.includes("MoreGroupLabels")
+						? { issueLabels }
+						: {
+								issue,
+								issueLabel: children ? { id: variables.group } : null,
+								issueLabels,
+							},
+				});
+			}
+			if (query.includes("PrefixLabels")) {
+				// 250 a page, as the query asks.
+				const all = [...workspaceLabels, ...linear.moreLabels].filter((l) =>
+					l.name.toLowerCase().startsWith(variables.prefix),
+				);
+				const start = Number(variables.after ?? 0);
+				const end = Math.min(start + 250, all.length);
+				const issueLabels = {
+					nodes: all.slice(start, end),
+					pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
+				};
+				return Response.json({
+					data: query.includes("MorePrefixLabels")
+						? { issueLabels }
+						: { issue, issueLabels },
+				});
+			}
+			if (query.includes("Projects")) {
+				const nodes = linear.projects
+					.filter(
+						(p) =>
+							p.teams.includes(TEAM) &&
+							p.name.toLowerCase() === variables.name.toLowerCase(),
+					)
+					.slice(0, 50)
+					.map(({ id, name }) => ({ id, name }));
+				return Response.json({
+					data: { issue: { ...issue, team: { projects: { nodes } } } },
+				});
+			}
+			if (query.includes("IssueUpdate")) {
+				// Linear takes the update now; its answer may come later.
+				linear.updates.push(variables.input);
+				linear.clock += linear.step;
+				const updatedAt = new Date(linear.clock).toISOString();
+				if (linear.hold)
+					await new Promise<void>((resolve) => linear.held.push(resolve));
+				return Response.json({
+					data: { issueUpdate: { success: true, issue: { updatedAt } } },
+				});
+			}
+			return Response.json({ errors: [{ message: "unknown" }] });
+		}),
+	);
+	return linear;
+}
+
+/** Eric's Linear connection, a Triaged source with these fields, and one open row. */
+async function pulledRow(
+	t: T,
+	fields?: Doc<"sources">["fields"],
+	row: Partial<Doc<"items">> = {},
+) {
+	const secretCipher = await encryptSecret("stored-token");
+	return await t.run(async (ctx) => {
+		const connectionId = await ctx.db.insert("connections", {
+			owner: ERIC.subject,
+			kind: "issues",
+			provider: "linear",
+			auth: "oauth",
+			name: "Linear",
+			status: "active",
+			secretCipher,
+			tokenExpiresAt: NOW + 24 * 3_600_000,
+			createdAt: NOW,
+			updatedAt: NOW,
+		});
+		const sourceId = await ctx.db.insert("sources", {
+			owner: ERIC.subject,
+			connectionId,
+			kind: "issueQuery",
+			name: "Onlangs getriaged",
+			enabled: true,
+			section: "triaged",
+			filter: {},
+			fields,
+			createdAt: NOW,
+			updatedAt: NOW,
+		});
+		return await ctx.db.insert("items", {
+			owner: ERIC.subject,
+			origin: { type: "pull", sourceId, externalId: ISSUE },
+			section: "triaged",
+			kind: "triage",
+			title: "Login breaks on iPad",
+			app: "Gather",
+			appKey: "gather",
+			tier: "low",
+			issue: { priority: "low", type: "Bug", state: "Todo" },
+			options: [{ label: "Klopt" }],
+			recommended: 0,
+			links: [],
+			refs: [
+				{
+					kind: "issue",
+					provider: "linear",
+					externalId: "ENG-1",
+					url: "https://linear.app/acme/issue/ENG-1",
+				},
+			],
+			blocksWork: false,
+			dedupeKey: `linear:${ISSUE}`,
+			postHash: "pull",
+			status: "open",
+			sourceCreatedAt: NOW - 60_000,
+			createdAt: NOW,
+			updatedAt: NOW,
+			...row,
+		});
+	});
+}
+
+const GROUPS = {
+	type: { labelGroup: "g-type" },
+	risk: { labelGroup: "g-risk" },
+};
+
+function edit(
+	t: T,
+	itemId: Id<"items">,
+	field: "app" | "priority" | "risk" | "type",
+	value: string,
+) {
+	return t
+		.withIdentity(ERIC)
+		.action(api.sources.editIssue, { itemId, field, value });
+}
+
+/** A sync of the row's source that read the issue at `readAt`. */
+async function sync(
+	t: T,
+	itemId: Id<"items">,
+	priority: "low" | "high" | "urgent",
+	readAt: number,
+	more: {
+		app?: string;
+		sourceVersion?: number;
+		startedAt?: number;
+		/** Another source that matched the issue. */
+		sourceId?: Id<"sources">;
+		/** The run no longer found the issue. */
+		gone?: boolean;
+	} = {},
+) {
+	const item = await row(t, itemId);
+	if (item.origin.type !== "pull") throw new Error("pulled row expected");
+	await t.mutation(internal.sync.apply, {
+		owner: ERIC.subject,
+		startedAt: more.startedAt,
+		results: [
+			{
+				sourceId: more.sourceId ?? item.origin.sourceId,
+				provider: "linear",
+				rows: more.gone
+					? []
+					: [
+							{
+								externalId: ISSUE,
+								key: "ENG-1",
+								url: "https://linear.app/acme/issue/ENG-1",
+								title: item.title,
+								app: more.app ?? "Gather",
+								tier: "low",
+								issue: { priority, type: "Bug", state: "Todo" },
+								sourceCreatedAt: NOW - 60_000,
+								providerUpdatedAt: readAt,
+							},
+						],
+				sourceVersion: more.sourceVersion,
+			},
+		],
+	});
+}
+
+async function row(t: T, itemId: Id<"items">) {
+	const item = await t.run((ctx) => ctx.db.get(itemId));
+	if (!item) throw new Error("no row");
+	return item;
+}
+
+describe("editIssue access", () => {
+	it("refuses signed-out callers, strangers and connected apps", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t);
+		const args = { itemId, field: "priority" as const, value: "high" };
+		await expect(t.action(api.sources.editIssue, args)).rejects.toMatchObject({
+			data: { code: "signInRequired" },
+		});
+		await expect(
+			t.withIdentity(STRANGER).action(api.sources.editIssue, args),
+		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		await expect(
+			t
+				.withIdentity(agent("helm:read helm:write"))
+				.action(api.sources.editIssue, args),
+		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
+		expect(linear.requests).toBe(0);
+	});
+
+	it("treats another user's row and a closed row as not found", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t);
+		await expect(
+			t.withIdentity(ANNA).action(api.sources.editIssue, {
+				itemId,
+				field: "priority",
+				value: "high",
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		const closed = await pulledRow(t, undefined, {
+			status: "resolved",
+			dedupeKey: "linear:closed",
+		});
+		await expect(edit(t, closed, "priority", "high")).rejects.toMatchObject({
+			data: { code: "notFound" },
+		});
+		expect(linear.requests).toBe(0);
+	});
+});
+
+describe("editIssue", () => {
+	it("sets Linear's priority and shows it on the row", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t);
+		await edit(t, itemId, "priority", "urgent");
+		expect(linear.updates).toEqual([{ priority: 1 }]);
+		const item = await row(t, itemId);
+		expect(item.issue).toEqual({
+			priority: "urgent",
+			type: "Bug",
+			state: "Todo",
+		});
+		expect(item.updatedAt).toBeGreaterThan(NOW);
+		await edit(t, itemId, "priority", "medium");
+		expect(linear.updates.at(-1)).toEqual({ priority: 3 });
+	});
+
+	it("swaps the Soort label within its group", async () => {
+		const t = setup();
+		const linear = stubLinear([
+			{ id: "l-bug", name: "Bug", parent: "g-type" },
+			{ id: "l-other", name: "Klant" },
+		]);
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "type", "feature");
+		expect(linear.updates).toEqual([
+			{ addedLabelIds: ["l-feature"], removedLabelIds: ["l-bug"] },
+		]);
+		expect((await row(t, itemId)).issue?.type).toBe("Feature");
+	});
+
+	it("finds a Soort label past the first page of its group", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		linear.moreTypes = [
+			...Array.from({ length: 300 }, (_, i) => ({
+				id: `l-type-${i}`,
+				name: `Type ${i}`,
+			})),
+			{ id: "l-incident", name: "Incident" },
+		];
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "type", "Incident");
+		expect(linear.updates[0]?.addedLabelIds).toEqual(["l-incident"]);
+		// Every other label of the group comes off, also on later pages.
+		expect(linear.updates[0]?.removedLabelIds).toHaveLength(302);
+		expect((await row(t, itemId)).issue?.type).toBe("Incident");
+	});
+
+	it("swaps the Risico label by tier", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "risk", "high");
+		expect(linear.updates).toEqual([
+			{ addedLabelIds: ["l-high"], removedLabelIds: ["l-low", "l-med"] },
+		]);
+		expect((await row(t, itemId)).tier).toBe("high");
+	});
+
+	it("refuses Soort and Risico when the source has no label group for them", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		await expect(edit(t, itemId, "type", "bug")).rejects.toMatchObject({
+			data: { code: "actionUnavailable" },
+		});
+		await expect(edit(t, itemId, "risk", "high")).rejects.toMatchObject({
+			data: { code: "actionUnavailable" },
+		});
+		expect(linear.requests).toBe(0);
+		expect((await row(t, itemId)).tier).toBe("low");
+	});
+
+	it("moves the issue to the team's project with that name", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		await edit(t, itemId, "app", "helm");
+		expect(linear.updates).toEqual([{ projectId: "p-helm" }]);
+		expect(await row(t, itemId)).toMatchObject({ app: "Helm", appKey: "helm" });
+	});
+
+	it("finds the team's project among many projects and teams", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const teams = Array.from({ length: 15 }, (_, i) => `t-${i}`);
+		linear.projects = [
+			// Thirty same-named projects of other teams come first.
+			...Array.from({ length: 30 }, (_, i) => ({
+				id: `p-${i}`,
+				name: "Helm",
+				teams: teams.slice(0, 14),
+			})),
+			// The issue's team is the twelfth of fifteen.
+			{ id: "p-target", name: "Helm", teams: [...teams.slice(0, 11), TEAM] },
+		];
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		await edit(t, itemId, "app", "HELM");
+		expect(linear.updates).toEqual([{ projectId: "p-target" }]);
+		// Linear filters the issue's team's projects, not the workspace's.
+		const lookup = linear.queries.find((q) => q.includes("Projects")) ?? "";
+		expect(lookup).toMatch(/team\s*{\s*projects\(/);
+		expect(await row(t, itemId)).toMatchObject({ app: "Helm", appKey: "helm" });
+	});
+
+	it("takes a project name longer than the row keeps", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const long = `Helm ${"x".repeat(150)}`;
+		linear.projects = [{ id: "p-long", name: long, teams: [TEAM] }];
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		await edit(t, itemId, "app", long);
+		expect(linear.updates).toEqual([{ projectId: "p-long" }]);
+		expect((await row(t, itemId)).app).toBe(long.slice(0, 60));
+	});
+
+	it("swaps the App prefix label", async () => {
+		const t = setup();
+		const linear = stubLinear([
+			{ id: "l-app-gather", name: "app:gather" },
+			{ id: "l-keep", name: "Bug", parent: "g-type" },
+		]);
+		const itemId = await pulledRow(t, {
+			app: { from: "labelPrefix", prefix: "app:" },
+		});
+		await edit(t, itemId, "app", "Helm");
+		expect(linear.updates).toEqual([
+			{ addedLabelIds: ["l-app-helm"], removedLabelIds: ["l-app-gather"] },
+		]);
+		expect(await row(t, itemId)).toMatchObject({ app: "Helm", appKey: "helm" });
+		// Another team's label is not one this issue can carry.
+		await expect(edit(t, itemId, "app", "Foundry")).rejects.toMatchObject({
+			data: { code: "invalidInput" },
+		});
+	});
+
+	it("finds a prefix label past the first page of 250", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		linear.moreLabels = [
+			...Array.from({ length: 260 }, (_, i) => ({
+				id: `l-app-${i}`,
+				name: `app:other${i}`,
+				isGroup: false,
+				team: null,
+			})),
+			{ id: "l-app-late", name: "app:late", isGroup: false, team: null },
+		];
+		const itemId = await pulledRow(t, {
+			app: { from: "labelPrefix", prefix: "app:" },
+		});
+		await edit(t, itemId, "app", "Late");
+		expect(linear.updates[0]?.addedLabelIds).toEqual(["l-app-late"]);
+		expect(
+			linear.queries.filter((q) => q.includes("MorePrefixLabels")),
+		).toHaveLength(1);
+		expect((await row(t, itemId)).app).toBe("Late");
+	});
+
+	it("keeps App read-only when the source reads it from the team", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "team" } });
+		await expect(edit(t, itemId, "app", "Helm")).rejects.toMatchObject({
+			data: { code: "actionUnavailable" },
+		});
+		expect(linear.requests).toBe(0);
+	});
+
+	it("refuses a value Linear has no project or label for, and changes nothing", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await expect(edit(t, itemId, "app", "Nope")).rejects.toMatchObject({
+			data: { code: "invalidInput" },
+		});
+		await expect(edit(t, itemId, "type", "chore")).rejects.toMatchObject({
+			data: { code: "invalidInput" },
+		});
+		await expect(edit(t, itemId, "priority", "soon")).rejects.toMatchObject({
+			data: { code: "invalidInput" },
+		});
+		expect(linear.updates).toEqual([]);
+		expect(await row(t, itemId)).toMatchObject({ app: "Gather", tier: "low" });
+	});
+
+	it("leaves the row as it was when Linear fails or access is gone", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const before = await row(t, itemId);
+		linear.status = 500;
+		await expect(edit(t, itemId, "priority", "high")).rejects.toMatchObject({
+			data: { code: "providerUnreachable" },
+		});
+		linear.status = 401;
+		await expect(edit(t, itemId, "risk", "high")).rejects.toMatchObject({
+			data: { code: "providerRevoked" },
+		});
+		expect(await row(t, itemId)).toEqual(before);
+	});
+});
+
+describe("editIssue for the dev test identity (APP-1500)", () => {
+	const TEST_TEAM = "11111111-2222-4333-8444-555555555555";
+	const VARIABLE = "HELM_TEST_USER_LINEAR_TEAM";
+	afterEach(() => {
+		delete process.env[VARIABLE];
+	});
+
+	it("writes to an issue in the test team, read from Linear first", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		linear.issueTeam = TEST_TEAM;
+		process.env[VARIABLE] = `${ERIC.subject}:${TEST_TEAM}`;
+		const itemId = await pulledRow(t);
+		await edit(t, itemId, "priority", "high");
+		expect(linear.queries.map((q) => q.includes("IssueTeam"))).toEqual([
+			true,
+			false,
+		]);
+		expect(linear.updates).toEqual([{ priority: 2 }]);
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("refuses an issue that is in another team now", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		// The row came from a sync; the issue moved teams since.
+		process.env[VARIABLE] = `${ERIC.subject}:${TEST_TEAM}`;
+		const itemId = await pulledRow(t, { ...GROUPS, app: { from: "project" } });
+		for (const team of [TEAM, null]) {
+			linear.issueTeam = team;
+			for (const [field, value] of [
+				["app", "Helm"],
+				["priority", "high"],
+				["type", "Feature"],
+				["risk", "high"],
+			] as const)
+				await expect(edit(t, itemId, field, value)).rejects.toMatchObject({
+					data: { code: "actionUnavailable" },
+				});
+		}
+		expect(linear.updates).toEqual([]);
+		expect((await row(t, itemId)).issue?.priority).toBe("low");
+	});
+
+	it("refuses every edit, unread, when the team is not valid", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		linear.issueTeam = TEST_TEAM;
+		process.env[VARIABLE] = `${ERIC.subject}:`;
+		const itemId = await pulledRow(t);
+		await expect(edit(t, itemId, "priority", "high")).rejects.toMatchObject({
+			data: { code: "actionUnavailable" },
+		});
+		expect(linear.requests).toBe(0);
+	});
+
+	it("reads no team for a user it does not confine", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		process.env[VARIABLE] = `user_test:${TEST_TEAM}`;
+		const itemId = await pulledRow(t);
+		await edit(t, itemId, "priority", "high");
+		expect(linear.queries.some((q) => q.includes("IssueTeam"))).toBe(false);
+		expect(linear.updates).toEqual([{ priority: 2 }]);
+	});
+});
+
+describe("overlapping edits of one issue", () => {
+	/** Linear's labels after these updates, applied in this order. */
+	function applied(start: string[], updates: Record<string, unknown>[]) {
+		const labels = new Set(start);
+		for (const update of updates) {
+			for (const id of (update.removedLabelIds as string[] | undefined) ?? [])
+				labels.delete(id);
+			for (const id of update.addedLabelIds as string[]) labels.add(id);
+		}
+		return [...labels].sort();
+	}
+
+	it("leaves one Soort label, whichever edit Linear takes last", async () => {
+		const t = setup();
+		// Both edits read the issue before either wrote: it still has Bug.
+		const linear = stubLinear([{ id: "l-bug", name: "Bug", parent: "g-type" }]);
+		const itemId = await pulledRow(t, {
+			type: { labelGroup: "g-type" },
+		});
+		await Promise.all([
+			edit(t, itemId, "type", "Feature"),
+			edit(t, itemId, "type", "Bug"),
+		]);
+		const [first, second] = linear.updates;
+		if (!first || !second) throw new Error("two updates expected");
+		expect(applied(["l-bug"], [first, second])).toHaveLength(1);
+		expect(applied(["l-bug"], [second, first])).toHaveLength(1);
+	});
+
+	it("leaves one App prefix label, whichever edit Linear takes last", async () => {
+		const t = setup();
+		const linear = stubLinear([{ id: "l-app-gather", name: "app:gather" }]);
+		const itemId = await pulledRow(t, {
+			app: { from: "labelPrefix", prefix: "app:" },
+		});
+		await Promise.all([
+			edit(t, itemId, "app", "Helm"),
+			edit(t, itemId, "app", "Gather"),
+		]);
+		const [first, second] = linear.updates;
+		if (!first || !second) throw new Error("two updates expected");
+		expect(applied(["l-app-gather"], [first, second])).toHaveLength(1);
+		expect(applied(["l-app-gather"], [second, first])).toHaveLength(1);
+	});
+
+	it("keeps the row on the edit Linear took last when answers cross", async () => {
+		const t = setup();
+		const linear = stubLinear([{ id: "l-bug", name: "Bug", parent: "g-type" }]);
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		// Linear takes Feature, then Bug.
+		const first = edit(t, itemId, "type", "Feature");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const second = edit(t, itemId, "type", "Bug");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(2));
+		// Bug's answer arrives first, Feature's after it.
+		linear.held[1]?.();
+		await second;
+		expect((await row(t, itemId)).issue?.type).toBe("Bug");
+		linear.held[0]?.();
+		await first;
+		expect((await row(t, itemId)).issue?.type).toBe("Bug");
+		// Both edits are in the item's history, in the order they landed.
+		const history = await t.withIdentity(ERIC).query(api.audit.forItem, {
+			itemId,
+		});
+		expect(
+			history
+				.filter((entry) => entry.action === "edited")
+				.map((entry) => JSON.parse(entry.detail ?? "{}").value),
+		).toEqual(["Bug", "Feature"]);
+	});
+
+	it("orders each field on its own", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		const priority = edit(t, itemId, "priority", "urgent");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const risk = edit(t, itemId, "risk", "high");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(2));
+		// A newer Risico edit does not hold back an older Priority answer.
+		linear.held[1]?.();
+		await risk;
+		linear.held[0]?.();
+		await priority;
+		expect(await row(t, itemId)).toMatchObject({
+			tier: "high",
+			issue: { priority: "urgent" },
+		});
+	});
+
+	it("reads Linear again when two edits carry the same time", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		linear.step = 0;
+		const first = edit(t, itemId, "priority", "urgent");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const second = edit(t, itemId, "priority", "high");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(2));
+		linear.held[1]?.();
+		await second;
+		linear.held[0]?.();
+		await first;
+		// Which Linear took last is unknown: the row waits for a sync.
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+		const jobs = await t.run((ctx) =>
+			ctx.db.system.query("_scheduled_functions").collect(),
+		);
+		expect(jobs.map((job) => job.name)).toContain("sync:runOwner");
+	});
+
+	it("keeps an edit a running sync read before, and takes a newer read", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		// Linear stamps the edit NOW + 1s.
+		await edit(t, itemId, "priority", "urgent");
+		// Read before the edit, applied after it: the edit stays.
+		await sync(t, itemId, "low", NOW);
+		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
+		// Stamped like the edit: it holds the edit or was read before it.
+		await sync(t, itemId, "low", NOW + 1_000);
+		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
+		// Read after a later change in Linear: the sync wins.
+		await sync(t, itemId, "high", NOW + 5_000);
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("keeps a newer sync when an edit's answer comes after it", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		const urgent = edit(t, itemId, "priority", "urgent");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		// Someone sets High in Linear; a sync shows it first.
+		await sync(t, itemId, "high", NOW + 5_000);
+		linear.held[0]?.();
+		await urgent;
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("keeps a newer sync that changed nothing when an edit's answer comes after it", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.hold = true;
+		const urgent = edit(t, itemId, "priority", "urgent");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		// Someone sets Low back in Linear; the sync reads what the row shows.
+		await sync(t, itemId, "low", NOW + 5_000);
+		linear.held[0]?.();
+		await urgent;
+		expect((await row(t, itemId)).issue?.priority).toBe("low");
+	});
+
+	it("stops counting an App edit once the source reads App another way", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		// Linear stamps the edit NOW + 1s.
+		await edit(t, itemId, "app", "Helm");
+		expect((await row(t, itemId)).app).toBe("Helm");
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) =>
+			ctx.db.patch(sourceId, { fields: { app: { from: "team" } } }),
+		);
+		// Stamped like the edit, but read under the new rule: the sync wins.
+		await sync(t, itemId, "low", NOW + 1_000);
+		expect((await row(t, itemId)).app).toBe("Gather");
+	});
+
+	it("leaves the row alone when the source changes while an edit runs", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		linear.hold = true;
+		const helm = edit(t, itemId, "app", "Helm");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) =>
+			ctx.db.patch(sourceId, { fields: { app: { from: "team" } } }),
+		);
+		linear.held[0]?.();
+		await helm;
+		expect((await row(t, itemId)).app).toBe("Gather");
+	});
+
+	it("keeps a newer sync when an older one lands after it", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "priority", "urgent");
+		await sync(t, itemId, "high", NOW + 5_000);
+		// Read at NOW + 3s, applied last.
+		await sync(t, itemId, "low", NOW + 3_000);
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("does not reopen a row from a read before the edit that closed it", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "priority", "urgent");
+		// A newer sync no longer matched the issue and closed the row.
+		await t.run((ctx) =>
+			ctx.db.patch(itemId, {
+				status: "resolved",
+				closedAt: NOW,
+				outcome: { type: "obsolete" },
+			}),
+		);
+		await sync(t, itemId, "low", NOW);
+		expect((await row(t, itemId)).status).toBe("resolved");
+		// Read after the edit: the issue matches again.
+		await sync(t, itemId, "urgent", NOW + 5_000);
+		expect((await row(t, itemId)).status).toBe("open");
+	});
+
+	it("ignores a run that read the source's older rule", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) =>
+			ctx.db.patch(sourceId, {
+				fields: { app: { from: "team" } },
+				updatedAt: NOW + 1,
+			}),
+		);
+		await sync(t, itemId, "low", NOW + 5_000, {
+			app: "Engineering",
+			sourceVersion: NOW + 1,
+		});
+		// The run from before the change lands last.
+		await sync(t, itemId, "low", NOW + 6_000, {
+			app: "Helm",
+			sourceVersion: NOW,
+		});
+		expect((await row(t, itemId)).app).toBe("Engineering");
+	});
+
+	it("shows an App edit again when the source reads App its old way again", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		// Linear stamps the edit NOW + 1s.
+		await edit(t, itemId, "app", "Helm");
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const fields = (from: "project" | "team") =>
+			t.run((ctx) => ctx.db.patch(sourceId, { fields: { app: { from } } }));
+		await fields("team");
+		await sync(t, itemId, "low", NOW + 1_000, { app: "Engineering" });
+		expect((await row(t, itemId)).app).toBe("Engineering");
+		await fields("project");
+		// A snapshot stamped like the edit, read before it.
+		await sync(t, itemId, "low", NOW + 1_000, { app: "Gather" });
+		expect((await row(t, itemId)).app).toBe("Helm");
+	});
+
+	it("lets an older run neither close nor reopen what a newer run showed", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await sync(t, itemId, "low", NOW + 5_000, { startedAt: NOW + 2_000 });
+		// A run that started earlier, before the issue matched, lands last.
+		await sync(t, itemId, "low", NOW, { startedAt: NOW + 1_000, gone: true });
+		expect((await row(t, itemId)).status).toBe("open");
+		// A newer run closes the row; an older matching one lands after it.
+		await sync(t, itemId, "low", NOW + 6_000, {
+			startedAt: NOW + 4_000,
+			gone: true,
+		});
+		await sync(t, itemId, "low", NOW + 5_000, { startedAt: NOW + 3_000 });
+		expect((await row(t, itemId)).status).toBe("resolved");
+	});
+
+	it("does not close a row edited after the run read Linear", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		await edit(t, itemId, "app", "Helm");
+		// The run started before the edit and no longer found the issue.
+		await sync(t, itemId, "low", NOW, { startedAt: NOW - 1, gone: true });
+		expect((await row(t, itemId)).status).toBe("open");
+		// A run that started after the edit and misses it closes the row.
+		await sync(t, itemId, "low", NOW + 5_000, {
+			startedAt: NOW + 1,
+			gone: true,
+		});
+		expect((await row(t, itemId)).status).toBe("resolved");
+	});
+
+	it("does not move a row edited after the run read Linear", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const other = await t.run(async (ctx) => {
+			const source = await ctx.db.get(sourceId);
+			if (!source) throw new Error("no source");
+			const { _id, _creationTime, ...rest } = source;
+			return await ctx.db.insert("sources", {
+				...rest,
+				name: "Nieuw",
+				section: "new",
+			});
+		});
+		await edit(t, itemId, "priority", "urgent");
+		// Only Nieuw matched when this run read Linear, before the edit.
+		await sync(t, itemId, "low", NOW, {
+			startedAt: NOW - 1,
+			sourceId: other,
+		});
+		expect(await row(t, itemId)).toMatchObject({
+			section: "triaged",
+			origin: { sourceId },
+		});
+	});
+
+	it("leaves two same-time edits to the next sync's read", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		linear.step = 0;
+		linear.clock = NOW + 1_000;
+		await edit(t, itemId, "priority", "urgent");
+		await edit(t, itemId, "priority", "high");
+		// Which Linear kept is unknown: the row stays until a sync reads it.
+		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
+		// The sync stamped like both edits reads what Linear kept: High.
+		await sync(t, itemId, "high", NOW + 1_000);
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
+	});
+
+	it("writes to the source the row has when the edit runs", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) =>
+			ctx.db.patch(sourceId, { fields: { app: { from: "team" } } }),
+		);
+		await expect(edit(t, itemId, "app", "Helm")).rejects.toMatchObject({
+			data: { code: "actionUnavailable" },
+		});
+		expect(linear.requests).toBe(0);
+	});
+});
+
+describe("App picker's projects", () => {
+	it("reads every team of a project past the first page", async () => {
+		const t = setup();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const source = await t.run((ctx) => ctx.db.get(sourceId));
+		if (!source) throw new Error("no source");
+		// 25 projects; "p-wide" works in 120 teams, the issue's team last.
+		const wide = [...Array.from({ length: 119 }, (_, i) => `t-${i}`), TEAM];
+		const projects = [
+			...Array.from({ length: 24 }, (_, i) => ({
+				id: `p-${i}`,
+				teams: [`t-${i}`],
+			})),
+			{ id: "p-wide", teams: wide },
+		];
+		const page = (teams: string[], after: number, first: number) => {
+			const nodes = teams.slice(after, after + first).map((id) => ({ id }));
+			const end = after + nodes.length;
+			return {
+				nodes,
+				pageInfo: { hasNextPage: end < teams.length, endCursor: String(end) },
+			};
+		};
+		const queries: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init: RequestInit) => {
+				const { query, variables } = JSON.parse(String(init.body));
+				queries.push(query);
+				if (query.includes("query Catalog")) {
+					const first = Number(
+						/teams\(first: (\d+)\)\s*{\s*nodes\s*{\s*id\s*}\s*pageInfo/.exec(
+							query,
+						)?.[1],
+					);
+					return Response.json({
+						data: {
+							viewer: { id: "u1" },
+							teams: { nodes: [{ id: TEAM, key: "ENG", name: "Eng" }] },
+							projects: {
+								nodes: projects.map((p) => ({
+									id: p.id,
+									name: p.id,
+									teams: page(p.teams, 0, first),
+								})),
+							},
+							issueLabels: { nodes: [] },
+							workflowStates: { nodes: [] },
+							users: { nodes: [] },
+						},
+					});
+				}
+				if (query.includes("ProjectTeams")) {
+					const data: Record<string, unknown> = {};
+					for (const key of Object.keys(variables).filter((k) =>
+						k.startsWith("p"),
+					)) {
+						const i = key.slice(1);
+						const project = projects.find((p) => p.id === variables[key]);
+						const first = Number(/teams\(first: (\d+), after/.exec(query)?.[1]);
+						data[key] = project
+							? {
+									teams: page(project.teams, Number(variables[`c${i}`]), first),
+								}
+							: null;
+					}
+					return Response.json({ data });
+				}
+				return Response.json({ errors: [{ message: "unknown" }] });
+			}),
+		);
+		const catalog = await t
+			.withIdentity(ERIC)
+			.action(api.sources.options, { connectionId: source.connectionId });
+		const target = catalog.projects.find((p) => p.id === "p-wide");
+		expect(target?.teamIds).toEqual(wide);
+		expect(catalog.projects).toHaveLength(25);
+		// Only the wide project needed more pages.
+		expect(queries.filter((q) => q.includes("ProjectTeams")).length).toBe(3);
+	});
+
+	it("reads projects and labels past the first 250", async () => {
+		const t = setup();
+		const itemId = await pulledRow(t, { app: { from: "project" } });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		const source = await t.run((ctx) => ctx.db.get(sourceId));
+		if (!source) throw new Error("no source");
+		const projects = Array.from({ length: 600 }, (_, i) => ({
+			id: `p-${i}`,
+			name: `Project ${i}`,
+			teams: {
+				nodes: [{ id: TEAM }],
+				pageInfo: { hasNextPage: false, endCursor: null },
+			},
+		}));
+		const labels = Array.from({ length: 300 }, (_, i) => ({
+			id: `l-${i}`,
+			name: `Label ${i}`,
+			color: "#999",
+			isGroup: i === 299,
+			parent: null,
+			team: null,
+		}));
+		const pageOf = <T>(all: T[], after: unknown) => {
+			const start = Number(after ?? 0);
+			const end = Math.min(start + 250, all.length);
+			return {
+				nodes: all.slice(start, end),
+				pageInfo: { hasNextPage: end < all.length, endCursor: String(end) },
+			};
+		};
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (_url: string, init: RequestInit) => {
+				const { query, variables } = JSON.parse(String(init.body));
+				if (query.includes("MoreProjects"))
+					return Response.json({
+						data: { projects: pageOf(projects, variables.after) },
+					});
+				if (query.includes("MoreLabels"))
+					return Response.json({
+						data: { issueLabels: pageOf(labels, variables.after) },
+					});
+				if (query.includes("query Catalog"))
+					return Response.json({
+						data: {
+							viewer: { id: "u1" },
+							teams: { nodes: [{ id: TEAM, key: "ENG", name: "Eng" }] },
+							projects: pageOf(projects, 0),
+							issueLabels: pageOf(labels, 0),
+							workflowStates: { nodes: [] },
+							users: { nodes: [] },
+						},
+					});
+				return Response.json({ errors: [{ message: "unknown" }] });
+			}),
+		);
+		const catalog = await t
+			.withIdentity(ERIC)
+			.action(api.sources.options, { connectionId: source.connectionId });
+		expect(catalog.projects).toHaveLength(600);
+		expect(catalog.projects.at(-1)).toMatchObject({
+			id: "p-599",
+			teamIds: [TEAM],
+		});
+		expect(catalog.labels).toHaveLength(300);
+		expect(catalog.labels.find((l) => l.isGroup)?.id).toBe("l-299");
+	});
+});

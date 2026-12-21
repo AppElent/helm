@@ -1,0 +1,10 @@
+node_modules/
+.expo/
+dist/
+expo-env.d.ts
+.env*.local
+*.tsbuildinfo
+/ios
+/android
+.agent-device/
+recording-*

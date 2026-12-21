@@ -1,0 +1,59 @@
+---
+name: post-a-decision
+description: Use when you need the user to decide, approve, test or hand something back, and they are not answering you in chat. Covers writing a good Helm item and posting it with post_item.
+metadata:
+  version: "5"
+  access: write
+---
+
+# Post a decision
+
+1. Call `get_profile` once. Write the item in its `locale` (`nl` or `en`).
+2. Pick the `kind`:
+   - `choice`: pick one of a few options.
+   - `merge` or `release`: approve shipping.
+   - `design` or `datamodel`: approve a design or data model.
+   - `feedback`, `test`, `hands` (the user has to do something by hand),
+     `triage`.
+3. Call `post_item` with:
+   - `dedupeKey`: stable for this question, such as `merge:AppElent/helm#12`.
+     Retrying with the same key and content is safe; to change the item, call
+     `update_item`.
+   - `title`: the decision in a few words, without the app name.
+   - `question` and `options`: each option a short label and, in
+     `consequence`, what happens when chosen. Put your recommendation in
+     `recommended`.
+   - `why`: one line on why this needs the user and not you.
+   - `summary`: 1–3 plain sentences shown above the answer buttons saying what changed, what the user is approving, and your recommendation. Always fill `summary` on `merge`, `design`, `datamodel`, `release`, and `choice` items so the card is readable at a glance.
+   - `details`: Markdown with the evidence (what changed, proof, risks). Supports `**bold**`, `` `code` ``, `[links](https://...)`, headings (`##`), bullets, and inline images (`![label](https://...)`). For `design` or UI `merge` items, include rendered screenshots via `![label](https://...)` plus clickable preview `links` — Helm displays them as a visual preview gallery above the answer buttons.
+     For a `hands` item, write the steps as numbered lines (`1. `, `2. `).
+     Put one command per step, in backticks: the phone shows a Copy button
+     that copies the step's longest backtick span. Steps show `**bold**` and
+     backtick code inline; other Markdown and indented sub-lines under a step
+     do not appear in the step list.
+   - `refs`: the issue, PR, thread or design. A `merge` item needs a `pr` ref
+     with its `headSha`; without it, the user cannot approve it.
+   - On a `merge` item, set `merges: true` on exactly the one option that
+     merges, such as "Mergen". Other kinds never set it.
+   - `tier`, `blocksWork`, `estimateMinutes` where you know them.
+   - `callback.url`: an https URL that wakes you, when you have one, or
+     `callback.connectionId`: the id of the user's callback connection,
+     taken from `show_connections` (the set-up-a-callback skill).
+4. When the user is here, show it with `show_item` so they can answer on the
+   card. Otherwise stop and wait (the wait-for-an-answer skill). Do not ask
+   the same question in chat too.
+
+## Rules
+
+- One decision per item. Two questions are two items.
+- Never invent ids; use the ones Helm returns.
+- After a push, `update_item` with the new `headSha`; a merge answer for an
+  old head is refused. Any update makes an answer the user is about to give
+  fail, so they look again: change an item only when it matters.
+- Manage only your own items. A designated cleanup operator can also retire
+  another agent's obsolete request on its assigned callback. Verify the need
+  has expired, read `get_item`, then pass its exact `updatedAt` as
+  `expectedUpdatedAt` to `resolve_item` with `obsolete` and evidence in
+  `note`. Reassess a changed request. Never treat closure as consent.
+- When the user answered you directly instead, call `resolve_item` with
+  `answeredElsewhere`, so the item leaves their inbox.

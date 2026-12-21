@@ -1,0 +1,70 @@
+# Dependabot handles security fixes and routine minor/patch bumps. Majors and
+# SDK-aligned packages go through the dependency-upgrade runbook.
+version: 2
+updates:
+  - package-ecosystem: npm # also pnpm
+    # pnpm workspaces: root only. Dependabot reads the `packages:` globs in
+    # pnpm-workspace.yaml; member directories fail with misconfigured_tooling.
+    directory: "/"
+    schedule: { interval: weekly, day: monday }
+    # Must stay >= minimumReleaseAge in pnpm-workspace.yaml.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    commit-message: { prefix: "chore(deps)" }
+    labels: [dependencies]
+    # Name both peers explicitly. A dependency-type group can outrank a
+    # wildcard even when listed later. Keep the peer groups the project uses.
+    groups:
+      cloudflare:
+        patterns: ["wrangler", "@cloudflare/vite-plugin", "@cloudflare/*"]
+        update-types: [minor, patch]
+      convex:
+        patterns: ["convex", "convex-test", "convex-helpers"]
+        update-types: [minor, patch]
+      dev-minor-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+      prod-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+    # Every ignore names update-types: a bare dependency-name ignore would also
+    # block security updates.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Expo projects: versions pinned by the SDK; upgrade with `expo install --fix`.
+      - dependency-name: "expo"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "expo-*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "@expo/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "jest-expo"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "react-native"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "react-native-*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: "@react-native/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      # Add each package listed in patchedDependencies.
+
+  # Actions are pinned to commit SHAs with a `# vX.Y.Z` comment; Dependabot
+  # updates both. List composite action directories next to "/", which alone
+  # covers only .github/workflows.
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+    schedule: { interval: monthly }
+    commit-message: { prefix: "chore(ci)" }
+    labels: [dependencies]
+    groups:
+      actions:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

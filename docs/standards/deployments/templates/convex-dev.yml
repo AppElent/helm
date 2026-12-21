@@ -1,0 +1,239 @@
+# Adapt before use: the backend paths (the Convex folder, convex.json, every
+# workspace package its functions import, the lockfile), any build step the
+# backend needs before `convex deploy` (for example `pnpm build:packages`),
+# <deployment> in the Check dev key step, and the Run migrations step (while the
+# app has no convex/migrations.ts, drop it and set the job's timeout-minutes to
+# 15). Pairs with deployments.md and environments.md: the `dev` GitHub
+# Environment holds a Convex dev deploy key as CONVEX_DEPLOY_KEY, written by
+# `pnpm env:apply dev --only github`. Create both before this file reaches main:
+# its own merge starts a run.
+#
+# Keeps the shared dev deployment on main's functions. It is its own workflow,
+# so it never blocks, queues behind, or cancels a staging or production deploy,
+# and a failed dev push leaves those untouched.
+name: Convex dev
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "convex/**"
+      - "convex.json"
+      - "packages/core/**"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/convex-dev.yml"
+  # Manual rerun of main, for a missed or failed push.
+  workflow_dispatch:
+
+# One push to dev at a time; a newer merge or manual rerun queues behind the
+# running one and replaces any older run still waiting (shown as cancelled), so
+# dev ends on the latest main.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  push-dev:
+    runs-on: ubuntu-latest
+    # A hung run would hold deploy-dev, and every later merge, for up to 6 hours.
+    # 15 minutes for the push plus 30 for Run migrations.
+    timeout-minutes: 45
+    environment: dev
+    permissions: { contents: read }
+    # CONVEX_DEPLOY_KEY is set on each step that uses it, never on the job, so
+    # install scripts and third-party actions do not see it.
+    steps:
+      - name: Guard ref
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Dev pushes run from main only (got ${GITHUB_REF})."
+          exit 1
+
+      # The deploy key alone picks the deployment, and an Environment without
+      # its own key silently inherits a repository one, so check that the key
+      # names the shared dev deployment: a personal dev key must not receive
+      # main. Replace <deployment> (twice) with ENV_CONFIG.convex.deployments.dev
+      # without a `dev:` prefix; until then every key fails.
+      - name: Check dev key
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          case "$CONVEX_DEPLOY_KEY" in
+            "dev:<deployment>|"*) ;;
+            *) echo "::error::CONVEX_DEPLOY_KEY in the dev Environment is missing or not a dev: key for <deployment>."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # "Re-run jobs" on an older run keeps its older commit, which would roll
+      # dev back to older functions. Start a new run on main instead.
+      - name: Guard stale re-run
+        if: github.run_attempt != '1'
+        run: |
+          git fetch -q origin main
+          head=$(git rev-parse FETCH_HEAD)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::This run pushes $GITHUB_SHA but main is at $head. Re-running it would roll dev back; run Convex dev on main instead."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+
+      # With a dev: key, `convex deploy` pushes to that dev deployment, never
+      # production. No --cmd: nothing builds or ships besides the functions.
+      - name: Push functions to dev
+        timeout-minutes: 10
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: pnpm exec convex deploy
+
+      # Backfills (convex.md, Migrations): start every migration listed in
+      # `runAll` in convex/migrations.ts, then wait on `status` until each one
+      # is complete. `runAll` returns after the first batch, so its exit code
+      # proves nothing. A failed or canceled migration, or one still running at
+      # MIGRATION_TIMEOUT, fails the run and names it; the next run resumes where it
+      # stopped. Run it for the newest commit on main: the stale re-run guard
+      # fails a re-run of an older commit. A status that lists another series than the first read means
+      # another deploy changed the backend, and fails the run too. Leave the step out while the app has no convex/migrations.ts.
+      - name: Run migrations
+        timeout-minutes: 30
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          MIGRATION_TIMEOUT: 1200 # seconds to wait for every listed migration
+          MIGRATION_POLL: 10
+          MIGRATION_STALE: 300 # seconds a failure from before this run may stay unchanged
+        run: |
+          out="$RUNNER_TEMP/migrations.json"
+          before="$RUNNER_TEMP/migrations-before.json"
+          status() {
+            if ! pnpm exec convex run migrations:status > "$out" 2>/dev/null; then
+              echo "::error::Could not read migrations:status. Check the backend logs."
+              exit 1
+            fi
+            jq -es 'length == 1 and (.[0] | type == "array" and all(.[];
+              (.name | type == "string" and length > 0) and
+              (.state | type == "string") and (.processed | type == "number") and
+              (.state != "success" or .isDone == true)))' "$out" > /dev/null || {
+              echo "::error::Invalid migrations:status response."
+              exit 1
+            }
+          }
+          report() {
+            {
+              echo "### Migrations"
+              echo
+              echo "| Migration | Status | Processed |"
+              echo "| --- | --- | --- |"
+              jq -r '.[] | "| \(.name) | \(.state) | \(.processed) |"' "$out"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+          # Each failed or canceled migration, as "name state", whose
+          # entry is (stale) or is not (current) what it was before runAll.
+          stopped() {
+            jq -r --arg cmp "$1" --slurpfile b "$before" '
+              ($b[0] | map({key: .name, value: {state, error, cursor, processed}}) | from_entries) as $was
+              | .[] | select(.state == "failed" or .state == "canceled")
+              | select(({state, error, cursor, processed} == $was[.name]) == ($cmp == "stale"))
+              | "\(.name) \(.state)"' "$out"
+          }
+          status
+          if [ "$(jq length "$out")" -eq 0 ]; then
+            echo "### Migrations: none listed in runAll" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cp "$out" "$before"
+          series=$(jq -c '[.[].name]' "$before")
+          # The CLI can print a first-batch error even on exit 0. Only
+          # publish the status fields below, never the raw return value.
+          start_series() {
+            if ! pnpm exec convex run migrations:runAll > /dev/null 2>&1; then
+              echo "::error::Could not start migrations:runAll. Check the backend logs."
+              exit 1
+            fi
+          }
+          inherited=$(jq 'any(.[]; .state == "inProgress")' "$before")
+          start_series
+          deadline=$((SECONDS + MIGRATION_TIMEOUT))
+          stale_since=""
+          while :; do
+            sleep "$MIGRATION_POLL"
+            status
+            # Another run that deployed this backend meanwhile answers with
+            # its own series: its status proves nothing about this one.
+            listed=$(jq -c '[.[].name]' "$out")
+            if [ "$listed" != "$series" ]; then
+              echo "::error::migrations:status now lists $listed, not the series this run started: $series. Another deploy changed this backend; once it is done, run this workflow again for the newest commit on main."
+              exit 1
+            fi
+            open=$(jq -r '[.[] | select(.state != "success") | .name] | join(", ")' "$out")
+            if [ -z "$open" ] && [ "$SECONDS" -lt "$deadline" ]; then
+              report
+              echo "Every migration is complete."
+              exit 0
+            fi
+            # A failure written during this run fails it at once.
+            failed=$(stopped current)
+            if [ -n "$failed" ]; then
+              report
+              while IFS= read -r line; do
+                echo "::error::Migration $line. Fix it and run this workflow again for the newest commit on main; it resumes where it stopped."
+              done <<< "$failed"
+              exit 1
+            fi
+            # runAll is a no-op while an older worker runs. That worker
+            # only knows its original series. Start any remaining work once
+            # when it goes idle, keeping the original deadline.
+            active=$(jq 'any(.[]; .state == "inProgress")' "$out")
+            if [ "$inherited" = true ] && [ "$SECONDS" -lt "$deadline" ] && [ "$active" = false ]; then
+              inherited=false
+              start_series
+              continue
+            fi
+            # A migration that had failed before this run keeps that status
+            # until its resumed batch runs, which waits in the scheduler behind
+            # the migrations before it. Once no worker is active, an
+            # unchanged failure for MIGRATION_STALE means its batch failed
+            # again on the same row, or never started.
+            stale=$(stopped stale)
+            if [ -n "$stale" ] && [ "$active" = false ]; then
+              stale_since=${stale_since:-$SECONDS}
+              if [ $((SECONDS - stale_since)) -ge "$MIGRATION_STALE" ]; then
+                report
+                while IFS= read -r line; do
+                  echo "::error::Migration $line, unchanged for ${MIGRATION_STALE}s since this run resumed it: it failed again on the same row, or its batch never started. Fix it and run this workflow again for the newest commit on main; it resumes where it stopped."
+                done <<< "$stale"
+                exit 1
+              fi
+            else
+              stale_since=""
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              report
+              echo "::error::Migrations not complete after ${MIGRATION_TIMEOUT}s: $open. Check the summary and run this workflow again for the newest commit on main to resume."
+              exit 1
+            fi
+          done
+
+      # Lists the functions now on dev in the run summary, so the run shows that
+      # dev matches main without anyone reading the deployment by hand.
+      # `shell: bash` adds pipefail, and each value is computed on its own line,
+      # so bad function-spec output fails the step instead of leaving an empty
+      # summary. An HTTP action has no identifier, so its route is listed.
+      - name: Function spec
+        shell: bash
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          spec="$RUNNER_TEMP/function-spec.json"
+          pnpm exec convex function-spec > "$spec"
+          count=$(jq -e '.functions | length' "$spec")
+          names=$(jq -er '.functions[] | .identifier // if .method and .path then "\(.method) \(.path)" else error("function without a name") end' "$spec" | sort)
+          {
+            echo "### Functions on dev: $count"
+            echo '```'
+            echo "$names"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,103 @@
+{
+	"expo": {
+		"name": "Helm",
+		"slug": "helm",
+		"platforms": ["ios"],
+		"version": "0.1.0",
+		"runtimeVersion": {
+			"policy": "fingerprint"
+		},
+		"updates": {
+			"url": "https://u.expo.dev/e40edd0b-59d9-4c96-a149-23e20b5a3971"
+		},
+		"orientation": "portrait",
+		"icon": "./assets/images/icon.png",
+		"scheme": "helm",
+		"userInterfaceStyle": "automatic",
+		"ios": {
+			"supportsTablet": false,
+			"icon": {
+				"light": "./assets/images/icon.png",
+				"dark": "./assets/images/icon-dark.png",
+				"tinted": "./assets/images/icon-tinted.png"
+			},
+			"bundleIdentifier": "com.appelent.helm",
+			"usesAppleSignIn": true,
+			"infoPlist": {
+				"ITSAppUsesNonExemptEncryption": false,
+				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases."
+			}
+		},
+		"plugins": [
+			"expo-router",
+			"@clerk/expo",
+			[
+				"expo-secure-store",
+				{
+					"faceIDPermission": false
+				}
+			],
+			"expo-localization",
+			"expo-web-browser",
+			"expo-apple-authentication",
+			[
+				"expo-widgets",
+				{
+					"bundleIdentifier": "com.appelent.helm.widgets",
+					"groupIdentifier": "group.com.appelent.helm",
+					"enablePushNotifications": true
+				}
+			],
+			"expo-notifications",
+			[
+				"expo-splash-screen",
+				{
+					"image": "./assets/images/splash-icon.png",
+					"imageWidth": 120,
+					"resizeMode": "contain",
+					"backgroundColor": "#F5F6F8",
+					"dark": {
+						"image": "./assets/images/splash-icon.png",
+						"backgroundColor": "#0E1013"
+					}
+				}
+			],
+			[
+				"expo-image-picker",
+				{
+					"photosPermission": "Helm uses your photos only when you attach a screenshot to a problem report.",
+					"cameraPermission": false,
+					"microphonePermission": false
+				}
+			],
+			[
+				"@sentry/react-native/expo",
+				{
+					"organization": "appelent",
+					"project": "helm"
+				}
+			]
+		],
+		"locales": {
+			"nl": {
+				"CFBundleDisplayName": "Helm",
+				"NSFaceIDUsageDescription": "Helm gebruikt Face ID om merges en releases te bevestigen.",
+				"NSPhotoLibraryUsageDescription": "Helm gebruikt je foto's alleen als je een screenshot aan een probleemmelding toevoegt."
+			},
+			"en": {
+				"CFBundleDisplayName": "Helm",
+				"NSFaceIDUsageDescription": "Helm uses Face ID to confirm merges and releases.",
+				"NSPhotoLibraryUsageDescription": "Helm uses your photos only when you attach a screenshot to a problem report."
+			}
+		},
+		"experiments": {
+			"typedRoutes": true
+		},
+		"extra": {
+			"eas": {
+				"projectId": "e40edd0b-59d9-4c96-a149-23e20b5a3971"
+			}
+		},
+		"owner": "appelent"
+	}
+}

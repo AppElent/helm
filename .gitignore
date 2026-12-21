@@ -1,0 +1,39 @@
+**/.claude/settings.local.json
+.pnpm-store
+node_modules
+.DS_Store
+dist
+dist-ssr
+*.local
+.env
+.env.*
+!.env.example
+.tanstack
+.wrangler
+.output
+.dev.vars*
+CLAUDE.local.md
+.worktrees/
+.claude/worktrees/
+.playwright-mcp/
+worker-configuration.d.ts
+
+apps/mobile/.expo
+apps/mobile/ios
+apps/mobile/android
+apps/mobile/.metro.log
+apps/mobile/expo-env.d.ts
+
+# Local environment writer ownership and lock (no credential values)
+/.appelent/env-state.json
+/.appelent/env.lock/
+/.appelent/devtools.lock
+*.tsbuildinfo
+
+# Playwright
+/test-results/
+/playwright-report/
+/e2e/screenshots/
+
+# Agent screenshots; pnpm worktrees moves them to ~/Developer/.screenshots
+.screenshots/

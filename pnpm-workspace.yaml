@@ -1,0 +1,48 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Supply-chain cooldown: refuse versions published less than 3 days ago, the
+# window in which most hijacked releases are caught and unpublished.
+minimumReleaseAge: 4320
+
+# pnpm 11 build-script ledger. Scripts are denied by default, and an install
+# with an unlisted script fails with ERR_PNPM_IGNORED_BUILDS. `true` only for
+# packages that compile or download a binary the app uses.
+allowBuilds:
+  esbuild: true # bundler binary
+  workerd: true # Cloudflare Workers runtime for wrangler and the Vite plugin
+  lightningcss: true # native CSS transform used by Tailwind v4
+  node-datachannel: true # native WebRTC binary used by Expo Device Hub
+  "@clerk/shared": false # postinstall is a telemetry notice
+  core-js: false # postinstall is a sponsorship notice
+  bufferutil: false # optional `ws` accelerator; falls back to JS
+  utf-8-validate: false # optional `ws` accelerator; falls back to JS
+  browser-tabs-lock: false # postinstall prints a notice (via @clerk/expo)
+  dtrace-provider: false # EAS CLI's optional tracing; JS fallback is enough
+  protobufjs: false # postinstall only checks version notation
+  unrs-resolver: false # optional platform package supplies the binary
+  "@sentry/cli": false # optional platform package supplies sentry-cli
+  "@parcel/watcher": false # optional platform packages supply the watcher (via jest-expo)
+
+# Expo's fingerprint hashes paths under node_modules/.pnpm, whose length
+# defaults to 60 on Windows and 120 elsewhere. Pin it so a local build and the
+# EAS builder compute the same runtime version.
+virtualStoreDirMaxLength: 60
+
+# Install before `pnpm run <script>` when node_modules is stale.
+verifyDepsBeforeRun: install
+
+overrides:
+  # convex lists the deprecated @clerk/clerk-react as an optional peer next to
+  # @clerk/react, and pnpm auto-installs optional peers. The web is on
+  # @clerk/react (Clerk Core 3), so keep the old package out of the graph.
+  "convex>@clerk/clerk-react": "-"
+
+# @clerk/expo's config plugin imports @expo/config-plugins at runtime but only
+# declares it as a devDependency. EAS loads the plugin without pnpm's NODE_PATH
+# shim, so prebuild fails to read app.json without this.
+packageExtensions:
+  "@clerk/expo@^4.10.1":
+    dependencies:
+      "@expo/config-plugins": "~58.0.11"

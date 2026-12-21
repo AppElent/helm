@@ -1,0 +1,11 @@
+{
+	"name": "helm",
+	"owner": { "name": "AppElent" },
+	"plugins": [
+		{
+			"name": "helm",
+			"source": "./plugins/claude-code",
+			"description": "Sends Claude Code's plan reviews and permission prompts to your Helm inbox."
+		}
+	]
+}

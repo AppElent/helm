@@ -1,0 +1,202 @@
+import {
+	parseInline,
+	parseRichBlocks,
+	type RichBlock,
+} from "@helm/core/rich-text";
+import { Fragment, type ReactNode } from "react";
+import { CopyField } from "../../components/ui";
+import { useI18n } from "../../lib/i18n";
+
+/**
+ * Safe Markdown renderer for Helm items: `code`, **bold**, [links](https://...),
+ * headings, images (`![alt](https://...)`), "- " bullets, "1. " steps
+ * (each step's code becomes a copy row) and fenced code blocks, which keep
+ * their indentation. No HTML is ever interpreted.
+ */
+export function InlineText({ text }: { text: string }) {
+	const spans = parseInline(text);
+	return (
+		<>
+			{spans.map((span, i) => {
+				if (span.type === "code") {
+					return (
+						<code
+							// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+							key={i}
+							className="rounded bg-surface-2 px-1 py-px font-mono text-[0.92em]"
+						>
+							{span.text}
+						</code>
+					);
+				}
+				if (span.type === "bold") {
+					return (
+						<strong
+							// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+							key={i}
+							className="font-semibold text-ink"
+						>
+							{span.text}
+						</strong>
+					);
+				}
+				if (span.type === "link") {
+					return (
+						<a
+							// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+							key={i}
+							href={span.url}
+							target="_blank"
+							rel="noreferrer"
+							className="text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+						>
+							{span.label}
+						</a>
+					);
+				}
+				return (
+					// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+					<Fragment key={i}>{span.text}</Fragment>
+				);
+			})}
+		</>
+	);
+}
+
+export type Block = RichBlock;
+
+export function parseBlocks(source: string): Block[] {
+	return parseRichBlocks(source);
+}
+
+/** A step: its text, and each `code` in it as its own copy row. */
+function Step({ text }: { text: string }) {
+	const codes = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? "");
+	const prose = text
+		.replace(/`[^`]+`/g, "")
+		.replace(/:\s*$/, ":")
+		.trim();
+	return (
+		<div className="grid min-w-0 gap-2">
+			{prose ? (
+				<span>
+					<InlineText text={prose} />
+				</span>
+			) : null}
+			{codes.map((code) => (
+				<CopyField key={code} value={code} />
+			))}
+		</div>
+	);
+}
+
+export function RichText({
+	source,
+	hideImages = false,
+	inlineSteps = false,
+}: {
+	source: string;
+	hideImages?: boolean;
+	/** Keep each step's `code` in its sentence (plans), not as copy rows (hand-offs). */
+	inlineSteps?: boolean;
+}): ReactNode {
+	const { messages } = useI18n();
+	return (
+		<div className="grid gap-3 text-sm leading-6 text-ink">
+			{parseRichBlocks(source).map((block, i) => {
+				if (block.type === "image") {
+					if (hideImages) return null;
+					const caption = block.alt || messages.item.preview;
+					return (
+						<figure
+							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+							key={i}
+							className="m-0 grid gap-1.5 overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface-2"
+						>
+							<a href={block.url} target="_blank" rel="noreferrer">
+								<img
+									src={block.url}
+									alt={caption}
+									loading="lazy"
+									className="block max-h-[420px] w-full object-contain bg-surface"
+								/>
+							</a>
+							{block.alt ? (
+								<figcaption className="px-3 pb-2 text-[12px] text-ink-3">
+									{block.alt}
+								</figcaption>
+							) : null}
+						</figure>
+					);
+				}
+				if (block.type === "heading") {
+					return (
+						<h3
+							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+							key={i}
+							className="m-0 pt-1 text-[14px] font-semibold text-ink"
+						>
+							<InlineText text={block.text} />
+						</h3>
+					);
+				}
+				if (block.type === "steps") {
+					return (
+						// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+						<ol key={i} className="m-0 grid list-none gap-3 p-0">
+							{block.items.map((item, n) => (
+								<li key={item} className="flex gap-3">
+									<span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[12px] font-semibold text-ink-2">
+										{n + 1}
+									</span>
+									{inlineSteps ? (
+										<span className="min-w-0">
+											<InlineText text={item} />
+										</span>
+									) : (
+										<Step text={item} />
+									)}
+								</li>
+							))}
+						</ol>
+					);
+				}
+				if (block.type === "code") {
+					// A labelled, focusable region, so a keyboard can scroll a long line (axe scrollable-region-focusable).
+					return (
+						// biome-ignore lint/a11y/useSemanticElements: the pre is the code, and also the scroll region
+						<pre
+							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+							key={i}
+							role="region"
+							aria-label={messages.item.codeBlock}
+							// biome-ignore lint/a11y/noNoninteractiveTabindex: a keyboard must reach the scroll region
+							tabIndex={0}
+							className="m-0 overflow-x-auto rounded-[var(--radius-card)] border border-line bg-surface-2 px-3 py-2.5 font-mono text-[13px] leading-5 [tab-size:4] whitespace-pre text-ink focus-visible:outline-2 focus-visible:outline-accent"
+						>
+							<code>{block.text}</code>
+						</pre>
+					);
+				}
+				if (block.type === "bullets") {
+					return (
+						// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+						<ul key={i} className="m-0 grid list-disc gap-1 pl-5">
+							{block.items.map((item) => (
+								<li key={item}>
+									<InlineText text={item} />
+								</li>
+							))}
+						</ul>
+					);
+				}
+				return (
+					// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+					<p key={i} className="m-0">
+						<InlineText text={block.text} />
+					</p>
+				);
+			})}
+		</div>
+	);
+}

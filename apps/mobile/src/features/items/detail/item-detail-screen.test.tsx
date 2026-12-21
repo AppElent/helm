@@ -1,0 +1,155 @@
+import type { Item } from "@helm/core/items";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Linking } from "react-native";
+import { i18nConfig, LocaleProvider } from "../../../i18n";
+import { ItemDetailScreen } from "./item-detail-screen";
+
+jest.mock("expo-router", () => ({
+	useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+}));
+jest.mock("expo-network", () => ({
+	useNetworkState: () => ({ isConnected: true }),
+}));
+jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
+jest.mock("./open-in-t3-card", () => ({ OpenInT3Card: () => null }));
+jest.mock("../../answer/queue/answer-queue", () => ({
+	useAnswerQueue: () => ({
+		pendingFor: () => undefined,
+		draftFor: () => undefined,
+		submit: jest.fn(),
+	}),
+}));
+
+const THREAD = { id: "thr_1", url: "t3-thread://v2/env/thr_1" };
+const mockItem = {
+	id: "item_1",
+	kind: "hands",
+	status: "open",
+	section: "now",
+	title: "Rotate the Sentry token",
+	options: [{ label: "Gedaan" }],
+	refs: [
+		{
+			kind: "issue",
+			provider: "Linear",
+			externalId: "APP-1",
+			url: "https://linear.app/x",
+		},
+		{ kind: "thread", provider: "T3", externalId: THREAD.id, url: THREAD.url },
+	],
+	links: [],
+	createdAt: Date.now(),
+	version: 1,
+	origin: { type: "mcp", client: "OpenBot" },
+} as unknown as Item;
+let mockCurrent: Item = mockItem;
+jest.mock("../../../data/helm-data", () => ({
+	useItem: () => mockCurrent,
+	useSetupProposal: () => null,
+}));
+
+it("opens the T3 thread in Links in the T3 app", async () => {
+	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+	await render(
+		<LocaleProvider config={i18nConfig}>
+			<ItemDetailScreen id={mockItem.id} />
+		</LocaleProvider>,
+	);
+	await fireEvent.press(screen.getByRole("button", { name: /Thread/ }));
+	expect(openURL).toHaveBeenCalledWith(THREAD.url);
+});
+
+it("shows a T3 thread without a link as a row that opens nothing (APP-1940)", async () => {
+	const openURL = jest
+		.spyOn(Linking, "openURL")
+		.mockClear()
+		.mockResolvedValue(undefined);
+	mockCurrent = {
+		...mockItem,
+		refs: [{ kind: "thread", provider: "T3", externalId: THREAD.id, url: "" }],
+	} as unknown as Item;
+	try {
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.getByText(/Thread/)).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /Thread/ })).toBeNull();
+		expect(openURL).not.toHaveBeenCalled();
+	} finally {
+		mockCurrent = mockItem;
+	}
+});
+
+const prompt = (overrides: Partial<Item>) =>
+	({
+		...mockItem,
+		kind: "permission",
+		section: "choice",
+		title: "Claude wil een opdracht uitvoeren",
+		question: "Toestaan?",
+		summary: "Bash · ~/Developer/helm",
+		details: "pnpm verify",
+		options: [{ label: "Sta toe" }, { label: "Weiger" }],
+		refs: [],
+		...overrides,
+	}) as Item;
+
+describe("a prompt the terminal answered first (APP-1838)", () => {
+	afterEach(() => {
+		mockCurrent = mockItem;
+	});
+
+	it("says so, shows the command and offers no answer", async () => {
+		mockCurrent = prompt({
+			status: "resolved",
+			outcome: "answeredElsewhere",
+			closedAt: Date.now(),
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.getByText(/Already answered in the terminal/)).toBeTruthy();
+		expect(screen.getByText("pnpm verify")).toBeTruthy();
+		expect(screen.queryByText("Toestaan?")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Sta toe" })).toBeNull();
+	});
+
+	it("keeps other closed items out of reach", async () => {
+		mockCurrent = prompt({ status: "resolved", outcome: "obsolete" });
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.queryByText("pnpm verify")).toBeNull();
+	});
+});
+
+describe("a plan's code block (APP-1899)", () => {
+	afterEach(() => {
+		mockCurrent = mockItem;
+	});
+
+	it("shows the code in a monospace block with its indentation", async () => {
+		mockCurrent = prompt({
+			kind: "plan",
+			title: "Claude heeft een plan",
+			summary: undefined,
+			details: "## Plan\n```ts\nif (x) {\n  y();\n}\n```",
+			options: [{ label: "Akkoord" }],
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+		const block = screen.getByTestId("code-block");
+		const code = screen.getByText("if (x) {\n  y();\n}");
+		expect(block).toContainElement(code);
+		expect(code).toHaveStyle({ fontFamily: "Menlo" });
+	});
+});

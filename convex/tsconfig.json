@@ -1,0 +1,26 @@
+{
+	/* The environment Convex functions run in. `convex deploy` typechecks with
+	 * this config, so tests (Vite/Vitest syntax) are excluded here and
+	 * typechecked by the root tsconfig instead. */
+	"compilerOptions": {
+		"allowJs": true,
+		"strict": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"noUncheckedSideEffectImports": true,
+		"moduleResolution": "Bundler",
+		"allowImportingTsExtensions": true,
+		"jsx": "react-jsx",
+		"skipLibCheck": true,
+		"allowSyntheticDefaultImports": true,
+		"types": ["node"],
+		"target": "ESNext",
+		"lib": ["ES2021", "dom"],
+		"forceConsistentCasingInFileNames": true,
+		"module": "ESNext",
+		"isolatedModules": true,
+		"noEmit": true
+	},
+	"include": ["./**/*"],
+	"exclude": ["./_generated", "./**/*.test.ts"]
+}

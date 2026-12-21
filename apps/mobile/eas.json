@@ -1,0 +1,37 @@
+{
+	"cli": {
+		"version": ">= 16.0.1",
+		"appVersionSource": "remote"
+	},
+	"build": {
+		"development": {
+			"developmentClient": true,
+			"distribution": "internal",
+			"channel": "development",
+			"environment": "development",
+			"env": {
+				"APP_VARIANT": "development",
+				"SENTRY_DISABLE_AUTO_UPLOAD": "true"
+			}
+		},
+		"preview-internal": {
+			"autoIncrement": true,
+			"channel": "preview",
+			"environment": "preview",
+			"distribution": "internal",
+			"env": {
+				"APP_VARIANT": "preview",
+				"SENTRY_ALLOW_FAILURE": "true"
+			}
+		},
+		"production": {
+			"autoIncrement": true,
+			"channel": "production",
+			"environment": "production",
+			"env": {
+				"APP_VARIANT": "production",
+				"SENTRY_ALLOW_FAILURE": "true"
+			}
+		}
+	}
+}

@@ -1,0 +1,119 @@
+/* eslint-disable */
+/**
+ * Generated `api` utility.
+ *
+ * THIS CODE IS AUTOMATICALLY GENERATED.
+ *
+ * To regenerate, run `npx convex dev`.
+ * @module
+ */
+
+import type * as answers from "../answers.js";
+import type * as audit from "../audit.js";
+import type * as connections from "../connections.js";
+import type * as crons from "../crons.js";
+import type * as delegation from "../delegation.js";
+import type * as deliveries from "../deliveries.js";
+import type * as devices from "../devices.js";
+import type * as items from "../items.js";
+import type * as jobFailures from "../jobFailures.js";
+import type * as lib_auth from "../lib/auth.js";
+import type * as lib_callbackUrl from "../lib/callbackUrl.js";
+import type * as lib_confine from "../lib/confine.js";
+import type * as lib_crypto from "../lib/crypto.js";
+import type * as lib_deliveries from "../lib/deliveries.js";
+import type * as lib_edits from "../lib/edits.js";
+import type * as lib_errors from "../lib/errors.js";
+import type * as lib_items from "../lib/items.js";
+import type * as lib_linear from "../lib/linear.js";
+import type * as lib_oauth from "../lib/oauth.js";
+import type * as lib_pull from "../lib/pull.js";
+import type * as lib_recentSignIn from "../lib/recentSignIn.js";
+import type * as lib_setup from "../lib/setup.js";
+import type * as lib_sources from "../lib/sources.js";
+import type * as lib_stableId from "../lib/stableId.js";
+import type * as lib_stamps from "../lib/stamps.js";
+import type * as lib_threadStarts from "../lib/threadStarts.js";
+import type * as lib_tokens from "../lib/tokens.js";
+import type * as lib_validators from "../lib/validators.js";
+import type * as profiles from "../profiles.js";
+import type * as prompts from "../prompts.js";
+import type * as routes from "../routes.js";
+import type * as settings from "../settings.js";
+import type * as setupProposals from "../setupProposals.js";
+import type * as sources from "../sources.js";
+import type * as sync from "../sync.js";
+import type * as threadStarts from "../threadStarts.js";
+
+import type {
+  ApiFromModules,
+  FilterApi,
+  FunctionReference,
+} from "convex/server";
+
+declare const fullApi: ApiFromModules<{
+  answers: typeof answers;
+  audit: typeof audit;
+  connections: typeof connections;
+  crons: typeof crons;
+  delegation: typeof delegation;
+  deliveries: typeof deliveries;
+  devices: typeof devices;
+  items: typeof items;
+  jobFailures: typeof jobFailures;
+  "lib/auth": typeof lib_auth;
+  "lib/callbackUrl": typeof lib_callbackUrl;
+  "lib/confine": typeof lib_confine;
+  "lib/crypto": typeof lib_crypto;
+  "lib/deliveries": typeof lib_deliveries;
+  "lib/edits": typeof lib_edits;
+  "lib/errors": typeof lib_errors;
+  "lib/items": typeof lib_items;
+  "lib/linear": typeof lib_linear;
+  "lib/oauth": typeof lib_oauth;
+  "lib/pull": typeof lib_pull;
+  "lib/recentSignIn": typeof lib_recentSignIn;
+  "lib/setup": typeof lib_setup;
+  "lib/sources": typeof lib_sources;
+  "lib/stableId": typeof lib_stableId;
+  "lib/stamps": typeof lib_stamps;
+  "lib/threadStarts": typeof lib_threadStarts;
+  "lib/tokens": typeof lib_tokens;
+  "lib/validators": typeof lib_validators;
+  profiles: typeof profiles;
+  prompts: typeof prompts;
+  routes: typeof routes;
+  settings: typeof settings;
+  setupProposals: typeof setupProposals;
+  sources: typeof sources;
+  sync: typeof sync;
+  threadStarts: typeof threadStarts;
+}>;
+
+/**
+ * A utility for referencing Convex functions in your app's public API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = api.myModule.myFunction;
+ * ```
+ */
+export declare const api: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "public">
+>;
+
+/**
+ * A utility for referencing Convex functions in your app's internal API.
+ *
+ * Usage:
+ * ```js
+ * const myFunctionReference = internal.myModule.myFunction;
+ * ```
+ */
+export declare const internal: FilterApi<
+  typeof fullApi,
+  FunctionReference<any, "internal">
+>;
+
+export declare const components: {};

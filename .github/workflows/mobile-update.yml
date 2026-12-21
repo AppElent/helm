@@ -1,0 +1,152 @@
+name: Mobile Update (preview)
+
+# Publishes the iPhone app's JavaScript to the `preview` channel, the one
+# Helm Preview (`APP_VARIANT=preview`, the `preview-internal` build) follows;
+# see CODING_STANDARDS.md "Helm decisions". deploy.yml calls it after the
+# production deploy, because the app calls production Convex. A manual run
+# skips that ordering: start it only once production has deployed.
+#
+# Skipped when nothing the app bundles changed since the last publish (the
+# `ota-preview` tag), so a web-only merge does not show "Update ready" for
+# nothing. Also skipped when a newer commit has its own Deploy run, or when
+# `ota-preview` is already past this commit, so a re-run never moves it back.
+#
+# Gated by the runtime fingerprint: an update is published only when something
+# on the channel already runs this fingerprint, an earlier update or a finished
+# EAS build. A native change (new module, config plugin, SDK bump) changes the
+# fingerprint; the job then publishes nothing and says a rebuild is due.
+#
+# Local builds (`eas build --local`) are not recorded on EAS, so after
+# installing one, run this workflow by hand with `force` to seed the channel.
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even when nothing changed or nothing on the channel has this fingerprint
+        type: boolean
+        default: false
+
+concurrency:
+  group: mobile-update-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      # Moves the ota-preview tag.
+      contents: write
+      # Lists deploy.yml's runs to find a newer commit.
+      actions: read
+    # Secrets go on the steps that use them, never here, so checkout, the setup
+    # actions and pnpm install never see them (APP-1866, APP-1920). Both are
+    # repository scope, written by `pnpm env:apply preview --only github`.
+    env:
+      CHANNEL: preview
+      TAG: ota-preview
+      FORCE: ${{ inputs.force && 'true' || 'false' }}
+    steps:
+      - name: Check Expo token
+        env:
+          EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::warning::PREVIEW_EXPO_TOKEN is not set, so no preview update was published. Run pnpm env:apply preview --only github." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "missing=true" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.missing != 'true'
+        with:
+          fetch-depth: 0
+
+      # Only the newest code commit publishes. Called from deploy.yml, this job
+      # sees deploy.yml's run (GITHUB_WORKFLOW_REF, run_number), so it skips
+      # once a newer commit on main has its own push run of deploy.yml, which
+      # publishes instead; a re-run of an older Deploy run publishes nothing.
+      # A push that only touches deploy.yml's paths-ignore (docs, designs, root
+      # Markdown) starts no run, so it never supersedes the code before it
+      # (APP-1914). A manual run of this workflow publishes only main's tip.
+      - name: Changed since last publish
+        id: changed
+        if: env.missing != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          workflow=${GITHUB_WORKFLOW_REF%@*}
+          workflow=${workflow##*/}
+          if [ "$workflow" = deploy.yml ]; then
+            if ! runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=push&per_page=100"); then
+              echo "::error::Could not list the runs of $workflow to check for a newer commit. Check that the job and its caller have actions: read, then re-run."
+              exit 1
+            fi
+            if ! newer=$(jq -er --argjson n "$GITHUB_RUN_NUMBER" --arg sha "$GITHUB_SHA" \
+              '[.workflow_runs[] | select(.run_number > $n and .head_sha != $sha)] | max_by(.run_number) // {} | "\(.head_sha // "") \(.run_number // "")"' <<< "$runs"); then
+              echo "::error::Could not read the runs of $workflow to check for a newer commit."
+              exit 1
+            fi
+            read -r sha number <<< "$newer" || true
+            if [ -n "$sha" ]; then
+              echo "Skipped: main has the newer commit \`${sha:0:7}\` with its own run #$number; that run publishes." >> "$GITHUB_STEP_SUMMARY"
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            tip=$(git ls-remote origin refs/heads/main | cut -f1)
+            if [ "$tip" != "$(git rev-parse HEAD)" ]; then
+              echo "Skipped: main moved on to \`${tip:0:7}\`; run this workflow again." >> "$GITHUB_STEP_SUMMARY"
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          # Never move the preview back: a manual run or a push without its own
+          # Deploy run may already have published a newer commit.
+          if [ "$FORCE" != true ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null &&
+            ! git merge-base --is-ancestor "$TAG" HEAD; then
+            echo "Skipped: \`$TAG\` is already on a newer commit than this one." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # convex/_generated and ota-label.mjs: the app imports both from the root.
+          if [ "$FORCE" != true ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null &&
+            git diff --quiet "$TAG" HEAD -- apps/mobile packages/core convex/_generated docs/standards/releases/ota-label.mjs pnpm-lock.yaml; then
+            echo "Nothing the app bundles changed since \`$TAG\`; no preview update published." >> "$GITHUB_STEP_SUMMARY"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.changed.outputs.changed == 'true'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changed.outputs.changed == 'true'
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - if: steps.changed.outputs.changed == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Match fingerprints
+        id: match
+        if: steps.changed.outputs.changed == 'true'
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
+        run: node scripts/channel-runtime.mjs "$CHANNEL" --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT" ${{ inputs.force && '--force' || '' }}
+
+      # The script labels the update: `<version> · <d mmm> · <short sha>`.
+      # PREVIEW_SENTRY_AUTH_TOKEN uploads the update's source maps. Without it
+      # the update publishes with a warning, stacks minified.
+      - name: eas update
+        if: steps.match.outputs.platforms != ''
+        env:
+          EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.PREVIEW_SENTRY_AUTH_TOKEN }}
+        run: |
+          EXPO_NO_DOTENV=1 node apps/mobile/scripts/publish-update.mjs "$CHANNEL" --without-build \
+            --platform ios --non-interactive
+          git tag -f "$TAG"
+          git push -f origin "refs/tags/$TAG"

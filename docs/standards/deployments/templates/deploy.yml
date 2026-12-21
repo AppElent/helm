@@ -1,0 +1,67 @@
+# Adapt before use: APP_NAME in each worker, and the steps in deploy-web.yml,
+# which every deploy job calls. Copy both files to .github/workflows/. The CI
+# workflow must accept `workflow_call`.
+name: Deploy
+
+# A push to main deploys staging, then production chained after it: the
+# production job needs the staging job, so each shipping merge reaches
+# production once staging and its smoke check pass, through the same steps
+# for the same commit. A merged revert therefore reaches production on its own.
+#
+# "Run workflow" (workflow_dispatch) redeploys main the same way: staging, then
+# production. From any other ref the first deploy job fails at its Environment's
+# branch rule or at the ref guard, so nothing deploys.
+#
+# Without staging, delete the staging job and let production need checks: a
+# push then deploys production directly.
+#
+# Never re-run an older run to roll back: revert the change on main instead,
+# and let that merge deploy (deployments.md).
+#
+# The production GitHub Environment restricts deploys to main and has no
+# required reviewers. Resolve required approvals before merge or dispatch.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'designs/**'
+      - 'docs/**'
+      - '*.md'
+  workflow_dispatch:
+
+# Never cancel a deploy mid-flight; queue behind the previous one instead.
+# Staging and production share one group: when they share a Convex backend,
+# two runs must never deploy or migrate it at once, or one run's migration
+# step would read the other's code. GitHub keeps one waiting run per group and
+# a newer run replaces it (shown as cancelled); the newer run deploys the
+# newer main to both environments. A manual run from another ref gets a group
+# of its own, so it never replaces a waiting run for main and then fails at
+# the ref guard, leaving production behind.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy' || format('deploy-refused-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  # Required checks can be bypassed by admins, so check again before shipping.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions: { contents: read }
+
+  staging:
+    needs: checks
+    uses: ./.github/workflows/deploy-web.yml
+    # actions: read lets the stale re-run guard list this workflow's runs.
+    permissions: { contents: read, actions: read }
+    with:
+      environment: staging
+      worker: APP_NAME-staging
+    secrets: inherit
+
+  production:
+    needs: staging
+    uses: ./.github/workflows/deploy-web.yml
+    permissions: { contents: read, actions: read }
+    with:
+      environment: production
+      worker: APP_NAME
+    secrets: inherit

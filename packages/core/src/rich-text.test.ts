@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import {
+	extractVisualPreviews,
+	leadSummary,
+	parseInline,
+	parseRichBlocks,
+	planDetails,
+} from "./rich-text.ts";
+
+describe("rich-text", () => {
+	it("parses inline bold, code, and safe http(s) links without interpreting HTML", () => {
+		expect(
+			parseInline(
+				"**Advies: mergen.** Zie [PR #63](https://github.com/AppElent/helm/pull/63) en `pnpm verify`.",
+			),
+		).toEqual([
+			{ type: "bold", text: "Advies: mergen." },
+			{ type: "text", text: " Zie " },
+			{
+				type: "link",
+				label: "PR #63",
+				url: "https://github.com/AppElent/helm/pull/63",
+			},
+			{ type: "text", text: " en " },
+			{ type: "code", text: "pnpm verify" },
+			{ type: "text", text: "." },
+		]);
+		expect(parseInline("[bad](javascript:alert(1))")).toEqual([
+			{ type: "text", text: "[bad](javascript:alert(1))" },
+		]);
+	});
+
+	it("parses headings, safe images, steps, bullets and paragraphs", () => {
+		expect(
+			parseRichBlocks(
+				"## Scherm\n![Startscherm](https://example.com/screen.png)\n![bad](javascript:alert(1))\n- punt\n1. Stap `x`",
+			),
+		).toEqual([
+			{ type: "heading", level: 2, text: "Scherm" },
+			{
+				type: "image",
+				alt: "Startscherm",
+				url: "https://example.com/screen.png",
+			},
+			{ type: "text", text: "![bad](javascript:alert(1))" },
+			{ type: "bullets", items: ["punt"] },
+			{ type: "steps", items: ["Stap `x`"] },
+		]);
+	});
+
+	it("keeps a fenced code block's lines and indentation as one code block", () => {
+		expect(
+			parseRichBlocks("Zo:\n```ts\n    return [\n\t1,\n  ];\n}\n```\n- daarna"),
+		).toEqual([
+			{ type: "text", text: "Zo:" },
+			{ type: "code", text: "    return [\n\t1,\n  ];\n}" },
+			{ type: "bullets", items: ["daarna"] },
+		]);
+	});
+
+	it("never reads a code block's lines as headings, steps, bullets or images", () => {
+		expect(
+			parseRichBlocks(
+				"~~~\n## kop\n1. stap\n- punt\n![x](https://example.com/x.png)\n```\n~~~",
+			),
+		).toEqual([
+			{
+				type: "code",
+				text: "## kop\n1. stap\n- punt\n![x](https://example.com/x.png)\n```",
+			},
+		]);
+	});
+
+	it("strips only the fence's own indent and blank edges, and runs an unclosed fence to the end", () => {
+		expect(
+			parseRichBlocks(
+				"1. Stap\n   ```\n\n   a\n     b\n c\n\n   ```\n````\nopen\n```",
+			),
+		).toEqual([
+			{ type: "steps", items: ["Stap"] },
+			{ type: "code", text: "a\n  b\nc" },
+			{ type: "code", text: "open\n```" },
+		]);
+		expect(parseRichBlocks("```\n\n```")).toEqual([]);
+		expect(parseRichBlocks("```not `a` fence\ntekst")).toEqual([
+			{ type: "text", text: "```not `a` fence" },
+			{ type: "text", text: "tekst" },
+		]);
+	});
+
+	it("reads four spaces before a fence as text, not as an opening or closing fence", () => {
+		expect(parseRichBlocks("    ```\ntekst")).toEqual([
+			{ type: "text", text: "```" },
+			{ type: "text", text: "tekst" },
+		]);
+		expect(parseRichBlocks("```\na\n    ```\n```")).toEqual([
+			{ type: "code", text: "a\n    ```" },
+		]);
+	});
+
+	it("stores a plan with its headings as Helm reads them and its code fences whole", () => {
+		const plan = planDetails(
+			"# Plan\r\n\r\n#### Detail\n```ts\n# not a heading\n  if (x) {\n    y();\n  }\n```",
+		);
+		expect(plan).toBe(
+			"## Plan\n\n### Detail\n```ts\n# not a heading\n  if (x) {\n    y();\n  }\n```",
+		);
+		expect(parseRichBlocks(plan)).toEqual([
+			{ type: "heading", level: 2, text: "Plan" },
+			{ type: "heading", level: 3, text: "Detail" },
+			{
+				type: "code",
+				text: "# not a heading\n  if (x) {\n    y();\n  }",
+			},
+		]);
+	});
+
+	it("extracts image and design previews without duplicates and preserves empty fallback labels", () => {
+		const previews = extractVisualPreviews({
+			kind: "design",
+			details:
+				"Nieuwe kaart:\n![iPhone licht](https://example.com/iphone.png)\n![iPhone licht](https://example.com/iphone.png)\n![](https://example.com/no-alt.png)",
+			links: [
+				{ label: "Donker", url: "https://example.com/dark.webp" },
+				{
+					label: "Ontwerp in Claude",
+					url: "https://claude.ai/artifact/abc123",
+				},
+			],
+			refs: [{ kind: "design", url: "https://example.com/spec.html" }],
+		});
+		expect(previews.images).toEqual([
+			{ alt: "iPhone licht", url: "https://example.com/iphone.png" },
+			{ alt: "", url: "https://example.com/no-alt.png" },
+			{ alt: "Donker", url: "https://example.com/dark.webp" },
+		]);
+		expect(previews.designLinks).toEqual([
+			{ label: "", url: "https://example.com/spec.html" },
+			{
+				label: "Ontwerp in Claude",
+				url: "https://claude.ai/artifact/abc123",
+			},
+		]);
+	});
+
+	it("falls back to the first readable paragraph of details when summary is absent", () => {
+		expect(leadSummary("Eigen samenvatting", "Details tekst", "merge")).toEqual(
+			{ text: "Eigen samenvatting", fromDetails: false },
+		);
+		expect(
+			leadSummary(
+				undefined,
+				"![img](https://example.com/a.png)\n**Advies: mergen.** De fix herstelt opstarten.\n\nTweede alinea.",
+				"merge",
+			),
+		).toEqual({
+			text: "**Advies: mergen.** De fix herstelt opstarten.\n\nTweede alinea.",
+			fromDetails: true,
+		});
+		expect(leadSummary(undefined, "1. Doe dit", "hands")).toBeUndefined();
+	});
+});
