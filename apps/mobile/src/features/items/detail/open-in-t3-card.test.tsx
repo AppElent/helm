@@ -1,5 +1,10 @@
 import type { Item } from "@helm/core/items";
-import { t3NewThreadUrl, t3Prompt } from "@helm/core/t3-link";
+import {
+	t3ChoicePrompt,
+	t3ChoiceThreadUrl,
+	t3NewThreadUrl,
+	t3Prompt,
+} from "@helm/core/t3-link";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import { AccessibilityInfo, Linking } from "react-native";
@@ -35,11 +40,25 @@ afterEach(() => {
 	jest.useRealTimers();
 });
 
-it("shows only on an open manual item", async () => {
+it("shows only on an open manual item or choice", async () => {
 	await view(openOf("merge"));
 	expect(screen.queryByTestId("open-in-t3")).toBeNull();
 	await view({ ...openOf("hands"), status: "answered" });
 	expect(screen.queryByTestId("open-in-t3")).toBeNull();
+	await view({ ...openOf("choice"), status: "answered" });
+	expect(screen.queryByTestId("open-in-t3")).toBeNull();
+});
+
+it("offers an open choice a thread to talk it through", async () => {
+	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+	const item = openOf("choice");
+	await view(item);
+	expect(screen.getByText("Discuss in T3")).toBeTruthy();
+	await fireEvent.press(screen.getByRole("link", { name: "Open in T3" }));
+	expect(openURL).toHaveBeenCalledWith(t3ChoiceThreadUrl(item));
+	await fireEvent.press(screen.getByRole("button", { name: "Copy prompt" }));
+	await act(() => Promise.resolve());
+	expect(Clipboard.setStringAsync).toHaveBeenCalledWith(t3ChoicePrompt(item));
 });
 
 it("opens T3 with the item's project and prompt", async () => {
