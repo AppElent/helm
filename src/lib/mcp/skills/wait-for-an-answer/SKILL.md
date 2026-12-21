@@ -2,7 +2,7 @@
 name: wait-for-an-answer
 description: Use after posting a Helm item when your work depends on the answer. Covers waiting without polling the user, picking up the answer, and what to do when the user answers in chat instead.
 metadata:
-  version: "3"
+  version: "4"
   access: write
 ---
 
@@ -16,10 +16,10 @@ metadata:
    on it.
 3. Get woken instead of polling, by a task or by a callback:
    - **Task.** `post_item` with `options`, `blocksWork: true` and no
-     `callback` starts an MCP task when your client supports it. Interactive
-     Claude Code 2.1.304 or later does; `claude -p` does not, nor does every
-     claude.ai chat. You have a task only when `post_item` started one; when
-     it returned the item, nothing wakes you. Your client follows the task
+     `callback` starts an MCP task when your client supports it. Claude Code
+     does not, interactive or `claude -p`, nor does every claude.ai chat: in
+     Claude Code, always post with a `callback`. You have a task only when
+     `post_item` started one; when it returned the item, nothing wakes you. Your client follows the task
      and gives you the answer. This is enough while your session stays open
      or is resumed. A client can stop following after some days: then use
      `get_item` or `list_answers`.

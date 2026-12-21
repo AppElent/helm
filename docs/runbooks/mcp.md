@@ -91,6 +91,12 @@ and receives the answer without a callback or `list_answers` (APP-1171). Code:
 
 Every other client, and every post with a callback, gets the item as before.
 
+Claude Code does not declare the extension (checked on 2.1.353, interactive and
+`-p`, APP-1820), and it fails the call if it gets a task anyway. So it gets the
+item, and nothing wakes it: Claude Code agents post with a `callback`, as the
+`wait-for-an-answer` skill says. Recheck when a Claude Code release declares the
+extension.
+
 ## Cleaning up after another agent
 
 Set the optional Infisical key `helm-cleanup-operator` in the app folder to
