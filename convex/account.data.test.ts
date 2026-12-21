@@ -26,6 +26,7 @@ afterEach(() => {
 });
 
 const SECRETS = [
+	"proposed-token",
 	"secret-cipher",
 	"url-cipher",
 	"refresh-cipher",
@@ -175,7 +176,16 @@ async function seed(t: T, owner: string, rows = 1) {
 			await ctx.db.insert("setupProposals", {
 				owner,
 				itemId,
-				change: { connections: [], routes: [{ op: "disable", routeId }] },
+				change: {
+					connections: [
+						{
+							ref: "c1",
+							name: "Hook",
+							url: "https://hooks.example.com/proposed-token",
+						},
+					],
+					routes: [{ op: "disable", routeId }],
+				},
 				before: [],
 				snapshot: { routes: [], connections: [] },
 				state: "open",

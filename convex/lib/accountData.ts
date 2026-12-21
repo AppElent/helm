@@ -22,6 +22,15 @@ type Excluded = { excluded: string };
 type Treatment<T extends TableNames> = Owned<T> | Excluded;
 
 /** Drops the given fields; the owner is never exported (it is the caller). */
+/** The host of a URL, or nothing when it does not parse. */
+function hostOf(url: string): string | undefined {
+	try {
+		return new URL(url).host;
+	} catch {
+		return undefined;
+	}
+}
+
 function without<T extends TableNames>(...fields: string[]) {
 	const drop = new Set(["owner", ...fields]);
 	return (row: Doc<T>): Row =>
@@ -90,7 +99,21 @@ export const ACCOUNT_TABLES = {
 			db
 				.query("setupProposals")
 				.withIndex("by_owner", (q) => q.eq("owner", owner)),
-		clean: without(),
+		// A proposed callback URL can carry a token: export only its host.
+		clean: (row) => {
+			const kept = without<"setupProposals">()(row);
+			return {
+				...kept,
+				change: {
+					...row.change,
+					connections: row.change.connections.map(({ ref, name, url }) => ({
+						ref,
+						name,
+						host: hostOf(url),
+					})),
+				},
+			};
+		},
 	},
 	deliveries: {
 		owned: (db, owner) =>

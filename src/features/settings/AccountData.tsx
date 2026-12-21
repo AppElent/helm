@@ -61,15 +61,28 @@ export function AccountData() {
 		setConfirming(false);
 		setError(null);
 		const expectedSubject = session.userId;
-		if (!expectedSubject) return;
+		if (!expectedSubject) {
+			setError(copy.deleteFailed);
+			return;
+		}
 		if (!session.recentSignInAt() && !(await session.confirmIdentity())) return;
-		setBusy("delete");
-		try {
-			await deleteAllAccountData(async () => {
+		const run = () =>
+			deleteAllAccountData(async () => {
 				const sessionToken = await session.sessionToken();
 				if (!sessionToken) throw new Error("signed out");
 				return await api.deleteData({ expectedSubject, sessionToken });
 			});
+		setBusy("delete");
+		try {
+			try {
+				await run();
+			} catch (caught) {
+				// The cached sign-in age can be stale, or the sign-in can expire
+				// halfway: confirm once more and continue where it stopped.
+				if (serverErrorCode(caught) !== "recentSignInRequired") throw caught;
+				if (!(await session.confirmIdentity())) throw caught;
+				await run();
+			}
 			session.signOut();
 		} catch (caught) {
 			const code = serverErrorCode(caught);

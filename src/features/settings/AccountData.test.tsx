@@ -80,6 +80,22 @@ it("says so when the server wants a newer sign-in", async () => {
 	expect(signOut).not.toHaveBeenCalled();
 });
 
+it("confirms again and continues when the cached sign-in was stale", async () => {
+	const signOut = vi.fn();
+	const confirmIdentity = vi.fn(async () => true);
+	const api = renderData(
+		stubSession({ signOut, confirmIdentity, recentSignInAt: () => Date.now() }),
+	);
+	vi.spyOn(api, "deleteData")
+		.mockRejectedValueOnce(
+			Object.assign(new Error("x"), { data: { code: "recentSignInRequired" } }),
+		)
+		.mockResolvedValue({ done: true });
+	await confirmDelete();
+	await vi.waitFor(() => expect(signOut).toHaveBeenCalled());
+	expect(confirmIdentity).toHaveBeenCalledTimes(1);
+});
+
 it("downloads the export as a JSON file", async () => {
 	const createObjectURL = vi.fn(() => "blob:helm");
 	vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL: vi.fn() });
