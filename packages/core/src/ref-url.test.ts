@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	isT3ThreadRef,
+	refLink,
 	refUrl,
 	t3ThreadRefUrl,
 	t3ThreadUrl,
@@ -103,5 +104,33 @@ describe("t3ThreadRefUrl", () => {
 		expect(
 			t3ThreadRefUrl({ ...T3_THREAD, url: "https://t3.example" }),
 		).toBeUndefined();
+	});
+});
+
+describe("refLink (APP-1940)", () => {
+	it("opens a T3 thread ref with its link in the app", () => {
+		expect(refLink({ ...T3_THREAD, url: THREAD })).toEqual({
+			url: THREAD,
+			opens: "app",
+		});
+	});
+
+	it("opens a web link in the browser", () => {
+		expect(
+			refLink({
+				kind: "issue",
+				provider: "linear",
+				url: "https://linear.app/x",
+			}),
+		).toEqual({ url: "https://linear.app/x", opens: "web" });
+	});
+
+	it.each([
+		{ ...T3_THREAD },
+		{ ...T3_THREAD, url: "" },
+		{ ...T3_THREAD, url: "javascript:alert(1)" },
+		{ kind: "issue", provider: "t3", url: THREAD },
+	])("has no link for %o", (ref) => {
+		expect(refLink(ref)).toBeUndefined();
 	});
 });
