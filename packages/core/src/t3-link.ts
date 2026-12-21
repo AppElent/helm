@@ -109,22 +109,27 @@ const CAP = {
 	summary: 700,
 	why: 300,
 	details: 900,
+	/** A safety cap: Helm stores at most 6 options today. */
 	options: 8,
 	label: 80,
 	consequence: 200,
 	links: 5,
 	linkLabel: 50,
+	issues: 3,
 	url: 200,
 } as const;
 
 /** Drops hidden characters; keeps line breaks only when `lines` is set. */
 function clean(text: string, max: number, lines = false): string {
 	const flat = text
-		.replace(/\p{Cf}/gu, "")
+		// Lone surrogates would make encodeURIComponent throw.
+		.replace(/[\p{Cf}\p{Cs}]/gu, "")
 		.replace(/\r\n?/g, "\n")
 		.replace(lines ? /[^\S\n]+|[^\P{Cc}\n]+/gu : /[\p{Cc}\s]+/gu, " ")
 		.replace(/ *\n */g, "\n")
 		.replace(/\n{3,}/g, "\n\n")
+		// A line of dashes could pass for the end of the data block.
+		.replace(/^-{3,}/gm, "—")
 		.trim();
 	if (flat.length <= max) return flat;
 	let cut = "";
@@ -147,11 +152,12 @@ export function t3ChoicePrompt(item: T3ChoiceItem): string {
 			item.refs
 				.filter(
 					(ref) =>
-						ref.kind === "issue" && /^[A-Z][A-Z0-9]*-\d+$/.test(ref.externalId),
+						ref.kind === "issue" &&
+						/^[A-Z][A-Z0-9]{0,9}-\d{1,8}$/.test(ref.externalId),
 				)
 				.map((ref) => ref.externalId),
 		),
-	];
+	].slice(0, CAP.issues);
 	const options = item.options.slice(0, CAP.options);
 	const picked =
 		item.recommended !== undefined ? options[item.recommended] : undefined;
