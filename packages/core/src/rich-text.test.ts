@@ -218,6 +218,17 @@ describe("rich-text", () => {
 			]);
 		});
 
+		it("starts the line after a copy row without its leading comma", () => {
+			expect(
+				stepParts(
+					"Zet `A` op `https://example.com/a/very/long/path/that/is/long`, daarna herstart.",
+				).at(-1),
+			).toEqual({
+				type: "line",
+				spans: [{ type: "text", text: "daarna herstart." }],
+			});
+		});
+
 		it("numbers steps that resume after a code block from their own number", () => {
 			expect(
 				parseRichBlocks("1. Open\n```\na\nb\n```\n2. Plak").map(

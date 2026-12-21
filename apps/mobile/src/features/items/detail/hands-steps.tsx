@@ -1,6 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import {
 	type InlineSpan,
+	parseInline,
 	parseRichBlocks,
 	type RichBlock,
 	stepParts,
@@ -206,11 +207,7 @@ function Other({
 					// biome-ignore lint/suspicious/noArrayIndexKey: lines of one static block
 					key={l}
 					lead={block.type === "bullets" ? "• " : ""}
-					spans={stepParts(line).flatMap((part) =>
-						part.type === "line"
-							? part.spans
-							: [{ type: "code", text: part.text }],
-					)}
+					spans={parseInline(line)}
 					id={`${id}:${l}`}
 					copied={copied}
 					onCopy={onCopy}

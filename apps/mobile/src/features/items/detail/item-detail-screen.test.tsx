@@ -151,7 +151,7 @@ describe("a hands item's step values (APP-1941)", () => {
 		details: [
 			"1. Klik **Create app**: naam `Arcade Club content`, redirect URI `http://127.0.0.1:8888/callback`, vink **Web API** aan.",
 			"2. Run `pnpm infisical secrets set spotify-client-secret --env=dev` en plak het secret.",
-			"Klaar als: `spotify-client-id` staat in dev › /arcade-club.",
+			"Klaar als: `https://example.com/a/very/long/path/that/is/long` werkt nu.",
 		].join("\n"),
 	} as Item;
 
@@ -175,7 +175,11 @@ describe("a hands item's step values (APP-1941)", () => {
 		expect(
 			screen.getByText("http://127.0.0.1:8888/callback ✓"),
 		).toBeOnTheScreen();
-		expect(screen.getByText(/^Klaar als:/)).toBeOnTheScreen();
+		expect(
+			screen.getByText(
+				"Klaar als: https://example.com/a/very/long/path/that/is/long werkt nu.",
+			),
+		).toBeOnTheScreen();
 	});
 
 	it("gives a long value its own copy block after the words that name it", async () => {

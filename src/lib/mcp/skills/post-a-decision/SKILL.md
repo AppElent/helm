@@ -31,9 +31,9 @@ metadata:
      pastes or types as `` `code` ``: a value in backticks stays in the
      sentence and copies on tap; one over 32 characters gets its own copy row
      right where it is named. Names, environments, folders and menu paths
-     (`dev`, `/arcade-club`, Settings › API) are plain text or `**bold**`.
+     (dev, /arcade-club, Settings › API) are plain text or bold.
      A multi-line value goes in a fenced block directly after its step. Keep
-     each step on one line: indented sub-lines under a step do not show.
+     each step on one line: a line under it shows as its own paragraph.
    - `refs`: the issue, PR, thread or design. A `merge` item needs a `pr` ref
      with its `headSha`; without it, the user cannot approve it.
    - On a `merge` item, set `merges: true` on exactly the one option that

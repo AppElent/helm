@@ -109,7 +109,8 @@ export const LONG_VALUE = 32;
 /**
  * A step in reading order: runs of sentence, with short values as inline
  * code, and a copy block for each long value at the place it is named
- * (APP-1941). A run that is only punctuation or space is dropped.
+ * (APP-1941). A run that is only punctuation or space is dropped, and so is
+ * the punctuation a run starts with right after a copy row.
  */
 export type StepPart =
 	| { type: "line"; spans: InlineSpan[] }
@@ -120,6 +121,12 @@ export function stepParts(text: string): StepPart[] {
 	let run: InlineSpan[] = [];
 	const endRun = () => {
 		const spans = trimSpans(run);
+		// A run after a copy row starts a new line: no leading ", ".
+		const first = spans[0];
+		if (parts.at(-1)?.type === "copy" && first?.type === "text") {
+			first.text = first.text.replace(/^[,.;:!?)]+\s*/, "");
+			if (!first.text) spans.shift();
+		}
 		if (
 			spans.some(
 				(span) => span.type !== "text" || /[\p{L}\p{N}]/u.test(span.text),

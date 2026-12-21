@@ -157,12 +157,12 @@ function Step({ text }: { text: string }) {
 export function RichText({
 	source,
 	hideImages = false,
-	inlineSteps = false,
+	handOff = false,
 }: {
 	source: string;
 	hideImages?: boolean;
-	/** Keep each step's `code` in its sentence (plans), not as copy rows (hand-offs). */
-	inlineSteps?: boolean;
+	/** A hands item: values copy on click, long ones get a copy row, code blocks copy whole. */
+	handOff?: boolean;
 }): ReactNode {
 	const { messages } = useI18n();
 	return (
@@ -217,12 +217,12 @@ export function RichText({
 									<span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[12px] font-semibold text-ink-2">
 										{(block.start ?? 1) + n}
 									</span>
-									{inlineSteps ? (
+									{handOff ? (
+										<Step text={item} />
+									) : (
 										<span className="min-w-0">
 											<InlineText text={item} />
 										</span>
-									) : (
-										<Step text={item} />
 									)}
 								</li>
 							))}
@@ -245,7 +245,7 @@ export function RichText({
 							<code>{block.text}</code>
 						</pre>
 					);
-					if (inlineSteps) return pre;
+					if (!handOff) return pre;
 					// A hand-off's multi-line value: copy it whole, right where it is named.
 					return (
 						<div
@@ -266,7 +266,7 @@ export function RichText({
 						<ul key={i} className="m-0 grid list-disc gap-1 pl-5">
 							{block.items.map((item) => (
 								<li key={item}>
-									<InlineText text={item} />
+									<Spans spans={parseInline(item)} copyable={handOff} />
 								</li>
 							))}
 						</ul>
@@ -275,7 +275,7 @@ export function RichText({
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
 					<p key={i} className="m-0">
-						<InlineText text={block.text} />
+						<Spans spans={parseInline(block.text)} copyable={handOff} />
 					</p>
 				);
 			})}

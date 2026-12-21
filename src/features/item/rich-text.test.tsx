@@ -24,7 +24,7 @@ describe("item text", () => {
 
 	it("shows a fenced code block in a monospace block that keeps its indentation", () => {
 		const { container } = render(
-			<RichText source={"Zo:\n```ts\nif (x) {\n  y();\n}\n```"} inlineSteps />,
+			<RichText source={"Zo:\n```ts\nif (x) {\n  y();\n}\n```"} />,
 			{ wrapper },
 		);
 		const pre = container.querySelector("pre");
@@ -38,6 +38,7 @@ describe("item text", () => {
 		Object.assign(navigator, { clipboard: { writeText } });
 		const { container } = render(
 			<RichText
+				handOff
 				source={
 					"1. Klik **Create app**: naam `Arcade Club content`, redirect URI `http://127.0.0.1:8888/callback`, vink **Web API** aan."
 				}
@@ -62,6 +63,7 @@ describe("item text", () => {
 	it("puts a long value in a copy row right after the words that name it", () => {
 		const { container } = render(
 			<RichText
+				handOff
 				source={
 					"1. Run `pnpm infisical secrets set spotify-client-secret --env=dev` en plak het secret."
 				}
@@ -81,7 +83,7 @@ describe("item text", () => {
 
 	it("keeps numbering a hand-off after a code block, which copies whole", () => {
 		const { container } = render(
-			<RichText source={"1. Open\n```\na\n  b\n```\n2. Plak"} />,
+			<RichText source={"1. Open\n```\na\n  b\n```\n2. Plak"} handOff />,
 			{ wrapper },
 		);
 		const numbers = [...container.querySelectorAll("li > span:first-child")];
@@ -89,15 +91,32 @@ describe("item text", () => {
 		expect(screen.getByRole("button", { name: "Kopieer" })).toBeInTheDocument();
 	});
 
-	it("keeps a plan step's code in its sentence with inlineSteps", () => {
+	it("keeps a step's code in its sentence outside a hand-off", () => {
 		const { container } = render(
-			<RichText source={"1. Create `notes.md` in the folder"} inlineSteps />,
+			<RichText source={"1. Create `notes.md` in the folder"} />,
 			{ wrapper },
 		);
 		expect(container.querySelector("li")?.textContent).toContain(
 			"Create notes.md in the folder",
 		);
 		expect(container.querySelector("code")?.textContent).toBe("notes.md");
+	});
+
+	it("gives a hands item's other lines copy chips too, and drops the comma after a copy row", () => {
+		const { container } = render(
+			<RichText
+				source={
+					"1. Zet `A` op `https://example.com/a/very/long/path/that/is/long`, daarna herstart.\nKlaar als: `spotify-client-id` staat er."
+				}
+				handOff
+			/>,
+			{ wrapper },
+		);
+		const parts = [...(container.querySelector("li > div")?.children ?? [])];
+		expect(parts.at(-1)?.textContent).toBe("daarna herstart.");
+		expect(
+			screen.getByRole("button", { name: "Kopieer spotify-client-id" }),
+		).toBeInTheDocument();
 	});
 
 	it("never interprets HTML", () => {
