@@ -27,6 +27,10 @@ describe("llms.txt", () => {
 			// One skill that needs write access and one that does not.
 			expect(text).toContain("- set-up-a-callback: ");
 			expect(text).toContain("- whats-open: ");
+			// A T3 thread ref carries the link that opens it (APP-1940).
+			expect(text).toContain(
+				'"url": "t3-thread://v2/<environment>/<threadId>"',
+			);
 		},
 	);
 });
