@@ -108,9 +108,10 @@ describe("sources access", () => {
 		await expect(t.query(api.sources.list, {})).rejects.toMatchObject({
 			data: { code: "signInRequired" },
 		});
-		await expect(
-			t.withIdentity(STRANGER).query(api.sources.list, {}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		// Another account sees only its own sources, and none of Eric's.
+		expect(await t.withIdentity(STRANGER).query(api.sources.list, {})).toEqual(
+			[],
+		);
 		await expect(
 			t.withIdentity(WRITE).mutation(api.sources.save, {
 				connectionId,
@@ -122,7 +123,7 @@ describe("sources access", () => {
 		).rejects.toMatchObject({ data: { code: "signInRequired" } });
 		await expect(
 			t.withIdentity(STRANGER).action(api.sources.options, { connectionId }),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		).rejects.toMatchObject({ data: { code: "notFound" } });
 		await expect(t.mutation(api.sources.syncNow, {})).rejects.toMatchObject({
 			data: { code: "signInRequired" },
 		});

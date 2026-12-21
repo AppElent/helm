@@ -488,7 +488,7 @@ describe("connections.setThreadStart", () => {
 				connectionId: id,
 				on: true,
 			}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		).rejects.toMatchObject({ data: { code: "notFound" } });
 		await expect(
 			t
 				.withIdentity(agent("helm:read helm:write"))

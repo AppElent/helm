@@ -22,14 +22,13 @@ afterEach(() => {
 });
 
 describe("settings", () => {
-	it("refuses signed-out callers, strangers, and connected apps writing", async () => {
+	it("refuses signed-out callers and connected apps writing", async () => {
 		const t = setup();
 		await expect(t.query(api.settings.get, {})).rejects.toMatchObject({
 			data: { code: "signInRequired" },
 		});
-		await expect(
-			t.withIdentity(STRANGER).mutation(api.settings.update, {}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		// Another account writes its own settings (APP-1946).
+		await t.withIdentity(STRANGER).mutation(api.settings.update, {});
 		await expect(
 			t
 				.withIdentity(WRITE)
@@ -122,9 +121,10 @@ describe("connections and routes", () => {
 				url: "https://example.com/x",
 			}),
 		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
-		await expect(
-			t.withIdentity(STRANGER).query(api.routes.list, {}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		// Another account sees only its own (empty) routes.
+		expect(await t.withIdentity(STRANGER).query(api.routes.list, {})).toEqual(
+			[],
+		);
 	});
 
 	it("shows a connected app the status only, of its own user", async () => {
@@ -170,9 +170,9 @@ describe("connections and routes", () => {
 			.withIdentity(agent("helm:read", "user_anna"))
 			.query(api.connections.status, {});
 		expect(anna).toEqual({ connections: [], agents: [] });
-		await expect(
-			t.withIdentity(STRANGER).query(api.connections.status, {}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		expect(
+			await t.withIdentity(STRANGER).query(api.connections.status, {}),
+		).toEqual({ connections: [], agents: [] });
 	});
 
 	it("gives a connected app a callback id that post_item accepts", async () => {

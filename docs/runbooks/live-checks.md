@@ -69,9 +69,10 @@ Do this in order, because anyone who knows the test address can sign in on dev:
 
 Eric does steps 1 to 4; an agent does the rest.
 
-1. Add the test identity's Clerk id to `helm-allowed-user-ids` in Infisical,
-   environment `dev`, folder `/helm`, and set the same value as
-   `HELM_ALLOWED_USER_IDS` on shared dev. Keep the ids that are there.
+1. Look up the test identity's Clerk id in [Project facts](#project-facts):
+   step 3 needs it. There is no invite list to add it to: since APP-1946 every
+   signed-in account has its own Helm, so the limit in step 3 is what keeps this
+   identity to its test team.
 2. Create the Linear team `Helm test`.
 3. Set the server limit: `helm-test-user-linear-team` in Infisical, environment
    `dev`, folder `/helm`, and the same value as `HELM_TEST_USER_LINEAR_TEAM` on

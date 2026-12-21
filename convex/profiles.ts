@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, type QueryCtx, query } from "./_generated/server";
-import { isAllowedUser, requireAllowedUserId, requireUserId } from "./lib/auth";
+import { requireUserId } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { localeValidator } from "./schema";
 
@@ -27,26 +27,20 @@ function publicProfile(profile: Doc<"profiles">) {
 }
 
 /**
- * What the signed-in caller may see of Helm: `notAllowed` for an account that
- * is not invited (so the client can say so instead of failing), otherwise the
- * caller's own profile, `null` until `ensure` created it. `userId` is the
- * caller's own Clerk id, so a client can match the answer to its session.
+ * The signed-in caller's own profile, `null` until `ensure` created it.
+ * `userId` is the caller's own Clerk id, so a client can match the answer to
+ * its session. `status` is always "allowed": every signed-in account has its
+ * own Helm (APP-1946); app builds from before that still read the field.
  */
 export const viewer = query({
 	args: {},
-	returns: v.union(
-		v.object({ status: v.literal("notAllowed"), userId: v.string() }),
-		v.object({
-			status: v.literal("allowed"),
-			userId: v.string(),
-			profile: v.union(profileValidator, v.null()),
-		}),
-	),
+	returns: v.object({
+		status: v.literal("allowed"),
+		userId: v.string(),
+		profile: v.union(profileValidator, v.null()),
+	}),
 	handler: async (ctx) => {
 		const userId = await requireUserId(ctx);
-		if (!isAllowedUser(userId)) {
-			return { status: "notAllowed" as const, userId };
-		}
 		const profile = await ownProfile(ctx, userId);
 		return {
 			status: "allowed" as const,
@@ -69,7 +63,7 @@ export const ensure = mutation({
 	},
 	returns: profileValidator,
 	handler: async (ctx, args) => {
-		const userId = await requireAllowedUserId(ctx);
+		const userId = await requireUserId(ctx);
 		const existing = await ownProfile(ctx, userId);
 		if (existing) return publicProfile(existing);
 		const timezone = args.timezone?.slice(0, 64);
@@ -92,7 +86,7 @@ export const setLocale = mutation({
 	args: { locale: localeValidator },
 	returns: v.null(),
 	handler: async (ctx, { locale }) => {
-		const userId = await requireAllowedUserId(ctx);
+		const userId = await requireUserId(ctx);
 		const profile = await ownProfile(ctx, userId);
 		if (!profile) throw appError("profileMissing");
 		await ctx.db.patch(profile._id, { locale });

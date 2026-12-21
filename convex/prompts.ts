@@ -15,6 +15,7 @@ import {
 	requiredText,
 	text,
 } from "./lib/items";
+import { assertCanPost } from "./lib/limits";
 
 /** The longest tool name and folder a prompt shows. */
 const TOOL_MAX = 80;
@@ -104,6 +105,7 @@ export const post = mutation({
 			if (existing.postHash !== postHash) throw appError("dedupeKeyConflict");
 			return { item: publicItem(existing), created: false };
 		}
+		await assertCanPost(ctx, caller.userId);
 		const profile = await ctx.db
 			.query("profiles")
 			.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", caller.userId))

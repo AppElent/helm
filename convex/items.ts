@@ -50,6 +50,7 @@ import {
 	requirePostedByCaller,
 	text,
 } from "./lib/items";
+import { assertCanPost } from "./lib/limits";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { agentSetupOf, agentSetupValidator } from "./lib/setup";
 import {
@@ -292,6 +293,7 @@ export const insertPosted = internalMutation({
 				throw appError("dedupeKeyConflict");
 			return { item: publicItem(existing), created: false };
 		}
+		await assertCanPost(ctx, args.owner);
 		const callback = await ownCallback(ctx, args.owner, args.callback);
 		const now = Date.now();
 		const id = await ctx.db.insert("items", {
