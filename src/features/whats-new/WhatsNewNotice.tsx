@@ -4,8 +4,8 @@ import {
 	type WhatsNewRelease,
 } from "@helm/core/whats-new";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { Button, buttonClass, Modal } from "../../components/ui";
+import { useEffect, useRef, useState } from "react";
+import { buttonClass, Modal } from "../../components/ui";
 import { useI18n } from "../../lib/i18n";
 import { ReleaseUpdates, useReleaseName } from "./ReleaseView";
 import { loadWhatsNew, readSeen, WEB_READER, writeSeen } from "./use-whats-new";
@@ -19,6 +19,7 @@ export function WhatsNewNotice() {
 	const { messages } = useI18n();
 	const name = useReleaseName();
 	const [release, setRelease] = useState<WhatsNewRelease | null>(null);
+	const gotIt = useRef<HTMLButtonElement>(null);
 	const onTab = useRouterState({
 		select: (state) =>
 			state.location.pathname === "/instellingen" &&
@@ -39,6 +40,12 @@ export function WhatsNewNotice() {
 		};
 	}, [onTab]);
 
+	// After showModal (the dialog's own effect runs first): start on "Begrepen",
+	// not on the scrolling text.
+	useEffect(() => {
+		if (release) gotIt.current?.focus();
+	}, [release]);
+
 	const close = () => setRelease(null);
 	return (
 		<Modal open={release !== null} onClose={close} labelledBy="whats-new-title">
@@ -52,9 +59,15 @@ export function WhatsNewNotice() {
 							{messages.whatsNew.noticeTitle}
 						</h2>
 					</header>
-					<div className="-mx-6 max-h-[60dvh] overflow-y-auto border-y border-line">
+					{/* Focusable, so a keyboard can scroll long notes in every browser. */}
+					<section
+						// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard
+						tabIndex={0}
+						aria-labelledby="whats-new-title"
+						className="-mx-6 max-h-[60dvh] overflow-y-auto border-y border-line focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+					>
 						<ReleaseUpdates release={release} />
-					</div>
+					</section>
 					<div className="flex flex-wrap justify-end gap-2">
 						<Link
 							to="/instellingen"
@@ -64,9 +77,14 @@ export function WhatsNewNotice() {
 						>
 							{messages.whatsNew.allReleases}
 						</Link>
-						<Button variant="primary" onClick={close} autoFocus>
+						<button
+							ref={gotIt}
+							type="button"
+							className={buttonClass("primary")}
+							onClick={close}
+						>
 							{messages.whatsNew.gotIt}
-						</Button>
+						</button>
 					</div>
 				</>
 			) : null}

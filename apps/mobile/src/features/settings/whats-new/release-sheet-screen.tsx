@@ -2,6 +2,7 @@ import { runningRelease } from "@helm/core/whats-new";
 import { Stack, useRouter } from "expo-router";
 import { ScrollView, StyleSheet } from "react-native";
 import { useI18n } from "../../../i18n";
+import { useShakeToReportBlocker } from "../../../observability/shake-to-report";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { HeaderButton } from "../../../ui/header-button";
 import { useColors } from "../../../ui/theme";
@@ -17,6 +18,8 @@ export function ReleaseSheetScreen() {
 	const release =
 		state.status === "ready" ? runningRelease(state.feed, phoneReader()) : null;
 	const close = () => router.back();
+	// A modal: the feedback form cannot present over it.
+	useShakeToReportBlocker();
 
 	return (
 		<>
@@ -44,7 +47,10 @@ export function ReleaseSheetScreen() {
 						title={t.whatsNew.allReleases}
 						onPress={() => {
 							close();
-							router.push("/instellingen/wat-is-er-nieuw");
+							// Keep Instellingen underneath, so the list has a back button.
+							router.push("/instellingen/wat-is-er-nieuw", {
+								withAnchor: true,
+							});
 						}}
 					/>
 				</GroupedSection>
