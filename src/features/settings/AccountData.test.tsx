@@ -96,6 +96,42 @@ it("confirms again and continues when the cached sign-in was stale", async () =>
 	expect(confirmIdentity).toHaveBeenCalledTimes(1);
 });
 
+it("says some data may be gone when the first call fails", async () => {
+	const api = renderData(stubSession());
+	vi.spyOn(api, "deleteData").mockRejectedValue(new Error("offline"));
+	await confirmDelete();
+	// A lost response can still have deleted rows: never promise nothing was.
+	expect(
+		await screen.findByText(/kunnen al deels of helemaal weg zijn/),
+	).toBeTruthy();
+});
+
+it("keeps the partial warning when another account signs in halfway", async () => {
+	const api = renderData(stubSession());
+	vi.spyOn(api, "deleteData")
+		.mockResolvedValueOnce({ done: false })
+		.mockRejectedValueOnce(
+			Object.assign(new Error("x"), { data: { code: "accountChanged" } }),
+		);
+	await confirmDelete();
+	const alert = await screen.findByRole("alert");
+	expect(alert.textContent).toMatch(/Een deel van je Helm-gegevens/);
+	expect(alert.textContent).toMatch(/ander account/);
+});
+
+it("says part is already deleted when a later batch fails", async () => {
+	const signOut = vi.fn();
+	const api = renderData(stubSession({ signOut }));
+	vi.spyOn(api, "deleteData")
+		.mockResolvedValueOnce({ done: false })
+		.mockRejectedValueOnce(new Error("offline"));
+	await confirmDelete();
+	expect(
+		await screen.findByText(/Een deel van je Helm-gegevens is al verwijderd/),
+	).toBeTruthy();
+	expect(signOut).not.toHaveBeenCalled();
+});
+
 it("downloads the export as a JSON file", async () => {
 	const createObjectURL = vi.fn(() => "blob:helm");
 	vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL: vi.fn() });
