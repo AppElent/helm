@@ -17,7 +17,9 @@ import {
 import { MESSAGES } from "./messages.ts";
 import type { Answer, Item, TriageIssue } from "./view.ts";
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 10, 30, 12);
 
 function makeItem(over: Partial<Item> = {}): Item {
@@ -196,10 +198,36 @@ describe("buildNowGroups", () => {
 		expect(stack?.type).toBe("stack");
 		if (stack?.type !== "stack") return;
 		expect(stack.rows.map((r) => r.id)).toEqual(["a", "b"]);
-		expect([stack.minHours, stack.maxHours]).toEqual([25, 26]);
+		expect(stack.wait).toEqual({ unit: "h", min: 25, max: 26 });
 		expect(stack.recommendedLabel).toBe("Mergen");
 		expect(stack.blocking).toBe(1);
 		expect(recent?.entries[1]).toMatchObject({ type: "item", id: "c" });
+	});
+
+	it("shows a fresh stack's wait in minutes, never 0h", () => {
+		const groups = buildNowGroups(
+			[
+				row(makeItem({ id: "a", createdAt: NOW - 40 * MINUTE })),
+				row(makeItem({ id: "b", createdAt: NOW - 5 * MINUTE })),
+			],
+			NOW,
+		);
+		const stack = groups[0]?.entries[0];
+		if (stack?.type !== "stack") throw new Error("expected a stack");
+		expect(stack.wait).toEqual({ unit: "m", min: 5, max: 40 });
+	});
+
+	it("shows a stack older than 48 hours in days", () => {
+		const groups = buildNowGroups(
+			[
+				row(makeItem({ id: "a", createdAt: NOW - 6 * DAY - HOUR })),
+				row(makeItem({ id: "b", createdAt: NOW - 50 * HOUR })),
+			],
+			NOW,
+		);
+		const stack = groups[0]?.entries[0];
+		if (stack?.type !== "stack") throw new Error("expected a stack");
+		expect(stack.wait).toEqual({ unit: "d", min: 2, max: 6 });
 	});
 
 	it("does not stack a single item", () => {

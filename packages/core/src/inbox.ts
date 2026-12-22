@@ -1,3 +1,4 @@
+import { fmt } from "./i18n.ts";
 import { writesFieldsDirectly } from "./sections.ts";
 import {
 	type Answer,
@@ -86,6 +87,57 @@ export function waitTemplate<T>(
 	return messages.waitDays;
 }
 
+/** A stack's wait: the oldest item picks the unit, both ends use it. */
+export type StackWait = { unit: WaitUnit; min: number; max: number };
+
+const UNIT_MS: Record<Exclude<WaitUnit, "now">, number> = {
+	m: MINUTE,
+	h: HOUR,
+	d: DAY,
+};
+
+/**
+ * The wait range of items created at `createdAts`: "<1 min" when all are
+ * under a minute, else minutes, hours or days as `waitParts` picks for the
+ * oldest, with the newest floored to that same unit.
+ */
+export function stackWait(createdAts: number[], now: number): StackWait {
+	const { unit, value: max } = waitParts(Math.min(...createdAts), now);
+	if (unit === "now") return { unit, min: 0, max: 0 };
+	const newest = Math.max(0, now - Math.max(...createdAts));
+	return { unit, min: Math.floor(newest / UNIT_MS[unit]), max };
+}
+
+export type StackWaitMessages<T> = {
+	waitNow: T;
+	waitMinutes: T;
+	waitHours: T;
+	waitDays: T;
+	stackWaitMinutes: T;
+	stackWaitHours: T;
+	stackWaitDays: T;
+};
+
+/**
+ * A stack's wait as text: one value ("4u", "12 min") when both ends match,
+ * else a range in the unit ("2–9u", "5–40 min", "3–6d").
+ */
+export function stackWaitText(
+	{ unit, min, max }: StackWait,
+	messages: StackWaitMessages<string>,
+): string {
+	if (unit === "now" || min === max) {
+		return fmt(waitTemplate(unit, messages), { value: max, n: max });
+	}
+	const range =
+		unit === "m"
+			? messages.stackWaitMinutes
+			: unit === "h"
+				? messages.stackWaitHours
+				: messages.stackWaitDays;
+	return fmt(range, { min, max });
+}
+
 export function headMoved(item: Pick<Item, "refs">, pr?: PrStatus): boolean {
 	const sha = prRef(item)?.headSha;
 	return Boolean(sha && pr && pr.head !== sha);
@@ -167,9 +219,8 @@ export type RowStack = {
 	section: SectionKey;
 	app: string;
 	rows: InboxRow[];
-	/** Wait range in hours, for "{min}–{max}u". */
-	minHours: number;
-	maxHours: number;
+	/** Wait range, in the unit of the oldest item; see `stackWaitText`. */
+	wait: StackWait;
 	/** The shared recommendation, when every item has the same one. */
 	recommendedLabel?: string;
 	blocking: number;
@@ -239,7 +290,6 @@ export function displayOrder(
 
 function makeStack(id: string, rows: InboxRow[], now: number): RowStack {
 	const items = rows.flatMap((row) => (row.type === "item" ? [row.item] : []));
-	const hours = items.map((item) => Math.floor((now - item.createdAt) / HOUR));
 	const labels = new Set(
 		items.map(
 			(item) => item.options.find((o) => o.id === item.recommended)?.label,
@@ -252,8 +302,10 @@ function makeStack(id: string, rows: InboxRow[], now: number): RowStack {
 		section: items[0]?.section ?? "choice",
 		app: items[0]?.app ?? "",
 		rows,
-		minHours: Math.min(...hours),
-		maxHours: Math.max(...hours),
+		wait: stackWait(
+			items.map((item) => item.createdAt),
+			now,
+		),
 		recommendedLabel: labels.size === 1 && label ? label : undefined,
 		blocking: items.filter((item) => item.blocksWork).length,
 	};

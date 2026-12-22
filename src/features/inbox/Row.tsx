@@ -330,7 +330,7 @@ export function StackRow({
 					section: messages.sections[stack.section],
 					app: stack.app,
 				});
-	const wait = stackWaitText([stack.minHours, stack.maxHours], row);
+	const wait = stackWaitText(stack.wait, row);
 	return (
 		<li className="border-b border-line">
 			<button
