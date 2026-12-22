@@ -934,13 +934,15 @@ export function fakeTestRows(now: number, unsure: boolean): SourceTestRow[] {
  * `providerDown`: Linear does not answer and a source's last sync failed
  * (the W9i banner). `sourceRevoked`: access to Linear was revoked.
  * `prompts`: Claude Code prompts on top of the default data (APP-1897).
+ * `code`: a choice whose summary and details hold commands to copy (APP-1995).
  */
 export type FakeScenario =
 	| "default"
 	| "empty"
 	| "providerDown"
 	| "sourceRevoked"
-	| "prompts";
+	| "prompts"
+	| "code";
 
 export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"default",
@@ -948,7 +950,40 @@ export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"providerDown",
 	"sourceRevoked",
 	"prompts",
+	"code",
 ];
+
+/** A choice with a long command in its summary and a fenced block in its details (APP-1995). */
+function codeItem(now: number): Item {
+	return {
+		id: "it_code_b4ckf1",
+		displayId: "b4ckf1",
+		section: "choice",
+		kind: "choice",
+		title: "Backfill nu of na de release?",
+		question: "Wanneer draaien we de backfill?",
+		why: "De backfill raakt alle accounts op dev; jij kiest het moment.",
+		summary:
+			"De migratie staat klaar. Draai `pnpm exec convex run migrations:backfillUsage --batch 50` op dev om hem te testen, of wacht tot na de release.",
+		details: [
+			"## Zo test je hem",
+			"```sh",
+			"pnpm install --frozen-lockfile",
+			"pnpm exec convex run migrations:backfillUsage --batch 50 \\",
+			"  && pnpm exec convex run migrations:checkUsage",
+			"```",
+			"Kort: `pnpm verify` blijft groen.",
+		].join("\n"),
+		options: [{ label: "Nu" }, { label: "Na de release" }],
+		app: "helm",
+		refs: [],
+		blocksWork: false,
+		status: "open",
+		createdAt: now - 35 * 60_000,
+		version: 1,
+		origin: { type: "mcp", client: "T3" },
+	};
+}
 
 /**
  * Claude Code prompts (APP-1838, APP-1897): a permission and a plan waiting,
@@ -1105,6 +1140,8 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 		};
 	if (scenario === "prompts")
 		return { ...base, items: [...promptItems(now), ...base.items] };
+	if (scenario === "code")
+		return { ...base, items: [codeItem(now), ...base.items] };
 	if (scenario === "sourceRevoked")
 		return {
 			...base,

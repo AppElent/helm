@@ -109,18 +109,28 @@ export const LONG_VALUE = 32;
 /**
  * A step in reading order: runs of sentence, with short values as inline
  * code, and a copy block for each long value at the place it is named
- * (APP-1941). A run that is only punctuation or space is dropped, and so is
- * the punctuation a run starts with right after a copy row.
+ * (APP-1941). In a hand-off step a run that is only punctuation or space is
+ * dropped, and so is the punctuation a run starts with right after a copy
+ * row. With `keepSeparators` (any other text, APP-1995) every non-empty run
+ * stays, so an `&&` between two commands is still read.
  */
 export type StepPart =
 	| { type: "line"; spans: InlineSpan[] }
 	| { type: "copy"; text: string };
 
-export function stepParts(text: string): StepPart[] {
+export function stepParts(
+	text: string,
+	{ keepSeparators = false }: { keepSeparators?: boolean } = {},
+): StepPart[] {
 	const parts: StepPart[] = [];
 	let run: InlineSpan[] = [];
 	const endRun = () => {
 		const spans = trimSpans(run);
+		run = [];
+		if (keepSeparators) {
+			if (spans.length > 0) parts.push({ type: "line", spans });
+			return;
+		}
 		// A run after a copy row starts a new line: no leading ", ".
 		const first = spans[0];
 		if (parts.at(-1)?.type === "copy" && first?.type === "text") {
@@ -133,7 +143,6 @@ export function stepParts(text: string): StepPart[] {
 			)
 		)
 			parts.push({ type: "line", spans });
-		run = [];
 	};
 	for (const span of parseInline(text)) {
 		if (span.type === "code" && span.text.length > LONG_VALUE) {
@@ -342,8 +351,15 @@ export function leadSummary(
 	if (parts.length === 0) return undefined;
 	const combined = parts.join("\n\n");
 	return {
-		text:
-			combined.length > 420 ? `${combined.slice(0, 417).trimEnd()}…` : combined,
+		text: combined.length > 420 ? `${excerpt(combined, 417)}…` : combined,
 		fromDetails: true,
 	};
+}
+
+/** The first `max` characters, ending before a code span the cut would open but not close. */
+function excerpt(text: string, max: number): string {
+	let cut = text.slice(0, max);
+	if ((cut.match(/`/g)?.length ?? 0) % 2 === 1)
+		cut = cut.slice(0, cut.lastIndexOf("`"));
+	return cut.trimEnd();
 }

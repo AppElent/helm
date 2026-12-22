@@ -143,8 +143,9 @@ function ItemDetail({ item }: { item: Item }) {
 	const renderSpans = (
 		spans: InlineSpan[],
 		tone: "text" | "text2" = "text2",
+		variant: "body" | "headline" = "body",
 	) => (
-		<AppText tone={tone} selectable>
+		<AppText tone={tone} variant={variant} selectable>
 			{spans.map((span, idx) => {
 				if (span.type === "code") {
 					return (
@@ -188,10 +189,14 @@ function ItemDetail({ item }: { item: Item }) {
 		</AppText>
 	);
 	// A value over LONG_VALUE gets its own copy block where it is named (APP-1995).
-	const renderLine = (text: string, tone: "text" | "text2" = "text2") => {
-		const parts = stepParts(text);
+	const renderLine = (
+		text: string,
+		tone: "text" | "text2" = "text2",
+		variant: "body" | "headline" = "body",
+	) => {
+		const parts = stepParts(text, { keepSeparators: true });
 		if (!parts.some((part) => part.type === "copy"))
-			return renderSpans(parseInline(text), tone);
+			return renderSpans(parseInline(text), tone, variant);
 		return (
 			<View style={styles.lineParts}>
 				{parts.map((part, idx) =>
@@ -200,7 +205,7 @@ function ItemDetail({ item }: { item: Item }) {
 						<CopyValue key={idx} value={part.text} />
 					) : (
 						// biome-ignore lint/suspicious/noArrayIndexKey: parts of one static line
-						<View key={idx}>{renderSpans(part.spans, tone)}</View>
+						<View key={idx}>{renderSpans(part.spans, tone, variant)}</View>
 					),
 				)}
 			</View>
@@ -232,9 +237,9 @@ function ItemDetail({ item }: { item: Item }) {
 		}
 		if (block.type === "heading") {
 			return (
-				<AppText key={idx} variant="headline">
-					{block.text}
-				</AppText>
+				<View key={idx} accessibilityRole="header">
+					{renderLine(block.text, "text", "headline")}
+				</View>
 			);
 		}
 		if (block.type === "bullets") {
@@ -262,7 +267,7 @@ function ItemDetail({ item }: { item: Item }) {
 					{block.items.map((stepText, sIdx) => (
 						// biome-ignore lint/suspicious/noArrayIndexKey: static step items
 						<View key={sIdx} style={styles.bulletRow}>
-							<AppText tone="text2">{`${sIdx + 1}.`}</AppText>
+							<AppText tone="text2">{`${(block.start ?? 1) + sIdx}.`}</AppText>
 							<View style={styles.bulletBody}>
 								{renderLine(stepText, "text2")}
 							</View>

@@ -168,6 +168,22 @@ describe("item text", () => {
 		);
 	});
 
+	it("gives a heading's long value a copy row and keeps the && between commands (APP-1995)", () => {
+		const writeText = vi.fn(() => Promise.resolve());
+		Object.assign(navigator, { clipboard: { writeText } });
+		const a = "pnpm exec convex run migrations:backfill --batch 50";
+		const b = "pnpm exec convex run migrations:checkUsage --verbose";
+		render(<RichText source={`## Run \`${a}\`\n\`${a}\` && \`${b}\``} />, {
+			wrapper,
+		});
+		expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(a);
+		expect(screen.getByText("&&")).toBeInTheDocument();
+		const buttons = screen.getAllByRole("button", { name: "Kopieer" });
+		expect(buttons).toHaveLength(3);
+		fireEvent.click(buttons[0] as HTMLElement);
+		expect(writeText).toHaveBeenCalledWith(a);
+	});
+
 	it("never interprets HTML", () => {
 		const { container } = render(
 			<RichText source={"<img src=x onerror=alert(1)>"} />,

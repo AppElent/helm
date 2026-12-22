@@ -1,6 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import {
 	type InlineSpan,
+	LONG_VALUE,
 	parseInline,
 	parseRichBlocks,
 	type RichBlock,
@@ -136,6 +137,13 @@ export function parseBlocks(source: string): Block[] {
 	return parseRichBlocks(source);
 }
 
+/** Whether a line names a value that gets its own copy row. */
+function hasLongValue(text: string): boolean {
+	return parseInline(text).some(
+		(span) => span.type === "code" && span.text.length > LONG_VALUE,
+	);
+}
+
 /**
  * A line in reading order: its sentence, and a copy row per long value where
  * the sentence names it. In a hand-off its short values are chips that copy;
@@ -148,7 +156,7 @@ function Line({
 	text: string;
 	copyable?: boolean;
 }) {
-	const parts = stepParts(text);
+	const parts = stepParts(text, { keepSeparators: !copyable });
 	if (!parts.some((part) => part.type === "copy"))
 		return (
 			<span className="min-w-0">
@@ -215,12 +223,22 @@ export function RichText({
 					);
 				}
 				if (block.type === "heading") {
-					return (
-						<h3
+					const className = "m-0 pt-1 text-[14px] font-semibold text-ink";
+					// A heading that names a long value holds its copy row, so it is not an h3.
+					return hasLongValue(block.text) ? (
+						// biome-ignore lint/a11y/useSemanticElements: an h3 may hold only phrasing content, not the copy row
+						<div
 							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
 							key={i}
-							className="m-0 pt-1 text-[14px] font-semibold text-ink"
+							role="heading"
+							aria-level={3}
+							className={className}
 						>
+							<Line text={block.text} />
+						</div>
+					) : (
+						// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+						<h3 key={i} className={className}>
 							<InlineText text={block.text} />
 						</h3>
 					);

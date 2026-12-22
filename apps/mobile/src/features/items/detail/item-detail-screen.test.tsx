@@ -298,6 +298,24 @@ describe("copying code in any item (APP-1995)", () => {
 		);
 	});
 
+	it("copies a heading's long value and keeps numbering after a fenced block", async () => {
+		const { setStringAsync } = jest.requireMock("expo-clipboard");
+		const command = "pnpm exec convex run migrations:backfill --batch 50";
+		mockCurrent = choice({
+			summary: `## Run \`${command}\`\n1. Eerst\n\`\`\`\nls\n\`\`\`\n2. Dan`,
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.getByText("2.")).toBeOnTheScreen();
+		expect(screen.queryAllByText("1.")).toHaveLength(1);
+		const [heading] = screen.getAllByTestId("copy-block");
+		await fireEvent.press(within(heading as never).getByRole("button"));
+		expect(setStringAsync).toHaveBeenCalledWith(command);
+	});
+
 	it("copies a permission prompt's command whole with one tap", async () => {
 		const { setStringAsync } = jest.requireMock("expo-clipboard");
 		const command =
