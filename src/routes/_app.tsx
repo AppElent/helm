@@ -166,7 +166,11 @@ function DataDeleted({ deletedAt }: { deletedAt: number }) {
 								timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 								name: user?.fullName ?? undefined,
 								deletedAt,
-							}).finally(() => setBusy(false));
+							})
+								// A newer deletion: the viewer updates and the button
+								// then names it.
+								.catch(() => undefined)
+								.finally(() => setBusy(false));
 						}}
 					>
 						{accountData.restart}
