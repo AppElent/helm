@@ -367,7 +367,7 @@ describe("send", () => {
 		const t = setup();
 		await register(t, TOKEN);
 		await openItem(t);
-		const ids = [];
+		const ids: string[] = [];
 		for (const n of [1, 2, 3, 4])
 			ids.push(
 				(
