@@ -17,11 +17,39 @@ jest.mock("../../items/row/item-row", () => {
 	return { ItemRow: ({ item }: { item: Item }) => <Text>{item.title}</Text> };
 });
 jest.mock("../triaged/triaged-list", () => {
-	const { Text } = require("react-native");
+	const { Pressable, Text, View } = require("react-native");
+	const actual = jest.requireActual("../triaged/triaged-list");
 	return {
-		TriagedList: ({ items }: { items: Item[] }) => (
-			<Text>{items.map((item) => item.title).join(", ")}</Text>
-		),
+		segmentRows: actual.segmentRows,
+		TriagedList: ({
+			items,
+			segment,
+			onSegment,
+			empty,
+		}: {
+			items: Item[];
+			segment: "unsure" | "all";
+			onSegment: (segment: "unsure" | "all") => void;
+			empty?: React.ReactNode;
+		}) => {
+			const shown = actual.segmentRows(items, segment) as Item[];
+			return (
+				<View>
+					<Text>{`segment:${segment}`}</Text>
+					<Pressable
+						accessibilityRole="button"
+						onPress={() => onSegment("all")}
+					>
+						<Text>Alles</Text>
+					</Pressable>
+					{shown.length === 0 && empty ? (
+						empty
+					) : (
+						<Text>{shown.map((item) => item.title).join(", ")}</Text>
+					)}
+				</View>
+			);
+		},
 	};
 });
 
@@ -151,17 +179,33 @@ describe("search and filters (APP-1976)", () => {
 		expect(screen.getByText("Zet de sleutel")).toBeTruthy();
 	});
 
-	it("hands Triaged only the matching items", async () => {
+	it("hands Triaged only the matching items and keeps its segment", async () => {
 		mockSources = [{ ...source, section: "triaged" }];
 		mockItems = [
 			item({ title: "Bug in Fairway", section: "triaged" }),
-			item({ title: "Nieuwe widget", section: "triaged" }),
+			item({
+				title: "Nieuwe widget",
+				section: "triaged",
+				uncertainty: "noApp",
+			} as Partial<Item>),
 		];
 		await renderSection("triaged");
+		await fireEvent.press(screen.getByRole("button", { name: "Alles" }));
 		await fireEvent.changeText(
 			screen.getByLabelText("Search title and details"),
 			"widget",
 		);
 		expect(screen.getByText("Nieuwe widget")).toBeTruthy();
+		await fireEvent.changeText(
+			screen.getByLabelText("Search title and details"),
+			"nothing",
+		);
+		expect(screen.getByRole("button", { name: "Clear filters" })).toBeTruthy();
+		await fireEvent.changeText(
+			screen.getByLabelText("Search title and details"),
+			"",
+		);
+		expect(screen.getByText("segment:all")).toBeTruthy();
+		expect(screen.getByText("Bug in Fairway, Nieuwe widget")).toBeTruthy();
 	});
 });

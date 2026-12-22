@@ -88,6 +88,11 @@ export function TriagedTable({
 	const unsure = matching.filter((i) => i.unsure);
 	const segmented = scope === "triaged";
 	const shown = segmented && segment === "unsure" ? unsure : matching;
+	// Before the filters: how many rows the chosen segment holds.
+	const segmentTotal =
+		segmented && segment === "unsure"
+			? triaged.filter((i) => i.unsure).length
+			: triaged.length;
 	const catalogs = useCatalogs(snapshot?.sources);
 	const catalogFailed =
 		snapshot !== undefined &&
@@ -179,9 +184,9 @@ export function TriagedTable({
 							))}
 						</fieldset>
 					) : null}
-					{filtered && matching.length === 0 && triaged.length > 0 ? (
+					{filtered && shown.length === 0 && segmentTotal > 0 ? (
 						<NoMatches
-							hidden={triaged.length}
+							hidden={segmentTotal}
 							onClear={() => {
 								setQuery("");
 								setFilters(NO_FILTERS);

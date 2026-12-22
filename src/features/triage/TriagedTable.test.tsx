@@ -85,6 +85,21 @@ it("filters Triaged with the shared search; Twijfel and Alles follow it (APP-197
 	expect(await screen.findByLabelText("Prio APP-832")).toBeTruthy();
 });
 
+it("says the filters hide Twijfel's rows when only certain ones match", async () => {
+	renderTable(createFakeHelm(state(), { latencyMs: 0 }));
+	await screen.findByLabelText("Prio APP-832");
+	await act(async () => {
+		fireEvent.change(screen.getByRole("searchbox"), {
+			target: { value: "runbook voor Helm" },
+		});
+	});
+	expect(screen.getByText("Niets past bij deze filters")).toBeTruthy();
+	await act(async () => {
+		fireEvent.click(screen.getByRole("radio", { name: /Alles/ }));
+	});
+	expect(screen.getByText("Developer Home: runbook voor Helm")).toBeTruthy();
+});
+
 it("leaves Blokkeert werk and Tijd out of the panel: issues have neither", async () => {
 	renderTable(createFakeHelm(state(), { latencyMs: 0 }));
 	await screen.findByLabelText("Prio APP-832");

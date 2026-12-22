@@ -9,7 +9,7 @@ import { fmt } from "@helm/core/i18n";
 import type { SectionKey } from "@helm/core/sections";
 import { SOURCE_SECTIONS, sectionHasSource } from "@helm/core/sources";
 import { useRouter } from "expo-router";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useAnswers, useItems, useSources } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
@@ -22,7 +22,11 @@ import { FilterSheet } from "../../now/inbox/filter-sheet";
 import { itemFacts, useFilters, useQuery } from "../../now/inbox/filter-store";
 import { FilteredEmpty } from "../../now/inbox/filtered-empty";
 import { ActiveChips } from "../../now/inbox/quick-chips";
-import { TriagedList } from "../triaged/triaged-list";
+import {
+	segmentRows,
+	TriagedList,
+	type TriagedSegment,
+} from "../triaged/triaged-list";
 import { SectionNoSource } from "./section-no-source";
 
 /**
@@ -48,8 +52,13 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 				.sort((a, b) => a.createdAt - b.createdAt),
 		[items, section],
 	);
+	const [segment, setSegment] = useState<TriagedSegment>("unsure");
 	const filtered = hasFilters(filters, query);
 	const shown = applyFilters(open, itemFacts, filters, query, now);
+	// Triaged shows one segment: the sheet and the empty state count that.
+	const triaged = section === "triaged";
+	const visible = triaged ? segmentRows(shown, segment) : shown;
+	const hidden = triaged ? segmentRows(open, segment).length : open.length;
 	const options = useMemo(
 		() => facets(open.map(itemFacts), filters, query, now),
 		[open, filters, query, now],
@@ -103,10 +112,20 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 			) : null}
 			{sourceSection && noSource ? (
 				<SectionNoSource section={sourceSection} />
+			) : triaged ? (
+				<TriagedList
+					items={shown}
+					now={now}
+					segment={segment}
+					onSegment={setSegment}
+					empty={
+						filtered && hidden > 0 ? (
+							<FilteredEmpty hidden={hidden} onClear={clear} />
+						) : undefined
+					}
+				/>
 			) : filtered && open.length > 0 && shown.length === 0 ? (
 				<FilteredEmpty hidden={open.length} onClear={clear} />
-			) : section === "triaged" ? (
-				<TriagedList items={shown} now={now} />
 			) : open.length === 0 ? (
 				<AppText tone="text2" style={styles.inset}>
 					{fmt(t.sectionList.empty, { section: t.sections[section] })}
@@ -144,7 +163,7 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 				list={section}
 				filters={filters}
 				facets={options}
-				shown={shown.length}
+				shown={visible.length}
 				onChange={setFilters}
 			/>
 		</ScrollView>
