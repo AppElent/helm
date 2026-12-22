@@ -102,9 +102,11 @@ function ItemDetail({ item }: { item: Item }) {
 			return openRef(ref, deviceOpeners);
 		router.push({
 			pathname: "/voorbeeld",
+			// useLocalSearchParams decodes every value once: encode the link
+			// so a %26 in it stays %26 and not a literal &.
 			params: {
 				kind: ref.kind,
-				url: ref.url,
+				url: encodeURIComponent(ref.url ?? ""),
 				externalId: ref.externalId,
 				...(ref.state ? { state: ref.state } : {}),
 			},

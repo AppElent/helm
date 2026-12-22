@@ -158,7 +158,7 @@ it("opens the preview sheet for a Linear issue Helm can read (APP-1944)", async 
 			pathname: "/voorbeeld",
 			params: {
 				kind: "issue",
-				url: "https://linear.app/acme/issue/APP-1",
+				url: encodeURIComponent("https://linear.app/acme/issue/APP-1"),
 				externalId: "APP-1",
 				state: "Todo",
 			},

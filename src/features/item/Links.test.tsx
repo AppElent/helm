@@ -116,3 +116,13 @@ it("keeps the item's own link and gives focus back to the row on Esc", async () 
 	expect(esc.defaultPrevented).toBe(true);
 	await waitFor(() => expect(document.activeElement).toBe(row));
 });
+
+it("closes on a second click of the same row instead of reopening", async () => {
+	view([issueRef], withLinear);
+	const row = screen.getByRole("link", { name: /APP-1944/ });
+	fireEvent.click(row);
+	await screen.findByRole("dialog");
+	fireEvent.mouseDown(row);
+	fireEvent.click(row);
+	expect(screen.queryByRole("dialog")).toBeNull();
+});

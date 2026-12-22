@@ -58,11 +58,11 @@ export function RefPreviewPopover({
 	}, [api, cache, key, ref.kind, ref.url]);
 
 	useEffect(() => {
-		// Back to the row on close, unless the user clicked somewhere else.
+		// The row link that opened it: it toggles the popover itself, and it
+		// gets focus back on close unless the user clicked somewhere else.
 		const opener =
-			document.activeElement instanceof HTMLElement
-				? document.activeElement
-				: null;
+			box.current?.parentElement?.querySelector<HTMLElement>(":scope > a") ??
+			null;
 		openButton.current?.focus();
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key !== "Escape") return;
@@ -72,7 +72,9 @@ export function RefPreviewPopover({
 			onClose();
 		};
 		const onDown = (event: MouseEvent) => {
-			if (box.current && !box.current.contains(event.target as Node)) onClose();
+			const target = event.target as Node;
+			if (box.current?.contains(target) || opener?.contains(target)) return;
+			onClose();
 		};
 		document.addEventListener("keydown", onKey);
 		document.addEventListener("mousedown", onDown);
