@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse guard for `pnpm env:*` (developer-home standards/environments.md).
+// PreToolUse guard for `pnpm env:*` (developer-home toolkit/standards/environments.md).
 // The allow rules in .claude/settings.json cover `env:check`, `env:plan`,
 // `env:generate` and `env:apply <environment>`. This hook keeps them to plain,
 // non-destructive shapes in this repository. Anything else (--prune, --yes,
@@ -7,7 +7,7 @@
 // with the reason, so an unattended agent (a T3 thread) sees why and asks Eric
 // instead of stalling on a prompt nobody watches (APP-1004, 28 Nov 2026).
 // `env:exec` is never covered by an allow rule.
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -157,7 +157,15 @@ function answer(action, reason) {
   process.exit(0);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath on both sides: run through a symlinked path (macOS /tmp) the guard must still run, not exit silently.
+const realPath = (path) => {
+	try {
+		return realpathSync(path);
+	} catch {
+		return resolve(path);
+	}
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) {
   let input;
   try {
     input = JSON.parse(readFileSync(0, "utf8"));

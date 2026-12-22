@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when writing or reviewing Convex functions, schema changes, migrations, seeds, tests, or account deletion and export.
-version: 4.1.0
+version: 4.1.1
 applies_to: [backend]
 ---
 
@@ -69,7 +69,7 @@ Every public function authenticates and validates its caller, fails with a keyed
 - The local backend runs as a background command, with the longest time limit the client allows (Claude Code: `run_in_background` with `timeout: 7200000`); the default limit stops it in the middle of a check. A new backend's first push fails until the app's required `env set` variables are set. Set them once `dev` prints its address, then wait for `Convex functions ready!` before seeding or calling functions. `codegen` needs a deployment: in a new worktree, regenerate with `dev --once`.
 - Each app's `.claude/settings.json` allows exactly these prefixed commands, so they run without a prompt: `dev`, `dev:*`, `env set:*`, `env get:*`, `env list`, for both `npx convex` and `pnpm exec convex`. No other Convex command is allowed there.
 - A `PreToolUse` hook, [`convex-local-guard.mjs`](convex/convex-local-guard.mjs) in `.claude/hooks/`, registered as `node "$CLAUDE_PROJECT_DIR/.claude/hooks/convex-local-guard.mjs"` with matcher `Bash` so it still runs after a `cd`, keeps those rules local. It lets through only plain, unquoted `dev` with local-only flags (`--once`, `--until-success`, `--verbose`, `--tail-logs`, `--typecheck=…`, `--codegen=…`) and `env list`, `env get NAME`, `env set NAME VALUE`. It also allows those commands inside the wrappers agents add: one leading `cd <path> &&` (or `;`) with a path that starts with `/`, `./` or `../`, and a trailing `2>&1` with one `| tail` or `| head`. The checks then use the folder the `cd` names, and after `;` also the current one, where the command runs if the `cd` fails. It never asks: nobody answers a prompt in an unattended T3 thread (APP-1822). It denies every other command that runs the prefix, with the reason and the way to run it. That covers other spellings (`pnpm convex`, `npx --no-install convex`, plain `convex`), more than one line, other shapes (`--configure`, `--start`, `--env-file`, quoting, chaining, …), the prefix after anything else (a compound command, or a wrapper such as `timeout`, whose subcommands the allow rules also match), unreadable hook input and `deploy`. It also denies any command when `CONVEX_DEPLOYMENT` (shell, `.env.local` or `.env`) is not an `anonymous:` or `local:` deployment, or when a deploy credential (`CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT_TOKEN`, `CONVEX_SELF_HOSTED_URL`, `CONVEX_SELF_HOSTED_ADMIN_KEY`, `CONVEX_OVERRIDE_ACCESS_TOKEN`) appears there, since it wins over the selector. Dotenv files are read fail-closed: a credential name anywhere in them denies. A command that only names the prefix (`grep CONVEX_AGENT_MODE=anonymous …`) keeps the normal flow. The allow rules are only safe together with this hook; add both or neither.
-- Migration from 3.x: copy the new guard into `.claude/hooks/` with the next toolkit sync, and add the `aiFiles` setting to `convex.json`. The hook settings stay the same. A command that used to prompt is now refused; Eric runs it himself, or the agent reruns it in an allowed shape.
+- Migration from 3.x: add the `aiFiles` setting to `convex.json`. A command that used to prompt is now refused; Eric runs it himself, or the agent reruns it in an allowed shape.
 - `convex deploy` and anything against a cloud deployment keep the normal permission flow. Production follows [deployments](deployments.md).
 
 ## Implementation
@@ -142,6 +142,8 @@ An existing app adopts these rules per function as it touches it, but first fixe
 - A deploy run that adds or depends on a migration shows it `success`, with its count, in the run summary's Migrations table.
 
 ## Migration
+
+From 4.1.0: copy the guard to `.claude/hooks/` again; the old copy fails open through a symlinked path.
 
 From 4.0: add `node docs/standards/convex/check-convex-api.mjs` to `pnpm check`, run it, and commit regenerated `convex/_generated` if it fails. Remove an app's own copy of the same check.
 

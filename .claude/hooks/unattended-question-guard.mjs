@@ -9,7 +9,7 @@
 // his sessions keep the question tool. `FACTORY_UNATTENDED=1` in the
 // environment denies it regardless of the transcript.
 
-import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -123,7 +123,15 @@ export function evaluate(input, env = {}, read = latestPromptInFile) {
   return isUnattended({ env, prompt }) ? { decision: "deny", reason: REASON } : null;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath on both sides: run through a symlinked path (macOS /tmp) the guard must still run, not exit silently.
+const realPath = (path) => {
+	try {
+		return realpathSync(path);
+	} catch {
+		return resolve(path);
+	}
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) {
   let input = null;
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
