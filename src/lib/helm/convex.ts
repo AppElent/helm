@@ -739,6 +739,11 @@ export function createConvexHelm(
 						connectionId: connectionId as Id<"connections">,
 					}),
 			),
+		refPreview: async (ref) =>
+			await client.action(api.refPreviews.get, {
+				kind: ref.kind,
+				url: ref.url,
+			}),
 		removeConnection: (connectionId) =>
 			call(async () => {
 				await client.mutation(api.connections.remove, {

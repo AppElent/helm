@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	isT3ThreadRef,
+	nativeAppUrl,
 	refLink,
 	refUrl,
 	t3ThreadRefUrl,
@@ -85,6 +86,29 @@ describe("webUrl", () => {
 		expect(webUrl(THREAD)).toBeUndefined();
 		expect(webUrl("javascript:alert(1)")).toBeUndefined();
 		expect(webUrl("not a url")).toBeUndefined();
+	});
+});
+
+describe("nativeAppUrl", () => {
+	it.each([
+		"https://linear.app/appelent/issue/APP-1944/slug",
+		"https://github.com/AppElent/helm/pull/92",
+		"https://www.github.com/AppElent/helm",
+	])("keeps %s", (url) => {
+		expect(nativeAppUrl(url)).toBe(url);
+	});
+
+	it.each([
+		"https://helm.appelent.nl/i/abc",
+		"https://gist.github.com/x",
+		"https://linear.app.evil.example/x",
+		"https://evil.example/?u=https://linear.app",
+		"http://linear.app/x",
+		THREAD,
+		"javascript:alert(1)",
+		undefined,
+	])("refuses %s", (url) => {
+		expect(nativeAppUrl(url)).toBeUndefined();
 	});
 });
 

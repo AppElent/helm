@@ -1,4 +1,5 @@
 import { needsRecentSignIn, RECENT_SIGN_IN_MINUTES } from "@helm/core/inbox";
+import { demoPreview } from "@helm/core/ref-preview-demo";
 import type { SetupSecret } from "@helm/core/setup";
 import {
 	SOURCE_MAX_ISSUES,
@@ -416,6 +417,7 @@ export function createFakeHelm(
 				issuesConnection(connectionId);
 				return FAKE_CATALOG;
 			}),
+		refPreview: async (ref) => demoPreview(ref),
 		removeConnection: (connectionId) =>
 			call(() => {
 				const connection = state.connections.find((c) => c.id === connectionId);

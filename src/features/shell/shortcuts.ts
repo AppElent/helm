@@ -16,7 +16,8 @@ export function useShortcuts() {
 			const typing =
 				target?.closest("input, textarea, select, [contenteditable=true]") !==
 				null;
-			if (document.querySelector("dialog[open]")) return;
+			// A modal dialog or a popover such as the link preview owns the keys.
+			if (document.querySelector("dialog[open], [data-shortcuts-off]")) return;
 			if (typing) {
 				if (event.key === "Escape") target?.blur();
 				return;

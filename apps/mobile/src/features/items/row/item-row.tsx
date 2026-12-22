@@ -13,7 +13,6 @@ import { setupChangesText, setupCounts } from "@helm/core/setup";
 import * as Clipboard from "expo-clipboard";
 import { Link, useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import * as WebBrowser from "expo-web-browser";
 import { useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import ReanimatedSwipeable, {
@@ -23,6 +22,8 @@ import { useSetupProposal } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
+import { deviceOpeners } from "../../../ui/device-openers";
+import { openLink } from "../../../ui/open-link";
 import { SectionTile } from "../../../ui/section-tile";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
@@ -284,7 +285,7 @@ export function ItemRow({
 							<Link.MenuAction
 								title={t.inbox.openIssue}
 								icon="arrow.up.right.square"
-								onPress={() => void WebBrowser.openBrowserAsync(issue.url)}
+								onPress={() => openLink(issue.url, deviceOpeners)}
 							/>
 						) : null}
 						<Link.MenuAction

@@ -12,7 +12,6 @@ import {
 } from "@helm/core/sources";
 import { TRIAGE_PRIORITIES, TRIAGE_RISKS, TRIAGE_TYPES } from "@helm/core/view";
 import { Link } from "expo-router";
-import * as WebBrowser from "expo-web-browser";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 import {
@@ -24,6 +23,8 @@ import {
 import { useMessages } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
+import { deviceOpeners } from "../../../ui/device-openers";
+import { openLink } from "../../../ui/open-link";
 import { SmallButton } from "../../../ui/small-button";
 import { radius, useColors } from "../../../ui/theme";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
@@ -376,7 +377,7 @@ function TriagedRow({
 						<Link.MenuAction
 							title={t.inbox.openIssue}
 							icon="arrow.up.right.square"
-							onPress={() => void WebBrowser.openBrowserAsync(issue.url)}
+							onPress={() => openLink(issue.url, deviceOpeners)}
 						/>
 					) : null}
 				</Link.Menu>

@@ -41,6 +41,7 @@ import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_validators from "../lib/validators.js";
 import type * as profiles from "../profiles.js";
 import type * as prompts from "../prompts.js";
+import type * as refPreviews from "../refPreviews.js";
 import type * as routes from "../routes.js";
 import type * as settings from "../settings.js";
 import type * as setupProposals from "../setupProposals.js";
@@ -88,6 +89,7 @@ declare const fullApi: ApiFromModules<{
   "lib/validators": typeof lib_validators;
   profiles: typeof profiles;
   prompts: typeof prompts;
+  refPreviews: typeof refPreviews;
   routes: typeof routes;
   settings: typeof settings;
   setupProposals: typeof setupProposals;

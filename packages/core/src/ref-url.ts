@@ -15,7 +15,22 @@ const T3_THREAD_URL = /^t3-thread:\/\/v2\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.:-]+$/;
  */
 declare const URL: new (
 	input: string,
-) => { readonly protocol: string; readonly href: string };
+) => {
+	readonly protocol: string;
+	readonly href: string;
+	readonly hostname: string;
+};
+
+/**
+ * Hosts whose own iPhone app opens their https links as universal links
+ * (APP-1944): Linear and GitHub. In the in-app browser the user is not signed
+ * in, so iOS hands these to the app (or Safari) instead.
+ */
+const NATIVE_APP_HOSTS = new Set([
+	"linear.app",
+	"github.com",
+	"www.github.com",
+]);
 
 type RefTarget = { kind: string; provider: string };
 
@@ -30,6 +45,19 @@ export function webUrl(value: string | undefined): string | undefined {
 	} catch {
 		return undefined;
 	}
+}
+
+/**
+ * An https link on a host with its own app (Linear, GitHub), normalized, or
+ * `undefined` for any other link.
+ */
+export function nativeAppUrl(value: string | undefined): string | undefined {
+	const href = webUrl(value);
+	if (!href) return undefined;
+	const url = new URL(href);
+	return url.protocol === "https:" && NATIVE_APP_HOSTS.has(url.hostname)
+		? href
+		: undefined;
 }
 
 /** A `t3-thread://v2/<environment>/<threadId>` link as given, or `undefined`. */

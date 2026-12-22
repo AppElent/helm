@@ -1,5 +1,6 @@
 import type { ServerErrorCode } from "@helm/core/errors";
 import type { Answer, Item } from "@helm/core/items";
+import { demoPreview as fakePreview } from "@helm/core/ref-preview-demo";
 import { SOURCE_MAX_ISSUES, type SourceView } from "@helm/core/sources";
 import { useSyncExternalStore } from "react";
 import {
@@ -340,6 +341,9 @@ export function createFakeHelmData(
 		async sourceOptions(connectionId) {
 			provider(connectionId);
 			return FAKE_CATALOG;
+		},
+		async refPreview(ref) {
+			return fakePreview(ref);
 		},
 		async syncNow() {
 			// A sync fails again while the provider is down or access is revoked.

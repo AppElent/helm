@@ -1,7 +1,8 @@
 import type { Item } from "@helm/core/view";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
-import type { HelmSnapshot } from "../../lib/helm";
+import { HelmDataProvider, type HelmSnapshot } from "../../lib/helm";
+import { createFakeHelm } from "../../lib/helm/fake";
 import { demoState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { Links } from "./ItemDetail";
@@ -9,13 +10,18 @@ import { Links } from "./ItemDetail";
 const THREAD = "t3-thread://v2/env/mcp:launch:abc";
 const base = demoState(Date.UTC(2026, 11, 21, 12)).items[0];
 if (!base) throw new Error("seed has no items");
-const snapshot = { prStatus: {} } as unknown as HelmSnapshot;
+const snapshot = { prStatus: {}, connections: [] } as unknown as HelmSnapshot;
+const linear = { kind: "issues", provider: "Linear", status: "active" };
 
-const view = (refs: Item["refs"]) =>
+const view = (refs: Item["refs"], snap = snapshot) =>
 	render(
-		<LocaleProvider config={i18nConfig} initialLocale="en">
-			<Links item={{ ...base, refs, links: [] }} snapshot={snapshot} />
-		</LocaleProvider>,
+		<HelmDataProvider
+			api={createFakeHelm(demoState(Date.UTC(2026, 11, 21, 12)))}
+		>
+			<LocaleProvider config={i18nConfig} initialLocale="en">
+				<Links item={{ ...base, refs, links: [] }} snapshot={snap} />
+			</LocaleProvider>
+		</HelmDataProvider>,
 	);
 
 const thread = { kind: "thread", provider: "t3", externalId: "mcp:launch:abc" };
@@ -32,4 +38,91 @@ it("shows a T3 thread ref without a URL as text, not as a link", () => {
 	expect(screen.queryByRole("link")).toBeNull();
 	expect(container.querySelector("li")?.textContent).toContain("Thread");
 	expect(container.querySelector("svg")).toBeNull();
+});
+
+const ISSUE = "https://linear.app/appelent/issue/APP-1944";
+const issueRef = {
+	kind: "issue",
+	provider: "linear",
+	externalId: "APP-1944",
+	url: ISSUE,
+} as Item["refs"][number];
+
+it("opens a preview of a Linear issue Helm can read (APP-1944)", async () => {
+	view([issueRef], {
+		...snapshot,
+		connections: [linear],
+	} as unknown as HelmSnapshot);
+	fireEvent.click(screen.getByRole("link", { name: /APP-1944/ }));
+	const dialog = await screen.findByRole("dialog");
+	expect(
+		await screen.findByText("Link preview: first in Helm, then the app"),
+	).toBeTruthy();
+	const open = screen.getByRole("link", { name: /Open in Linear/ });
+	expect(open.getAttribute("href")).toBe(ISSUE);
+	expect(open.getAttribute("target")).toBe("_blank");
+	fireEvent.keyDown(document, { key: "Escape" });
+	expect(dialog.isConnected).toBe(false);
+});
+
+it("lets a ⌘-click open the issue in a new tab without a preview", () => {
+	view([issueRef], {
+		...snapshot,
+		connections: [linear],
+	} as unknown as HelmSnapshot);
+	fireEvent.click(screen.getByRole("link", { name: /APP-1944/ }), {
+		metaKey: true,
+	});
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("opens the issue directly without a Linear connection", () => {
+	view([issueRef]);
+	const link = screen.getByRole("link", { name: /APP-1944/ });
+	fireEvent.click(link);
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(link.getAttribute("target")).toBe("_blank");
+});
+
+const withLinear = {
+	...snapshot,
+	connections: [linear],
+} as unknown as HelmSnapshot;
+
+it("offers only the open link when Helm cannot read the issue", async () => {
+	const elsewhere = "https://linear.app/elsewhere/issue/ENG-7/a-slug";
+	view([{ ...issueRef, externalId: "ENG-7", url: elsewhere }], withLinear);
+	fireEvent.click(screen.getByRole("link", { name: /ENG-7/ }));
+	const open = await screen.findByRole("link", { name: /Open in Linear/ });
+	expect(open.getAttribute("href")).toBe(elsewhere);
+	expect(screen.queryByText("Status")).toBeNull();
+});
+
+it("keeps the item's own link and gives focus back to the row on Esc", async () => {
+	const slugged = `${ISSUE}/link-preview`;
+	view([{ ...issueRef, url: slugged }], withLinear);
+	const row = screen.getByRole("link", { name: /APP-1944/ });
+	row.focus();
+	fireEvent.click(row);
+	await screen.findByText("Link preview: first in Helm, then the app");
+	expect(
+		screen.getByRole("link", { name: /Open in Linear/ }).getAttribute("href"),
+	).toBe(slugged);
+	expect(screen.getByRole("dialog").hasAttribute("data-shortcuts-off")).toBe(
+		true,
+	);
+	const esc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+	document.dispatchEvent(esc);
+	expect(esc.defaultPrevented).toBe(true);
+	await waitFor(() => expect(document.activeElement).toBe(row));
+});
+
+it("closes on a second click of the same row instead of reopening", async () => {
+	view([issueRef], withLinear);
+	const row = screen.getByRole("link", { name: /APP-1944/ });
+	fireEvent.click(row);
+	await screen.findByRole("dialog");
+	fireEvent.mouseDown(row);
+	fireEvent.click(row);
+	expect(screen.queryByRole("dialog")).toBeNull();
 });

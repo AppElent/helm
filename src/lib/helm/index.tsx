@@ -2,6 +2,7 @@ import {
 	type CatalogCache,
 	createCatalogCache,
 } from "@helm/core/catalog-cache";
+import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
 import type { SetupProposal } from "@helm/core/setup";
 import type { SourceCatalog } from "@helm/core/sources";
 import type { Item } from "@helm/core/view";
@@ -32,6 +33,9 @@ export type { HelmApi, HelmSnapshot };
  */
 const HelmContext = createContext<HelmApi | null>(null);
 const CatalogContext = createContext<CatalogCache<SourceCatalog> | null>(null);
+const PreviewContext = createContext<CatalogCache<RefPreview | null> | null>(
+	null,
+);
 
 function seedFromUrl(): HelmState {
 	const params =
@@ -56,6 +60,9 @@ export function HelmDataProvider({
 	// One catalog cache per signed-in session: the app mounts this provider
 	// per account (`_app.tsx` keys it by user), so a sign-out drops it.
 	const [catalogs] = useState(() => createCatalogCache<SourceCatalog>());
+	const [previews] = useState(() =>
+		createCatalogCache<RefPreview | null>({ ttlMs: PREVIEW_TTL_MS }),
+	);
 	const data = api ? (
 		<HelmContext.Provider value={api}>{children}</HelmContext.Provider>
 	) : isE2E ? (
@@ -64,7 +71,9 @@ export function HelmDataProvider({
 		<ConvexData>{children}</ConvexData>
 	);
 	return (
-		<CatalogContext.Provider value={catalogs}>{data}</CatalogContext.Provider>
+		<CatalogContext.Provider value={catalogs}>
+			<PreviewContext.Provider value={previews}>{data}</PreviewContext.Provider>
+		</CatalogContext.Provider>
 	);
 }
 
@@ -94,6 +103,14 @@ export function useCatalogCache(): CatalogCache<SourceCatalog> {
 	if (!catalogs)
 		throw new Error("useCatalogCache must be used inside HelmDataProvider");
 	return catalogs;
+}
+
+/** This session's link previews (APP-1944), keyed by link. */
+export function usePreviewCache(): CatalogCache<RefPreview | null> {
+	const previews = useContext(PreviewContext);
+	if (!previews)
+		throw new Error("usePreviewCache must be used inside HelmDataProvider");
+	return previews;
 }
 
 /** The signed-in user's Helm data; `undefined` while it first loads. */
