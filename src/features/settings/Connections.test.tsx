@@ -15,20 +15,24 @@ function renderTab(connections: HelmState["connections"]) {
 		{ ...demoState(NOW), items: [], connections },
 		{ latencyMs: 0, now: () => NOW },
 	);
-	const snapshot = api.getSnapshot();
-	if (!snapshot) throw new Error("the fake has no snapshot");
-	render(
-		<LocaleProvider config={i18nConfig} initialLocale="nl">
-			<SessionProvider value={stubSession()}>
-				<HelmDataProvider api={api}>
-					<AnswerQueueProvider>
-						<ConnectionsTab snapshot={snapshot} />
-					</AnswerQueueProvider>
-				</HelmDataProvider>
-			</SessionProvider>
-		</LocaleProvider>,
-	);
-	return api;
+	const tree = () => {
+		const snapshot = api.getSnapshot();
+		if (!snapshot) throw new Error("the fake has no snapshot");
+		return (
+			<LocaleProvider config={i18nConfig} initialLocale="nl">
+				<SessionProvider value={stubSession()}>
+					<HelmDataProvider api={api}>
+						<AnswerQueueProvider>
+							<ConnectionsTab snapshot={snapshot} />
+						</AnswerQueueProvider>
+					</HelmDataProvider>
+				</SessionProvider>
+			</LocaleProvider>
+		);
+	};
+	const { rerender } = render(tree());
+	/** The route passes the latest snapshot down; this does the same. */
+	return Object.assign(api, { refresh: () => rerender(tree()) });
 }
 
 /** Only callbacks: other kinds link into the router. */
@@ -56,6 +60,12 @@ it("switches the factory workflow for Open in T3 (APP-1960)", async () => {
 		fireEvent.click(toggle);
 	});
 	expect(api.getSnapshot()?.settings.t3Factory).toBe(false);
+	api.refresh();
+	expect(
+		screen
+			.getByRole("switch", { name: "Factory-werkwijze" })
+			.getAttribute("aria-checked"),
+	).toBe("false");
 });
 
 it("ignores taps while the T3 setting saves, and keeps the saved value on failure", async () => {
