@@ -65,7 +65,11 @@ export function RefPreviewPopover({
 				: null;
 		openButton.current?.focus();
 		const onKey = (event: KeyboardEvent) => {
-			if (event.key === "Escape") onClose();
+			if (event.key !== "Escape") return;
+			// Consumed, so the page's Esc (back to the list) does not also run:
+			// the popover may be gone before the shortcut listener checks it.
+			event.preventDefault();
+			onClose();
 		};
 		const onDown = (event: MouseEvent) => {
 			if (box.current && !box.current.contains(event.target as Node)) onClose();

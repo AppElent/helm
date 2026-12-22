@@ -1,5 +1,5 @@
 import type { Item } from "@helm/core/view";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { HelmDataProvider, type HelmSnapshot } from "../../lib/helm";
 import { createFakeHelm } from "../../lib/helm/fake";
@@ -111,6 +111,8 @@ it("keeps the item's own link and gives focus back to the row on Esc", async () 
 	expect(screen.getByRole("dialog").hasAttribute("data-shortcuts-off")).toBe(
 		true,
 	);
-	fireEvent.keyDown(document, { key: "Escape" });
-	expect(document.activeElement).toBe(row);
+	const esc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+	document.dispatchEvent(esc);
+	expect(esc.defaultPrevented).toBe(true);
+	await waitFor(() => expect(document.activeElement).toBe(row));
 });
