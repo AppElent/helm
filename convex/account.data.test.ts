@@ -15,6 +15,7 @@ import {
 import { api, internal } from "./_generated/api";
 import type { TableNames } from "./_generated/dataModel";
 import { ACCOUNT_TABLES, OWNED_TABLES } from "./lib/accountData";
+import { audit } from "./lib/items";
 
 beforeEach(() => {
 	setupEnv();
@@ -466,15 +467,75 @@ describe("after deletion (accountDeletions)", () => {
 		await expect(
 			t
 				.withIdentity(agent("helm:read helm:write"))
-				.mutation(api.profiles.restart, { locale: "nl" }),
+				.mutation(api.profiles.restart, { locale: "nl", deletedAt: 0 }),
 		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
 		const eric = t.withIdentity(ERIC);
-		await eric.mutation(api.profiles.restart, { locale: "en", name: "Eric" });
+		const viewer = await eric.query(api.profiles.viewer, {});
+		const deletedAt = viewer.status === "allowed" ? viewer.deletedAt : 0;
+		expect(deletedAt).toEqual(expect.any(Number));
+		await eric.mutation(api.profiles.restart, {
+			locale: "en",
+			name: "Eric",
+			deletedAt: deletedAt ?? 0,
+		});
 		expect(await eric.query(api.profiles.viewer, {})).toMatchObject({
 			deleted: false,
 			profile: { locale: "en", name: "Eric" },
 		});
 		await eric.mutation(api.settings.update, { hiddenSections: ["design"] });
 		expect((await counts(t, ERIC.subject)).items).toBe(0);
+	});
+
+	it("never lets a delayed restart clear a newer deletion", async () => {
+		const t = await deleted();
+		const eric = t.withIdentity(ERIC);
+		await expect(
+			eric.mutation(api.profiles.restart, { locale: "nl", deletedAt: 1 }),
+		).rejects.toMatchObject({ data: { code: "accountDeleted" } });
+		expect(await eric.query(api.profiles.viewer, {})).toMatchObject({
+			deleted: true,
+			profile: null,
+		});
+	});
+
+	it("keeps no audit row logged after deletion", async () => {
+		const t = await deleted();
+		await t.run(async (ctx) => {
+			await audit(ctx, {
+				owner: ERIC.subject,
+				actor: "agent:late",
+				action: "delegateRefused",
+				detail: "notFound",
+			});
+			await audit(ctx, {
+				owner: ANNA.subject,
+				actor: "agent:late",
+				action: "delegateRefused",
+			});
+		});
+		expect((await counts(t, ERIC.subject)).audit).toBe(0);
+		expect((await counts(t, ANNA.subject)).audit).toBeGreaterThan(0);
+	});
+});
+
+describe("large rows", () => {
+	it("stops a deletion batch by size, not only by row count", async () => {
+		const t = setup();
+		await t.run(async (ctx) => {
+			for (let i = 0; i < 4; i++)
+				await ctx.db.insert("audit", {
+					owner: ERIC.subject,
+					actor: "user",
+					action: "big",
+					detail: "x".repeat(900_000),
+					at: i,
+				});
+		});
+		expect(
+			await t.withIdentity(ERIC).mutation(internal.account.deleteBatch, {
+				expectedSubject: ERIC.subject,
+			}),
+		).toEqual({ done: false });
+		expect((await counts(t, ERIC.subject)).audit).toBe(2);
 	});
 });

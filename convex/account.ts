@@ -26,6 +26,12 @@ const DELETE_BATCH = 200;
 const BATCHES_PER_CALL = 25;
 /** Rows per export page. */
 const EXPORT_PAGE = 100;
+/**
+ * Bytes one batch or page reads, well under Convex's 16 MiB per
+ * transaction: a row can be up to 1 MiB, and a setup proposal can hold many
+ * long templates, so a row count alone does not bound a batch.
+ */
+const BYTES_PER_BATCH = 4 * 1024 * 1024;
 
 const MAX_SUBJECT = 200;
 const MAX_TOKEN = 8192;
@@ -69,12 +75,18 @@ export const deleteBatch = internalMutation({
 	handler: async (ctx, { expectedSubject }) => {
 		const caller = await requireAppCaller(ctx);
 		if (caller.userId !== expectedSubject) throw appError("accountChanged");
-		let budget = DELETE_BATCH;
+		let rows = DELETE_BATCH;
+		let bytes = BYTES_PER_BATCH;
 		for (const table of OWNED_TABLES) {
-			const rows = await ownedRows(ctx.db, table, caller.userId).take(budget);
-			for (const row of rows) await ctx.db.delete(row._id as Id<AccountTable>);
-			budget -= rows.length;
-			if (budget === 0) return { done: false };
+			// Read lazily, one row at a time, so the batch stops at whichever
+			// budget runs out first; the first row is always deleted.
+			for await (const row of ownedRows(ctx.db, table, caller.userId)) {
+				if (rows === 0 || bytes <= 0) return { done: false };
+				await ctx.db.delete(row._id as Id<AccountTable>);
+				rows -= 1;
+				// UTF-16 length times 3 is never less than the UTF-8 size.
+				bytes -= JSON.stringify(row).length * 3;
+			}
 		}
 		// In the same transaction as the last delete: from here on every
 		// write that would start new data is refused (`refuseIfDeleted`).
@@ -120,6 +132,7 @@ export const exportPage = query({
 		const page = await ownedRows(ctx.db, table, caller.userId).paginate({
 			cursor: cursor?.cursor ?? null,
 			numItems: EXPORT_PAGE,
+			maximumBytesRead: BYTES_PER_BATCH,
 		});
 		const following = OWNED_TABLES[index + 1];
 		const next = !page.isDone

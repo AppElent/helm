@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, type QueryCtx, query } from "./_generated/server";
-import { isDeleted, refuseIfDeleted } from "./lib/accountDeletion";
+import { deletionOf, refuseIfDeleted } from "./lib/accountDeletion";
 import {
 	isAllowedUser,
 	requireAllowedUserId,
@@ -48,6 +48,8 @@ export const viewer = query({
 			profile: v.union(profileValidator, v.null()),
 			/** The account deleted its Helm data and has not started again. */
 			deleted: v.boolean(),
+			/** When it did: `restart` names it, so it never clears a later one. */
+			deletedAt: v.optional(v.number()),
 		}),
 	),
 	handler: async (ctx) => {
@@ -56,11 +58,13 @@ export const viewer = query({
 			return { status: "notAllowed" as const, userId };
 		}
 		const profile = await ownProfile(ctx, userId);
+		const deletedAt = await deletionOf(ctx, userId);
 		return {
 			status: "allowed" as const,
 			userId,
 			profile: profile ? publicProfile(profile) : null,
-			deleted: await isDeleted(ctx, userId),
+			deleted: deletedAt !== null,
+			...(deletedAt !== null && { deletedAt }),
 		};
 	},
 });
@@ -101,12 +105,15 @@ export const ensure = mutation({
  * Starts Helm again after the account deleted its Helm data (APP-1953):
  * removes the deletion marker and creates a fresh profile. Only the Helm app
  * itself, never a connected app, and only on the user's own choice.
+ * `deletedAt` is the deletion the user saw (`viewer.deletedAt`): a restart
+ * queued on one device never clears a newer deletion made on another.
  */
 export const restart = mutation({
 	args: {
 		locale: localeValidator,
 		timezone: v.optional(v.string()),
 		name: v.optional(v.string()),
+		deletedAt: v.number(),
 	},
 	returns: profileValidator,
 	handler: async (ctx, args) => {
@@ -115,6 +122,8 @@ export const restart = mutation({
 			.query("accountDeletions")
 			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
 			.collect();
+		if (markers.some((marker) => marker.deletedAt !== args.deletedAt))
+			throw appError("accountDeleted");
 		for (const marker of markers) await ctx.db.delete(marker._id);
 		const existing = await ownProfile(ctx, caller.userId);
 		if (existing) return publicProfile(existing);

@@ -99,6 +99,8 @@ export function AccessGate({ children }: { children: ReactNode }) {
 									locale: deviceLocale(),
 									timezone: getCalendars()[0]?.timeZone ?? undefined,
 									name: user?.fullName ?? undefined,
+									deletedAt:
+										viewer?.status === "allowed" ? (viewer.deletedAt ?? 0) : 0,
 								}).catch(() => undefined)
 							}
 						/>

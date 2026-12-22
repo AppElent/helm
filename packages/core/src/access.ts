@@ -35,6 +35,7 @@ export type Viewer =
 			profile: { locale: Locale } | null;
 			/** Deleted its Helm data and has not started again (APP-1953). */
 			deleted?: boolean;
+			deletedAt?: number;
 	  };
 
 export type AccessState =

@@ -59,7 +59,10 @@ function AppGate() {
 	const state = accessState({ ...input, timedOut });
 	const hasProfile = viewer?.status === "allowed" && viewer.profile !== null;
 	// From the server, so a reload or an account switch cannot forget it.
-	const deleted = viewer?.status === "allowed" && viewer.deleted === true;
+	const deletedAt =
+		viewer?.status === "allowed" && viewer.deleted
+			? (viewer.deletedAt ?? 0)
+			: undefined;
 
 	useEffect(() => {
 		if (state === "signedOut") void navigate({ to: "/sign-in" });
@@ -77,7 +80,7 @@ function AppGate() {
 				viewer?.status === "allowed" ? viewer.profile?.locale : undefined
 			}
 			hasProfile={hasProfile}
-			deleted={deleted}
+			deletedAt={deletedAt}
 		>
 			<ClerkSession>
 				{/* Keyed by account: another user starts with fresh data and caches. */}
@@ -98,13 +101,13 @@ function AppGate() {
  */
 function ProfileSync({
 	hasProfile,
-	deleted,
+	deletedAt,
 	profileLocale,
 	children,
 }: {
 	hasProfile: boolean;
-	/** The account deleted its Helm data (APP-1953). */
-	deleted: boolean;
+	/** When the account deleted its Helm data (APP-1953), if it did. */
+	deletedAt: number | undefined;
 	profileLocale: Locale | undefined;
 	children: React.ReactNode;
 }) {
@@ -112,6 +115,7 @@ function ProfileSync({
 	const { setLocale } = useI18n();
 	const { user } = useUser();
 	const asked = useRef(false);
+	const deleted = deletedAt !== undefined;
 	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
@@ -136,12 +140,12 @@ function ProfileSync({
 
 	// Deleted here or in another tab or app: show nothing that writes
 	// (APP-1953), only the way out.
-	if (deleted) return <DataDeleted />;
+	if (deleted) return <DataDeleted deletedAt={deletedAt} />;
 	return children;
 }
 
 /** The account deleted its Helm data: start again empty, or sign out. */
-function DataDeleted() {
+function DataDeleted({ deletedAt }: { deletedAt: number }) {
 	const { signOut } = useAuth();
 	const { user } = useUser();
 	const restart = useMutation(api.profiles.restart);
@@ -161,6 +165,7 @@ function DataDeleted() {
 								locale: browserLocale(),
 								timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 								name: user?.fullName ?? undefined,
+								deletedAt,
 							}).finally(() => setBusy(false));
 						}}
 					>

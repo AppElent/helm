@@ -9,11 +9,19 @@ export async function isDeleted(
 	ctx: Pick<QueryCtx, "db">,
 	owner: string,
 ): Promise<boolean> {
+	return (await deletionOf(ctx, owner)) !== null;
+}
+
+/** When `owner` deleted their Helm data, or null when they have not. */
+export async function deletionOf(
+	ctx: Pick<QueryCtx, "db">,
+	owner: string,
+): Promise<number | null> {
 	const marker = await ctx.db
 		.query("accountDeletions")
 		.withIndex("by_owner", (q) => q.eq("owner", owner))
 		.first();
-	return marker !== null;
+	return marker?.deletedAt ?? null;
 }
 
 /**
