@@ -1,3 +1,4 @@
+import { isExpoPushToken } from "@helm/core/push";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -33,7 +34,8 @@ function publicDevice(device: Doc<"devices">) {
 		id: device._id,
 		installationId: device.installationId,
 		name: device.name,
-		hasPush: device.pushToken !== undefined,
+		hasPush:
+			device.pushToken !== undefined && isExpoPushToken(device.pushToken),
 		hasLiveActivity: device.liveActivityToken !== undefined,
 		hasDeviceKey: device.publicKey !== undefined,
 		registeredAt: device.registeredAt,
@@ -58,6 +60,15 @@ function installation(value: string) {
 
 function token(value: string | undefined) {
 	return text(value, 400);
+}
+
+/**
+ * An Expo push token, or nothing (APP-2016). An app from before Helm sent
+ * through Expo registers the raw APNs token, which no sender can use.
+ */
+function pushToken(value: string | undefined) {
+	const cleaned = token(value);
+	return cleaned && isExpoPushToken(cleaned) ? cleaned : undefined;
 }
 
 /** The caller's iPhones (Instellingen › Meldingen › Toestellen). */
@@ -91,9 +102,22 @@ export const register = mutation({
 		const installationId = installation(args.installationId);
 		const existing = await ownDevice(ctx, caller.userId, installationId);
 		const now = Date.now();
+		const push = pushToken(args.pushToken);
+		// A token is one install: one held by another account moved here with
+		// the phone, and the previous account must stop notifying it.
+		if (push)
+			for (const other of await ctx.db
+				.query("devices")
+				.withIndex("by_pushToken", (q) => q.eq("pushToken", push))
+				.collect())
+				if (other.owner !== caller.userId)
+					await ctx.db.patch(other._id, {
+						pushToken: undefined,
+						updatedAt: Date.now(),
+					});
 		const fields = {
 			name: text(args.name, 120) ?? existing?.name,
-			pushToken: token(args.pushToken) ?? existing?.pushToken,
+			pushToken: push ?? existing?.pushToken,
 			liveActivityToken:
 				token(args.liveActivityToken) ?? existing?.liveActivityToken,
 			updatedAt: now,

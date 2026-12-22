@@ -17,6 +17,7 @@ import {
 	text,
 } from "./lib/items";
 import { admitPost, closedPost, openedPost } from "./lib/limits";
+import { queuePushes } from "./lib/push";
 
 /** The longest tool name and folder a prompt shows. */
 const TOOL_MAX = 80;
@@ -176,6 +177,7 @@ export const post = mutation({
 		const item = await ctx.db.get(id);
 		if (!item) throw appError("notFound");
 		await openedPost(ctx, item);
+		await queuePushes(ctx, [item]);
 		return { item: publicItem(item), created: true };
 	},
 });

@@ -234,6 +234,11 @@ const en = {
 		restart: "Restart",
 		later: "Later",
 	},
+	/** A notification when an item opens (APP-2016); the body is the item's title. */
+	push: {
+		unsure: "Unsure in Triaged",
+		summary: "{n} new items are waiting for you",
+	},
 	languages: {
 		nl: "Nederlands",
 		en: "English",
@@ -542,6 +547,10 @@ const nl = {
 		body: "Start Helm opnieuw om de nieuwe versie te gebruiken.",
 		restart: "Opnieuw starten",
 		later: "Later",
+	},
+	push: {
+		unsure: "Twijfel in Triaged",
+		summary: "{n} nieuwe items wachten op je",
 	},
 	languages: {
 		nl: "Nederlands",

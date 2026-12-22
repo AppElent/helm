@@ -25,14 +25,20 @@ Notifications.setNotificationHandler({
 	}),
 });
 
-/** Asks iOS for permission once a section or Triaged wants alerts. Returns the APNs token. */
+/**
+ * Asks iOS for permission once a section or Triaged wants alerts. Returns the
+ * Expo push token: the server sends through Expo's push service (APP-2016).
+ */
 export async function ensurePushPermission(): Promise<string | null> {
 	let status = (await Notifications.getPermissionsAsync()).status;
 	if (status === "undetermined") {
 		status = (await Notifications.requestPermissionsAsync()).status;
 	}
 	if (status !== "granted") return null;
-	return (await Notifications.getDevicePushTokenAsync()).data as string;
+	const projectId = Constants.expoConfig?.extra?.eas?.projectId as
+		| string
+		| undefined;
+	return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
 }
 
 /**
