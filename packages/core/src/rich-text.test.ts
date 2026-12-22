@@ -279,8 +279,26 @@ describe("stepParts with keepSeparators (APP-1995)", () => {
 			{ type: "copy", text: a },
 			{ type: "line", spans: [{ type: "text", text: "&&" }] },
 			{ type: "copy", text: b },
-			{ type: "line", spans: [{ type: "text", text: "daarna klaar." }] },
+			{ type: "line", spans: [{ type: "text", text: ", daarna klaar." }] },
 		]);
+	});
+
+	it("keeps a separator or suffix after a copy row (APP-2013)", () => {
+		const value = "https://patient-shrimp-973.eu-west-1.convex.cloud";
+		const line = (text: string) =>
+			stepParts(text, { keepSeparators: true }).at(-1);
+		expect(line(`Vergelijk \`${value}\` != leeg.`)).toEqual({
+			type: "line",
+			spans: [{ type: "text", text: "!= leeg." }],
+		});
+		expect(line(`Open \`${value}\`:443 eerst.`)).toEqual({
+			type: "line",
+			spans: [{ type: "text", text: ":443 eerst." }],
+		});
+		expect(line(`(zie \`${value}\`) voor de lookup.`)).toEqual({
+			type: "line",
+			spans: [{ type: "text", text: ") voor de lookup." }],
+		});
 	});
 
 	it("drops the closing punctuation after a copy row (APP-2013)", () => {
