@@ -1,67 +1,53 @@
 ---
 type: standard
 kind: capability
-version: 1.2.0
+version: 2.0.0
 applies_to: [web, mobile, backend]
-description: Per-surface Sentry setup detail for local previews, credentials, source maps, Convex, feedback, and replay.
+description: Per-surface Sentry setup for local previews, credentials and source maps, with links to Convex reporting and feedback.
 ---
 
-# Sentry setup detail
+# Sentry setup
 
-Supporting detail for the [Sentry monitoring standard](../sentry-monitoring.md).
+Steps for the [Sentry monitoring standard](../sentry-monitoring.md).
 
 ## Environments and local previews
 
-Choose environment names from deployment identity, not JavaScript build optimization. A production bundle can run on localhost. Wrangler can also supply production bindings during local preview, so `environment_name=production` alone does not prove a request is deployed.
+Name environments from deployment identity, not build optimization: a production bundle can run on localhost, and Wrangler can supply production bindings in local preview, so `environment_name=production` does not prove a request is deployed.
 
-Default to disabling local delivery. Check the actual browser URL before initialization and the server request URL before entering the Sentry wrapper. Parse the URL and compare its hostname; never search the entire URL for the word localhost. Cover `localhost`, `.localhost`, IPv4 loopback, IPv6 loopback, and the local wildcard address used by preview tooling. A small app-owned helper can be shared:
+- **Default:** disable local delivery. Check the browser URL before initialization and the server request URL before entering the Sentry wrapper. Parse the URL and compare its hostname; never search the whole URL for "localhost". Cover `localhost`, `.localhost`, IPv4 and IPv6 loopback, and the wildcard address preview tooling uses:
 
-```ts
-export function isLocalReportingUrl(url: string): boolean {
-  const host = new URL(url).hostname.toLowerCase();
-  return host === "localhost" || host.endsWith(".localhost") ||
-    host === "[::1]" || host === "0.0.0.0" ||
-    /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-```
+  ```ts
+  export function isLocalReportingUrl(url: string): boolean {
+    const host = new URL(url).hostname.toLowerCase();
+    return host === "localhost" || host.endsWith(".localhost") ||
+      host === "[::1]" || host === "0.0.0.0" ||
+      /^127\.\d+\.\d+\.\d+$/.test(host);
+  }
+  ```
 
-For Workers, dispatch local requests directly to the application handler; dispatch deployed requests through the instrumented handler with its environment and execution context. Keep request state isolated. Browser delivery should also require that development mode is off and the URL is not local. If an app deliberately enables local capture, use an explicit development environment and test that path. Configure LAN addresses, tunnels, and custom local domains separately when used; this helper cannot identify every development host.
-
-Add a regression test for a localhost SSR 500 with production bindings: the app response is preserved and the Sentry wrapper is never entered. Verify a deployed request still enters the wrapper. Existing events retain their original environment labels after the code is fixed.
+- Workers dispatch local requests straight to the app handler and deployed requests through the instrumented handler with its environment and execution context; keep request state isolated. Browser delivery also requires development mode off.
+- An app that deliberately captures locally uses an explicit development environment and tests that path. LAN addresses, tunnels, and custom local domains need their own handling; the helper cannot spot every development host.
+- Regression test: a localhost SSR 500 with production bindings keeps the app response and never enters the wrapper; a deployed request still does. Old events keep their original environment labels after the fix.
 
 ## Credentials and source maps
 
 | Value | Purpose | Destination |
 | --- | --- | --- |
 | DSN | Sends events to the selected project | Public browser/native config or server runtime |
-| `SENTRY_AUTH_TOKEN` | Authorizes build artifact uploads | Private local tooling, deploying CI jobs (not check-only builds), and EAS build/upload processes |
+| `SENTRY_AUTH_TOKEN` | Authorizes build artifact uploads | Private local tooling, deploying CI jobs (not check-only builds), EAS build/upload |
 | Organization/project | Selects the upload target | Build configuration aligned with the DSN |
-| Release/dist or debug IDs | Associates artifacts with emitted events | Matching build and runtime metadata for the selected upload mechanism |
+| Release/dist or debug IDs | Ties artifacts to events | Matching build and runtime metadata |
 
-Reuse an existing valid token with appropriate upload permissions. A DSN does not authorize uploads. The token must never land in `VITE_*`, `EXPO_PUBLIC_*`, a bundle, runtime event data, or tracked dotenv files.
-
-Follow [environment routing](../environments.md). The manifest declares where values land; the secret store holds the value. An existing source key such as `sentry-auth-token` is sufficient when its routing, destination sync, permissions, and upload target are correct. Plans and name-only checks prove neither token validity nor a successful upload.
-
-Verify how each command loads credentials. Writing `SENTRY_AUTH_TOKEN` to `.env.local` does not automatically populate `process.env` in a Vite config or a standalone Node script. Load the intended file through a supported mechanism or supply the variable to the process, preserving shell/CI overrides. Avoid broad dotenv loading that could copy unrelated secrets into public configuration. Never print tokens while diagnosing presence.
-
-Generate hidden web source maps, upload the actual client and server outputs using the supported plugin, then remove public client maps before deployment/service-worker precaching. Verify the final artifact has no public maps, including maps generated by a later build step. Native releases also need the relevant native debug symbols. Expo OTA updates need maps for the exact exported update; confirm credentials before publishing, preserve channel/environment selection, and fail visibly on upload errors. If publishing succeeds and upload fails, retry uploads for that same artifact instead of silently publishing another update. Refer to the current [Expo/Sentry guide](https://docs.expo.dev/guides/using-sentry/).
+- A DSN does not authorize uploads; reuse an existing token with upload permissions.
+- Route values per [environments](../environments.md). An existing key such as `sentry-auth-token` suffices when its routing, sync, permissions, and upload target are right. Plans and name-only checks prove neither token validity nor a successful upload.
+- Writing `SENTRY_AUTH_TOKEN` to `.env.local` does not populate `process.env` in a Vite config or a standalone Node script: load the file through a supported mechanism or pass the variable to the process, keeping shell and CI overrides. No broad dotenv loading that could copy unrelated secrets into public config. Verify how each command loads credentials. Never print tokens while checking presence.
+- Web: generate hidden source maps, upload the real client and server outputs with the supported plugin, then remove public client maps before deployment and service-worker precaching. Check the final artifact, including maps a later build step generates.
+- Native releases need native debug symbols. OTA updates need maps for the exact exported update: confirm credentials before publishing, keep channel and environment selection, and fail visibly on upload errors. If publishing succeeds and the upload fails, retry the upload for that artifact instead of publishing another update ([Expo/Sentry guide](https://docs.expo.dev/guides/using-sentry/)).
 
 ## Convex reporting
 
-Convex's [managed exception reporting](https://docs.convex.dev/production/integrations/exception-reporting) currently requires Pro and is configured per deployment in Dashboard → Settings → Integrations with a DSN. Do not treat browser instrumentation as enabling that integration. Check plan availability and emitted environment/user tags against the app's policy before enabling it; managed reporting has different customization limits from an application SDK.
-
-On a free plan, client reporting can capture backend failures returned to active users. Scheduled jobs and other unattended failures need an always-on forwarder or another supported backend reporting path. If hosting is deferred, leave the forwarder ready to deploy and state that unattended coverage is inactive.
-
-**Default:** unattended failures report from the deployment itself with [`examples/convex-job-failures.ts`](examples/convex-job-failures.ts), copied to `convex/jobFailures.ts`. Every cron runs its target through `runCron` (`viaScheduler(target, args)`), so each run is a scheduled job; the target then runs apart from the cron, which no longer skips a tick while it runs, so wrap only targets that finish within the interval or are safe to run twice at once. An hourly `report` cron reads the jobs created since its last run from `_scheduled_functions`, watches each that has not succeeded until it succeeds or its failure is delivered (the first run reads every retained job but sends no older failure) (two bookkeeping tables, excluded from account export and deletion), and posts failures to the Sentry envelope endpoint of the deployment's `SENTRY_DSN` with plain `fetch`. It sends the function name and a built-in error class (else `Error`) only, never the message or stack (Convex validation messages carry argument keys, IDs and values on any line); the full error stays in the Convex dashboard. It groups by function and derives the event ID from the job ID, so a retried delivery never duplicates. Set `SENTRY_DSN` only on the production deployment (manifest consumer `convex-functions`); without it nothing is sent. A failure of `runCron` or `report` itself shows only in Convex's logs. Test that every cron except `report` goes through `runCron`. Keep the log forwarder for manual runs, never against a deployment that reports itself.
-
-[`examples/convex-sentry.mjs`](examples/convex-sentry.mjs) implements the rules below as one dependency-light script (`@sentry/node` only); copy it to `scripts/` and run it on an always-on host with a private deploy key. A replacement implementation should select one deployment explicitly, read structured Convex execution logs using the installed CLI's verified format, and forward failed completion records only. Allowlist function/type, deployment, timestamp, request/execution identifiers, and sanitized stack/message. Exclude console payloads, arguments, return values, and identity. Use stable event IDs, bounded deduplication, reader restart/backoff, bounded buffering, shutdown flush, and private deployment credentials. Document downtime/history gaps and whether delivery has a durable spool; an in-memory reader is best effort. Disable one backend reporting path when migrating to another to prevent duplicate ingestion. Source-map upload credentials are not required merely to send events.
+Managed reporting, the job-failure reporter, and the log forwarder: [Convex reporting](convex.md).
 
 ## Feedback, screenshots, and replay testing
 
-Feedback can carry device/build/user context, breadcrumbs, a linked error, and a replay when one exists. Attach a sanitized route or screen name explicitly if support needs to know where the form opened. A sampled or unavailable replay cannot guarantee that context. Keep user-entered feedback separate from automatic telemetry redaction; verify which fields survive the event hooks.
-
-Screenshot attachments to feedback are a separate capability from automatic error screenshots and session replay. Enable the installed widget's supported screenshot controls deliberately, let users preview/remove the image, and verify that attachment delivery works. Text/image masking in replay does not automatically redact a standalone screenshot. Avoid collecting an unreviewed screenshot of sensitive app content.
-
-Native apps can detect a screenshot while foregrounded using [Expo ScreenCapture](https://docs.expo.dev/versions/latest/sdk/screen-capture/), subject to platform/version support. A notification is not the screenshot image. Record a structural breadcrumb with the screen name or offer a feedback action; upload an image only through the chosen attachment flow. iOS and Android 14+ support detection without photo-library permission; older Android versions have additional permission constraints. Browsers have no reliable general OS-screenshot notification. Verify against the app's Expo SDK and rebuild when introducing a native dependency.
-
-For a deterministic replay acceptance test, use a dedicated deployed preview or native release-test build, temporarily sample all test sessions or start replay explicitly through the supported SDK API, navigate through a short flow, and send a controlled test error. Inspect the linked replay and its masking in Sentry, then restore normal sampling. Local delivery guards and native development-mode disabling must remain intact. A feedback submission alone should not be assumed to force an unsampled replay to upload.
+Feedback context, screenshot attachments, and the replay acceptance test: [feedback and replay](feedback.md).

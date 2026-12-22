@@ -6,7 +6,9 @@
 // agent sent (factory owner and triage briefs, operator wakes), a scheduled
 // task, a delegated task or a pull-request update. The deny reason tells the
 // agent to ask in Helm instead. Eric's own prompts carry no such marker, so
-// his sessions keep the question tool. `FACTORY_UNATTENDED=1` in the
+// his sessions keep the question tool, also in a thread an agent started once
+// he replies there while it is idle; a reply queued during an agent turn is
+// not seen. `FACTORY_UNATTENDED=1` in the
 // environment denies it regardless of the transcript.
 
 import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";

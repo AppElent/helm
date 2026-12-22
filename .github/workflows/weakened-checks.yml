@@ -1,0 +1,42 @@
+# Copy to .github/workflows/weakened-checks.yml unchanged, and add the
+# `weakened-checks` job to the main ruleset's required checks. Fails a pull
+# request that adds a skipped or focused test, deletes a test file, or lowers a
+# coverage threshold, a lint rule or a TypeScript strictness flag. The
+# `allow-weaker-checks` label turns the failure into a warning; adding or removing
+# it reruns the check.
+#
+# `pull_request_target` runs this file from the base repository, and the job runs
+# the checker from the default branch, so a pull request (also one stacked on an
+# unreviewed branch) cannot change or drop the check it is held to. The pull
+# request that adds them is not checked. The job never checks out or runs code
+# from the pull request: it fetches its commits as git data and compares them.
+name: Weakened checks
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+permissions: {}
+concurrency:
+  group: weakened-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  weakened-checks:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          # Full history: the diff needs the merge base of the pull request and its base.
+          fetch-depth: 0
+      - env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          WEAKENED_CHECKS_ALLOWED: ${{ contains(github.event.pull_request.labels.*.name, 'allow-weaker-checks') }}
+        run: |
+          if [ ! -f scripts/weakened-checks.mjs ]; then
+            echo "::error::scripts/weakened-checks.mjs is missing on the default branch; sync the toolkit"
+            exit 1
+          fi
+          git fetch --no-tags --quiet origin "$BASE" "+refs/pull/$NUMBER/head:refs/weakened-checks/head"
+          node scripts/weakened-checks.mjs "$BASE" refs/weakened-checks/head
