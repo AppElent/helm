@@ -89,7 +89,7 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 		>
 			<AppText variant="subheadline" tone="text2" style={styles.inset}>
 				{filtered
-					? `${fmt(t.inboxFilters.of, { shown: shown.length, total: open.length })} · ${t.inboxFilters.filtered}`
+					? `${fmt(t.inboxFilters.of, { shown: visible.length, total: pool.length })} · ${t.inboxFilters.filtered}`
 					: t.sectionSubtitles[section]}
 			</AppText>
 			{open.length > 0 ? (
