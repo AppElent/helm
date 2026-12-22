@@ -9,6 +9,8 @@ import type { Locale } from "./i18n";
  * and Convex; tests and the Playwright build provide a stub.
  */
 export type Session = {
+	/** The Clerk user id, for checks that bind to this account. */
+	userId?: string;
 	name?: string;
 	email?: string;
 	signOut(): void;
@@ -59,6 +61,7 @@ export function recentFromAge(
 export function stubSession(overrides: Partial<Session> = {}): Session {
 	let confirmedAt: number | undefined;
 	return {
+		userId: "user_eric",
 		name: "Eric Jansen",
 		email: "eric@example.com",
 		signOut: () => undefined,

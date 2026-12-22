@@ -57,6 +57,12 @@ function AppGate() {
 		CONNECT_TIMEOUT_MS,
 	);
 	const state = accessState({ ...input, timedOut });
+	const hasProfile = viewer?.status === "allowed" && viewer.profile !== null;
+	// From the server, so a reload or an account switch cannot forget it.
+	const deletedAt =
+		viewer?.status === "allowed" && viewer.deleted
+			? (viewer.deletedAt ?? 0)
+			: undefined;
 
 	useEffect(() => {
 		if (state === "signedOut") void navigate({ to: "/sign-in" });
@@ -72,7 +78,8 @@ function AppGate() {
 			profileLocale={
 				viewer?.status === "allowed" ? viewer.profile?.locale : undefined
 			}
-			hasProfile={viewer?.status === "allowed" && viewer.profile !== null}
+			hasProfile={hasProfile}
+			deletedAt={deletedAt}
 		>
 			<ClerkSession>
 				{/* Keyed by account: another user starts with fresh data and caches. */}
@@ -93,10 +100,13 @@ function AppGate() {
  */
 function ProfileSync({
 	hasProfile,
+	deletedAt,
 	profileLocale,
 	children,
 }: {
 	hasProfile: boolean;
+	/** When the account deleted its Helm data (APP-1953), if it did. */
+	deletedAt: number | undefined;
 	profileLocale: Locale | undefined;
 	children: React.ReactNode;
 }) {
@@ -104,10 +114,12 @@ function ProfileSync({
 	const { setLocale } = useI18n();
 	const { user } = useUser();
 	const asked = useRef(false);
+	const deleted = deletedAt !== undefined;
 	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
-		if (hasProfile || asked.current) return;
+		// After a deletion only the user's own Start again creates it.
+		if (hasProfile || asked.current || deleted) return;
 		asked.current = true;
 		void ensure({
 			locale: browserLocale(),
@@ -116,7 +128,7 @@ function ProfileSync({
 		}).catch(() => {
 			asked.current = false;
 		});
-	}, [hasProfile, ensure, user]);
+	}, [hasProfile, ensure, user, deleted]);
 
 	useEffect(() => {
 		const next = savedLocaleToApply(lastSaved.current, profileLocale);
@@ -125,7 +137,54 @@ function ProfileSync({
 		if (next && !followsSystemLocale()) setLocale(next);
 	}, [profileLocale, setLocale]);
 
+	// Deleted here or in another tab or app: show nothing that writes
+	// (APP-1953), only the way out.
+	if (deleted) return <DataDeleted deletedAt={deletedAt} />;
 	return children;
+}
+
+/** The account deleted its Helm data: start again empty, or sign out. */
+function DataDeleted({ deletedAt }: { deletedAt: number }) {
+	const { signOut } = useAuth();
+	const { user } = useUser();
+	const restart = useMutation(api.profiles.restart);
+	const [busy, setBusy] = useState(false);
+	const { accountData, auth } = useI18n().messages;
+	return (
+		<StatusScreen
+			title={accountData.deletedTitle}
+			body={accountData.deletedBody}
+			action={
+				<div className="flex flex-wrap justify-center gap-2">
+					<PrimaryButton
+						disabled={busy}
+						onClick={() => {
+							setBusy(true);
+							void restart({
+								locale: browserLocale(),
+								timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+								name: user?.fullName ?? undefined,
+								deletedAt,
+							})
+								// A newer deletion: the viewer updates and the button
+								// then names it.
+								.catch(() => undefined)
+								.finally(() => setBusy(false));
+						}}
+					>
+						{accountData.restart}
+					</PrimaryButton>
+					<button
+						type="button"
+						onClick={() => void signOut({ redirectUrl: "/sign-in" })}
+						className="min-h-10 rounded-[var(--radius-control)] border border-line-2 px-4 text-sm font-medium text-ink hover:bg-surface-2"
+					>
+						{auth.signOut}
+					</button>
+				</div>
+			}
+		/>
+	);
 }
 
 /** Clerk or Convex did not answer in time: reload, or sign out and start over. */

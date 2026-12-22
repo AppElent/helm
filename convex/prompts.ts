@@ -5,6 +5,7 @@ import { planDetails } from "@helm/core/rich-text";
 import { type Infer, v } from "convex/values";
 import { internalMutation, mutation } from "./_generated/server";
 import { appKeyOf, nextVersion } from "./items";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireCaller } from "./lib/auth";
 import { canonicalJson, sha256Hex } from "./lib/crypto";
 import { appError } from "./lib/errors";
@@ -144,6 +145,7 @@ export const post = mutation({
 						],
 					};
 		const now = Date.now();
+		await refuseIfDeleted(ctx, caller.userId);
 		const id = await ctx.db.insert("items", {
 			owner: caller.userId,
 			origin: caller.clientId

@@ -1,3 +1,4 @@
+import type { ExportCursor, ExportPage } from "@helm/core/account";
 import type { Locale } from "@helm/core/i18n";
 import type { SetupProposal, SetupSecret } from "@helm/core/setup";
 import type {
@@ -170,6 +171,21 @@ export type HelmApi = {
 	setQuietHours(quietHours: Settings["quietHours"]): Promise<void>;
 	setSectionHidden(section: SectionKey, hidden: boolean): Promise<void>;
 	removeDevice(id: string): Promise<void>;
+
+	/** One page of the account export (APP-1953); start without a cursor. */
+	exportPage(args: {
+		expectedSubject: string;
+		cursor?: ExportCursor;
+	}): Promise<ExportPage>;
+	/**
+	 * One run of deleting the signed-in account's Helm data; repeat until
+	 * `done`. `sessionToken` is a fresh Clerk session token after a recent
+	 * sign-in; `expectedSubject` the Clerk user id the screen showed.
+	 */
+	deleteData(args: {
+		expectedSubject: string;
+		sessionToken: string;
+	}): Promise<{ done: boolean }>;
 
 	/** Starts OAuth with the provider; resolves with the connection id once back. */
 	connect(args: { kind: ConnectionKind; provider: Provider }): Promise<string>;

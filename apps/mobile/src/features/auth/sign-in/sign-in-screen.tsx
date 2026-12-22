@@ -1,4 +1,5 @@
 import { fmt } from "@helm/core/i18n";
+import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
 	KeyboardAvoidingView,
@@ -162,6 +163,16 @@ export function SignInScreen() {
 						</Pressable>
 					</>
 				)}
+
+				<Pressable
+					accessibilityRole="link"
+					onPress={() => router.push("/privacy")}
+					style={styles.link}
+				>
+					<AppText variant="footnote" tone="text2">
+						{t.privacy.link}
+					</AppText>
+				</Pressable>
 			</KeyboardAvoidingView>
 		</SafeAreaView>
 	);

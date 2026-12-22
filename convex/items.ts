@@ -20,6 +20,7 @@ import {
 	mutation,
 	query,
 } from "./_generated/server";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { storedCallbackOf } from "./lib/callbackUrl";
 import {
@@ -296,6 +297,7 @@ export const insertPosted = internalMutation({
 		await assertCanPost(ctx, args.owner);
 		const callback = await ownCallback(ctx, args.owner, args.callback);
 		const now = Date.now();
+		await refuseIfDeleted(ctx, args.owner);
 		const id = await ctx.db.insert("items", {
 			owner: args.owner,
 			origin: args.clientId

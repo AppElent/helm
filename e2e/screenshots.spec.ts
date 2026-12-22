@@ -19,6 +19,8 @@ const SCREENS = [
 	{ name: "routes", path: "/instellingen?tab=routes" },
 	{ name: "delegation", path: "/instellingen?tab=delegation" },
 	{ name: "onboarding", path: "/?seed=empty" },
+	{ name: "account", path: "/instellingen?tab=account" },
+	{ name: "privacy", path: "/privacy" },
 ];
 
 for (const lang of ["nl", "en"] as const) {

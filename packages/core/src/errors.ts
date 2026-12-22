@@ -38,6 +38,8 @@ const CODE_LIST = {
 	setupStale: true,
 	promptNotAllowed: true,
 	noteRequired: true,
+	accountChanged: true,
+	accountDeleted: true,
 	openItemsLimit: true,
 	postRateLimit: true,
 	sourcesLimit: true,

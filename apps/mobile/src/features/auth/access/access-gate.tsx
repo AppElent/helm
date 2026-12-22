@@ -1,11 +1,12 @@
 import { useAuth, useClerk, useUser } from "@clerk/expo";
 import { accessState, CONNECT_TIMEOUT_MS } from "@helm/core/access";
-import { useConvexAuth } from "convex/react";
+import { useConvexAuth, useMutation } from "convex/react";
+import { getCalendars } from "expo-localization";
 import { Redirect } from "expo-router";
 import { Fragment, type ReactNode, useState } from "react";
 import { api } from "../../../convex/api";
 import { useQuery } from "../../../convex/query-cache";
-import { useMessages } from "../../../i18n";
+import { deviceLocale, useMessages } from "../../../i18n";
 import { PrimaryButton } from "../../../ui/primary-button";
 import { StatusScreen } from "./status-screen";
 import { useProfileSync } from "./use-profile-sync";
@@ -22,6 +23,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 	const { user } = useUser();
 	const clerk = useClerk();
 	const viewer = useQuery(api.profiles.viewer, isAuthenticated ? {} : "skip");
+	const restart = useMutation(api.profiles.restart);
 	const [attempt, setAttempt] = useState(0);
 	const input = {
 		clerkLoaded: isLoaded,
@@ -39,9 +41,13 @@ export function AccessGate({ children }: { children: ReactNode }) {
 	);
 	const state = accessState({ ...input, timedOut });
 	// Profile writes wait until the server answered for this very account.
+	// From the server, so a restart or an account switch cannot forget it.
+	const deleted =
+		state === "ready" && viewer?.status === "allowed" && viewer.deleted;
 	useProfileSync(
 		state === "ready" ? viewer?.profile : undefined,
 		user?.fullName ?? undefined,
+		deleted,
 	);
 
 	switch (state) {
@@ -64,6 +70,33 @@ export function AccessGate({ children }: { children: ReactNode }) {
 				</StatusScreen>
 			);
 		case "ready":
+			// Deleted here or elsewhere: render nothing that writes (devices,
+			// settings) and offer the way out (APP-1953).
+			if (deleted)
+				return (
+					<StatusScreen
+						title={t.accountData.deletedTitle}
+						body={t.accountData.deletedBody}
+					>
+						<PrimaryButton
+							label={t.accountData.restart}
+							onPress={() =>
+								void restart({
+									locale: deviceLocale(),
+									timezone: getCalendars()[0]?.timeZone ?? undefined,
+									name: user?.fullName ?? undefined,
+									deletedAt:
+										viewer?.status === "allowed" ? (viewer.deletedAt ?? 0) : 0,
+								}).catch(() => undefined)
+							}
+						/>
+						<PrimaryButton
+							label={t.auth.signOut}
+							variant="secondary"
+							onPress={() => clerk.signOut()}
+						/>
+					</StatusScreen>
+				);
 			// Keyed by account: another user starts with fresh data and caches.
 			return <Fragment key={userId}>{children}</Fragment>;
 		default:

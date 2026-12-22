@@ -1,5 +1,6 @@
 import { SignIn, useAuth } from "@clerk/react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { PRIVACY_PATH } from "@helm/core/account";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { HelmMark } from "../components/HelmMark";
 import { useMessages } from "../lib/i18n";
@@ -12,7 +13,7 @@ export const Route = createFileRoute("/sign-in")({ component: SignInPage });
  * sign-in lands on onboarding.
  */
 function SignInPage() {
-	const { app } = useMessages();
+	const { app, privacy } = useMessages();
 	const { isLoaded, isSignedIn } = useAuth();
 	const navigate = useNavigate();
 
@@ -35,6 +36,12 @@ function SignInPage() {
 					forceRedirectUrl="/"
 					appearance={{ elements: { footerAction: { display: "none" } } }}
 				/>
+				<Link
+					to={PRIVACY_PATH}
+					className="text-[13px] text-ink-2 underline-offset-2 hover:text-ink hover:underline"
+				>
+					{privacy.link}
+				</Link>
 			</div>
 		</main>
 	);

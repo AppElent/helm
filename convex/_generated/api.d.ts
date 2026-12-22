@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as account from "../account.js";
 import type * as answers from "../answers.js";
 import type * as audit from "../audit.js";
 import type * as connections from "../connections.js";
@@ -17,6 +18,8 @@ import type * as deliveries from "../deliveries.js";
 import type * as devices from "../devices.js";
 import type * as items from "../items.js";
 import type * as jobFailures from "../jobFailures.js";
+import type * as lib_accountData from "../lib/accountData.js";
+import type * as lib_accountDeletion from "../lib/accountDeletion.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_callbackUrl from "../lib/callbackUrl.js";
 import type * as lib_confine from "../lib/confine.js";
@@ -52,6 +55,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  account: typeof account;
   answers: typeof answers;
   audit: typeof audit;
   connections: typeof connections;
@@ -61,6 +65,8 @@ declare const fullApi: ApiFromModules<{
   devices: typeof devices;
   items: typeof items;
   jobFailures: typeof jobFailures;
+  "lib/accountData": typeof lib_accountData;
+  "lib/accountDeletion": typeof lib_accountDeletion;
   "lib/auth": typeof lib_auth;
   "lib/callbackUrl": typeof lib_callbackUrl;
   "lib/confine": typeof lib_confine;

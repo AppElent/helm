@@ -16,6 +16,8 @@ type Profile = { locale: Locale } | null;
 export function useProfileSync(
 	profile: Profile | undefined,
 	name: string | undefined,
+	/** The account deleted its Helm data (APP-1953): never create it here. */
+	deleted = false,
 ) {
 	const { locale, explicit, setLocale } = useI18n();
 	const ensure = useMutation(api.profiles.ensure);
@@ -23,14 +25,15 @@ export function useProfileSync(
 	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
-		if (profile === null && !asked.current) {
+		// After a deletion only the user's own Start again creates it.
+		if (profile === null && !asked.current && !deleted) {
 			asked.current = true;
 			const timezone = getCalendars()[0]?.timeZone ?? undefined;
 			ensure({ locale: deviceLocale(), timezone, name }).catch(() => {
 				asked.current = false;
 			});
 		}
-	}, [profile, ensure, name]);
+	}, [profile, ensure, name, deleted]);
 
 	const saved = profile?.locale;
 	useEffect(() => {

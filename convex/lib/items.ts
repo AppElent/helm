@@ -2,6 +2,7 @@ import { refUrl, webUrl } from "@helm/core/ref-url";
 import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { isDeleted } from "./accountDeletion";
 import type { Caller } from "./auth";
 import { appError } from "./errors";
 import {
@@ -138,6 +139,9 @@ export async function audit(
 		detail?: string;
 	},
 ) {
+	// An account that deleted its Helm data keeps no new audit rows: a
+	// refusal logged after deletion would restore data (APP-1953).
+	if (await isDeleted(ctx, entry.owner)) return;
 	await ctx.db.insert("audit", { ...entry, at: Date.now() });
 }
 

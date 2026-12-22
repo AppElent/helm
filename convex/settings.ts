@@ -2,6 +2,7 @@ import type { Section } from "@helm/core/model";
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, type QueryCtx, query } from "./_generated/server";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { sectionValidator } from "./lib/validators";
@@ -106,7 +107,10 @@ export const update = mutation({
 			updatedAt: now,
 		};
 		if (existing) await ctx.db.patch(existing._id, next);
-		else await ctx.db.insert("settings", { owner: caller.userId, ...next });
+		else {
+			await refuseIfDeleted(ctx, caller.userId);
+			await ctx.db.insert("settings", { owner: caller.userId, ...next });
+		}
 		return publicSettings(await ownSettings(ctx, caller.userId));
 	},
 });

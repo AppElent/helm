@@ -1,7 +1,8 @@
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, type QueryCtx, query } from "./_generated/server";
-import { requireUserId } from "./lib/auth";
+import { deletionOf, refuseIfDeleted } from "./lib/accountDeletion";
+import { requireAppCaller, requireUserId } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { localeValidator } from "./schema";
 
@@ -38,14 +39,21 @@ export const viewer = query({
 		status: v.literal("allowed"),
 		userId: v.string(),
 		profile: v.union(profileValidator, v.null()),
+		/** The account deleted its Helm data and has not started again. */
+		deleted: v.boolean(),
+		/** When it did: `restart` names it, so it never clears a later one. */
+		deletedAt: v.optional(v.number()),
 	}),
 	handler: async (ctx) => {
 		const userId = await requireUserId(ctx);
 		const profile = await ownProfile(ctx, userId);
+		const deletedAt = await deletionOf(ctx, userId);
 		return {
 			status: "allowed" as const,
 			userId,
 			profile: profile ? publicProfile(profile) : null,
+			deleted: deletedAt !== null,
+			...(deletedAt !== null && { deletedAt }),
 		};
 	},
 });
@@ -68,11 +76,51 @@ export const ensure = mutation({
 		if (existing) return publicProfile(existing);
 		const timezone = args.timezone?.slice(0, 64);
 		const name = args.name?.trim().slice(0, 120) || undefined;
+		await refuseIfDeleted(ctx, userId);
 		const id = await ctx.db.insert("profiles", {
 			clerkUserId: userId,
 			locale: args.locale,
 			timezone,
 			name,
+			createdAt: Date.now(),
+		});
+		const created = await ctx.db.get(id);
+		if (!created) throw appError("profileMissing");
+		return publicProfile(created);
+	},
+});
+
+/**
+ * Starts Helm again after the account deleted its Helm data (APP-1953):
+ * removes the deletion marker and creates a fresh profile. Only the Helm app
+ * itself, never a connected app, and only on the user's own choice.
+ * `deletedAt` is the deletion the user saw (`viewer.deletedAt`): a restart
+ * queued on one device never clears a newer deletion made on another.
+ */
+export const restart = mutation({
+	args: {
+		locale: localeValidator,
+		timezone: v.optional(v.string()),
+		name: v.optional(v.string()),
+		deletedAt: v.number(),
+	},
+	returns: profileValidator,
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		const markers = await ctx.db
+			.query("accountDeletions")
+			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
+			.collect();
+		if (markers.some((marker) => marker.deletedAt !== args.deletedAt))
+			throw appError("accountDeleted");
+		for (const marker of markers) await ctx.db.delete(marker._id);
+		const existing = await ownProfile(ctx, caller.userId);
+		if (existing) return publicProfile(existing);
+		const id = await ctx.db.insert("profiles", {
+			clerkUserId: caller.userId,
+			locale: args.locale,
+			timezone: args.timezone?.slice(0, 64),
+			name: args.name?.trim().slice(0, 120) || undefined,
 			createdAt: Date.now(),
 		});
 		const created = await ctx.db.get(id);

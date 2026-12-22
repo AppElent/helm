@@ -8,6 +8,7 @@ import {
 	type QueryCtx,
 	query,
 } from "./_generated/server";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireAppCaller } from "./lib/auth";
 import { fromBase64 } from "./lib/crypto";
 import { appError } from "./lib/errors";
@@ -98,13 +99,15 @@ export const register = mutation({
 			lastSeenAt: now,
 		};
 		if (existing) await ctx.db.patch(existing._id, fields);
-		else
+		else {
+			await refuseIfDeleted(ctx, caller.userId);
 			await ctx.db.insert("devices", {
 				owner: caller.userId,
 				installationId,
 				registeredAt: now,
 				...fields,
 			});
+		}
 		const device = await ownDevice(ctx, caller.userId, installationId);
 		if (!device) throw appError("notFound");
 		return publicDevice(device);

@@ -1,4 +1,5 @@
 import type { Locale } from "./i18n.ts";
+import { account } from "./messages/account.ts";
 import { inbox } from "./messages/inbox.ts";
 import { item } from "./messages/item.ts";
 import { mcp } from "./messages/mcp.ts";
@@ -287,6 +288,10 @@ const en = {
 			"Only the Helm plugin for Claude Code posts plan and permission prompts, through post_prompt. Nobody changes them after.",
 		noteRequired:
 			"Write a note first: Claude reads it as what to change or as your question.",
+		accountChanged:
+			"Another account is signed in now. Nothing more was deleted; check which account you use and try again.",
+		accountDeleted:
+			"This account deleted its Helm data. Nothing is saved until you choose Start again in Helm.",
 		openItemsLimit:
 			"Helm holds at most 200 open items per account. Answer or close some first.",
 		postRateLimit:
@@ -299,7 +304,8 @@ const en = {
 export type Messages = typeof en & HelmAreas;
 
 /** Areas of the signed-in app, composed from `messages/` (one file per area). */
-type HelmAreas = typeof inbox.en &
+type HelmAreas = typeof account.en &
+	typeof inbox.en &
 	typeof item.en &
 	typeof mcp.en &
 	typeof sources.en &
@@ -586,6 +592,10 @@ const nl = {
 			"Alleen de Helm-plugin voor Claude Code plaatst plan- en toestemmingsvragen, via post_prompt. Niemand wijzigt ze daarna.",
 		noteRequired:
 			"Schrijf eerst een notitie: Claude leest die als wat er anders moet of als je vraag.",
+		accountChanged:
+			"Er is nu een ander account ingelogd. Er is niets meer verwijderd; kijk welk account je gebruikt en probeer het opnieuw.",
+		accountDeleted:
+			"Dit account heeft zijn Helm-gegevens verwijderd. Er wordt niets bewaard tot je in Helm kiest voor Opnieuw beginnen.",
 		openItemsLimit:
 			"Helm bewaart hoogstens 200 open items per account. Beantwoord of sluit er eerst een paar.",
 		postRateLimit:
@@ -598,6 +608,7 @@ const nl = {
 export const MESSAGES: Record<Locale, Messages> = {
 	en: {
 		...en,
+		...account.en,
 		...inbox.en,
 		...item.en,
 		...mcp.en,
@@ -607,6 +618,7 @@ export const MESSAGES: Record<Locale, Messages> = {
 	},
 	nl: {
 		...nl,
+		...account.nl,
 		...inbox.nl,
 		...item.nl,
 		...mcp.nl,

@@ -206,17 +206,18 @@ export const FEATURES = defineFeatures([
 	{
 		id: "account-deletion",
 		kind: "floor",
-		status: "pending-port",
-		platforms: [],
-		reason: `Comes with the first user data beyond the profile (${ADR}).`,
+		status: "parity",
+		platforms: ["web", "mobile"],
+		// Instellingen, Account, on both (APP-1953): Helm data only; the
+		// shared AppElent account stays (the account portal deletes it).
 		routes: {},
 	},
 	{
 		id: "data-export",
 		kind: "floor",
-		status: "pending-port",
-		platforms: [],
-		reason: `Comes with the first user data beyond the profile (${ADR}).`,
+		status: "parity",
+		platforms: ["web", "mobile"],
+		// Instellingen, Account, on both (APP-1953).
 		routes: {},
 	},
 	{
@@ -230,10 +231,12 @@ export const FEATURES = defineFeatures([
 	{
 		id: "privacy",
 		kind: "floor",
-		status: "pending-port",
-		platforms: [],
-		reason: `Needed before Helm opens beyond the invite list (${ADR}).`,
-		routes: {},
+		status: "parity",
+		platforms: ["web", "mobile"],
+		routes: {
+			web: ["privacy"],
+			mobile: ["privacy", "(app)/instellingen/privacy"],
+		},
 	},
 	{
 		id: "mcp-server",
