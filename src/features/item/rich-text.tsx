@@ -1,23 +1,89 @@
+import { fmt } from "@helm/core/i18n";
 import {
+	type InlineSpan,
 	parseInline,
 	parseRichBlocks,
 	type RichBlock,
+	stepParts,
 } from "@helm/core/rich-text";
-import { Fragment, type ReactNode } from "react";
-import { CopyField } from "../../components/ui";
+import { Check } from "lucide-react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { CopyButton, CopyField, Icon } from "../../components/ui";
 import { useI18n } from "../../lib/i18n";
 
 /**
  * Safe Markdown renderer for Helm items: `code`, **bold**, [links](https://...),
- * headings, images (`![alt](https://...)`), "- " bullets, "1. " steps
- * (each step's code becomes a copy row) and fenced code blocks, which keep
- * their indentation. No HTML is ever interpreted.
+ * headings, images (`![alt](https://...)`), "- " bullets, "1. " steps and
+ * fenced code blocks, which keep their indentation. In a hand-off a step's
+ * values stay in its sentence as chips that copy on click, and a long value
+ * gets a copy row where the sentence names it (APP-1941). No HTML is ever
+ * interpreted.
  */
 export function InlineText({ text }: { text: string }) {
-	const spans = parseInline(text);
+	return <Spans spans={parseInline(text)} />;
+}
+
+/** A value in a sentence that copies itself on click. */
+function CopyChip({ value }: { value: string }) {
+	const { messages } = useI18n();
+	const [copied, setCopied] = useState(false);
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	useEffect(() => () => clearTimeout(timer.current), []);
+	const copy = () => {
+		void navigator.clipboard?.writeText(value).then(() => {
+			setCopied(true);
+			clearTimeout(timer.current);
+			timer.current = setTimeout(() => setCopied(false), 2000);
+		});
+	};
+	return (
+		<button
+			type="button"
+			onClick={copy}
+			title={copied ? messages.item.copied : messages.item.copy}
+			aria-label={
+				copied ? messages.item.copied : fmt(messages.item.copyValue, { value })
+			}
+			className="inline cursor-copy rounded bg-surface-2 px-1 py-px font-mono text-[0.92em] text-ink hover:bg-line focus-visible:outline-2 focus-visible:outline-accent"
+		>
+			{value}
+			{copied ? (
+				<Icon icon={Check} size={12} className="ml-1 inline align-[-1px]" />
+			) : null}
+		</button>
+	);
+}
+
+function Spans({
+	spans,
+	copyable = false,
+}: {
+	spans: InlineSpan[];
+	/** Code spans copy on click (a hand-off's values). */
+	copyable?: boolean;
+}) {
 	return (
 		<>
 			{spans.map((span, i) => {
+				if (span.type === "code" && copyable) {
+					// A chip wraps as a whole; the punctuation right after it stays on its line.
+					const next = spans[i + 1];
+					const glued =
+						next?.type === "text" ? next.text.match(/^[,.;:!?)]+/)?.[0] : "";
+					return (
+						// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+						<span key={i} className="whitespace-nowrap">
+							<CopyChip value={span.text} />
+							{glued}
+						</span>
+					);
+				}
+				const prev = spans[i - 1];
+				if (copyable && span.type === "text" && prev?.type === "code") {
+					const rest = span.text.replace(/^[,.;:!?)]+/, "");
+					// biome-ignore lint/suspicious/noArrayIndexKey: static split of one string
+					return <Fragment key={i}>{rest}</Fragment>;
+				}
 				if (span.type === "code") {
 					return (
 						<code
@@ -69,23 +135,21 @@ export function parseBlocks(source: string): Block[] {
 	return parseRichBlocks(source);
 }
 
-/** A step: its text, and each `code` in it as its own copy row. */
+/** A hand-off step in reading order: its sentence with value chips, and a copy row per long value. */
 function Step({ text }: { text: string }) {
-	const codes = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1] ?? "");
-	const prose = text
-		.replace(/`[^`]+`/g, "")
-		.replace(/:\s*$/, ":")
-		.trim();
 	return (
 		<div className="grid min-w-0 gap-2">
-			{prose ? (
-				<span>
-					<InlineText text={prose} />
-				</span>
-			) : null}
-			{codes.map((code) => (
-				<CopyField key={code} value={code} />
-			))}
+			{stepParts(text).map((part, i) =>
+				part.type === "copy" ? (
+					// biome-ignore lint/suspicious/noArrayIndexKey: parts of one static step
+					<CopyField key={i} value={part.text} />
+				) : (
+					// biome-ignore lint/suspicious/noArrayIndexKey: parts of one static step
+					<span key={i}>
+						<Spans spans={part.spans} copyable />
+					</span>
+				),
+			)}
 		</div>
 	);
 }
@@ -93,12 +157,12 @@ function Step({ text }: { text: string }) {
 export function RichText({
 	source,
 	hideImages = false,
-	inlineSteps = false,
+	handOff = false,
 }: {
 	source: string;
 	hideImages?: boolean;
-	/** Keep each step's `code` in its sentence (plans), not as copy rows (hand-offs). */
-	inlineSteps?: boolean;
+	/** A hands item: values copy on click, long ones get a copy row, code blocks copy whole. */
+	handOff?: boolean;
 }): ReactNode {
 	const { messages } = useI18n();
 	return (
@@ -142,19 +206,23 @@ export function RichText({
 				}
 				if (block.type === "steps") {
 					return (
-						// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
-						<ol key={i} className="m-0 grid list-none gap-3 p-0">
+						<ol
+							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+							key={i}
+							start={block.start}
+							className="m-0 grid list-none gap-3 p-0"
+						>
 							{block.items.map((item, n) => (
 								<li key={item} className="flex gap-3">
 									<span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-2 text-[12px] font-semibold text-ink-2">
-										{n + 1}
+										{(block.start ?? 1) + n}
 									</span>
-									{inlineSteps ? (
+									{handOff ? (
+										<Step text={item} />
+									) : (
 										<span className="min-w-0">
 											<InlineText text={item} />
 										</span>
-									) : (
-										<Step text={item} />
 									)}
 								</li>
 							))}
@@ -163,7 +231,7 @@ export function RichText({
 				}
 				if (block.type === "code") {
 					// A labelled, focusable region, so a keyboard can scroll a long line (axe scrollable-region-focusable).
-					return (
+					const pre = (
 						// biome-ignore lint/a11y/useSemanticElements: the pre is the code, and also the scroll region
 						<pre
 							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
@@ -177,6 +245,20 @@ export function RichText({
 							<code>{block.text}</code>
 						</pre>
 					);
+					if (!handOff) return pre;
+					// A hand-off's multi-line value: copy it whole, right where it is named.
+					return (
+						<div
+							// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
+							key={i}
+							className="relative min-w-0"
+						>
+							{pre}
+							<div className="absolute top-1 right-1">
+								<CopyButton value={block.text} compact />
+							</div>
+						</div>
+					);
 				}
 				if (block.type === "bullets") {
 					return (
@@ -184,7 +266,7 @@ export function RichText({
 						<ul key={i} className="m-0 grid list-disc gap-1 pl-5">
 							{block.items.map((item) => (
 								<li key={item}>
-									<InlineText text={item} />
+									<Spans spans={parseInline(item)} copyable={handOff} />
 								</li>
 							))}
 						</ul>
@@ -193,7 +275,7 @@ export function RichText({
 				return (
 					// biome-ignore lint/suspicious/noArrayIndexKey: blocks of one static text
 					<p key={i} className="m-0">
-						<InlineText text={block.text} />
+						<Spans spans={parseInline(block.text)} copyable={handOff} />
 					</p>
 				);
 			})}

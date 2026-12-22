@@ -2,7 +2,6 @@ import { fmt } from "@helm/core/i18n";
 import type { Item, ItemRef } from "@helm/core/items";
 import { isPromptKind, promptHeader } from "@helm/core/model";
 import {
-	handsSteps,
 	headMoved,
 	optionEnabled,
 	orderedRefs,
@@ -40,6 +39,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import { HandsSteps } from "./hands-steps";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { openRef } from "./open-ref";
 import { SetupCard } from "./setup-card";
@@ -100,7 +100,6 @@ function ItemDetail({ item }: { item: Item }) {
 	const age = fmt(wait.unit === "h" ? t.inbox.waitHours : t.inbox.waitDays, {
 		n: wait.value,
 	});
-	const steps = item.kind === "hands" ? handsSteps(item.details) : [];
 	const prompt = isPromptKind(item.kind);
 	const closed = item.status !== "open";
 	// A prompt's summary is its tool and folder, shown in its command block.
@@ -521,40 +520,8 @@ function ItemDetail({ item }: { item: Item }) {
 
 			{proposal ? <SetupCard proposal={proposal} /> : null}
 
-			{steps.length > 0 ? (
-				<GroupedSection header={t.item.steps}>
-					{steps.map((step, index) => (
-						<GroupedRow
-							// biome-ignore lint/suspicious/noArrayIndexKey: steps can repeat a command; the position is their identity
-							key={index}
-							accessibilityLabel={`${index + 1}. ${step.text}`}
-							title={
-								<AppText selectable>
-									{`${index + 1}. `}
-									{step.segments.map((segment, part) => (
-										<AppText
-											// biome-ignore lint/suspicious/noArrayIndexKey: segments are positional
-											key={part}
-											mono={segment.kind === "code"}
-											tone={segment.kind === "code" ? "accentText" : "text"}
-											style={segment.kind === "bold" && styles.bold}
-										>
-											{segment.value}
-										</AppText>
-									))}
-								</AppText>
-							}
-							accessory={
-								step.code ? (
-									<SmallButton
-										label={copied === index ? t.item.copied : t.item.copy}
-										onPress={() => void copy(index, step.code ?? "")}
-									/>
-								) : undefined
-							}
-						/>
-					))}
-				</GroupedSection>
+			{item.kind === "hands" && item.details ? (
+				<HandsSteps details={item.details} />
 			) : null}
 
 			<OpenInT3Card key={item.id} item={item} />

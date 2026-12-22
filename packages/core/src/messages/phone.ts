@@ -136,6 +136,7 @@ const en = {
 		route: "route {section}: {actions}",
 		copy: "Copy",
 		copied: "Copied",
+		copyValue: "Copy {value}",
 		notFound: "This item is no longer here.",
 		prStatus: {
 			passing: "CI passing",
@@ -479,6 +480,7 @@ const nl = {
 		route: "route {section}: {actions}",
 		copy: "Kopieer",
 		copied: "Gekopieerd",
+		copyValue: "Kopieer {value}",
 		notFound: "Dit item is er niet meer.",
 		prStatus: {
 			passing: "CI groen",
