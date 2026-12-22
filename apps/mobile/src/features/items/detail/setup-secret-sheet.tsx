@@ -3,6 +3,8 @@ import { fmt } from "@helm/core/i18n";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState } from "react";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
+import { DEMO_SCENARIO } from "../../../data/demo-mode";
+import { FAKE_USER_ID } from "../../../data/fake-helm-data";
 import {
 	bindSetupSecrets,
 	dismissSetupSecret,
@@ -22,7 +24,9 @@ import { radius, useColors } from "../../../ui/theme";
 export function SetupSecretSheet() {
 	const { messages: t } = useI18n();
 	const colors = useColors();
-	const { userId } = useAuth();
+	const { userId: clerkUserId } = useAuth();
+	// The demo's fake queues secrets for its own account (APP-1897).
+	const userId = DEMO_SCENARIO ? FAKE_USER_ID : clerkUserId;
 	useEffect(() => {
 		bindSetupSecrets(userId ?? null);
 		return () => bindSetupSecrets(null);

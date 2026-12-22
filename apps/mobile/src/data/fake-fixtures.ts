@@ -1,6 +1,7 @@
 import type { ConnectionsOverview, Route } from "@helm/core/connections";
 import type { DeviceSummary } from "@helm/core/devices";
 import type { Answer, Item } from "@helm/core/items";
+import { MESSAGES } from "@helm/core/messages";
 import {
 	DEFAULT_NOTIFICATION_SETTINGS,
 	type NotificationSettings,
@@ -951,10 +952,17 @@ export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 
 /**
  * Claude Code prompts (APP-1838, APP-1897): a permission and a plan waiting,
- * and a permission the terminal answered first. Text as Helm writes it in
- * Dutch (`convex/prompts.ts`).
+ * and a permission the terminal answered first. Fields and Dutch text as
+ * `convex/prompts.ts` posts them.
  */
 function promptItems(now: number): Item[] {
+	const m = MESSAGES.nl.prompt;
+	const session = {
+		kind: "thread" as const,
+		provider: "claude",
+		externalId: "session-app-1897",
+		url: "",
+	};
 	const permission = (
 		id: string,
 		details: string,
@@ -965,18 +973,18 @@ function promptItems(now: number): Item[] {
 		displayId: id.slice(-6),
 		section: "choice",
 		kind: "permission",
-		title: "Claude wil een opdracht uitvoeren",
-		question: "Toestaan?",
-		why: "Claude Code heeft jouw toestemming hiervoor nodig.",
+		title: m.permission.titleCommand,
+		question: m.permission.question,
+		why: m.permission.why,
 		summary: "Bash · ~/Developer/helm",
 		details,
 		options: [
-			{ label: "Sta toe", consequence: "Eenmalig, voor deze opdracht." },
-			{ label: "Weiger", consequence: "Je notitie is de reden." },
+			{ label: m.permission.allow, consequence: m.permission.allowConsequence },
+			{ label: m.permission.deny, consequence: m.permission.denyConsequence },
 		],
 		app: "helm",
-		refs: [],
-		blocksWork: false,
+		refs: [session],
+		blocksWork: true,
 		status: "open",
 		createdAt: now - 3 * 60_000,
 		version: 1,
@@ -990,16 +998,16 @@ function promptItems(now: number): Item[] {
 		),
 		permission("it_prompt_k2p9x7", "", {
 			kind: "plan",
-			title: "Claude heeft een plan klaar",
-			question: "Akkoord met dit plan?",
-			why: "Claude Code begint pas als jij het plan goedkeurt.",
+			title: m.plan.title,
+			question: m.plan.question,
+			why: m.plan.why,
 			summary: undefined,
 			details:
 				'## Inboxrijen voor prompts\n\n1. Toon de opdracht of de eerste planregel in de rij.\n2. Voeg `promptPreview` toe aan `@helm/core/model`:\n\n```ts\nexport function promptPreview(item: PromptItem) {\n  if (item.kind === "permission") {\n    return firstLine(item.details);\n  }\n  return firstProse(item.details) ?? firstCode(item.details);\n}\n```',
 			options: [
-				{ label: "Akkoord", consequence: "Claude begint aan het plan." },
-				{ label: "Pas aan", consequence: "Je notitie zegt wat anders moet." },
-				{ label: "Vraag terug", consequence: "Claude antwoordt op je vraag." },
+				{ label: m.plan.approve, consequence: m.plan.approveConsequence },
+				{ label: m.plan.change, consequence: m.plan.changeConsequence },
+				{ label: m.plan.askBack, consequence: m.plan.askBackConsequence },
 			],
 			createdAt: now - 8 * 60_000,
 		}),
