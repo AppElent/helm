@@ -47,6 +47,17 @@ describe("issue refs (APP-1993)", () => {
 		).toHaveLength(2);
 	});
 
+	it("keeps the same number in two GitHub repositories apart", () => {
+		const gh = (repo: string) => ({
+			kind: "issue",
+			externalId: "7",
+			provider: "github",
+			url: `https://github.com/acme/${repo}/issues/7`,
+		});
+		expect(issueRefs([gh("api"), gh("web")])).toHaveLength(2);
+		expect(issueRefs([gh("api"), gh("api")])).toHaveLength(1);
+	});
+
 	it("gives a row the first key and the count of the rest", () => {
 		expect(rowIssues([])).toBeUndefined();
 		expect(

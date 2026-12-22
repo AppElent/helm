@@ -1,5 +1,5 @@
 import { fmt } from "@helm/core/i18n";
-import { rowIssues } from "@helm/core/issue-refs";
+import { issueRefs, rowIssues } from "@helm/core/issue-refs";
 import type { Item } from "@helm/core/items";
 import { promptPreview } from "@helm/core/model";
 import {
@@ -56,9 +56,9 @@ export function ItemRow({
 	const pending = queue.pendingFor(item.id);
 	const action = rowAction(item);
 	const wait = waitLabel(item.createdAt, now);
-	const issue = item.refs.find(
-		(ref) => ref.kind === "issue" || ref.kind === "error",
-	);
+	// The first issue with its best link (APP-1993), else an error ref.
+	const issue =
+		issueRefs(item.refs)[0] ?? item.refs.find((ref) => ref.kind === "error");
 	const issues = rowIssues(item.refs);
 	const href = { pathname: "/item/[id]", params: { id: item.id } } as const;
 	// A triaged issue in Nu shows why it waits and its priority (W3).

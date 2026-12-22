@@ -11,9 +11,16 @@ type RefLike = {
 	url?: string;
 };
 
-/** The workspace or owner in an issue link: linear.app/<team>/…, github.com/<owner>/…. */
+/**
+ * Where an issue lives, from its link: the path before /issue/ or /issues/
+ * (linear.app/<team>/issue/…, github.com/<owner>/<repo>/issues/…), else the
+ * first path segment.
+ */
 function workspace(url: string | undefined): string | undefined {
-	return url?.match(/^[a-z]+:\/\/[^/]+\/([^/?#]+)/i)?.[1]?.toLowerCase();
+	const path = url?.match(/^[a-z]+:\/\/[^/]+\/([^?#]*)/i)?.[1];
+	if (!path) return undefined;
+	const scope = path.match(/^(.+?)\/issues?\//i)?.[1] ?? path.split("/")[0];
+	return scope?.toLowerCase() || undefined;
 }
 
 /**
