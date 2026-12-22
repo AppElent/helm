@@ -17,7 +17,7 @@ import {
 } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ExternalLink } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
 	AppDot,
 	Button,
@@ -76,13 +76,18 @@ export function Row({
  */
 export function IssueChip({
 	issues,
+	descriptionId,
 }: {
 	issues: { first: string; more: number };
+	/** Lets the row link name the issues as its description. */
+	descriptionId?: string;
 }) {
 	const { issueRefs } = useMessages();
 	return (
 		<span className="inline-flex max-w-full">
-			<span className="sr-only">{rowIssuesLabel(issues, issueRefs)}</span>
+			<span id={descriptionId} className="sr-only">
+				{rowIssuesLabel(issues, issueRefs)}
+			</span>
 			<Chip>
 				<span
 					aria-hidden="true"
@@ -102,12 +107,14 @@ export function IssueChip({
 
 function Meta({
 	issues,
+	issuesId,
 	app,
 	createdAt,
 	now,
 	children,
 }: {
 	issues?: { first: string; more: number };
+	issuesId?: string;
 	app?: string;
 	createdAt: number;
 	now: number;
@@ -117,7 +124,7 @@ function Meta({
 	const wait = formatWait(createdAt, now, row);
 	return (
 		<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-ink-3">
-			{issues ? <IssueChip issues={issues} /> : null}
+			{issues ? <IssueChip issues={issues} descriptionId={issuesId} /> : null}
 			{app ? <AppDot app={app} /> : null}
 			{issues || app ? <span aria-hidden="true">·</span> : null}
 			<span
@@ -168,6 +175,7 @@ export function ItemRow({
 	const taps = oneTapOptions(item, snapshot.prStatus[item.id]);
 	const id = displayId(item);
 	const issues = rowIssues(item.refs);
+	const issuesId = useId();
 	// Prompts look alike by title: show the command or plan (APP-1838).
 	const preview = promptPreview(item);
 	const choose = (optionId: string, label: string) => {
@@ -206,6 +214,7 @@ export function ItemRow({
 					search={{ from }}
 					data-row-link
 					aria-current={selected ? "page" : undefined}
+					aria-describedby={issues ? issuesId : undefined}
 					className="text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0"
 				>
 					{rowTitle(item.title, issues?.first ?? "")}
@@ -222,6 +231,7 @@ export function ItemRow({
 				) : null}
 				<Meta
 					issues={issues}
+					issuesId={issuesId}
 					app={item.app}
 					createdAt={item.createdAt}
 					now={now}
@@ -278,6 +288,7 @@ export function IssueRow({ issue, now }: { issue: TriageIssue; now: number }) {
 	const queue = useAnswerQueue();
 	const action = issue.waitsOnUser ? "goAhead" : "confirm";
 	const label = issue.waitsOnUser ? row.goAhead : row.looksRight;
+	const issuesId = useId();
 	return (
 		<li className={rowBase}>
 			<SectionTile
@@ -289,12 +300,14 @@ export function IssueRow({ issue, now }: { issue: TriageIssue; now: number }) {
 					target="_blank"
 					rel="noreferrer"
 					data-row-link={safeExternalUrl(issue.url) ? true : undefined}
+					aria-describedby={issuesId}
 					className="text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0"
 				>
 					{issue.title}
 				</a>
 				<Meta
 					issues={{ first: issue.externalId, more: 0 }}
+					issuesId={issuesId}
 					app={issue.app}
 					createdAt={issue.createdAt}
 					now={now}

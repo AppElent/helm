@@ -1,4 +1,4 @@
-import { issueRefs } from "@helm/core/issue-refs";
+import { issueRefKey, issueRefs } from "@helm/core/issue-refs";
 import {
 	canPreview,
 	previewKey,
@@ -93,7 +93,7 @@ export function IssueRefs({
 					const read = preview ? previews[previewKey(target)] : null;
 					const loaded = read?.kind === "issue" ? read : undefined;
 					const state = loaded?.state ?? ref.state;
-					const rowKey = ref.externalId;
+					const rowKey = issueRefKey(ref);
 					const body = (
 						<span className="grid min-w-0 flex-1 gap-0.5">
 							<span className="flex min-w-0 items-center gap-2">

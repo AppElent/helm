@@ -4,21 +4,54 @@ import { fmt } from "./i18n.ts";
  * The issues an item belongs to (APP-1993): its `issue` refs, shown on the
  * row as "APP-1449 +3" and on the item page as the Issues block.
  */
-type RefLike = { kind: string; externalId: string };
+type RefLike = {
+	kind: string;
+	externalId: string;
+	provider?: string;
+	url?: string;
+};
 
-/** The item's issue refs, in the order the agent gave them, each key once. */
-export function issueRefs<T extends RefLike>(refs: readonly T[]): T[] {
-	const seen = new Set<string>();
-	return refs.filter((ref) => {
-		if (ref.kind !== "issue") return false;
-		const key = ref.externalId.toUpperCase();
-		if (seen.has(key)) return false;
-		seen.add(key);
-		return true;
-	});
+/** The workspace or owner in an issue link: linear.app/<team>/…, github.com/<owner>/…. */
+function workspace(url: string | undefined): string | undefined {
+	return url?.match(/^[a-z]+:\/\/[^/]+\/([^/?#]+)/i)?.[1]?.toLowerCase();
 }
 
-/** The keys of the item's issue refs, each once. */
+/**
+ * One issue's identity: provider, workspace and key. APP-7 in two Linear
+ * workspaces is two issues; a ref without a link matches any workspace.
+ */
+export function issueRefKey(ref: RefLike): string {
+	return [
+		ref.provider ?? "",
+		workspace(ref.url) ?? "",
+		ref.externalId.toUpperCase(),
+	].join(":");
+}
+
+function sameIssue(a: RefLike, b: RefLike): boolean {
+	if ((a.provider ?? "") !== (b.provider ?? "")) return false;
+	if (a.externalId.toUpperCase() !== b.externalId.toUpperCase()) return false;
+	const left = workspace(a.url);
+	const right = workspace(b.url);
+	return left === undefined || right === undefined || left === right;
+}
+
+/**
+ * The item's issue refs, in the order the agent gave them, each issue once.
+ * Of two refs to the same issue, the one with a link wins.
+ */
+export function issueRefs<T extends RefLike>(refs: readonly T[]): T[] {
+	const out: T[] = [];
+	for (const ref of refs) {
+		if (ref.kind !== "issue") continue;
+		const index = out.findIndex((seen) => sameIssue(seen, ref));
+		if (index < 0) out.push(ref);
+		else if (!out[index]?.url && ref.url) out[index] = ref;
+	}
+	return out;
+}
+
+/** The keys of the item's issues, for search and the row. */
 export function issueKeys(refs: readonly RefLike[]): string[] {
 	return issueRefs(refs).map((ref) => ref.externalId);
 }

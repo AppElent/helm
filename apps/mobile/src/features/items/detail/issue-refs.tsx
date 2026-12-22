@@ -1,4 +1,4 @@
-import { issueRefs } from "@helm/core/issue-refs";
+import { issueRefKey, issueRefs } from "@helm/core/issue-refs";
 import type { Item, ItemRef } from "@helm/core/items";
 import {
 	canPreview,
@@ -99,7 +99,7 @@ export function IssueRefs({
 							: ref.provider;
 				return (
 					<GroupedRow
-						key={ref.externalId}
+						key={issueRefKey(ref)}
 						accessibilityLabel={[ref.externalId, state, subtitle]
 							.filter((part) => part && part !== "…")
 							.join(", ")}

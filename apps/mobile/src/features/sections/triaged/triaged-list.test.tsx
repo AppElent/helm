@@ -1,4 +1,5 @@
 import { act, render } from "@testing-library/react-native";
+import { fakeState } from "../../../data/fake-fixtures";
 import { createFakeHelmData } from "../../../data/fake-helm-data";
 import {
 	type HelmActions,
@@ -6,10 +7,22 @@ import {
 	HelmDataProvider,
 } from "../../../data/helm-data";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
+import { AnswerQueueProvider } from "../../answer/queue/answer-queue";
 import { TriagedList } from "./triaged-list";
 
-jest.mock("expo-router", () => ({ Link: () => null }));
+jest.mock("expo-router", () => {
+	const Pass = ({ children }: { children?: unknown }) => children ?? null;
+	const Link = Object.assign(Pass, {
+		Trigger: Pass,
+		Menu: () => null,
+		MenuAction: () => null,
+	});
+	return { Link };
+});
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
+jest.mock("expo-network", () => ({
+	useNetworkState: () => ({ isConnected: true }),
+}));
 
 /** The fake data, with `sourceOptions` counting its reads and failing on cue. */
 function counting() {
@@ -96,4 +109,30 @@ it("starts empty in a new session (APP-1328)", async () => {
 	await render(<Section source={source} shown />);
 	await act(async () => {});
 	expect(reads.calls).toBe(once * 2);
+});
+
+it("shows a row's issues, and no short ID without one (APP-1993)", async () => {
+	const [unsure] = fakeState(0, "default").items.filter(
+		(item) => item.id === "it_triaged_unsure",
+	);
+	if (!unsure) throw new Error("fixture missing");
+	const bare = { ...unsure, id: "it_bare", displayId: "a1b2c3", refs: [] };
+	const view = await render(
+		<LocaleProvider config={i18nConfig}>
+			<HelmDataProvider source={createFakeHelmData()}>
+				<AnswerQueueProvider>
+					<TriagedList
+						items={[unsure, bare]}
+						now={0}
+						segment="unsure"
+						onSegment={() => undefined}
+					/>
+				</AnswerQueueProvider>
+			</HelmDataProvider>
+		</LocaleProvider>,
+	);
+	await act(async () => {});
+	expect(view.getAllByTestId("row-issues")).toHaveLength(1);
+	expect(view.getByText("APP-1040")).toBeTruthy();
+	expect(view.queryByText("a1b2c3")).toBeNull();
 });

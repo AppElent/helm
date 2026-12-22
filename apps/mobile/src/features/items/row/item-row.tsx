@@ -1,5 +1,5 @@
 import { fmt } from "@helm/core/i18n";
-import { moreText, rowIssues, rowIssuesLabel } from "@helm/core/issue-refs";
+import { rowIssues } from "@helm/core/issue-refs";
 import type { Item } from "@helm/core/items";
 import { promptPreview } from "@helm/core/model";
 import {
@@ -30,6 +30,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { setLater } from "./later-store";
+import { RowIssues } from "./row-issues";
 import { priorityName, unsureChip } from "./triage-meta";
 
 /**
@@ -176,20 +177,8 @@ export function ItemRow({
 									]}
 								>
 									{issues ? (
-										<View
-											testID="row-issues"
-											accessible
-											accessibilityLabel={rowIssuesLabel(issues, t.issueRefs)}
-											style={styles.issues}
-										>
-											<Chip
-												mono
-												label={
-													issues.more > 0
-														? `${issues.first} ${moreText(issues.more, t.issueRefs)}`
-														: issues.first
-												}
-											/>
+										<View style={styles.issues}>
+											<RowIssues refs={item.refs} />
 										</View>
 									) : null}
 									{item.kind === "setup" ? (
@@ -362,7 +351,7 @@ const styles = StyleSheet.create({
 	// A setup row has up to three more entries, so it may take a second line.
 	metaWrap: { flexWrap: "wrap", rowGap: 4 },
 	fixed: { flexShrink: 0 },
-	// Shrinks only after the app name, so a long key still shows its start.
+	// At most 60% of the line; inside, a long key truncates before the count.
 	issues: { flexShrink: 0, maxWidth: "60%" },
 	shrink: { flexShrink: 1, minWidth: 0 },
 	app: {

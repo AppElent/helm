@@ -239,7 +239,8 @@ describe("the issues on a row (APP-1993)", () => {
 				now={NOW}
 			/>,
 		);
-		expect(screen.getByText("APP-1 +11")).toBeTruthy();
+		expect(screen.getByText("APP-1")).toBeTruthy();
+		expect(screen.getByText("+11")).toBeTruthy();
 		expect(screen.getByTestId("row-issues").props.accessibilityLabel).toMatch(
 			/APP-1.*11/,
 		);

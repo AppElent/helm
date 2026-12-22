@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	issueKeys,
+	issueRefKey,
 	issueRefs,
 	moreText,
 	rowIssues,
@@ -23,6 +24,27 @@ describe("issue refs (APP-1993)", () => {
 			"APP-1",
 		]);
 		expect(issueKeys(refs)).toEqual(["APP-2", "APP-1"]);
+	});
+
+	it("keeps the same key in two workspaces apart, and prefers a ref with a link", () => {
+		const ws = (team: string, url = true) => ({
+			kind: "issue",
+			externalId: "APP-7",
+			provider: "linear",
+			url: url ? `https://linear.app/${team}/issue/APP-7/x` : "",
+		});
+		expect(issueRefs([ws("one"), ws("two")])).toHaveLength(2);
+		expect(rowIssues([ws("one"), ws("two")])).toEqual({
+			first: "APP-7",
+			more: 1,
+		});
+		expect(issueRefKey(ws("one"))).not.toBe(issueRefKey(ws("two")));
+		const kept = issueRefs([ws("one", false), ws("one")]);
+		expect(kept).toHaveLength(1);
+		expect(kept[0]?.url).toContain("linear.app/one");
+		expect(
+			issueRefs([ws("one"), { ...ws("one"), provider: "github" }]),
+		).toHaveLength(2);
 	});
 
 	it("gives a row the first key and the count of the rest", () => {
