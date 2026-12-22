@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when changing a project's `.claude/settings.json` or hooks, adding an allow rule, when an agent command is blocked by the deny list, or before driving a simulator or emulator.
-version: 3.3.0
+version: 3.4.1
 applies_to: [web, mobile, backend]
 ---
 
@@ -64,6 +64,28 @@ Remote Control and T3 sessions on the Mac run in auto mode, often from `~/Develo
 Every list starts with `"$defaults"`, so the built-in rules stay. Change the entries in `auto-mode.json` first, then Eric runs `pnpm auto-mode diff` and `pnpm auto-mode apply` in `~/Developer/developer-home`; `apply` backs up the file, adds missing entries and removes the old wordings listed under `retired`. Rewording an entry therefore means moving its old text to `retired` in the same change; `apply` only adds the text it does not know. An agent does not edit Eric's user settings itself: the classifier blocks that as undermining oversight, also after a card approval. Check the result with `claude auto-mode config` and `claude auto-mode critique`.
 
 These entries do not loosen the deny list or the guard hooks.
+
+### Codex and other T3 providers
+
+Codex and the other providers T3 runs do not read `.claude/settings.json`, so neither the deny list nor the guard hooks reach them there. Codex gets the guard from `~/.codex` (or `$CODEX_HOME` when set) instead (APP-1890), written by `pnpm codex-guard --apply` in `~/Developer/developer-home` from the toolkit:
+
+- `~/.codex/hooks.json` gets one `Bash` `PreToolUse` hook that runs `irreversible-guard.mjs` from the developer-home main checkout with `--codex`, so a pull of `main` updates it and there is no copy to drift. Codex sends every shell command to it as `Bash` with the same input as Claude Code. Codex rejects an `ask` answer and then runs the command, so in Codex mode every case that asks in Claude Code is denied, with the reason. The hook has `onFailure: "block"`, so a missing `node` or a time-out blocks the command instead of letting it through, and `includeWorkspaceRoots: true`, so the first workspace root stands in for the project. Other hooks in the file stay as they are; only a `Bash` hook running `irreversible-guard.mjs --codex` counts as ours.
+- `~/.codex/rules/appelent-deny.rules` holds execpolicy `forbidden` rules for each `BASELINE_DENY` Bash rule that is a plain prefix (`convex deploy*`, `eas submit*`, `pnpm ship:production*`), so those still fail if hooks do not run. Exact rules and rules with a wildcard inside stay with the hook: a prefix rule would deny more than the deny list. Do not edit the file; `default.rules` stays Codex's own.
+- Codex runs a user hook only after it is trusted: Eric opens Codex, runs `/hooks`, opens PreToolUse and presses `t` on the guard. Codex stores a hash of the hook in `~/.codex/config.toml` under `[hooks.state]`; a changed hook needs trusting again. Agents never write that file.
+
+`pnpm codex-guard` (also `--check`) exits 1 when either file differs from the toolkit, or when Codex itself does not run the guard: it asks `codex app-server` (`hooks/list`) for home, the current folder and each `~/Developer` project with its own `.codex` folder, and wants the guard loaded from `hooks.json` as a synchronous `Bash` hook, enabled and trusted in each. So a guard that is untrusted, modified since it was trusted or disabled, a `hooks.json` Codex rejects, `[features] hooks = false` (also in a project), or no `codex` on PATH all count. `--apply` replaces a stale guard where it stands, also inside a shared group, because Codex keys trust by position and moving it would untrust the hooks after it; only a duplicate guard is removed. Start a new Codex session afterwards. Changing the guard only needs a pull of developer-home `main`; changing `BASELINE_DENY` or the hook settings needs `--apply` and trusting again.
+
+Codex is not yet guarded against reading secrets (the `Read(...)` rules), and execpolicy misses a script name with a suffix after a denied prefix (`pnpm mobile:update:production:ios`): APP-1979.
+
+What each provider in use supports (22 Dec 2026):
+
+| Provider | Pre-tool hook | Forbidden rules | Guarded |
+| --- | --- | --- | --- |
+| Claude | `PreToolUse` in `.claude/settings.json` | `permissions.deny` | Yes, per project |
+| Codex | `PreToolUse` in `~/.codex/hooks.json` (`deny` only, no `ask`; runs once trusted) | execpolicy `forbidden` in `~/.codex/rules/*.rules` | Yes, from `pnpm codex-guard` |
+| Antigravity (`agy`) | `PreToolUse` in a plugin's `hooks.json`, answering `{"decision": "deny"}` | None found: its config holds only `globalPermissionGrants.allow` | No: APP-1975 |
+
+Grok Build, OpenCode, Kiro, Pi, Muse and fx are disabled in T3 and were not checked; check one before enabling it.
 
 ### Store builds on the Mac
 

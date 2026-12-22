@@ -14,7 +14,7 @@
 // Opt out for one session with APPELENT_STOP_CHECKS=off.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -299,7 +299,15 @@ function readStdin() {
   try { return JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { return {}; }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath on both sides: run through a symlinked path (macOS /tmp) the hook must still run, not exit silently.
+const realPath = path => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) {
   let result;
   try { result = stopChecks(readStdin()); }
   catch (error) { result = { exitCode: 0, stdout: JSON.stringify({ systemMessage: `Stop checks: hook error, not run (${error.message}). Run \`pnpm verify\`.` }) }; }

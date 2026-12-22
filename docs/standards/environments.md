@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when adding, routing, or checking environment variables and secrets.
-version: 4.3.2
+version: 4.3.3
 applies_to: [all]
 ---
 
@@ -131,9 +131,9 @@ lands each value in the same destination, from one data-only manifest.
   a production configuration change, and `env:apply production --only worker` may
   publish a Worker version. When the guard or the auto mode classifier denies an
   apply, the agent asks the owner and stops; it never works around the denial
-  (another spelling, `env:exec`, a provider CLI, or copying the value).
-- Applying needs `infisical login` on the owner's Mac. Cloud sessions have no
-  Infisical access, so an apply always runs on the Mac.
+  (another spelling, `env:exec`, a provider CLI, copying the value).
+- Applying needs `infisical login` on the owner's Mac; cloud sessions have no
+  Infisical access.
 - A `PreToolUse` hook, [`env-guard.mjs`](environments/env-guard.mjs) in
   `.claude/hooks/`, registered as `node "$CLAUDE_PROJECT_DIR/.claude/hooks/env-guard.mjs"`
   with matcher `Bash`, keeps those rules to plain shapes: an environment name plus
@@ -142,8 +142,8 @@ lands each value in the same destination, from one data-only manifest.
   `apply --ci`, `--`, quoting, chaining, unreadable input) is denied at once with
   the reason, and so is an `env:` script run anywhere but at the start of the
   command (a compound command or a wrapper such as `timeout`, whose subcommands the
-  allow rules also match). A deny, not a prompt, so an unattended agent sees why and
-  asks the owner instead of waiting on a prompt nobody watches (APP-1004). Three
+  allow rules also match). A deny, not a prompt: nobody watches an unattended agent's
+  prompt; it asks the owner instead (APP-1004). Three
   shapes pass on top of that:
   - the read-only `env:check` may keep one leading `cd <plain path>;` (or `&&`), a
     trailing `2>&1`, and one `| tail` or `| head` with at most a line count, the
@@ -195,6 +195,8 @@ use `import type` only, and avoid enums, namespaces, and parameter properties.
 - `git ls-files '*.env*'` lists only `.env.example` files.
 
 ## Migration
+
+From 4.3.2: recopy the env guard; the old one fails open through symlinks.
 
 From 3.x:
 

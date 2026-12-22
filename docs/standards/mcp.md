@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing an MCP server, its tools, skills, elicitation, tasks, transport, or client authentication.
-version: 4.5.1
+version: 4.6.0
 applies_to: [web, backend]
 ---
 
@@ -62,7 +62,12 @@ MCP tools are thin, authenticated adapters over the app's own domain services.
    Cloudflare Error 1000.
 4. Verify the JWT locally against the issuer's JWKS: issuer, `RS256`, and `aud`
    exactly equal to the endpoint URL. The audience check rejects tokens for other
-   apps on a shared Clerk instance.
+   apps on a shared Clerk instance. Also require `sub` and a string `client_id`,
+   so a session token cannot pass as a connected app; the verified result carries
+   `clientId` as a required string. Answer every refused token with the same `401`
+   challenge. Unit-test the verifier with each
+   [refusal case](#verify), and give the audience and issuer cases a `client_id`
+   so each fails on the check it names.
 5. Convex: pass the same token to Convex and trust it with a `customJwt` provider
    per endpoint URL (`issuer`, `jwks`, `algorithm: "RS256"`, `applicationID` = the
    endpoint URL). `identity.subject` is the Clerk user ID, so existing ownership
@@ -78,8 +83,6 @@ MCP tools are thin, authenticated adapters over the app's own domain services.
    administration (membership, roles, invites, integrations, sample data, account
    deletion) rejects OAuth identities entirely. Add a guard test that fails when a
    file other than the helper reads `ctx.auth`, or when a public action skips it.
-   The endpoint also refuses a token without `client_id`, so a session token
-   cannot pass as a connected app.
 
 Clerk saves a CIMD client with the scopes it may request the first time that
 client connects. A client first seen before the scopes or `default_scopes`
@@ -236,6 +239,7 @@ domain, as the `services/apex-favicon` Worker does for `appelent.nl`. Still send
 ## Verify
 
 - Domain: success, invalid input, unauthorized resource, stable result, and failure response.
+- Token verifier: another audience, another issuer, an expired token, a token signed by another key, a token without a string `client_id`, and a valid token with its scopes. Each refusal gets the endpoint's `401` challenge.
 - Protocol: initialize, tools/list per scope, tools/call, unknown tool, invalid arguments, missing or expired credentials, wrong audience, and insufficient scope.
 - Idempotency: the same key twice returns one record; the same key with other input fails.
 - Shared data: a scope the caller is not in reads as "not found" for every tool.

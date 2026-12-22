@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing repository, package-manager, formatter, type, test, or CI configuration, or when installing or updating the toolkit.
-version: 2.10.0
+version: 2.11.0
 applies_to: [all]
 ---
 
@@ -88,10 +88,12 @@ Run from the repository root.
 ## Verify
 
 - `node scripts/sync-devtools.mjs --check` passes.
-- `node scripts/check-project.mjs` passes with no warnings. It reads package, CI, Wrangler, and routing metadata only: no app code, dotenv values, or provider calls. Besides routing files, it warns on `*`, empty, and dist-tag ranges (a `*` peer dependency is fine), npm aliases (except `react-native` aliased to one exact `react-native-tvos` version such as `npm:react-native-tvos@0.88.1-0`, for an Apple TV app; `^`, `~`, and dist-tags warn), `@typescript/native`, a `typescript` range off the 6.0 line, a CI workflow without a block-style `check` job or whose `check` job sets `name:` or a `strategy`, Wrangler environments other than `dev`, `staging`, and `pr`, and a `wrangler.toml`. Once it is clean, CI's `check` job runs `node scripts/check-project.mjs --strict`, which fails on warnings, so new drift blocks the pull request.
+- `node scripts/check-project.mjs` passes with no warnings. It reads package, CI, Wrangler, and routing metadata only: no app code, dotenv values, or provider calls. Besides routing files, it warns on `*`, empty, and dist-tag ranges (a `*` peer dependency is fine), npm aliases (except `react-native` aliased to one exact `react-native-tvos` version such as `npm:react-native-tvos@0.88.1-0`, for an Apple TV app; `^`, `~`, and dist-tags warn), `@typescript/native`, a `typescript` range off the 6.0 line, a CI workflow without a block-style `check` job or whose `check` job sets `name:` or a `strategy`, Wrangler environments other than `dev`, `staging`, and `pr`, a `wrangler.toml`, a `convex.json` without `aiFiles` disabled, plain `expo run:ios` in a script, `pull_request_target`, and a secret in a workflow's or job's `env`. Once it is clean, CI's `check` job runs `node scripts/check-project.mjs --strict`, which fails on warnings, so new drift blocks the pull request.
 - Install, check, typecheck, test, and build pass for every target.
 
 ## Migration
+
+From 2.10: sync, then fix the new `check-project` warnings: move each secret from a workflow's or job's `env` to the steps that use it, and build iOS dev clients with `devbuild:ios`.
 
 From 2.9: in `.github/workflows/ci.yml` and `.github/workflows/breaking.yml`, move the action pins to the templates' current majors: `actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1`, `actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0`, `pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1` and `actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0`. Keep `cache: pnpm`, and `package-manager-cache: false` where no install runs: since v6, `actions/setup-node` turns on caching by itself only for npm, so a pnpm job caches only through `cache: pnpm`. If an app-owned `github-script` step calls `require('@actions/github')` or declares `const getOctokit`, use the injected `getOctokit` instead: v9 ships `@actions/github` as ESM only. `actions/checkout` v7 refuses to check out fork code in `pull_request_target` and `workflow_run` workflows; the templates use neither. Keep app-owned pins and steps. `scripts/baseline.mjs` writes the same pins into a new `ci.yml`.
 
@@ -110,5 +112,3 @@ From 2.4: if an Apple TV app aliases `react-native` with a `^` or `~` range, nam
 From 2.3: add a root `verify` script that chains check, typecheck, and tests for every target, then replace the separate check, typecheck, and test steps in CI with `pnpm verify`. Keep `env:check`, `check-project.mjs --strict`, and build as their own steps.
 
 From 2.2: rename the CI gate job to `check` and update any ruleset or factory setting that names the old id. Run `node scripts/check-project.mjs` and fix its new warnings, or record each one as an exception; add `node scripts/check-project.mjs --strict` to the `check` job only once no warnings remain. `--strict` does not read recorded exceptions, so leave it out while any exist.
-
-From 2.1: compare `pnpm-workspace.yaml`, `biome.json`, and CI with the templates and add what is missing. Replace `latest` ranges with the installed versions. Add the root's strictness flags to `apps/mobile/tsconfig.json` and fix what they report. Record existing differences, such as another formatter style or an aliased TypeScript, as exceptions until they are migrated.

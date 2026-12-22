@@ -6,6 +6,7 @@ import { assertSafeProjectPath } from './lib/env/files.mjs';
 import { manifestWarnings, validateManifest } from './lib/project/manifest.mjs';
 import { agentPermissionFindings, GUARD_FILE, GUARD_SOURCE, QUESTION_GUARD_FILE, QUESTION_GUARD_SOURCE } from './lib/project/agent-permissions.mjs';
 import { STOP_FILE, STOP_SOURCE, stopCheckFindings } from './lib/project/stop-checks.mjs';
+import { convexJsonProblems, packageScriptProblems, workflowProblems } from './lib/project/standard-rules.mjs';
 
 export async function checkProject(root) {
   root = await realpath(root);
@@ -53,10 +54,17 @@ export async function checkProject(root) {
       let pkg;
       try { pkg = JSON.parse(await read(path)); } catch (error) { add('warn', `${path}: ${unreadable(error, 'JSON')}`); continue; }
       if (!pkg || typeof pkg !== 'object') { add('warn', `${path}: not a JSON object`); continue; }
-      for (const problem of dependencyProblems(pkg)) add('warn', `${path}: ${problem}`);
+      for (const problem of [...dependencyProblems(pkg), ...packageScriptProblems(pkg)]) add('warn', `${path}: ${problem}`);
     }
     await checkCi(read, add);
   }
+  const convexJson = await read('convex.json');
+  if (convexJson !== null) {
+    const problems = convexJsonProblems(convexJson);
+    for (const problem of problems) add('warn', problem);
+    if (!problems.length) add('pass', 'convex.json: aiFiles disabled');
+  }
+  await checkWorkflows(root, read, add);
   for (const path of await wranglerPaths(root, read, add)) {
     let config;
     try { config = parseJsonc(await read(path)); } catch (error) { add('warn', `${path}: ${unreadable(error, 'JSONC')}`); continue; }
@@ -67,7 +75,7 @@ export async function checkProject(root) {
   try { toml = [...await read('wrangler.toml') !== null ? ['wrangler.toml'] : [], ...await childPaths(root, read, add, 'wrangler.toml')]; }
   catch (error) { add('warn', `wrangler.toml: ${unreadable(error, 'TOML')}`); }
   for (const path of toml) add('warn', `${path}: use wrangler.jsonc; environments in TOML are not checked`);
-  add('info', 'Read-only file checks of package, CI, and Wrangler metadata; no app code, dotenv values, providers, builds, or live acceptance were inspected');
+  add('info', 'Read-only file checks of package, Convex, workflow, and Wrangler metadata; no app code, dotenv values, providers, builds, or live acceptance were inspected');
   return { ok: !findings.some(x => x.level === 'fail'), findings };
 }
 
@@ -150,6 +158,21 @@ async function checkCi(read, add) {
   if (name !== undefined && name !== 'check') add('warn', `CI: the check job sets name "${name}"; the ruleset matches the reported name, so remove it`);
   if ('strategy' in check) add('warn', 'CI: the check job has a strategy; a matrix renames the status check, so move it to another job');
   if ((name === undefined || name === 'check') && !('strategy' in check)) add('pass', `CI: ${path} has a job named check (the required status check)`);
+}
+
+async function checkWorkflows(root, read, add) {
+  let entries = [];
+  try { entries = await readdir(resolve(root, '.github/workflows'), { withFileTypes: true }); }
+  catch (error) { if (error.code !== 'ENOENT') add('warn', `.github/workflows/: could not be listed (${error.code ?? error.message})`); return; }
+  let clean = 0;
+  for (const entry of entries.filter(x => x.isFile() && /\.ya?ml$/.test(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+    const path = `.github/workflows/${entry.name}`;
+    let problems;
+    try { problems = workflowProblems(await read(path)); } catch (error) { add('warn', `${path}: ${unreadable(error, 'YAML')}`); continue; }
+    for (const problem of problems) add('warn', `${path}: ${problem}`);
+    if (!problems.length) clean++;
+  }
+  if (clean) add('pass', `Workflows: ${clean} without pull_request_target or secrets in workflow or job env`);
 }
 
 // Top-level jobs under `jobs:` with their direct settings as raw strings; enough for the

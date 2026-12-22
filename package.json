@@ -19,7 +19,7 @@
 		"format": "biome format --write",
 		"lint": "biome lint",
 		"lint:fix": "biome check --write",
-		"check": "biome check && node scripts/check-mobile-structure.mjs",
+		"check": "biome check && node scripts/check-mobile-structure.mjs && node docs/standards/convex/check-convex-api.mjs",
 		"verify": "pnpm check && node scripts/check-project.mjs --strict && pnpm typecheck && pnpm test",
 		"convex:dev": "convex dev",
 		"cf-typegen": "wrangler types",
