@@ -285,6 +285,10 @@ const en = {
 		agentStats: "{n} items · last {time}",
 		revoke: "Revoke",
 		linkAgent: "Link an agent",
+		t3: "Open in T3",
+		t3FactoryRow: "Factory workflow",
+		t3FactoryHint:
+			"Adds the developer-home runbook, Infisical and the AppElent repositories to the prompt. Leave it off unless you run that factory.",
 	},
 	routes: {
 		title: "Routes",
@@ -630,6 +634,10 @@ const nl = {
 		agentStats: "{n} items · laatst {time}",
 		revoke: "Intrekken",
 		linkAgent: "Agent koppelen",
+		t3: "Open in T3",
+		t3FactoryRow: "Factory-werkwijze",
+		t3FactoryHint:
+			"Voegt het runbook van developer-home, Infisical en de AppElent-repo's toe aan de prompt. Laat hem uit als je die factory niet draait.",
 	},
 	routes: {
 		title: "Routes",

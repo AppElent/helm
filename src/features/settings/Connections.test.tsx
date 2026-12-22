@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
 import { createFakeHelm } from "../../lib/helm/fake";
 import { demoState, type HelmState } from "../../lib/helm/seed";
@@ -15,19 +15,24 @@ function renderTab(connections: HelmState["connections"]) {
 		{ ...demoState(NOW), items: [], connections },
 		{ latencyMs: 0, now: () => NOW },
 	);
-	const snapshot = api.getSnapshot();
-	if (!snapshot) throw new Error("the fake has no snapshot");
-	render(
-		<LocaleProvider config={i18nConfig} initialLocale="nl">
-			<SessionProvider value={stubSession()}>
-				<HelmDataProvider api={api}>
-					<AnswerQueueProvider>
-						<ConnectionsTab snapshot={snapshot} />
-					</AnswerQueueProvider>
-				</HelmDataProvider>
-			</SessionProvider>
-		</LocaleProvider>,
-	);
+	const tree = () => {
+		const snapshot = api.getSnapshot();
+		if (!snapshot) throw new Error("the fake has no snapshot");
+		return (
+			<LocaleProvider config={i18nConfig} initialLocale="nl">
+				<SessionProvider value={stubSession()}>
+					<HelmDataProvider api={api}>
+						<AnswerQueueProvider>
+							<ConnectionsTab snapshot={snapshot} />
+						</AnswerQueueProvider>
+					</HelmDataProvider>
+				</SessionProvider>
+			</LocaleProvider>
+		);
+	};
+	const { rerender } = render(tree());
+	/** The route passes the latest snapshot down; this does the same. */
+	return Object.assign(api, { refresh: () => rerender(tree()) });
 }
 
 /** Only callbacks: other kinds link into the router. */
@@ -41,8 +46,46 @@ it("shows a callback with its secret and last delivery, without a switch", () =>
 	renderTab([openBot()]);
 	expect(screen.getByText("OpenBot")).toBeTruthy();
 	expect(screen.getByText(/a91f.*laatste/)).toBeTruthy();
-	expect(screen.queryByRole("switch")).toBeNull();
+	// The one switch is the account's T3 setting, not the callback's.
+	expect(screen.getAllByRole("switch")).toHaveLength(1);
 	expect(screen.queryByText(/T3-start/)).toBeNull();
+});
+
+it("switches the factory workflow for Open in T3 (APP-1960)", async () => {
+	// The demo account runs the factory.
+	const api = renderTab([]);
+	const toggle = screen.getByRole("switch", { name: "Factory-werkwijze" });
+	expect(toggle.getAttribute("aria-checked")).toBe("true");
+	await act(async () => {
+		fireEvent.click(toggle);
+	});
+	expect(api.getSnapshot()?.settings.t3Factory).toBe(false);
+	api.refresh();
+	expect(
+		screen
+			.getByRole("switch", { name: "Factory-werkwijze" })
+			.getAttribute("aria-checked"),
+	).toBe("false");
+});
+
+it("ignores taps while the T3 setting saves, and keeps the saved value on failure", async () => {
+	const api = renderTab([]);
+	let fail: (error: Error) => void = () => {};
+	const save = vi
+		.spyOn(api, "setT3Factory")
+		.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+	const toggle = screen.getByRole("switch", { name: "Factory-werkwijze" });
+	await act(async () => {
+		fireEvent.click(toggle);
+	});
+	expect(toggle.getAttribute("aria-busy")).toBe("true");
+	await act(async () => {
+		fireEvent.click(toggle);
+	});
+	expect(save).toHaveBeenCalledTimes(1);
+	await act(async () => fail(new Error("offline")));
+	expect(toggle.getAttribute("aria-busy")).toBeNull();
+	expect(toggle.getAttribute("aria-checked")).toBe("true");
 });
 
 it("says when a callback was revoked, and offers to reconnect", () => {

@@ -491,6 +491,7 @@ export function createFakeHelm(
 			}),
 		setLiveActivity: (on) => call(() => patchSettings({ liveActivity: on })),
 		setQuietHours: (quietHours) => call(() => patchSettings({ quietHours })),
+		setT3Factory: (on) => call(() => patchSettings({ t3Factory: on })),
 		setSectionHidden: (section, hidden) =>
 			call(() => {
 				const rest = state.settings.hiddenSections.filter((s) => s !== section);

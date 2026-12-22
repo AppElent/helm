@@ -16,10 +16,13 @@ jest.mock("expo-clipboard", () => ({
 	setStringAsync: jest.fn(() => Promise.resolve(true)),
 }));
 
-const view = (item: Item) =>
+/** The tests run in English (the fallback locale). */
+const factory = { locale: "en", factory: true } as const;
+
+const view = (item: Item, withFactory = true) =>
 	render(
 		<LocaleProvider config={i18nConfig}>
-			<OpenInT3Card item={item} />
+			<OpenInT3Card item={item} factory={withFactory} />
 		</LocaleProvider>,
 	);
 
@@ -55,7 +58,7 @@ it("offers an open choice a thread to talk it through", async () => {
 	await view(item);
 	expect(screen.getByText("Discuss in T3")).toBeTruthy();
 	await fireEvent.press(screen.getByRole("link", { name: "Open in T3" }));
-	expect(openURL).toHaveBeenCalledWith(t3ChoiceThreadUrl(item));
+	expect(openURL).toHaveBeenCalledWith(t3ChoiceThreadUrl(item, factory));
 	await fireEvent.press(screen.getByRole("button", { name: "Copy prompt" }));
 	await act(() => Promise.resolve());
 	expect(Clipboard.setStringAsync).toHaveBeenCalledWith(t3ChoicePrompt(item));
@@ -66,8 +69,23 @@ it("opens T3 with the item's project and prompt", async () => {
 	const item = openOf("hands");
 	await view(item);
 	await fireEvent.press(screen.getByRole("link", { name: "Open in T3" }));
-	expect(openURL).toHaveBeenCalledWith(t3NewThreadUrl(item));
+	expect(openURL).toHaveBeenCalledWith(t3NewThreadUrl(item, factory));
 	expect(screen.queryByText(/^T3 did not open/)).toBeNull();
+});
+
+it("gives an account without the factory a generic prompt (APP-1960)", async () => {
+	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+	const generic = { locale: "en", factory: false } as const;
+	const item = openOf("hands");
+	await view(item, false);
+	await fireEvent.press(screen.getByRole("link", { name: "Open in T3" }));
+	expect(openURL).toHaveBeenCalledWith(t3NewThreadUrl(item, generic));
+	expect(openURL.mock.calls[0]?.[0]).not.toContain("repo=");
+	await fireEvent.press(screen.getByRole("button", { name: "Copy prompt" }));
+	await act(() => Promise.resolve());
+	expect(Clipboard.setStringAsync).toHaveBeenCalledWith(
+		t3Prompt(item, generic),
+	);
 });
 
 it("says so when T3 is not on this phone, and copies the prompt", async () => {
@@ -83,7 +101,9 @@ it("says so when T3 is not on this phone, and copies the prompt", async () => {
 	);
 	await fireEvent.press(screen.getByRole("button", { name: "Copy prompt" }));
 	await act(() => Promise.resolve());
-	expect(Clipboard.setStringAsync).toHaveBeenCalledWith(t3Prompt(item));
+	expect(Clipboard.setStringAsync).toHaveBeenCalledWith(
+		t3Prompt(item, factory),
+	);
 	expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
 	await act(() => jest.advanceTimersByTime(2_000));
 	expect(screen.getByRole("button", { name: "Copy prompt" })).toBeTruthy();

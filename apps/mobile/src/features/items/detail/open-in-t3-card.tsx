@@ -1,5 +1,6 @@
 import type { Item } from "@helm/core/items";
 import {
+	type T3Setup,
 	t3ChoicePrompt,
 	t3ChoiceThreadUrl,
 	t3NewThreadUrl,
@@ -22,11 +23,18 @@ import { useColors } from "../../../ui/theme";
 /**
  * "Samen afmaken in T3" (designs/item/open-in-t3_final.md): opens T3 Code with
  * a new thread and the standard prompt filled in. Nothing reaches an agent
- * until Eric sends it. On an open choice it is "Bespreek in T3" (APP-1942): a
+ * until the user sends it. `factory` is the account's "Factory workflow"
+ * setting (APP-1960). On an open choice it is "Bespreek in T3" (APP-1942): a
  * thread to talk the choice through, while the answer stays here.
  */
-export function OpenInT3Card({ item }: { item: Item }) {
-	const { messages: t } = useI18n();
+export function OpenInT3Card({
+	item,
+	factory,
+}: {
+	item: Item;
+	factory: boolean;
+}) {
+	const { messages: t, locale } = useI18n();
 	const copy = t.t3;
 	const colors = useColors();
 	const [copied, setCopied] = useState(false);
@@ -34,7 +42,7 @@ export function OpenInT3Card({ item }: { item: Item }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 
-	const link = t3LinkOf(item);
+	const link = t3LinkOf(item, { locale, factory });
 	if (!link) return null;
 	const title = link.choice ? copy.discussTitle : copy.title;
 
@@ -143,16 +151,21 @@ export function OpenInT3Card({ item }: { item: Item }) {
 /** The prompt and link for an open manual item or choice, else nothing. */
 function t3LinkOf(
 	item: Item,
+	setup: T3Setup,
 ): { choice: boolean; prompt: string; url: string } | undefined {
 	if (item.status !== "open") return undefined;
 	if (item.kind === "hands") {
-		return { choice: false, prompt: t3Prompt(item), url: t3NewThreadUrl(item) };
+		return {
+			choice: false,
+			prompt: t3Prompt(item, setup),
+			url: t3NewThreadUrl(item, setup),
+		};
 	}
 	if (item.kind !== "choice") return undefined;
 	return {
 		choice: true,
 		prompt: t3ChoicePrompt(item),
-		url: t3ChoiceThreadUrl(item),
+		url: t3ChoiceThreadUrl(item, setup),
 	};
 }
 

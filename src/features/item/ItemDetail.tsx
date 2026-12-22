@@ -383,7 +383,11 @@ function Detail({
 				</section>
 			) : null}
 
-			<OpenInT3 key={item.id} item={item} />
+			<OpenInT3
+				key={item.id}
+				item={item}
+				factory={snapshot.settings.t3Factory}
+			/>
 
 			{open ? (
 				<section className="grid gap-3" aria-label={messages.item.answer}>

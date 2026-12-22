@@ -281,6 +281,8 @@ export type Settings = {
 	liveActivity: boolean;
 	quietHours: { enabled: boolean; from: string; to: string };
 	hiddenSections: SectionKey[];
+	/** "Open in T3" with the factory's runbook and repositories (APP-1960). */
+	t3Factory: boolean;
 };
 
 export type Device = {

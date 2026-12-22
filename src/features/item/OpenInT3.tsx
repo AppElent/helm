@@ -1,4 +1,5 @@
 import {
+	type T3Setup,
 	t3ChoicePrompt,
 	t3ChoiceThreadUrl,
 	t3NewThreadUrl,
@@ -13,12 +14,13 @@ import { useI18n } from "../../lib/i18n";
 /**
  * "Samen afmaken in T3" (designs/item/open-in-t3_final.md): opens T3 Code with
  * a new thread and the standard prompt filled in. Nothing reaches an agent
- * until Eric sends it. A browser cannot tell whether T3 opened, so the prompt
+ * until the user sends it. `factory` is the account's "Factory workflow"
+ * setting (APP-1960). A browser cannot tell whether T3 opened, so the prompt
  * can also be copied. On an open choice it is "Bespreek in T3" (APP-1942): a
  * thread to talk the choice through, while the answer stays here.
  */
-export function OpenInT3({ item }: { item: Item }) {
-	const { messages } = useI18n();
+export function OpenInT3({ item, factory }: { item: Item; factory: boolean }) {
+	const { messages, locale } = useI18n();
 	const t = messages.t3;
 	const titleId = useId();
 	const [copied, setCopied] = useState(false);
@@ -26,7 +28,7 @@ export function OpenInT3({ item }: { item: Item }) {
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 
-	const link = t3LinkOf(item);
+	const link = t3LinkOf(item, { locale, factory });
 	if (!link) return null;
 
 	const copy = async () => {
@@ -100,10 +102,15 @@ export function OpenInT3({ item }: { item: Item }) {
 /** The prompt and link for an open manual item or choice, else nothing. */
 function t3LinkOf(
 	item: Item,
+	setup: T3Setup,
 ): { choice: boolean; prompt: string; url: string } | undefined {
 	if (item.status !== "open") return undefined;
 	if (item.kind === "hands") {
-		return { choice: false, prompt: t3Prompt(item), url: t3NewThreadUrl(item) };
+		return {
+			choice: false,
+			prompt: t3Prompt(item, setup),
+			url: t3NewThreadUrl(item, setup),
+		};
 	}
 	if (item.kind !== "choice") return undefined;
 	const index = item.options.findIndex(
@@ -113,6 +120,6 @@ function t3LinkOf(
 	return {
 		choice: true,
 		prompt: t3ChoicePrompt(choice),
-		url: t3ChoiceThreadUrl(choice),
+		url: t3ChoiceThreadUrl(choice, setup),
 	};
 }

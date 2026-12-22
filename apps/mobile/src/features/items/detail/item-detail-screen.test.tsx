@@ -16,7 +16,10 @@ jest.mock("expo-network", () => ({
 	useNetworkState: () => ({ isConnected: true }),
 }));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
-jest.mock("./open-in-t3-card", () => ({ OpenInT3Card: () => null }));
+const mockCard = jest.fn((_props: { factory: boolean }) => null);
+jest.mock("./open-in-t3-card", () => ({
+	OpenInT3Card: (props: { factory: boolean }) => mockCard(props),
+}));
 jest.mock("../../answer/queue/answer-queue", () => ({
 	useAnswerQueue: () => ({
 		pendingFor: () => undefined,
@@ -48,10 +51,31 @@ const mockItem = {
 	origin: { type: "mcp", client: "OpenBot" },
 } as unknown as Item;
 let mockCurrent: Item = mockItem;
+let mockSettings: { t3Factory: boolean } | undefined;
 jest.mock("../../../data/helm-data", () => ({
 	useItem: () => mockCurrent,
 	useSetupProposal: () => null,
+	useSettings: () => mockSettings,
 }));
+
+it("shows Open in T3 only once the account's settings are in (APP-1960)", async () => {
+	mockCurrent = mockItem;
+	mockSettings = undefined;
+	const view = await render(
+		<LocaleProvider config={i18nConfig}>
+			<ItemDetailScreen id={mockItem.id} />
+		</LocaleProvider>,
+	);
+	expect(mockCard).not.toHaveBeenCalled();
+	mockSettings = { t3Factory: true };
+	await view.rerender(
+		<LocaleProvider config={i18nConfig}>
+			<ItemDetailScreen id={mockItem.id} />
+		</LocaleProvider>,
+	);
+	expect(mockCard).toHaveBeenLastCalledWith({ factory: true, item: mockItem });
+	mockSettings = undefined;
+});
 
 it("opens the T3 thread in Links in the T3 app", async () => {
 	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);

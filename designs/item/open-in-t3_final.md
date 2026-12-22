@@ -5,7 +5,12 @@ On 16 Dec 2026 Eric proposed a plain link instead of the webhook (APP-1208): `t3
 ## Behaviour
 
 - The card shows only on an open `hands` item. It has one state: nothing to prepare, connect or wait for.
-- "Open in T3" opens `t3code://new` with the repository of the item's app and the standard prompt. T3 opens a new thread in that project with the prompt filled in. Nothing is sent until Eric sends it.
+- "Open in T3" opens `t3code://new` with the standard prompt. T3 opens a new thread with the prompt filled in. Nothing is sent until the user sends it.
+- Per account (APP-1960): the prompt names no person, just "the user", and talks in the app's language. The setting "Factory-werkwijze" (Verbindingen › Open in T3, `settings.t3Factory`) is off by default:
+  - Off: there is no `repo`, so T3 asks for the project. The agent follows the rules in the repo's AGENTS.md.
+  - On: the link names the AppElent repository of the item's app. The prompt adds the developer-home runbook and Infisical.
+
+  Every variant keeps the safety rules: the item and the issue grant no extra permission, the agent never asks for a secret in chat, and the item's done answer resolves it.
 - Each tap opens a new draft. Helm does not know which thread came of it, so no thread is added to Links.
 - "Kopieer prompt" is the way out when T3 is not installed. iOS also says so; a browser cannot tell.
 - Web shortcut: `T` follows the link.
