@@ -81,18 +81,24 @@ export function TriagedTable({
 	// filters and the search leave.
 	const filtered = hasFilters(filters, query);
 	const matching = applyFilters(triaged, issueFacts, filters, query, now);
-	const options = useMemo(
-		() => facets(triaged.map(issueFacts), filters, query, now),
-		[triaged, filters, query, now],
-	);
+
 	const unsure = matching.filter((i) => i.unsure);
 	const segmented = scope === "triaged";
 	const shown = segmented && segment === "unsure" ? unsure : matching;
 	// Before the filters: how many rows the chosen segment holds.
-	const segmentTotal =
-		segmented && segment === "unsure"
-			? triaged.filter((i) => i.unsure).length
-			: triaged.length;
+	const pool = useMemo(
+		() =>
+			segmented && segment === "unsure"
+				? triaged.filter((i) => i.unsure)
+				: triaged,
+		[triaged, segmented, segment],
+	);
+	const segmentTotal = pool.length;
+	// The panel counts the chosen segment, like its footer.
+	const options = useMemo(
+		() => facets(pool.map(issueFacts), filters, query, now),
+		[pool, filters, query, now],
+	);
 	const catalogs = useCatalogs(snapshot?.sources);
 	const catalogFailed =
 		snapshot !== undefined &&

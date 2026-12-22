@@ -58,11 +58,16 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 	// Triaged shows one segment: the sheet and the empty state count that.
 	const triaged = section === "triaged";
 	const visible = triaged ? segmentRows(shown, segment) : shown;
-	const hidden = triaged ? segmentRows(open, segment).length : open.length;
-	const options = useMemo(
-		() => facets(open.map(itemFacts), filters, query, now),
-		[open, filters, query, now],
+	const pool = useMemo(
+		() => (triaged ? segmentRows(open, segment) : open),
+		[triaged, open, segment],
 	);
+	const hidden = pool.length;
+	const options = useMemo(
+		() => facets(pool.map(itemFacts), filters, query, now),
+		[pool, filters, query, now],
+	);
+
 	const clear = () => {
 		setQuery("");
 		setFilters(NO_FILTERS);
