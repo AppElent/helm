@@ -1,4 +1,5 @@
 import { fmt, type Locale } from "./i18n.ts";
+import { waitTemplate } from "./inbox.ts";
 import type { Item } from "./items.ts";
 import { PHONE_MESSAGES } from "./messages.ts";
 import { isInNow, waitLabel } from "./phone-inbox.ts";
@@ -65,9 +66,7 @@ export function liveActivityProps(
 	const [oldest, next] = open;
 	if (!oldest) return null;
 	const wait = waitLabel(oldest.createdAt, now);
-	const age = fmt(wait.unit === "h" ? t.inbox.waitHours : t.inbox.waitDays, {
-		n: wait.value,
-	});
+	const age = fmt(waitTemplate(wait.unit, t.inbox), { n: wait.value });
 	const section = t.sections[oldest.section];
 	const counts = SECTION_KEYS.map((key) => ({
 		key,

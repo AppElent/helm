@@ -6,6 +6,7 @@ import {
 	optionEnabled,
 	orderedRefs,
 	waitLabel,
+	waitTemplate,
 } from "@helm/core/phone-inbox";
 import { refLink } from "@helm/core/ref-url";
 import {
@@ -97,9 +98,7 @@ function ItemDetail({ item }: { item: Item }) {
 	const [copied, setCopied] = useState<number | null>(null);
 	const moved = headMoved(item);
 	const wait = waitLabel(item.createdAt, now);
-	const age = fmt(wait.unit === "h" ? t.inbox.waitHours : t.inbox.waitDays, {
-		n: wait.value,
-	});
+	const age = fmt(waitTemplate(wait.unit, t.inbox), { n: wait.value });
 	const prompt = isPromptKind(item.kind);
 	const closed = item.status !== "open";
 	// A prompt's summary is its tool and folder, shown in its command block.

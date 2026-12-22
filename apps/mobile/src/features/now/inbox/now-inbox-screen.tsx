@@ -8,6 +8,7 @@ import {
 	type NowFilter,
 	nowHeader,
 	waitLabel,
+	waitTemplate,
 } from "@helm/core/phone-inbox";
 import { useNetworkState } from "expo-network";
 import { useRouter } from "expo-router";
@@ -85,9 +86,7 @@ export function NowInboxScreen({ lane = "now" }: { lane?: InboxLane }) {
 
 	const oldest = header.oldest ? waitLabel(header.oldest.createdAt, now) : null;
 	const age = oldest
-		? fmt(oldest.unit === "h" ? t.inbox.waitHours : t.inbox.waitDays, {
-				n: oldest.value,
-			})
+		? fmt(waitTemplate(oldest.unit, t.inbox), { n: oldest.value })
 		: "";
 
 	return (

@@ -369,7 +369,8 @@ export const LIMITS = {
 /** Wait buckets in Nu: over a week, 2 to 7 days, the last 48 hours. */
 export type WaitGroup = "overWeek" | "thisWeek" | "last48h";
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export function waitGroup(createdAt: number, now: number): WaitGroup {
@@ -379,13 +380,18 @@ export function waitGroup(createdAt: number, now: number): WaitGroup {
 	return "last48h";
 }
 
-/** `26u` / `26h` under 48 hours, otherwise `10d`, in both languages. */
+/**
+ * `<1 min` under a minute, `12 min` under an hour, `26u` / `26h` under 48
+ * hours, otherwise `10d`, in both languages.
+ */
 export function waitLabel(
 	createdAt: number,
 	now: number,
 	locale: "nl" | "en",
 ): string {
 	const age = Math.max(0, now - createdAt);
+	if (age < MINUTE) return "<1 min";
+	if (age < HOUR) return `${Math.floor(age / MINUTE)} min`;
 	if (age < 2 * DAY) {
 		return `${Math.floor(age / HOUR)}${locale === "nl" ? "u" : "h"}`;
 	}

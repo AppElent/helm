@@ -404,7 +404,7 @@ Verify: a component test per view that writes (`show_item`, `show_inbox` → car
 
 - **Locales:** `nl` and `en` from v1. `profiles.locale` defaults to the device or browser language. It is set in Instellingen › Account › "Taal · Language" with a segmented control: Systeem / System, Nederlands, English. The helper text reads: "Helm en je agents gebruiken deze taal. Nieuwe items komen in deze taal binnen; bestaande items blijven zoals ze zijn. Route-teksten (zoals een opmerking op een issue) hebben een versie per taal."
 - **UI strings** live in message catalogs (NL and EN). Item text (title, question, why, summary, options) is written by the agent in the user's locale and is never translated by Helm.
-- **Dates and times** follow the locale: "29 nov 12:41" or "29 Nov 12:41". Wait times are "26u" / "26h" and "10d" in both.
+- **Dates and times** follow the locale: "29 nov 12:41" or "29 Nov 12:41". Wait times are "<1 min" under a minute, "12 min" under an hour, "26u" / "26h" under 48 hours and "10d" after, in both.
 - **Layout check:** G1 and G3 show the English strings fit. English labels run up to about 30 % longer, so buttons and chips never truncate. Row titles and questions ellipsize; option buttons grow.
 
 Fixed strings, NL → EN:

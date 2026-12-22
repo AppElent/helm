@@ -85,6 +85,11 @@ describe("waitGroup and waitLabel", () => {
 			overdue: true,
 		});
 		expect(waitLabel(NOW + HOUR, NOW).value).toBe(0);
+		expect(waitLabel(NOW - 3 * 60_000, NOW)).toEqual({
+			value: 3,
+			unit: "m",
+			overdue: false,
+		});
 	});
 });
 
