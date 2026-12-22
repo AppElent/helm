@@ -1,5 +1,6 @@
 import type { ExportCursor, ExportPage } from "@helm/core/account";
 import type { Locale } from "@helm/core/i18n";
+import type { RefPreview } from "@helm/core/ref-preview";
 import type { SetupProposal, SetupSecret } from "@helm/core/setup";
 import type {
 	SourceCatalog,
@@ -158,6 +159,11 @@ export type HelmApi = {
 	sourceOptions(connectionId: string): Promise<SourceCatalog>;
 	/** Removes a connection with its sources and their rows. */
 	removeConnection(connectionId: string): Promise<void>;
+	/**
+	 * The preview of a Linear issue or GitHub PR ref (APP-1944), read with the
+	 * user's connection; `null` when Helm cannot read it.
+	 */
+	refPreview(ref: { kind: string; url: string }): Promise<RefPreview | null>;
 
 	/** The user copied or closed a setup secret's sheet; it is gone for good. */
 	dismissSetupSecret(connectionId: string): void;

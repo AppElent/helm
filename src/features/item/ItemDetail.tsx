@@ -1,6 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import { headMoved, isMergeOption } from "@helm/core/inbox";
 import { PROMPT_OPTIONS } from "@helm/core/model";
+import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
 import { displayId, type Item, prHead, type Ref } from "@helm/core/view";
@@ -12,7 +13,7 @@ import {
 	ExternalLink,
 	TriangleAlert,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	AppDot,
 	buttonClass,
@@ -44,6 +45,7 @@ import {
 	PromptClosed,
 	planApprovedText,
 } from "./PromptBody";
+import { RefPreviewPopover } from "./RefPreviewPopover";
 import { InlineText, RichText } from "./rich-text";
 
 /**
@@ -640,11 +642,14 @@ export function Links({
 }) {
 	const { messages } = useI18n();
 	const pr = snapshot.prStatus[item.id];
+	// The Links row whose preview is open (APP-1944).
+	const [previewing, setPreviewing] = useState<string | null>(null);
+	const closePreview = useCallback(() => setPreviewing(null), []);
 	if (item.refs.length === 0 && item.links.length === 0) return null;
 	return (
 		<section className="grid gap-2">
 			<SectionLabel>{messages.item.links}</SectionLabel>
-			<ul className="m-0 grid list-none divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-0">
+			<ul className="m-0 grid list-none divide-y divide-line rounded-[var(--radius-card)] border border-line bg-surface p-0 [&>li:first-child>:first-child]:rounded-t-[var(--radius-card)] [&>li:last-child>:first-child]:rounded-b-[var(--radius-card)]">
 				{item.refs.map((ref) => {
 					const subline =
 						ref.kind === "pr" && ref.repo
@@ -656,6 +661,11 @@ export function Links({
 					// A T3 thread link opens the T3 app, not a new tab (APP-1087). A
 					// ref without a link it may carry is plain text (APP-1940).
 					const link = refLink(ref);
+					const rowKey = `${ref.kind}-${ref.externalId}`;
+					// A Linear issue or GitHub PR Helm can read opens its preview
+					// first; ⌘/Ctrl-, Shift- and middle-click open the tab directly.
+					const preview =
+						link?.opens === "web" && canPreview(ref, snapshot.connections);
 					const body = (
 						<>
 							<span className="grid min-w-0 flex-1">
@@ -682,12 +692,27 @@ export function Links({
 						</>
 					);
 					return (
-						<li key={`${ref.kind}-${ref.externalId}`}>
+						<li key={rowKey} className="relative">
 							{link ? (
 								<a
 									href={link.url}
 									target={link.opens === "web" ? "_blank" : undefined}
 									rel="noreferrer"
+									aria-haspopup={preview ? "dialog" : undefined}
+									aria-expanded={preview ? previewing === rowKey : undefined}
+									onClick={(event) => {
+										if (
+											!preview ||
+											event.metaKey ||
+											event.ctrlKey ||
+											event.shiftKey ||
+											event.altKey ||
+											event.button !== 0
+										)
+											return;
+										event.preventDefault();
+										setPreviewing((open) => (open === rowKey ? null : rowKey));
+									}}
 									className="flex items-center gap-3 px-4 py-2.5 text-sm text-ink no-underline hover:bg-surface-2"
 								>
 									{body}
@@ -702,6 +727,17 @@ export function Links({
 									{body}
 								</div>
 							)}
+							{preview && previewing === rowKey ? (
+								<RefPreviewPopover
+									preview={{
+										kind: ref.kind,
+										url: link.url,
+										externalId: ref.externalId,
+										state: ref.state,
+									}}
+									onClose={closePreview}
+								/>
+							) : null}
 						</li>
 					);
 				})}

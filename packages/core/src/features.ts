@@ -89,7 +89,10 @@ export const FEATURES = defineFeatures([
 		kind: "product",
 		status: "parity",
 		platforms: ["web", "mobile"],
-		routes: { web: ["_app/i.$itemId"], mobile: ["(app)/item/[id]"] },
+		routes: {
+			web: ["_app/i.$itemId"],
+			mobile: ["(app)/item/[id]", "(app)/voorbeeld"],
+		},
 	},
 	{
 		id: "sections",
