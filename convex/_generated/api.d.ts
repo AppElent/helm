@@ -28,6 +28,7 @@ import type * as lib_deliveries from "../lib/deliveries.js";
 import type * as lib_edits from "../lib/edits.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_items from "../lib/items.js";
+import type * as lib_limits from "../lib/limits.js";
 import type * as lib_linear from "../lib/linear.js";
 import type * as lib_oauth from "../lib/oauth.js";
 import type * as lib_pull from "../lib/pull.js";
@@ -76,6 +77,7 @@ declare const fullApi: ApiFromModules<{
   "lib/edits": typeof lib_edits;
   "lib/errors": typeof lib_errors;
   "lib/items": typeof lib_items;
+  "lib/limits": typeof lib_limits;
   "lib/linear": typeof lib_linear;
   "lib/oauth": typeof lib_oauth;
   "lib/pull": typeof lib_pull;

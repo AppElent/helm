@@ -35,6 +35,11 @@
 // Everything else exits silently and keeps the normal permission flow. An
 // unreadable hook input asks. Approved irreversible steps run in their CI
 // workflow or by Eric himself, never through this agent.
+//
+// With `--codex` it runs as a Codex PreToolUse hook (~/.codex/hooks.json,
+// written by developer-home `pnpm codex-guard`). Codex sends the same input
+// but rejects an `ask` decision and runs the command anyway, so every ask
+// becomes a deny there, and its workspace root stands in for the project.
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -1113,6 +1118,13 @@ function additionalDirectories(projectDir) {
   }
 }
 
+// Codex has no `ask`: a PreToolUse hook that answers it fails and the command
+// runs. Nobody answers a prompt in an unattended run either, so deny instead.
+export function forCodex(result) {
+  if (!result || result.decision !== "ask") return result;
+  return { decision: "deny", reason: `${result.reason} Codex cannot ask for approval, so this is denied; spell the command so it can be checked, or leave it to Eric.` };
+}
+
 function emit(result) {
   if (!result) process.exit(0);
   process.stdout.write(
@@ -1127,25 +1139,37 @@ function emit(result) {
   process.exit(0);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath on both sides: run through a symlinked path (macOS /tmp) the guard must still run, not exit silently.
+const realPath = (path) => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) {
   let input;
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
   } catch {
-    emit({ decision: "ask", reason: "could not read the tool input." });
+    const unread = { decision: "ask", reason: "could not read the tool input." };
+    emit(process.argv.includes("--codex") ? forCodex(unread) : unread);
   }
+  const codex = process.argv.includes("--codex");
   const command = input?.tool_input?.command;
   if (typeof command !== "string") process.exit(0);
   const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || cwd;
+  const roots = codex && Array.isArray(input.workspace_roots) ? input.workspace_roots.filter((dir) => typeof dir === "string" && isAbsolute(dir)) : [];
+  const projectDir = (codex ? roots[0] : process.env.CLAUDE_PROJECT_DIR) || cwd;
   const temp = [tmpdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
-  emit(evaluate(command, {
+  const result = evaluate(command, {
     cwd,
     home: homedir(),
     projectDir,
-    additionalDirectories: additionalDirectories(projectDir),
+    additionalDirectories: [...roots.slice(1), ...additionalDirectories(projectDir)],
     tempRoots: [...new Set(temp.map((dir) => resolve(dir)))].filter((dir) => dir !== sep),
     tmpdir: tmpdir(),
     cdpath: process.env.CDPATH,
-  }));
+  });
+  emit(codex ? forCodex(result) : result);
 }

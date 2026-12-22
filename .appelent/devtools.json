@@ -3,8 +3,8 @@
   "repository": "AppElent/developer-home",
   "scope": "project",
   "ref": "main",
-  "commit": "36f6dec9555672411d9cc23c20f1c6628ad258a3",
-  "manifestHash": "175ddb53192908da7182982024503a9a0bfbf70c82f1486f4c1e8f5dadc2082e",
+  "commit": "0c0a61baa7e3be647ea8c6c46e1bf56b04e616e1",
+  "manifestHash": "a0991016a3e150791578036d6f254e415c1350296bbd9fcdea806915a0587e1c",
   "files": {
     "docs/adr/.template.md": {
       "sha256": "f28b286102fb1a00512455a06896e5da3c47d67a14b0ee6c08fa84258af24adf",
@@ -31,14 +31,14 @@
       "version": "1.1.0"
     },
     "docs/standards/agent-permissions.md": {
-      "sha256": "53defb6163b99dca8c866033e4c1c746ffb7b84148d46feeaae18e8f395a63f2",
-      "version": "3.3.0"
+      "sha256": "6492b58d62153615c4842c816d5fc0e9c9cf4c5216f293727195c9df92ca9b6b",
+      "version": "3.4.0"
     },
     "docs/standards/agent-permissions/auto-mode.json": {
       "sha256": "f1228df5081b618258a853d20dda948a6d723d535d584e575a2ab15735d30f0d"
     },
     "docs/standards/agent-permissions/irreversible-guard.mjs": {
-      "sha256": "77fa6397a906294d8813443d89692c0de20a4b2575a64d377c78915be1067d9c"
+      "sha256": "cc935d9de816c8d6516bf72140ceab3e5e10806bfa10eed13c77d0832629159a"
     },
     "docs/standards/android-design.md": {
       "sha256": "c61c74c0b2c296382b7fedbf70d6d7bfa643d130c1576226be0f08c9fb718928",
@@ -195,11 +195,11 @@
       "sha256": "4cb3d7947e1f06f21e35fc76e011c84db45925d83d8f7664e0a5ca2d491c453b"
     },
     "docs/standards/convex.md": {
-      "sha256": "c4d4d72b5875ce9b0b1f26d327d120fee4c347abb3df9c6eaa2e101e0eda47a9",
-      "version": "3.1.0"
+      "sha256": "b416e5870a40d5eff63315218b3222f63239b32eeb126a63b4d38bc00f918145",
+      "version": "4.1.0"
     },
     "docs/standards/convex/convex-local-guard.mjs": {
-      "sha256": "fafacb184ff1724e9469cd7b6bd7ea2d244e8d24ec204295cd2f0abd57aba718"
+      "sha256": "2ec8a9d27f6a1f78124c2486c9663a3ae2f2f0bdb6a03c95121a547c0ede7940"
     },
     "docs/standards/dependency-updates.md": {
       "sha256": "e8f7ac70cf6f2ba626184c2aced6bb1ab824230b04a9fe34f6597b08b0ba1390",
@@ -290,8 +290,8 @@
       "version": "1.0.3"
     },
     "docs/standards/mcp.md": {
-      "sha256": "5fc1ec33b6b1528808ede509d12c13dff0d8dcae3708324ce1c47a378b5d27e3",
-      "version": "4.5.1"
+      "sha256": "48e7da63895cc8f007d7ff62b188dc59a12e7af6b1ecc2e77a8107db7d359bcc",
+      "version": "4.6.0"
     },
     "docs/standards/mobile-baseline.md": {
       "sha256": "ecc04fc66350ba053944d318ee15c33975ca15108db2a539099a55586e382f15",
@@ -327,8 +327,8 @@
       "version": "1.1.2"
     },
     "docs/standards/mobile-distribution.md": {
-      "sha256": "d8bf0c36c8ac950beace0ced2f9b111183202bf8cee45cd6ce74f6d9db866471",
-      "version": "4.0.0"
+      "sha256": "3b768cb490a2249eb8faf08edbae823190f2220f253e25d01a33e1682fa48ada",
+      "version": "4.1.0"
     },
     "docs/standards/mobile-run.md": {
       "sha256": "ed98caf3d53f63c51a4ebe0e3d1290478a39526cacf644955493c20bec1354a2",
@@ -578,6 +578,9 @@
     },
     "docs/standards/agent-permissions/unattended-question-guard.mjs": {
       "sha256": "5da48672177351f0549e3a7890219baa72f2d5f497676ab9f35a970e00526de7"
+    },
+    "docs/standards/convex/check-convex-api.mjs": {
+      "sha256": "e5641b4caf0cb84418e29e761bd88ec73ca70644a18eea8d76a9548e159ebcc7"
     }
   },
   "blocks": {
