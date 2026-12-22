@@ -1,5 +1,11 @@
 import { fmt } from "./i18n.ts";
-import { answerState, SECTION_GROUP } from "./inbox.ts";
+import {
+	answerState,
+	SECTION_GROUP,
+	type WaitParts,
+	waitParts,
+	waitTemplate,
+} from "./inbox.ts";
 import type { Answer, Item } from "./items.ts";
 import { allowsOneTap, SECTION_KEYS, type SectionKey } from "./sections.ts";
 
@@ -21,20 +27,12 @@ export function waitGroup(createdAt: number, now: number): WaitGroupKey {
 	return "recent";
 }
 
-export type WaitLabel = { value: number; unit: "h" | "d"; overdue: boolean };
+export type WaitLabel = WaitParts;
 
-/** `{h}u` under 48 hours, otherwise `{d}d`; overdue (red) past 7 days. */
-export function waitLabel(createdAt: number, now: number): WaitLabel {
-	const age = Math.max(0, now - createdAt);
-	if (age < 2 * DAY) {
-		return { value: Math.floor(age / HOUR), unit: "h", overdue: false };
-	}
-	return {
-		value: Math.floor(age / DAY),
-		unit: "d",
-		overdue: age > 7 * DAY,
-	};
-}
+/** `<1 min`, `{m} min`, `{h}u` under 48 hours, then `{d}d`; red past 7 days. */
+export const waitLabel = waitParts;
+
+export { waitTemplate };
 
 /** Nu shows every open item, excluding routine issue updates. */
 export function isInNow(item: Item): boolean {

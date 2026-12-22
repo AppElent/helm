@@ -18,7 +18,8 @@ import {
  * callers resolve keys in the message catalog.
  */
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 export const SECTION_GROUP: Record<SectionKey, SectionGroup> = {
@@ -54,16 +55,35 @@ export function waitGroup(createdAt: number, now: number): WaitGroup {
 	return "recent";
 }
 
-/** "26u" under 48 hours, otherwise "10d"; `overdue` past a week (shown red). */
-export function waitParts(
-	createdAt: number,
-	now: number,
-): { value: number; unit: "h" | "d"; overdue: boolean } {
+/** "now" under a minute, then minutes, hours under 48 hours, then days. */
+export type WaitUnit = "now" | "m" | "h" | "d";
+
+export type WaitParts = { value: number; unit: WaitUnit; overdue: boolean };
+
+/**
+ * "<1 min" under a minute, "12 min" under an hour, "26u" under 48 hours,
+ * otherwise "10d"; `overdue` past a week (shown red).
+ */
+export function waitParts(createdAt: number, now: number): WaitParts {
 	const age = Math.max(0, now - createdAt);
 	const overdue = age > 7 * DAY;
+	if (age < MINUTE) return { value: 0, unit: "now", overdue };
+	if (age < HOUR)
+		return { value: Math.floor(age / MINUTE), unit: "m", overdue };
 	if (age < 2 * DAY)
 		return { value: Math.floor(age / HOUR), unit: "h", overdue };
 	return { value: Math.floor(age / DAY), unit: "d", overdue };
+}
+
+/** The message template for a wait unit, from a set with all four steps. */
+export function waitTemplate<T>(
+	unit: WaitUnit,
+	messages: { waitNow: T; waitMinutes: T; waitHours: T; waitDays: T },
+): T {
+	if (unit === "now") return messages.waitNow;
+	if (unit === "m") return messages.waitMinutes;
+	if (unit === "h") return messages.waitHours;
+	return messages.waitDays;
 }
 
 export function headMoved(item: Pick<Item, "refs">, pr?: PrStatus): boolean {

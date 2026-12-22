@@ -1,5 +1,5 @@
 import { fmt } from "@helm/core/i18n";
-import { waitParts } from "@helm/core/inbox";
+import { waitParts, waitTemplate } from "@helm/core/inbox";
 import { useEffect, useState } from "react";
 import type { Locale, Messages } from "./i18n";
 
@@ -37,7 +37,7 @@ export function formatWait(
 ): { text: string; overdue: boolean } {
 	const { value, unit, overdue } = waitParts(createdAt, now);
 	return {
-		text: fmt(unit === "h" ? row.waitHours : row.waitDays, { value }),
+		text: fmt(waitTemplate(unit, row), { value }),
 		overdue,
 	};
 }

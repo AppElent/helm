@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { promptPreview } from "./model";
+import { promptPreview, waitLabel } from "./model";
 
 describe("promptPreview", () => {
 	it("shows a permission's first command line", () => {
@@ -54,5 +54,20 @@ describe("promptPreview", () => {
 		expect(promptPreview({ kind: "merge", details: "x" })).toBeUndefined();
 		expect(promptPreview({ kind: "plan", details: "  \n" })).toBeUndefined();
 		expect(promptPreview({ kind: "permission" })).toBeUndefined();
+	});
+});
+
+describe("waitLabel (APP-1973)", () => {
+	const NOW = Date.UTC(2026, 11, 22, 12);
+	const MIN = 60_000;
+	const HOUR = 60 * MIN;
+	it("steps from under a minute to minutes, hours and days", () => {
+		expect(waitLabel(NOW, NOW, "nl")).toBe("<1 min");
+		expect(waitLabel(NOW - 59 * 1000, NOW, "en")).toBe("<1 min");
+		expect(waitLabel(NOW - 3 * MIN, NOW, "nl")).toBe("3 min");
+		expect(waitLabel(NOW - 59 * MIN, NOW, "en")).toBe("59 min");
+		expect(waitLabel(NOW - HOUR, NOW, "nl")).toBe("1u");
+		expect(waitLabel(NOW - 47 * HOUR, NOW, "en")).toBe("47h");
+		expect(waitLabel(NOW - 48 * HOUR, NOW, "nl")).toBe("2d");
 	});
 });

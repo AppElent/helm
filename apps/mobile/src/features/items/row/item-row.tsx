@@ -6,6 +6,7 @@ import {
 	rowAction,
 	rowTitle,
 	waitLabel,
+	waitTemplate,
 } from "@helm/core/phone-inbox";
 import { showsEstimate } from "@helm/core/sections";
 import { setupChangesText, setupCounts } from "@helm/core/setup";
@@ -245,10 +246,7 @@ export function ItemRow({
 										numberOfLines={1}
 										style={styles.fixed}
 									>
-										{fmt(
-											wait.unit === "h" ? t.inbox.waitHours : t.inbox.waitDays,
-											{ n: wait.value },
-										)}
+										{fmt(waitTemplate(wait.unit, t.inbox), { n: wait.value })}
 									</AppText>
 									{item.estimateMinutes && showsEstimate(item.section) ? (
 										<AppText

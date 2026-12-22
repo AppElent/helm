@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plural } from "./i18n.ts";
+import { fmt, plural } from "./i18n.ts";
 import {
 	answerState,
 	buildNowGroups,
@@ -12,7 +12,9 @@ import {
 	oneTapOptions,
 	waitGroup,
 	waitParts,
+	waitTemplate,
 } from "./inbox.ts";
+import { MESSAGES } from "./messages.ts";
 import type { Answer, Item, TriageIssue } from "./view.ts";
 
 const HOUR = 3_600_000;
@@ -63,6 +65,35 @@ describe("wait", () => {
 		expect(waitGroup(NOW - 48 * HOUR, NOW)).toBe("week");
 		expect(waitGroup(NOW - 7 * 24 * HOUR, NOW)).toBe("week");
 		expect(waitGroup(NOW - 7 * 24 * HOUR - 1, NOW)).toBe("older");
+	});
+
+	it("steps from under a minute to minutes, hours and days (APP-1973)", () => {
+		const MIN = 60_000;
+		const at = (age: number) => {
+			const { value, unit } = waitParts(NOW - age, NOW);
+			return { value, unit };
+		};
+		expect(at(0)).toEqual({ value: 0, unit: "now" });
+		expect(at(59 * 1000)).toEqual({ value: 0, unit: "now" });
+		expect(at(3 * MIN)).toEqual({ value: 3, unit: "m" });
+		expect(at(59 * MIN)).toEqual({ value: 59, unit: "m" });
+		expect(at(HOUR)).toEqual({ value: 1, unit: "h" });
+		expect(at(47 * HOUR)).toEqual({ value: 47, unit: "h" });
+		expect(at(48 * HOUR)).toEqual({ value: 2, unit: "d" });
+		expect(at(-HOUR)).toEqual({ value: 0, unit: "now" });
+	});
+
+	it("writes each step with its template in both languages", () => {
+		const text = (age: number, locale: "nl" | "en") =>
+			fmt(waitTemplate(waitParts(NOW - age, NOW).unit, MESSAGES[locale].row), {
+				value: waitParts(NOW - age, NOW).value,
+			});
+		expect(text(30 * 1000, "nl")).toBe("<1 min");
+		expect(text(3 * 60_000, "nl")).toBe("3 min");
+		expect(text(3 * 60_000, "en")).toBe("3 min");
+		expect(text(26 * HOUR, "nl")).toBe("26u");
+		expect(text(26 * HOUR, "en")).toBe("26h");
+		expect(text(10 * 24 * HOUR, "nl")).toBe("10d");
 	});
 
 	it("shows hours under 48 hours and days after, red past a week", () => {

@@ -7,6 +7,7 @@ import {
 	rowBlocksWork,
 	rowCreatedAt,
 	waitParts,
+	waitTemplate,
 } from "@helm/core/inbox";
 import { sectionHasSource } from "@helm/core/sources";
 import { displayId, type SectionKey } from "@helm/core/view";
@@ -227,12 +228,7 @@ function ListHeader({
 		subtitle = [
 			plural(locale, rows.length, messages.inbox.waiting),
 			fmt(messages.inbox.oldest, {
-				age: fmt(
-					unit === "h" ? messages.row.waitHours : messages.row.waitDays,
-					{
-						value,
-					},
-				),
+				age: fmt(waitTemplate(unit, messages.row), { value }),
 			}),
 			blocking ? plural(locale, blocking, messages.inbox.blocking) : undefined,
 		]
