@@ -1,5 +1,6 @@
 import type { DeviceRegistration } from "@helm/core/devices";
 import { wantsPushPermission } from "@helm/core/notification-settings";
+import { isSectionKey } from "@helm/core/sections";
 import {
 	getIosPushNotificationServiceEnvironmentAsync,
 	nativeApplicationVersion,
@@ -105,9 +106,15 @@ export function useDeviceRegistration() {
 
 	const response = Notifications.useLastNotificationResponse();
 	useEffect(() => {
-		const itemId = response?.notification.request.content.data?.itemId;
-		if (typeof itemId === "string") {
-			router.push({ pathname: "/item/[id]", params: { id: itemId } });
+		const data = response?.notification.request.content.data;
+		if (typeof data?.itemId === "string") {
+			router.push({ pathname: "/item/[id]", params: { id: data.itemId } });
+		} else if (isSectionKey(data?.section)) {
+			// A summary of several new items opens their section.
+			router.push({
+				pathname: "/secties/[section]",
+				params: { section: data.section },
+			});
 		}
 	}, [response, router]);
 }

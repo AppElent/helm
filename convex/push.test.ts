@@ -140,10 +140,10 @@ describe("an item that opens", () => {
 		expect(queued.at(-1)?.messages).toEqual([
 			{
 				to: TOKEN,
-				title: "Helm",
+				title: "Keuzes",
 				body: "4 nieuwe items wachten op je",
 				sound: "default",
-				data: {},
+				data: { section: "choice" },
 			},
 		]);
 	});
@@ -197,6 +197,15 @@ describe("a phone that changes hands", () => {
 		expect(await pushTokens(t)).toEqual([null]);
 	});
 
+	it("needs a signed-in caller to stop them", async () => {
+		const t = setup();
+		await register(t, TOKEN);
+		await expect(
+			t.mutation(api.devices.releasePush, { installationId: "install-1" }),
+		).rejects.toThrow();
+		expect(await pushTokens(t)).toEqual([TOKEN]);
+	});
+
 	it("keeps one row per token for the same account", async () => {
 		const t = setup();
 		await register(t, TOKEN);
@@ -218,6 +227,9 @@ describe("send", () => {
 
 	/** Eric's open item and a message about it for `to`. */
 	async function openItem(t: T) {
+		await t.withIdentity(ERIC).mutation(api.settings.update, {
+			notification: { section: "choice", enabled: true },
+		});
 		const { item } = await postAs(t, WRITE);
 		return (to: string) => ({
 			to,
@@ -325,10 +337,68 @@ describe("send", () => {
 		});
 	});
 
+	it("drops a retry once the section is off or quiet hours began", async () => {
+		const t = setup();
+		await register(t, TOKEN);
+		const message = await openItem(t);
+		const fetchMock = stubExpo([]);
+		await t.withIdentity(ERIC).mutation(api.settings.update, {
+			quietHours: { enabled: true, from: "12:30", to: "13:30" },
+		});
+		await t.action(internal.push.send, {
+			owner: ERIC.subject,
+			messages: [message(TOKEN)],
+			attempt: 1,
+		});
+		await t.withIdentity(ERIC).mutation(api.settings.update, {
+			quietHours: { enabled: false, from: "12:30", to: "13:30" },
+			notification: { section: "choice", enabled: false },
+		});
+		await t.action(internal.push.send, {
+			owner: ERIC.subject,
+			messages: [message(TOKEN)],
+			attempt: 1,
+		});
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("drops a summary once its section has nothing open", async () => {
+		const t = setup();
+		await register(t, TOKEN);
+		await openItem(t);
+		const summary = {
+			to: TOKEN,
+			title: "Keuzes",
+			body: "4 nieuwe items wachten op je",
+			sound: "default" as const,
+			data: { section: "choice" as const },
+		};
+		const fetchMock = stubExpo([
+			Response.json({ data: [{ status: "ok", id: "receipt-3" }] }),
+		]);
+		await t.action(internal.push.send, {
+			owner: ERIC.subject,
+			messages: [summary],
+			attempt: 1,
+		});
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		await t.run(async (ctx) => {
+			for (const item of await ctx.db.query("items").collect())
+				await ctx.db.patch(item._id, { status: "answered" });
+		});
+		await t.action(internal.push.send, {
+			owner: ERIC.subject,
+			messages: [summary],
+			attempt: 1,
+		});
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+
 	it("fails the job on a refusal that a retry will not fix", async () => {
 		const t = setup();
 		await register(t, TOKEN);
 		const message = await openItem(t);
+		const queued = (await sends(t)).length;
 		stubExpo([new Response("bad", { status: 400 })]);
 		await expect(
 			t.action(internal.push.send, {
@@ -337,7 +407,8 @@ describe("send", () => {
 				attempt: 0,
 			}),
 		).rejects.toThrow("Expo push answered 400");
-		expect(await sends(t)).toHaveLength(0);
+		// No retry queued.
+		expect(await sends(t)).toHaveLength(queued);
 		stubExpo([
 			Response.json({
 				data: [
@@ -373,6 +444,11 @@ describe("send", () => {
 						status: "error",
 						details: { error: "InvalidCredentials" },
 					},
+					// One too many at once: lost, but nobody's fault.
+					"receipt-3": {
+						status: "error",
+						details: { error: "MessageRateExceeded" },
+					},
 				},
 			}),
 		]);
@@ -381,9 +457,10 @@ describe("send", () => {
 				receipts: [
 					{ id: "receipt-1", token: TOKEN },
 					{ id: "receipt-2", token: OTHER_TOKEN },
+					{ id: "receipt-3", token: OTHER_TOKEN },
 				],
 			}),
-		).rejects.toThrow("Expo push receipt InvalidCredentials");
+		).rejects.toThrow(/^Expo push receipt InvalidCredentials$/);
 		expect(await pushTokens(t)).toEqual([null]);
 	});
 });

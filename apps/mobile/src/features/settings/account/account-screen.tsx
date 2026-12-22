@@ -1,4 +1,4 @@
-import { useAuth, useClerk, useSession, useUser } from "@clerk/expo";
+import { useAuth, useSession, useUser } from "@clerk/expo";
 import {
 	accountExportFileName,
 	collectAccountExport,
@@ -16,7 +16,7 @@ import { api } from "../../../convex/api";
 import { useMessages } from "../../../i18n";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
-import { getInstallationId } from "../../devices/identity/device-identity";
+import { useSignOut } from "../../devices/push/use-sign-out";
 import {
 	type AskCode,
 	confirmIdentity,
@@ -33,7 +33,7 @@ export function AccountScreen() {
 	const copy = t.accountData;
 	const colors = useColors();
 	const { user } = useUser();
-	const { signOut } = useClerk();
+	const signOutPhone = useSignOut();
 	const { getToken } = useAuth();
 	const { session } = useSession();
 	const convex = useConvex();
@@ -43,14 +43,7 @@ export function AccountScreen() {
 
 	const leave = () => {
 		void HelmDeviceKey?.deleteKey();
-		// Stop this phone's notifications first (APP-2016): after sign-out
-		// the server no longer knows who is asking.
-		void getInstallationId()
-			.then((installationId) =>
-				convex.mutation(api.devices.releasePush, { installationId }),
-			)
-			.catch(() => undefined)
-			.finally(() => void signOut());
+		void signOutPhone();
 	};
 
 	const exportData = async () => {

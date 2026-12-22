@@ -10,6 +10,8 @@
  * credentials, a malformed answer) and a batch still refused after the last
  * try fail the job, so `jobFailures` reports it to Sentry.
  */
+import type { Section } from "@helm/core/model";
+import { pushKeyFor } from "@helm/core/push";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import {
@@ -17,6 +19,8 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
+import { pushContext, summaryItem } from "./lib/push";
+import { sectionValidator } from "./lib/validators";
 
 const EXPO_SEND = "https://exp.host/--/api/v2/push/send";
 const EXPO_RECEIPTS = "https://exp.host/--/api/v2/push/getReceipts";
@@ -38,7 +42,10 @@ const messageValidator = v.object({
 	title: v.string(),
 	body: v.string(),
 	sound: v.literal("default"),
-	data: v.object({ itemId: v.optional(v.string()) }),
+	data: v.object({
+		itemId: v.optional(v.string()),
+		section: v.optional(sectionValidator),
+	}),
 });
 
 type Ticket =
@@ -67,13 +74,20 @@ const TRANSIENT = new Set(["MessageRateExceeded"]);
 
 /**
  * Of `messages`, the ones still due: the token is on one of `owner`'s
- * devices now, and the item is still open. A retry runs minutes later, when
- * the phone may have changed hands, been removed, or the item answered.
+ * devices now, the section is still switched on and it is not quiet hours,
+ * and the item (or, for a summary, one in its section) is still open. A
+ * retry runs minutes later, when any of that may have changed.
  */
 export const stillDue = internalQuery({
 	args: { owner: v.string(), messages: v.array(messageValidator) },
 	returns: v.array(messageValidator),
 	handler: async (ctx, { owner, messages }) => {
+		const context = await pushContext(ctx, owner);
+		if (!context) return [];
+		const { settings, profile } = context;
+		const now = Date.now();
+		const allowed = (item: { section: Section; uncertainty?: string }) =>
+			pushKeyFor(item, settings, now, profile?.timezone) !== null;
 		const tokens = new Set(
 			(
 				await ctx.db
@@ -85,11 +99,27 @@ export const stillDue = internalQuery({
 		const due: typeof messages = [];
 		for (const message of messages) {
 			if (!tokens.has(message.to)) continue;
-			if (message.data.itemId) {
-				const itemId = ctx.db.normalizeId("items", message.data.itemId);
-				const item = itemId ? await ctx.db.get(itemId) : null;
+			const { itemId, section } = message.data;
+			if (itemId) {
+				const id = ctx.db.normalizeId("items", itemId);
+				const item = id ? await ctx.db.get(id) : null;
 				if (item?.owner !== owner || item.status !== "open") continue;
-			}
+				if (!allowed(item)) continue;
+			} else if (section) {
+				if (!allowed(summaryItem(section))) continue;
+				const open = await ctx.db
+					.query("items")
+					.withIndex("by_owner_section_status", (q) =>
+						q.eq("owner", owner).eq("section", section).eq("status", "open"),
+					)
+					.filter((q) =>
+						section === "triaged"
+							? q.neq(q.field("uncertainty"), undefined)
+							: true,
+					)
+					.first();
+				if (!open) continue;
+			} else continue;
 			due.push(message);
 		}
 		return due;
@@ -200,7 +230,9 @@ export const checkReceipts = internalAction({
 				if (receipt?.status !== "error") continue;
 				const code = receipt.details?.error ?? "unknown";
 				if (code === "DeviceNotRegistered") gone.add(token);
-				else failures.add(`Expo push receipt ${code}`);
+				// Too many to this phone at once: that one is lost, no fault.
+				else if (!TRANSIENT.has(code))
+					failures.add(`Expo push receipt ${code}`);
 			}
 		}
 		if (gone.size)
