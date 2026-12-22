@@ -8,6 +8,7 @@ import { api } from "../../../convex/api";
 import { useQuery } from "../../../convex/query-cache";
 import { deviceLocale, useMessages } from "../../../i18n";
 import { PrimaryButton } from "../../../ui/primary-button";
+import { useSignOut } from "../../devices/push/use-sign-out";
 import { StatusScreen } from "./status-screen";
 import { useProfileSync } from "./use-profile-sync";
 import { useTimedOut } from "./use-timed-out";
@@ -22,6 +23,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 	const { isAuthenticated } = useConvexAuth();
 	const { user } = useUser();
 	const clerk = useClerk();
+	const signOut = useSignOut();
 	const viewer = useQuery(api.profiles.viewer, isAuthenticated ? {} : "skip");
 	const restart = useMutation(api.profiles.restart);
 	const [attempt, setAttempt] = useState(0);
@@ -64,7 +66,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 						<PrimaryButton
 							label={t.auth.signOut}
 							variant="secondary"
-							onPress={() => clerk.signOut()}
+							onPress={() => void signOut()}
 						/>
 					) : null}
 				</StatusScreen>
@@ -93,7 +95,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 						<PrimaryButton
 							label={t.auth.signOut}
 							variant="secondary"
-							onPress={() => clerk.signOut()}
+							onPress={() => void signOut()}
 						/>
 					</StatusScreen>
 				);

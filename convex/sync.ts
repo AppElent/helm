@@ -35,6 +35,7 @@ import { audit } from "./lib/items";
 import { beginSyncRun, finishSyncRun, requestSync } from "./lib/limits";
 import { ProviderError, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
+import { queuePushes } from "./lib/push";
 import { closePulled, nextVersion, openPulledItems } from "./lib/sources";
 import { stampFor } from "./lib/stamps";
 import { issuesToken } from "./lib/tokens";
@@ -446,6 +447,8 @@ export const apply = internalMutation({
 		let inserted = 0;
 		let updated = 0;
 		let closed = 0;
+		// New and reopened rows a notification may be due for (APP-2016).
+		const opened: Doc<"items">[] = [];
 
 		for (const [dedupeKey, want] of wanted) {
 			const { source, row, provider } = want;
@@ -500,6 +503,8 @@ export const apply = internalMutation({
 					action: "posted",
 					itemId: id,
 				});
+				const item = await ctx.db.get(id);
+				if (item) opened.push(item);
 				inserted++;
 				continue;
 			}
@@ -615,6 +620,8 @@ export const apply = internalMutation({
 				await recordSync(ctx, existing, row.providerUpdatedAt, {
 					edits: new Map(),
 				});
+				const reopened = await ctx.db.get(existing._id);
+				if (reopened) opened.push(reopened);
 				updated++;
 			}
 		}
@@ -635,6 +642,7 @@ export const apply = internalMutation({
 			await closePulled(ctx, item);
 			closed++;
 		}
+		await queuePushes(ctx, opened);
 		return { inserted, updated, closed, newFailures };
 	},
 });

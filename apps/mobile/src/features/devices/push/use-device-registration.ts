@@ -1,5 +1,6 @@
 import type { DeviceRegistration } from "@helm/core/devices";
 import { wantsPushPermission } from "@helm/core/notification-settings";
+import { isSectionKey } from "@helm/core/sections";
 import {
 	getIosPushNotificationServiceEnvironmentAsync,
 	nativeApplicationVersion,
@@ -15,6 +16,7 @@ import {
 	getDevicePublicKey,
 	getInstallationId,
 } from "../identity/device-identity";
+import { isSigningOut, onRegisterAgain } from "./sign-out-gate";
 
 Notifications.setNotificationHandler({
 	handleNotification: async () => ({
@@ -25,14 +27,20 @@ Notifications.setNotificationHandler({
 	}),
 });
 
-/** Asks iOS for permission once a section or Triaged wants alerts. Returns the APNs token. */
+/**
+ * Asks iOS for permission once a section or Triaged wants alerts. Returns the
+ * Expo push token: the server sends through Expo's push service (APP-2016).
+ */
 export async function ensurePushPermission(): Promise<string | null> {
 	let status = (await Notifications.getPermissionsAsync()).status;
 	if (status === "undetermined") {
 		status = (await Notifications.requestPermissionsAsync()).status;
 	}
 	if (status !== "granted") return null;
-	return (await Notifications.getDevicePushTokenAsync()).data as string;
+	const projectId = Constants.expoConfig?.extra?.eas?.projectId as
+		| string
+		| undefined;
+	return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
 }
 
 /**
@@ -64,6 +72,7 @@ export function useDeviceRegistration() {
 		});
 		return () => state.remove();
 	}, []);
+	useEffect(() => onRegisterAgain(() => setRefresh((n) => n + 1)), []);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` only re-runs the registration.
 	useEffect(() => {
@@ -78,7 +87,8 @@ export function useDeviceRegistration() {
 						? ensurePushPermission().catch(() => null)
 						: Promise.resolve(null),
 				]);
-			if (cancelled) return;
+			// Never write the token back while a sign-out releases it.
+			if (cancelled || isSigningOut()) return;
 			const registration: DeviceRegistration = {
 				installationId,
 				name: Constants.deviceName ?? "iPhone",
@@ -99,9 +109,15 @@ export function useDeviceRegistration() {
 
 	const response = Notifications.useLastNotificationResponse();
 	useEffect(() => {
-		const itemId = response?.notification.request.content.data?.itemId;
-		if (typeof itemId === "string") {
-			router.push({ pathname: "/item/[id]", params: { id: itemId } });
+		const data = response?.notification.request.content.data;
+		if (typeof data?.itemId === "string") {
+			router.push({ pathname: "/item/[id]", params: { id: data.itemId } });
+		} else if (isSectionKey(data?.section)) {
+			// A summary of several new items opens their section.
+			router.push({
+				pathname: "/secties/[section]",
+				params: { section: data.section },
+			});
 		}
 	}, [response, router]);
 }

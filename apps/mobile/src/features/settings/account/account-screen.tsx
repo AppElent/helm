@@ -1,4 +1,4 @@
-import { useAuth, useClerk, useSession, useUser } from "@clerk/expo";
+import { useAuth, useSession, useUser } from "@clerk/expo";
 import {
 	accountExportFileName,
 	collectAccountExport,
@@ -16,6 +16,7 @@ import { api } from "../../../convex/api";
 import { useMessages } from "../../../i18n";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
+import { useSignOut } from "../../devices/push/use-sign-out";
 import {
 	type AskCode,
 	confirmIdentity,
@@ -32,7 +33,7 @@ export function AccountScreen() {
 	const copy = t.accountData;
 	const colors = useColors();
 	const { user } = useUser();
-	const { signOut } = useClerk();
+	const signOutPhone = useSignOut();
 	const { getToken } = useAuth();
 	const { session } = useSession();
 	const convex = useConvex();
@@ -41,8 +42,9 @@ export function AccountScreen() {
 	const email = user?.primaryEmailAddress?.emailAddress ?? "";
 
 	const leave = () => {
-		void HelmDeviceKey?.deleteKey();
-		void signOut();
+		void signOutPhone().then((out) => {
+			if (out) void HelmDeviceKey?.deleteKey();
+		});
 	};
 
 	const exportData = async () => {

@@ -1,9 +1,11 @@
+import { isExpoPushToken } from "@helm/core/push";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
 	action,
 	internalMutation,
+	type MutationCtx,
 	mutation,
 	type QueryCtx,
 	query,
@@ -33,7 +35,8 @@ function publicDevice(device: Doc<"devices">) {
 		id: device._id,
 		installationId: device.installationId,
 		name: device.name,
-		hasPush: device.pushToken !== undefined,
+		hasPush:
+			device.pushToken !== undefined && isExpoPushToken(device.pushToken),
 		hasLiveActivity: device.liveActivityToken !== undefined,
 		hasDeviceKey: device.publicKey !== undefined,
 		registeredAt: device.registeredAt,
@@ -58,6 +61,49 @@ function installation(value: string) {
 
 function token(value: string | undefined) {
 	return text(value, 400);
+}
+
+/**
+ * An Expo push token, or nothing (APP-2016). An app from before Helm sent
+ * through Expo registers the raw APNs token, which no sender can use.
+ */
+function pushToken(value: string | undefined) {
+	const cleaned = token(value);
+	return cleaned && isExpoPushToken(cleaned) ? cleaned : undefined;
+}
+
+/**
+ * A push token reaches one install. When this install registers, no other
+ * row may still send to it: not this install under the account that used the
+ * phone before (it signed out, or another account signed in, also with
+ * alerts off), and not another row holding the same token.
+ */
+async function releaseElsewhere(
+	ctx: MutationCtx,
+	owner: string,
+	installationId: string,
+	push: string | undefined,
+) {
+	const stale = await ctx.db
+		.query("devices")
+		.withIndex("by_installation", (q) => q.eq("installationId", installationId))
+		.collect();
+	if (push)
+		stale.push(
+			...(await ctx.db
+				.query("devices")
+				.withIndex("by_pushToken", (q) => q.eq("pushToken", push))
+				.collect()),
+		);
+	for (const other of stale) {
+		const own =
+			other.owner === owner && other.installationId === installationId;
+		if (own || other.pushToken === undefined) continue;
+		await ctx.db.patch(other._id, {
+			pushToken: undefined,
+			updatedAt: Date.now(),
+		});
+	}
 }
 
 /** The caller's iPhones (Instellingen › Meldingen › Toestellen). */
@@ -91,9 +137,11 @@ export const register = mutation({
 		const installationId = installation(args.installationId);
 		const existing = await ownDevice(ctx, caller.userId, installationId);
 		const now = Date.now();
+		const push = pushToken(args.pushToken);
+		await releaseElsewhere(ctx, caller.userId, installationId, push);
 		const fields = {
 			name: text(args.name, 120) ?? existing?.name,
-			pushToken: token(args.pushToken) ?? existing?.pushToken,
+			pushToken: push ?? existing?.pushToken,
 			liveActivityToken:
 				token(args.liveActivityToken) ?? existing?.liveActivityToken,
 			updatedAt: now,
@@ -168,6 +216,29 @@ export const storeDeviceKey = internalMutation({
 		const updated = await ctx.db.get(device._id);
 		if (!updated) throw appError("notFound");
 		return publicDevice(updated);
+	},
+});
+
+/**
+ * Sign-out: this install stops receiving the caller's notifications
+ * (APP-2016). The row stays, so its device key and name survive.
+ */
+export const releasePush = mutation({
+	args: { installationId: v.string() },
+	returns: v.null(),
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		const device = await ownDevice(
+			ctx,
+			caller.userId,
+			installation(args.installationId),
+		);
+		if (device?.pushToken !== undefined)
+			await ctx.db.patch(device._id, {
+				pushToken: undefined,
+				updatedAt: Date.now(),
+			});
+		return null;
 	},
 });
 

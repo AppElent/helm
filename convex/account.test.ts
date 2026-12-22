@@ -108,7 +108,7 @@ describe("devices", () => {
 		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
 		const device = await t.withIdentity(ERIC).mutation(api.devices.register, {
 			installationId: "iphone-1",
-			pushToken: "push",
+			pushToken: "ExponentPushToken[iphone-1]",
 		});
 		expect(device).toMatchObject({ hasPush: true, hasDeviceKey: false });
 		await t.withIdentity(ERIC).mutation(api.devices.register, {

@@ -215,9 +215,26 @@ describe("sync", () => {
 		expect((await openRows(t)).map((r) => r.refs[0]?.externalId)).toEqual([
 			"ENG-2",
 		]);
+		// With Nieuw notifications on, the reopened row notifies (APP-2016).
+		await t.withIdentity(ERIC).mutation(api.devices.register, {
+			installationId: "install-1",
+			pushToken: "ExponentPushToken[eric-phone]",
+		});
+		await t.withIdentity(ERIC).mutation(api.settings.update, {
+			notification: { section: "new", enabled: true },
+		});
 		issues = [issue(1), issue(2)];
 		await t.mutation(internal.sync.tick, {});
 		await settle(t);
+		const pushes = await t.run(async (ctx) =>
+			(await ctx.db.system.query("_scheduled_functions").collect())
+				// Only first attempts: Expo is not stubbed here, so it retries.
+				.filter((job) => job.name === "push:send" && job.args[0].attempt === 0)
+				.map((job) =>
+					job.args[0].messages.map((m: { body: string }) => m.body),
+				),
+		);
+		expect(pushes).toEqual([[issue(1).title]]);
 		expect(await openRows(t)).toHaveLength(2);
 		const all = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(all).toHaveLength(2);

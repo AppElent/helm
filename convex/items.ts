@@ -58,6 +58,7 @@ import {
 	isPosted,
 	openedPost,
 } from "./lib/limits";
+import { queuePushes } from "./lib/push";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import {
 	agentSetupOf,
@@ -334,6 +335,7 @@ export const insertPosted = internalMutation({
 		const item = await ctx.db.get(id);
 		if (!item) throw appError("notFound");
 		await openedPost(ctx, item);
+		await queuePushes(ctx, [item]);
 		return { item: publicItem(item), created: true };
 	},
 });

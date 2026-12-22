@@ -31,7 +31,7 @@ export type DeviceRegistration = {
 	platform: "ios";
 	appVersion: string;
 	apnsEnvironment: ApnsEnvironment;
-	/** APNs device token (hex) for regular notifications; null until allowed. */
+	/** Expo push token (`ExponentPushToken[…]`) for regular notifications; null until allowed. */
 	pushToken: string | null;
 	/** ActivityKit push-to-start token (iOS 17.2+), so the server can start the Live Activity. */
 	liveActivityStartToken: string | null;

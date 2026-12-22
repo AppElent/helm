@@ -42,6 +42,7 @@ import {
 	closedPost,
 	openedPost,
 } from "./lib/limits";
+import { queuePushes } from "./lib/push";
 import {
 	checkChange,
 	closedChange,
@@ -254,6 +255,7 @@ export const insert = internalMutation({
 		const item = await ctx.db.get(itemId);
 		if (!item) throw appError("notFound");
 		await openedPost(ctx, item);
+		await queuePushes(ctx, [item]);
 		return {
 			item: publicItem(item),
 			created: true,
