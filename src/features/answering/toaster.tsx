@@ -30,46 +30,50 @@ export function Toaster() {
 		content = (
 			<>
 				{pending.paused ? null : <Countdown key={pending.deadline} />}
-				<span className="min-w-0 truncate">
+				{/* At least 10rem wide, else the buttons move to a row of their
+				    own: a 40-character name then fits in 2 lines (APP-2014). */}
+				<span className="line-clamp-2 min-w-0 flex-1 basis-40 break-words">
 					{fmt(answering.toast, {
 						choice: pending.label,
 						id: pending.name,
 					})}
 				</span>
-				{pending.paused ? (
+				<div className="ml-auto flex shrink-0 items-center gap-3">
+					{pending.paused ? (
+						<button
+							type="button"
+							className="font-semibold text-accent"
+							onClick={queue.sendNow}
+						>
+							{answering.sendNow}
+						</button>
+					) : pending.kind === "item" ? (
+						<button
+							type="button"
+							className="text-[#aab2bd] hover:text-white"
+							onClick={() => {
+								const { itemId, section } = pending;
+								queue.addNote();
+								void navigate({
+									to: "/i/$itemId",
+									params: { itemId },
+									search: (prev) => ({
+										from: isListSource(prev.from) ? prev.from : section,
+									}),
+								});
+							}}
+						>
+							{answering.addNote}
+						</button>
+					) : null}
 					<button
 						type="button"
-						className="shrink-0 font-semibold text-accent"
-						onClick={queue.sendNow}
+						className="font-semibold text-accent"
+						onClick={queue.undo}
 					>
-						{answering.sendNow}
+						{answering.undo}
 					</button>
-				) : pending.kind === "item" ? (
-					<button
-						type="button"
-						className="shrink-0 text-[#aab2bd] hover:text-white"
-						onClick={() => {
-							const { itemId, section } = pending;
-							queue.addNote();
-							void navigate({
-								to: "/i/$itemId",
-								params: { itemId },
-								search: (prev) => ({
-									from: isListSource(prev.from) ? prev.from : section,
-								}),
-							});
-						}}
-					>
-						{answering.addNote}
-					</button>
-				) : null}
-				<button
-					type="button"
-					className="ml-auto shrink-0 font-semibold text-accent"
-					onClick={queue.undo}
-				>
-					{answering.undo}
-				</button>
+				</div>
 			</>
 		);
 	} else if (failed) {
@@ -138,6 +142,7 @@ export function Toaster() {
 					data-testid="toast"
 					className={cx(
 						"pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-[var(--radius-card)] px-4 py-3 text-sm shadow-xl",
+						pending && "flex-wrap",
 						"border border-[#2a2f37] bg-[#14171c] text-[#eceef1]",
 					)}
 				>
