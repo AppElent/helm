@@ -31,7 +31,7 @@ Deploy re-runs refuse to roll staging or production back once `main` has a newer
 A worktree without a Convex project runs on a local anonymous backend:
 
 1. Run `CONVEX_AGENT_MODE=anonymous npx convex dev`.
-2. Set `CLERK_JWT_ISSUER_DOMAIN` and `HELM_ALLOWED_USER_IDS` with `npx convex env set`.
+2. Set `CLERK_JWT_ISSUER_DOMAIN` with `npx convex env set`.
 
 ## Factory workflow
 

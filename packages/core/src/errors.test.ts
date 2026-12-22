@@ -4,9 +4,9 @@ import { MESSAGES } from "./messages.ts";
 
 describe("errorMessage", () => {
 	it("shows the catalog text for a known server code", () => {
-		expect(
-			errorMessage(MESSAGES.nl, { data: { code: "notAllowed" } }, "x"),
-		).toBe(MESSAGES.nl.serverErrors.notAllowed);
+		expect(errorMessage(MESSAGES.nl, { data: { code: "notFound" } }, "x")).toBe(
+			MESSAGES.nl.serverErrors.notFound,
+		);
 	});
 
 	it("never shows raw server text", () => {

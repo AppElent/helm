@@ -1,5 +1,8 @@
 import { Stack } from "expo-router";
+import type { ReactNode } from "react";
 import { convexHelmData } from "../../src/data/convex-helm-data";
+import { DEMO_SCENARIO } from "../../src/data/demo-mode";
+import { createFakeHelmData } from "../../src/data/fake-helm-data";
 import { HelmDataProvider } from "../../src/data/helm-data";
 import { AnswerQueueProvider } from "../../src/features/answer/queue/answer-queue";
 import { AccessGate } from "../../src/features/auth/access/access-gate";
@@ -19,13 +22,23 @@ function DeviceEffects() {
 /** A cold start into `item/[id]` (Live Activity, notification) keeps the tabs underneath. */
 export const unstable_settings = { initialRouteName: "(tabs)" };
 
+/**
+ * Dev builds with `EXPO_PUBLIC_HELM_DEMO` show the typed fake without signing
+ * in, and register no device (APP-1897). Every other build is gated.
+ */
+const demo = DEMO_SCENARIO ? createFakeHelmData(DEMO_SCENARIO) : undefined;
+
+function Gate({ children }: { children: ReactNode }) {
+	return demo ? children : <AccessGate>{children}</AccessGate>;
+}
+
 export default function AppLayout() {
 	const colors = useColors();
 	return (
-		<AccessGate>
-			<HelmDataProvider source={convexHelmData}>
+		<Gate>
+			<HelmDataProvider source={demo ?? convexHelmData}>
 				<AnswerQueueProvider>
-					<DeviceEffects />
+					{demo ? null : <DeviceEffects />}
 					<SetupSecretSheet />
 					<Stack screenOptions={stackOptions(colors)}>
 						<Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -48,6 +61,6 @@ export default function AppLayout() {
 					</Stack>
 				</AnswerQueueProvider>
 			</HelmDataProvider>
-		</AccessGate>
+		</Gate>
 	);
 }

@@ -1,6 +1,7 @@
 import type { ConnectionsOverview, Route } from "@helm/core/connections";
 import type { DeviceSummary } from "@helm/core/devices";
 import type { Answer, Item } from "@helm/core/items";
+import { MESSAGES } from "@helm/core/messages";
 import {
 	DEFAULT_NOTIFICATION_SETTINGS,
 	type NotificationSettings,
@@ -932,12 +933,96 @@ export function fakeTestRows(now: number, unsure: boolean): SourceTestRow[] {
 /**
  * `providerDown`: Linear does not answer and a source's last sync failed
  * (the W9i banner). `sourceRevoked`: access to Linear was revoked.
+ * `prompts`: Claude Code prompts on top of the default data (APP-1897).
  */
 export type FakeScenario =
 	| "default"
 	| "empty"
 	| "providerDown"
-	| "sourceRevoked";
+	| "sourceRevoked"
+	| "prompts";
+
+export const FAKE_SCENARIOS: readonly FakeScenario[] = [
+	"default",
+	"empty",
+	"providerDown",
+	"sourceRevoked",
+	"prompts",
+];
+
+/**
+ * Claude Code prompts (APP-1838, APP-1897): a permission and a plan waiting,
+ * and a permission the terminal answered first. Fields and Dutch text as
+ * `convex/prompts.ts` posts them.
+ */
+function promptItems(now: number): Item[] {
+	const m = MESSAGES.nl.prompt;
+	const session = {
+		kind: "thread" as const,
+		provider: "claude",
+		externalId: "session-app-1897",
+		url: "",
+	};
+	const permission = (
+		id: string,
+		details: string,
+		extra: Partial<Item> = {},
+	): Item => ({
+		id,
+		// No issue ref: rows show a short id, as convex-mapping.ts does.
+		displayId: id.slice(-6),
+		section: "choice",
+		kind: "permission",
+		title: m.permission.titleCommand,
+		question: m.permission.question,
+		why: m.permission.why,
+		summary: "Bash · ~/Developer/helm",
+		details,
+		options: [
+			{ label: m.permission.allow, consequence: m.permission.allowConsequence },
+			{ label: m.permission.deny, consequence: m.permission.denyConsequence },
+		],
+		app: "helm",
+		refs: [session],
+		blocksWork: true,
+		status: "open",
+		createdAt: now - 3 * 60_000,
+		version: 1,
+		origin: { type: "mcp", client: "Claude Code" },
+		...extra,
+	});
+	return [
+		permission(
+			"it_prompt_q8m4b2",
+			"pnpm exec vitest run packages/core/src/model.test.ts --reporter=verbose && pnpm --filter @helm/mobile test",
+		),
+		permission("it_prompt_k2p9x7", "", {
+			kind: "plan",
+			title: m.plan.title,
+			question: m.plan.question,
+			why: m.plan.why,
+			summary: undefined,
+			details:
+				'## Inboxrijen voor prompts\n\n1. Toon de opdracht of de eerste planregel in de rij.\n2. Voeg `promptPreview` toe aan `@helm/core/model`:\n\n```ts\nexport function promptPreview(item: PromptItem) {\n  if (item.kind === "permission") {\n    return firstLine(item.details);\n  }\n  return firstProse(item.details) ?? firstCode(item.details);\n}\n```',
+			options: [
+				{ label: m.plan.approve, consequence: m.plan.approveConsequence },
+				{ label: m.plan.change, consequence: m.plan.changeConsequence },
+				{ label: m.plan.askBack, consequence: m.plan.askBackConsequence },
+			],
+			createdAt: now - 8 * 60_000,
+		}),
+		permission(
+			"it_prompt_t5r3w1",
+			"git push origin feat/app-1838-plugin-follow-ups",
+			{
+				status: "resolved",
+				outcome: "answeredElsewhere",
+				closedAt: now - 60_000,
+				createdAt: now - 2 * 60_000,
+			},
+		),
+	];
+}
 
 /** The answered item behind each sample answer, so "Item heropenen" has one to reopen. */
 function answeredItem(answer: Answer): Item {
@@ -1018,6 +1103,8 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 			unreachableProvider: "Linear",
 			sources: failing("unreachable"),
 		};
+	if (scenario === "prompts")
+		return { ...base, items: [...promptItems(now), ...base.items] };
 	if (scenario === "sourceRevoked")
 		return {
 			...base,

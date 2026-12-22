@@ -13,8 +13,8 @@ import { useProfileSync } from "./use-profile-sync";
 import { useTimedOut } from "./use-timed-out";
 
 /**
- * Signed in and on the allowlist, or nothing. The server decides access
- * (`profiles.viewer`); this only picks the screen for its answer.
+ * Signed in, with a Convex session for this very account, or nothing. Every
+ * signed-in account has its own Helm (APP-1946); this only picks the screen.
  */
 export function AccessGate({ children }: { children: ReactNode }) {
 	const t = useMessages();
@@ -45,9 +45,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 	const deleted =
 		state === "ready" && viewer?.status === "allowed" && viewer.deleted;
 	useProfileSync(
-		state === "ready" && viewer?.status === "allowed"
-			? viewer.profile
-			: undefined,
+		state === "ready" ? viewer?.profile : undefined,
 		user?.fullName ?? undefined,
 		deleted,
 	);
@@ -55,18 +53,6 @@ export function AccessGate({ children }: { children: ReactNode }) {
 	switch (state) {
 		case "signedOut":
 			return <Redirect href="/sign-in" />;
-		case "notAllowed":
-			return (
-				<StatusScreen
-					title={t.auth.notAllowedTitle}
-					body={t.auth.notAllowedBody}
-				>
-					<PrimaryButton
-						label={t.auth.signOut}
-						onPress={() => clerk.signOut()}
-					/>
-				</StatusScreen>
-			);
 		case "failed":
 			return (
 				<StatusScreen title={t.auth.stalledTitle} body={t.auth.stalledBody}>

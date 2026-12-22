@@ -36,6 +36,7 @@ import {
 	requiredText,
 	text,
 } from "./lib/items";
+import { assertCanPost } from "./lib/limits";
 import {
 	checkChange,
 	normalizeChange,
@@ -194,6 +195,7 @@ export const insert = internalMutation({
 				counts: setupCounts(args.change),
 			};
 		}
+		await assertCanPost(ctx, args.owner);
 		const callback = await ownCallback(ctx, args.owner, args.callback);
 		const { before, snapshot } = await checkChange(
 			ctx,

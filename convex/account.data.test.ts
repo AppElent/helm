@@ -250,18 +250,20 @@ describe("account data registry", () => {
 });
 
 describe("account.exportPage", () => {
-	it("refuses signed-out callers, strangers and connected apps", async () => {
+	it("refuses signed-out callers and connected apps", async () => {
 		const t = setup();
 		await expect(
 			t.query(api.account.exportPage, { expectedSubject: ERIC.subject }),
 		).rejects.toMatchObject({
 			data: { code: "signInRequired" },
 		});
-		await expect(
-			t
+		// Every signed-in account has its own Helm (APP-1946): a newcomer
+		// exports only their own, empty, data.
+		expect(
+			await t
 				.withIdentity(STRANGER)
 				.query(api.account.exportPage, { expectedSubject: STRANGER.subject }),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		).toMatchObject({ rows: [] });
 		await expect(
 			t
 				.withIdentity(agent("helm:read helm:write"))
@@ -320,7 +322,7 @@ describe("account.exportPage", () => {
 });
 
 describe("account.deleteData", () => {
-	it("refuses signed-out callers, strangers, connected apps and another account", async () => {
+	it("refuses signed-out callers, connected apps and another account", async () => {
 		const t = setup();
 		const token = await sessionToken({});
 		const args = { expectedSubject: ERIC.subject, sessionToken: token };
@@ -329,7 +331,7 @@ describe("account.deleteData", () => {
 		});
 		await expect(
 			t.withIdentity(STRANGER).action(api.account.deleteData, args),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		).rejects.toMatchObject({ data: { code: "accountChanged" } });
 		await expect(
 			t
 				.withIdentity(agent("helm:read helm:write"))

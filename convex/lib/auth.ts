@@ -1,4 +1,3 @@
-import { isAllowed } from "@helm/core/access";
 import type { Auth, UserIdentity } from "convex/server";
 import { appError } from "./errors";
 
@@ -63,37 +62,21 @@ async function resolveCaller(ctx: Ctx): Promise<Caller | null> {
 	};
 }
 
-/** The signed-in Clerk user id, or the keyed `signInRequired` error. */
-export async function requireUserId(ctx: Ctx): Promise<string> {
-	const caller = await resolveCaller(ctx);
-	if (!caller) throw appError("signInRequired");
-	return caller.userId;
-}
-
-/**
- * Whether a signed-in Clerk user may use Helm. Sign-up is invite-only: the
- * shared AppElent Clerk instance serves every app, so Helm admits only the
- * user ids in `HELM_ALLOWED_USER_IDS`. An unset variable admits nobody.
- */
-export function isAllowedUser(userId: string): boolean {
-	return isAllowed(process.env.HELM_ALLOWED_USER_IDS, userId);
-}
-
 /**
  * The caller, for every function that reads or writes Helm data. Refuses a
- * signed-out caller (`signInRequired`), a signed-in caller who is not on the
- * allowlist (`notAllowed`), and a connected app outside its scopes. Every row
- * a function touches is then scoped to `caller.userId`.
+ * signed-out caller (`signInRequired`) and a connected app outside its
+ * scopes. Every signed-in AppElent account has its own Helm (APP-1946), so
+ * there is no invite list: every row a function touches is scoped to
+ * `caller.userId`, and that scoping is what keeps users apart.
  */
 export async function requireCaller(ctx: Ctx): Promise<Caller> {
 	const caller = await resolveCaller(ctx);
 	if (!caller) throw appError("signInRequired");
-	if (!isAllowedUser(caller.userId)) throw appError("notAllowed");
 	return caller;
 }
 
-/** The caller's user id; see `requireCaller`. */
-export async function requireAllowedUserId(ctx: Ctx): Promise<string> {
+/** The caller's Clerk user id; see `requireCaller`. */
+export async function requireUserId(ctx: Ctx): Promise<string> {
 	return (await requireCaller(ctx)).userId;
 }
 

@@ -13,6 +13,13 @@ export type SourceSection = (typeof SOURCE_SECTIONS)[number];
 /** At most this many issues per source, oldest first (design decision 6). */
 export const SOURCE_MAX_ISSUES = 200;
 
+/**
+ * At most this many enabled sources per account (APP-1946, APP-1197): each
+ * costs Linear calls and Convex work every sync, so the cap keeps one
+ * account's sync inside Linear's hourly budget and the shared deployment's.
+ */
+export const SOURCE_MAX_ENABLED = 5;
+
 /** How often the cron pulls every enabled source. */
 export const SOURCE_SYNC_MINUTES = 5;
 

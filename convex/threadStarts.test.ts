@@ -113,7 +113,7 @@ describe("threadStarts.request", () => {
 			t.withIdentity(STRANGER).action(api.threadStarts.request, {
 				itemId: item.id,
 			}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		).rejects.toMatchObject({ data: { code: "notFound" } });
 		await expect(
 			t.withIdentity(T3_TASK).action(api.threadStarts.request, {
 				itemId: item.id,

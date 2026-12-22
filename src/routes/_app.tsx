@@ -73,7 +73,6 @@ function AppGate() {
 		return <StatusScreen title={messages.common.loading} busy />;
 	}
 	if (state === "failed") return <ConnectFailed />;
-	if (state === "notAllowed") return <NotAllowed />;
 	return (
 		<ProfileSync
 			profileLocale={
@@ -209,24 +208,6 @@ function ConnectFailed() {
 						{auth.signOut}
 					</button>
 				</div>
-			}
-		/>
-	);
-}
-
-function NotAllowed() {
-	const { signOut } = useAuth();
-	const { auth } = useI18n().messages;
-	return (
-		<StatusScreen
-			title={auth.notAllowedTitle}
-			body={auth.notAllowedBody}
-			action={
-				<PrimaryButton
-					onClick={() => void signOut({ redirectUrl: "/sign-in" })}
-				>
-					{auth.signOut}
-				</PrimaryButton>
 			}
 		/>
 	);

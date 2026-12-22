@@ -9,8 +9,8 @@ export const Route = createFileRoute("/sign-in")({ component: SignInPage });
 
 /**
  * Clerk's own sign-in, on the shared AppElent instance. There is no sign-up
- * link: Helm is invite-only, and an AppElent account that is not on the
- * allowlist lands on "Nog geen toegang" after signing in.
+ * link: every AppElent account has its own Helm (APP-1946), and a first
+ * sign-in lands on onboarding.
  */
 function SignInPage() {
 	const { app, privacy } = useMessages();

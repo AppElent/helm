@@ -34,6 +34,7 @@ import {
 import { EDITED, type EditDetail, editRule, rowHistory } from "./lib/edits";
 import { appError } from "./lib/errors";
 import { audit, text } from "./lib/items";
+import { assertCanEnableSource } from "./lib/limits";
 import {
 	catalog,
 	type IssueEdit,
@@ -257,11 +258,14 @@ export const save = mutation({
 			if (row.connectionId !== args.connectionId)
 				throw appError("invalidInput");
 			const enabled = args.enabled ?? row.enabled;
+			if (enabled && !row.enabled)
+				await assertCanEnableSource(ctx, caller.userId, row._id);
 			await ctx.db.patch(row._id, { ...fields, enabled, updatedAt: now });
 			if (!enabled) await closeSourceItems(ctx, caller.userId, [row._id]);
 			sourceId = row._id;
 		} else {
 			await refuseIfDeleted(ctx, caller.userId);
+			if (args.enabled ?? true) await assertCanEnableSource(ctx, caller.userId);
 			sourceId = await ctx.db.insert("sources", {
 				owner: caller.userId,
 				connectionId: args.connectionId,

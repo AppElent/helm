@@ -1,24 +1,16 @@
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { modules } from "../test/convexModules";
 import { api } from "./_generated/api";
 import schema from "./schema";
 
 const ERIC = { subject: "user_eric", issuer: "https://clerk.test" };
 const ANNA = { subject: "user_anna", issuer: "https://clerk.test" };
-const STRANGER = { subject: "user_stranger", issuer: "https://clerk.test" };
+const NEWCOMER = { subject: "user_newcomer", issuer: "https://clerk.test" };
 
 function setup() {
 	return convexTest(schema, modules);
 }
-
-beforeEach(() => {
-	process.env.HELM_ALLOWED_USER_IDS = "user_eric, user_anna";
-});
-
-afterEach(() => {
-	delete process.env.HELM_ALLOWED_USER_IDS;
-});
 
 describe("profiles.viewer", () => {
 	it("refuses a signed-out caller", async () => {
@@ -28,23 +20,19 @@ describe("profiles.viewer", () => {
 		});
 	});
 
-	it("tells a signed-in stranger they are not invited, and nothing else", async () => {
+	it("admits every signed-in account, with no invite list (APP-1946)", async () => {
 		const t = setup();
 		expect(
-			await t.withIdentity(STRANGER).query(api.profiles.viewer, {}),
-		).toEqual({ status: "notAllowed", userId: "user_stranger" });
-	});
-
-	it("admits nobody when the allowlist is unset", async () => {
-		delete process.env.HELM_ALLOWED_USER_IDS;
-		const t = setup();
-		expect(await t.withIdentity(ERIC).query(api.profiles.viewer, {})).toEqual({
-			status: "notAllowed",
-			userId: "user_eric",
+			await t.withIdentity(NEWCOMER).query(api.profiles.viewer, {}),
+		).toEqual({
+			status: "allowed",
+			deleted: false,
+			userId: "user_newcomer",
+			profile: null,
 		});
 	});
 
-	it("returns no profile for an invited user before ensure", async () => {
+	it("returns no profile for a user before ensure", async () => {
 		const t = setup();
 		expect(await t.withIdentity(ERIC).query(api.profiles.viewer, {})).toEqual({
 			status: "allowed",
@@ -63,13 +51,15 @@ describe("profiles.ensure", () => {
 		).rejects.toMatchObject({ data: { code: "signInRequired" } });
 	});
 
-	it("refuses a signed-in caller who is not invited, and writes nothing", async () => {
+	it("creates a profile for a new account on its first sign-in", async () => {
 		const t = setup();
-		await expect(
-			t.withIdentity(STRANGER).mutation(api.profiles.ensure, { locale: "nl" }),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		await t
+			.withIdentity(NEWCOMER)
+			.mutation(api.profiles.ensure, { locale: "en" });
 		const rows = await t.run((ctx) => ctx.db.query("profiles").collect());
-		expect(rows).toEqual([]);
+		expect(rows.map((row) => [row.clerkUserId, row.locale])).toEqual([
+			["user_newcomer", "en"],
+		]);
 	});
 
 	it("creates the profile once, with the device language, and keeps a saved choice", async () => {
@@ -123,16 +113,7 @@ describe("profiles.setLocale", () => {
 		).rejects.toMatchObject({ data: { code: "signInRequired" } });
 	});
 
-	it("refuses a caller who is not invited", async () => {
-		const t = setup();
-		await expect(
-			t.withIdentity(STRANGER).mutation(api.profiles.setLocale, {
-				locale: "en",
-			}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
-	});
-
-	it("refuses an invited caller without a profile", async () => {
+	it("refuses a caller without a profile", async () => {
 		const t = setup();
 		await expect(
 			t.withIdentity(ERIC).mutation(api.profiles.setLocale, { locale: "en" }),

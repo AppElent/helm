@@ -34,13 +34,10 @@ afterEach(() => {
 });
 
 describe("items.post", () => {
-	it("refuses a signed-out caller, a stranger, and agents without write", async () => {
+	it("refuses a signed-out caller and agents without write", async () => {
 		const t = setup();
 		await expect(t.action(api.items.post, decision())).rejects.toMatchObject({
 			data: { code: "signInRequired" },
-		});
-		await expect(postAs(t, STRANGER)).rejects.toMatchObject({
-			data: { code: "notAllowed" },
 		});
 		await expect(postAs(t, READ)).rejects.toMatchObject({
 			data: { code: "connectedAppReadOnly" },
@@ -329,7 +326,7 @@ describe("items.answer", () => {
 				itemVersion: item.updatedAt,
 				choiceIndex: 0,
 			}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		).rejects.toMatchObject({ data: { code: "notFound" } });
 	});
 
 	it("stores the chosen option once", async () => {
@@ -1156,16 +1153,17 @@ describe("items.listOpen app filter", () => {
 			app: "Gather",
 			dedupeKey: "other",
 		});
+		// Posted first: 500 more open items are past the per-account cap.
+		const { item } = await postAs(t, WRITE, {
+			app: " Helm ",
+			dedupeKey: "mine",
+		});
 		await t.run(async (ctx) => {
 			const doc = await ctx.db.get(other.id);
 			if (!doc) throw new Error("missing");
 			const { _id, _creationTime, ...row } = doc;
 			for (let i = 0; i < 500; i++)
 				await ctx.db.insert("items", { ...row, dedupeKey: `other-${i}` });
-		});
-		const { item } = await postAs(t, WRITE, {
-			app: " Helm ",
-			dedupeKey: "mine",
 		});
 		const helm = await t
 			.withIdentity(ERIC)
