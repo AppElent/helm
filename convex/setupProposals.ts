@@ -36,7 +36,12 @@ import {
 	requiredText,
 	text,
 } from "./lib/items";
-import { assertCanPost } from "./lib/limits";
+import {
+	admitPost,
+	assertRoutesFit,
+	closedPost,
+	openedPost,
+} from "./lib/limits";
 import {
 	checkChange,
 	closedChange,
@@ -196,7 +201,7 @@ export const insert = internalMutation({
 				counts: setupCounts(args.change),
 			};
 		}
-		await assertCanPost(ctx, args.owner);
+		await admitPost(ctx, args.owner);
 		const callback = await ownCallback(ctx, args.owner, args.callback);
 		const { before, snapshot } = await checkChange(
 			ctx,
@@ -248,6 +253,7 @@ export const insert = internalMutation({
 		});
 		const item = await ctx.db.get(itemId);
 		if (!item) throw appError("notFound");
+		await openedPost(ctx, item);
 		return {
 			item: publicItem(item),
 			created: true,
@@ -496,6 +502,10 @@ export const apply = internalMutation({
 			.withIndex("by_owner_order", (q) => q.eq("owner", args.owner))
 			.collect();
 		let order = existing.reduce((max, r) => Math.max(max, r.order + 1), 0);
+		assertRoutesFit(
+			existing.length,
+			row.change.routes.filter((op) => op.op === "add").length,
+		);
 		await refuseIfDeleted(ctx, args.owner);
 		const routeIds: Id<"routes">[] = [];
 		for (const op of row.change.routes) {
@@ -550,6 +560,7 @@ export const apply = internalMutation({
 			answeredAt: now,
 			updatedAt: nextVersion(item),
 		});
+		await closedPost(ctx, item._id);
 		await ctx.db.patch(row._id, {
 			state: "applied",
 			applied: { connectionIds, routeIds, at: now },
@@ -626,6 +637,7 @@ export const reject = mutation({
 			answeredAt: now,
 			updatedAt: nextVersion(item),
 		});
+		await closedPost(ctx, item._id);
 		await ctx.db.patch(row._id, {
 			state: "rejected",
 			change: closedChange(row.change),

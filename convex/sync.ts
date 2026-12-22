@@ -10,11 +10,13 @@
  * source that fails keeps its rows and records `lastError`.
  */
 import { MESSAGES } from "@helm/core/messages";
+import { USER_LIMITS } from "@helm/core/model";
 import { SOURCE_ERRORS, type SourceError } from "@helm/core/sources";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+	type ActionCtx,
 	internalAction,
 	internalMutation,
 	internalQuery,
@@ -30,6 +32,7 @@ import {
 	stale,
 } from "./lib/edits";
 import { audit } from "./lib/items";
+import { beginSyncRun, finishSyncRun, requestSync } from "./lib/limits";
 import { ProviderError, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
 import { closePulled, nextVersion, openPulledItems } from "./lib/sources";
@@ -122,10 +125,11 @@ export const tick = internalMutation({
 	returns: v.number(),
 	handler: async (ctx) => {
 		const owners = new Set<string>();
-		for await (const source of ctx.db.query("sources"))
-			if (source.enabled) owners.add(source.owner);
-		for (const owner of owners)
-			await ctx.scheduler.runAfter(0, internal.sync.runOwner, { owner });
+		for await (const source of ctx.db
+			.query("sources")
+			.withIndex("by_enabled", (q) => q.eq("enabled", true)))
+			owners.add(source.owner);
+		for (const owner of owners) await requestSync(ctx, owner);
 		return owners.size;
 	},
 });
@@ -193,96 +197,124 @@ export const runOwner = internalAction({
 	args: { owner: v.string() },
 	returns: v.null(),
 	handler: async (ctx, { owner }) => {
-		const sources = await ctx.runQuery(internal.sync.enabledSources, {
-			owner,
-		});
-		if (sources.length === 0) {
-			await ctx.runMutation(internal.sync.apply, { owner, results: [] });
-			return null;
+		// One run per owner at a time: a later one waits for this one.
+		const startedAt = await ctx.runMutation(internal.sync.beginRun, { owner });
+		if (startedAt === null) return null;
+		try {
+			await runSources(ctx, owner);
+		} finally {
+			await ctx.runMutation(internal.sync.finishRun, { owner, startedAt });
 		}
-		const tokens = new Map<
-			Id<"connections">,
-			Promise<{ provider: string; token: string }>
-		>();
-		const tokenFor = (connectionId: Id<"connections">) => {
-			let token = tokens.get(connectionId);
-			if (!token) {
-				token = issuesToken(ctx, owner, connectionId);
-				// Read by every source of the connection; failures surface there.
-				token.catch(() => undefined);
-				tokens.set(connectionId, token);
-			}
-			return token;
-		};
-		const now = Date.now();
-		// The dev test identity pulls only its test team (`lib/confine.ts`),
-		// also from a source saved before the limit was set.
-		const confinement = linearConfinement(owner);
-		const results: Result[] = await Promise.all(
-			sources.map(async (source): Promise<Result> => {
-				let provider = "linear";
-				if (!teamAllowed(confinement, source.filter.team))
-					return {
-						sourceId: source.id,
-						provider,
-						error: "invalidRule",
-						rows: [],
-						closeRows: true,
-						sourceVersion: source.version,
-					};
-				try {
-					const connection = await tokenFor(source.connectionId);
-					provider = connection.provider;
-					if (source.kind !== "issueQuery" || provider !== "linear")
-						return {
-							sourceId: source.id,
-							provider,
-							error: "unsupported",
-							rows: [],
-						};
-					const { issues, total } = await searchIssues(
-						connection.token,
-						source.filter,
-						now,
-						confinement?.teamId ?? undefined,
-					);
-					return {
-						sourceId: source.id,
-						provider,
-						total,
-						rows: issues.map((issue) => pulledRow(issue, source)),
-						sourceVersion: source.version,
-					};
-				} catch (error) {
-					return {
-						sourceId: source.id,
-						provider,
-						error: failure(error),
-						rows: [],
-						sourceVersion: source.version,
-					};
-				}
-			}),
-		);
-		const revoked = new Set(
-			sources
-				.filter((_, i) => results[i]?.error === "revoked")
-				.map((source) => source.connectionId),
-		);
-		for (const connectionId of revoked)
-			await ctx.runMutation(internal.sync.markRevoked, { connectionId });
-		const { newFailures } = await ctx.runMutation(internal.sync.apply, {
-			owner,
-			results,
-			startedAt: now,
-		});
-		// The rows and lastError are saved; failing the job reports it to
-		// Sentry through jobFailures (function name and error class only),
-		// once per source when it starts failing, not every 5 minutes.
-		if (newFailures.length) throw new SourceSyncFailed(newFailures);
 		return null;
 	},
 });
+
+/** Marks the owner's run as started (its start), or null when one still runs. */
+export const beginRun = internalMutation({
+	args: { owner: v.string() },
+	returns: v.union(v.number(), v.null()),
+	handler: async (ctx, { owner }) => await beginSyncRun(ctx, owner),
+});
+
+/** Marks the owner's run as done, and starts the one asked for meanwhile. */
+export const finishRun = internalMutation({
+	args: { owner: v.string(), startedAt: v.number() },
+	returns: v.null(),
+	handler: async (ctx, { owner, startedAt }) => {
+		await finishSyncRun(ctx, owner, startedAt);
+		return null;
+	},
+});
+
+async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
+	const sources = await ctx.runQuery(internal.sync.enabledSources, {
+		owner,
+	});
+	if (sources.length === 0) {
+		await ctx.runMutation(internal.sync.apply, { owner, results: [] });
+		return;
+	}
+	const tokens = new Map<
+		Id<"connections">,
+		Promise<{ provider: string; token: string }>
+	>();
+	const tokenFor = (connectionId: Id<"connections">) => {
+		let token = tokens.get(connectionId);
+		if (!token) {
+			token = issuesToken(ctx, owner, connectionId);
+			// Read by every source of the connection; failures surface there.
+			token.catch(() => undefined);
+			tokens.set(connectionId, token);
+		}
+		return token;
+	};
+	const now = Date.now();
+	// The dev test identity pulls only its test team (`lib/confine.ts`),
+	// also from a source saved before the limit was set.
+	const confinement = linearConfinement(owner);
+	const results: Result[] = await Promise.all(
+		sources.map(async (source): Promise<Result> => {
+			let provider = "linear";
+			if (!teamAllowed(confinement, source.filter.team))
+				return {
+					sourceId: source.id,
+					provider,
+					error: "invalidRule",
+					rows: [],
+					closeRows: true,
+					sourceVersion: source.version,
+				};
+			try {
+				const connection = await tokenFor(source.connectionId);
+				provider = connection.provider;
+				if (source.kind !== "issueQuery" || provider !== "linear")
+					return {
+						sourceId: source.id,
+						provider,
+						error: "unsupported",
+						rows: [],
+					};
+				const { issues, total } = await searchIssues(
+					connection.token,
+					source.filter,
+					now,
+					confinement?.teamId ?? undefined,
+				);
+				return {
+					sourceId: source.id,
+					provider,
+					total,
+					rows: issues.map((issue) => pulledRow(issue, source)),
+					sourceVersion: source.version,
+				};
+			} catch (error) {
+				return {
+					sourceId: source.id,
+					provider,
+					error: failure(error),
+					rows: [],
+					sourceVersion: source.version,
+				};
+			}
+		}),
+	);
+	const revoked = new Set(
+		sources
+			.filter((_, i) => results[i]?.error === "revoked")
+			.map((source) => source.connectionId),
+	);
+	for (const connectionId of revoked)
+		await ctx.runMutation(internal.sync.markRevoked, { connectionId });
+	const { newFailures } = await ctx.runMutation(internal.sync.apply, {
+		owner,
+		results,
+		startedAt: now,
+	});
+	// The rows and lastError are saved; failing the job reports it to
+	// Sentry through jobFailures (function name and error class only),
+	// once per source when it starts failing, not every 5 minutes.
+	if (newFailures.length) throw new SourceSyncFailed(newFailures);
+}
 
 const SECTION_RANK: Record<string, number> = { new: 0, triaged: 1 };
 
@@ -544,6 +576,10 @@ export const apply = internalMutation({
 					.query("answers")
 					.withIndex("by_item", (q) => q.eq("itemId", existing._id))
 					.collect();
+				// Each answer can send deliveries: a row answered
+				// `answersPerItem` times stays closed (APP-1961), as a manual
+				// reopen would be refused.
+				if (answers.length >= USER_LIMITS.answersPerItem) continue;
 				const current = answers.filter((a) => a.supersededAt === undefined);
 				// An answer still on its way to Linear (or that did not arrive)
 				// keeps its row until its deliveries settle: "Opnieuw versturen"

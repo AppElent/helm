@@ -21,6 +21,7 @@ import { linearConfinement } from "./lib/confine";
 import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
+import { assertCanAddCallback } from "./lib/limits";
 import {
 	authorizeUrl,
 	exchangeCode,
@@ -266,6 +267,7 @@ export async function insertConnection(
 		sameKind.some((row) => row.name.toLowerCase() === args.name.toLowerCase())
 	)
 		throw appError("nameTaken");
+	if (args.kind === "callback") await assertCanAddCallback(ctx, args.owner);
 	await refuseIfDeleted(ctx, args.owner);
 	const id = await ctx.db.insert("connections", {
 		...args,

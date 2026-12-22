@@ -298,6 +298,15 @@ const en = {
 			"Helm takes at most 120 new items per account per hour. Try again later.",
 		sourcesLimit:
 			"You can have at most 5 issue sources turned on. Turn one off first, or save this one turned off.",
+		sourcesTotalLimit:
+			"You can have at most 20 issue sources. Delete one first.",
+		callbacksLimit:
+			"You can have at most 20 callback connections. Delete one first.",
+		routesLimit: "You can have at most 25 routes. Delete one first.",
+		rulesLimit:
+			"You can have at most 50 rules for On your behalf. Delete one first.",
+		reopenLimit:
+			"This item was answered 10 times already, so it can't be reopened. Ask the agent to post a new item.",
 	},
 };
 
@@ -602,6 +611,15 @@ const nl = {
 			"Helm neemt hoogstens 120 nieuwe items per account per uur aan. Probeer het later opnieuw.",
 		sourcesLimit:
 			"Je kunt hoogstens 5 issuebronnen aan hebben. Zet er eerst een uit, of bewaar deze uitgeschakeld.",
+		sourcesTotalLimit:
+			"Je kunt hoogstens 20 issuebronnen hebben. Verwijder er eerst een.",
+		callbacksLimit:
+			"Je kunt hoogstens 20 callbackverbindingen hebben. Verwijder er eerst een.",
+		routesLimit: "Je kunt hoogstens 25 routes hebben. Verwijder er eerst een.",
+		rulesLimit:
+			"Je kunt hoogstens 50 regels voor Namens jou hebben. Verwijder er eerst een.",
+		reopenLimit:
+			"Dit item is al 10 keer beantwoord en kan niet meer heropend worden. Vraag de agent om een nieuw item.",
 	},
 } satisfies typeof en;
 

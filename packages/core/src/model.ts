@@ -343,16 +343,31 @@ export type AuditAction =
  * account has its own Helm, so these keep one account from filling the
  * shared deployment. Far above a working inbox. Convex enforces them; items
  * pulled from issue sources count against `SOURCE_MAX_ENABLED` instead.
+ * Enforced in `convex/lib/limits.ts` (APP-1946, APP-1961).
  */
 export const USER_LIMITS = {
 	/** Open items an agent or the app posted (not pulled issues). */
 	openPosted: 200,
 	/**
-	 * New posted items in any rolling hour; a repeated dedupeKey is free.
-	 * With `openPosted`, one post reads at most 320 items, inside Convex's
-	 * read budget even at the largest item size.
+	 * New posted items in any rolling hour (`usage.recentPosts`); a repeated
+	 * dedupeKey is free.
 	 */
 	postsPerHour: 120,
+	/**
+	 * Answers one item may get: each sends a signed callback, so reopening
+	 * and answering again ends here (APP-1961).
+	 */
+	answersPerItem: 10,
+	/** Callback connections (agents' webhooks). */
+	callbacks: 20,
+	/** Routes. */
+	routes: 25,
+	/** Delegation rules. */
+	rules: 50,
+	/** Registered iPhones; one more replaces the one seen longest ago. */
+	devices: 10,
+	/** At most one sync run of an account's sources starts per this. */
+	syncCooldownMs: 60_000,
 } as const;
 
 /** Limits every writer shares; Convex enforces them. */

@@ -43,6 +43,11 @@ const CODE_LIST = {
 	openItemsLimit: true,
 	postRateLimit: true,
 	sourcesLimit: true,
+	sourcesTotalLimit: true,
+	callbacksLimit: true,
+	routesLimit: true,
+	rulesLimit: true,
+	reopenLimit: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));

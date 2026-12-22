@@ -134,7 +134,9 @@ export default defineSchema({
 	})
 		.index("by_owner", ["owner"])
 		.index("by_connection", ["connectionId"])
-		.index("by_owner_enabled", ["owner", "enabled"]),
+		.index("by_owner_enabled", ["owner", "enabled"])
+		// The sync cron reads only enabled sources (APP-1961).
+		.index("by_enabled", ["enabled"]),
 
 	/** Where an answer goes: generic actions, each bound to a connection. */
 	routes: defineTable({
@@ -406,6 +408,35 @@ export default defineSchema({
 		t3Factory: v.optional(v.boolean()),
 		updatedAt: v.number(),
 	}).index("by_owner", ["owner"]),
+
+	/**
+	 * An account's counters behind `USER_LIMITS` (APP-1961): at most one row
+	 * per owner, written on first use. Small, so a limit check never reads
+	 * whole items.
+	 */
+	usage: defineTable({
+		owner: v.string(),
+		/** When the posts of the last hour were made, oldest first (at most `postsPerHour`). */
+		recentPosts: v.optional(v.array(v.number())),
+		/** When the latest requested sync run starts: now, or after the cool-down. */
+		syncAt: v.optional(v.number()),
+		/** When the run now going started; unset when none runs. */
+		syncRunningSince: v.optional(v.number()),
+		/** A run was asked for while one ran: it starts when that one ends. */
+		syncPending: v.optional(v.boolean()),
+	}).index("by_owner", ["owner"]),
+
+	/**
+	 * One per open item an agent or the app posted (APP-1961), kept by the
+	 * mutations that open and close items: `openItemsLimit` counts these
+	 * instead of the items.
+	 */
+	openPosts: defineTable({
+		owner: v.string(),
+		itemId: v.id("items"),
+	})
+		.index("by_owner", ["owner"])
+		.index("by_item", ["itemId"]),
 
 	/** Per iPhone. */
 	devices: defineTable({
