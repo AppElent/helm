@@ -21,7 +21,7 @@ export type PreviewRef = {
  * The link preview popover under a Links row (APP-1944,
  * designs/item/link-preview_round1.html): what a Linear issue or GitHub PR is,
  * with one button to open it in a new tab. Enter opens, Esc or a click outside
- * closes. When Helm cannot read the link it shows only the open button, a real
+ * closes; the global shortcuts pause while it is open. When Helm cannot read the link it shows only the open button, a real
  * link, so the browser never blocks it as a pop-up.
  */
 export function RefPreviewPopover({
@@ -58,6 +58,11 @@ export function RefPreviewPopover({
 	}, [api, cache, key, ref.kind, ref.url]);
 
 	useEffect(() => {
+		// Back to the row on close, unless the user clicked somewhere else.
+		const opener =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
 		openButton.current?.focus();
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key === "Escape") onClose();
@@ -70,6 +75,8 @@ export function RefPreviewPopover({
 		return () => {
 			document.removeEventListener("keydown", onKey);
 			document.removeEventListener("mousedown", onDown);
+			const focus = document.activeElement;
+			if (!focus || focus === document.body) opener?.focus();
 		};
 	}, [onClose]);
 
@@ -155,13 +162,16 @@ export function RefPreviewPopover({
 			: preview?.kind === "issue"
 				? `${preview.key} · Linear`
 				: `${ref.externalId} · ${provider}`;
-	const url = preview?.url ?? ref.url;
+	// The link as the item has it, so a PR's /files or a comment anchor
+	// survives; the preview's canonical URL would drop it.
+	const url = ref.url;
 
 	return (
 		<div
 			ref={box}
 			role="dialog"
 			aria-label={heading}
+			data-shortcuts-off
 			className="absolute top-full right-2 left-2 z-30 mt-1 grid gap-3 rounded-[var(--radius-panel)] border border-line-2 bg-surface p-3.5 shadow-[0_16px_40px_rgba(0,0,0,.35)] sm:left-auto sm:w-[340px]"
 		>
 			<div className="grid gap-0.5">

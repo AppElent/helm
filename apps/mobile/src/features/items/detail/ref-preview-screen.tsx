@@ -56,8 +56,15 @@ export function RefPreviewScreen({ preview: ref }: { preview: PreviewRef }) {
 	const [copied, setCopied] = useState(false);
 	const target = previewTarget(ref);
 	const provider = target?.provider === "github" ? "GitHub" : "Linear";
+	const readable = Boolean(target);
 
 	useEffect(() => {
+		// The route takes any params (a deep link too): only a Linear issue
+		// or GitHub PR link is read or opened from here.
+		if (!readable) {
+			router.back();
+			return;
+		}
 		let live = true;
 		const fallback = () => {
 			if (!live) return;
@@ -74,14 +81,16 @@ export function RefPreviewScreen({ preview: ref }: { preview: PreviewRef }) {
 		return () => {
 			live = false;
 		};
-	}, [actions, cache, key, ref.kind, ref.url, router]);
+	}, [actions, cache, key, ref.kind, ref.url, router, readable]);
 
 	const open = () => {
 		router.back();
-		openLink(preview?.url ?? ref.url, deviceOpeners);
+		// The link as the item has it, so a PR's /files or a comment anchor
+		// survives; the preview's canonical URL would drop it.
+		openLink(ref.url, deviceOpeners);
 	};
 	const copy = async () => {
-		await Clipboard.setStringAsync(preview?.url ?? ref.url);
+		await Clipboard.setStringAsync(ref.url);
 		setCopied(true);
 	};
 

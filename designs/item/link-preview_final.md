@@ -9,6 +9,8 @@ APP-1944, 22 Dec 2026. Built from [link-preview_round1.html](link-preview_round1
 - Web: a popover under the row. Enter opens, Esc or a click outside closes. ⌘/Ctrl-, Shift-, Alt- and middle-click open the tab directly. The keys hint is hidden on touch screens.
 - Fields: issue — status, assignee, project, priority; PR — status, checks, review, commit.
 - "Open in Linear/GitHub" and "Copy link". The open button is a real link on web, so the browser never blocks it.
+- Open and copy use the link as the item has it (a PR's /files, a comment anchor), not the provider's canonical URL.
+- When iOS refuses a Linear or GitHub link (in practice never: Safari takes any https link), it opens in the in-app browser instead of doing nothing.
 - Previews are cached per session for two minutes; a second open within that time shows at once.
 
 ## Deviations from the study

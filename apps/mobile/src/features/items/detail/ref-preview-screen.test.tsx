@@ -26,6 +26,7 @@ beforeEach(() => {
 	mockCache = createCatalogCache<RefPreview | null>();
 	mockBack.mockClear();
 	mockRead.mockReset();
+	jest.clearAllMocks();
 });
 
 function show(ref = { kind: "issue", url: ISSUE, externalId: "APP-1944" }) {
@@ -83,4 +84,26 @@ it("falls back the same way when the read fails", async () => {
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	expect(mockBack).toHaveBeenCalled();
 	expect(openURL).toHaveBeenCalledWith(ISSUE);
+});
+
+it("opens and copies the link as the item has it, not the canonical one", async () => {
+	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+	const files = "https://github.com/AppElent/helm/pull/94/files";
+	mockRead.mockResolvedValue(
+		demoPreview({
+			kind: "pr",
+			url: "https://github.com/AppElent/helm/pull/94",
+		}),
+	);
+	await show({ kind: "pr", url: files, externalId: "94" });
+	await fireEvent.press(await screen.findByRole("button", { name: /GitHub/ }));
+	expect(openURL).toHaveBeenCalledWith(files);
+});
+
+it("closes without reading or opening a link it may not preview", async () => {
+	const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+	await show({ kind: "issue", url: "https://evil.example/x", externalId: "x" });
+	expect(mockBack).toHaveBeenCalled();
+	expect(mockRead).not.toHaveBeenCalled();
+	expect(openURL).not.toHaveBeenCalled();
 });

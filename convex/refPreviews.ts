@@ -9,6 +9,7 @@ import { LIMITS } from "@helm/core/model";
 import {
 	checksSummary,
 	type PreviewTarget,
+	type PrPreview,
 	previewTarget,
 	prState,
 	type RefPreview,
@@ -24,6 +25,8 @@ import { linearRequest } from "./lib/linear";
 import { issuesToken } from "./lib/tokens";
 
 const TIMEOUT_MS = 8_000;
+/** GitHub's largest page; a preview reads one page only. */
+const PAGE = 100;
 
 const previewValidator = v.union(
 	v.object({
@@ -118,7 +121,7 @@ async function readWith(
 ): Promise<RefPreview | null> {
 	const { token } = await issuesToken(ctx, owner, connectionId);
 	return target.provider === "linear"
-		? linearIssue(token, target.key, linearConfinement(owner))
+		? linearIssue(token, target, linearConfinement(owner))
 		: githubPr(token, target);
 }
 
@@ -133,9 +136,14 @@ type LinearIssueRow = {
 	team: { id: string } | null;
 };
 
+/** The workspace slug of a linear.app issue URL. */
+function linearWorkspace(url: string): string | undefined {
+	return /^https:\/\/linear\.app\/([^/]+)\//.exec(url)?.[1]?.toLowerCase();
+}
+
 async function linearIssue(
 	token: string,
-	key: string,
+	target: Extract<PreviewTarget, { provider: "linear" }>,
 	confinement: ReturnType<typeof linearConfinement>,
 ): Promise<RefPreview | null> {
 	const data = await linearRequest<{ issue: LinearIssueRow | null }>(
@@ -149,10 +157,14 @@ async function linearIssue(
 				team { id }
 			}
 		}`,
-		{ id: key },
+		{ id: target.key },
 	);
 	const issue = data.issue;
 	if (!issue) return null;
+	// `issue(id: KEY)` resolves in the token's own workspace: a link to
+	// another workspace with the same key must not show this one's issue.
+	if (linearWorkspace(issue.url) !== target.workspace.toLowerCase())
+		return null;
 	// The dev test identity sees only its test team (convex/lib/confine.ts).
 	if (!teamAllowed(confinement, issue.team?.id)) return null;
 	return {
@@ -197,13 +209,16 @@ async function githubPr(
 	}>(token, `${base}/pulls/${target.number}`);
 	if (!pr) return null;
 	const [runs, reviews] = await Promise.all([
-		github<{ check_runs: { status: string; conclusion: string | null }[] }>(
+		github<{
+			total_count: number;
+			check_runs: { status: string; conclusion: string | null }[];
+		}>(
 			token,
-			`${base}/commits/${pr.head.sha}/check-runs?per_page=100`,
+			`${base}/commits/${pr.head.sha}/check-runs?per_page=${PAGE}`,
 		).catch(() => null),
 		github<{ user: { login: string } | null; state: string }[]>(
 			token,
-			`${base}/pulls/${target.number}/reviews?per_page=100`,
+			`${base}/pulls/${target.number}/reviews?per_page=${PAGE}`,
 		).catch(() => null),
 	]);
 	return {
@@ -213,12 +228,28 @@ async function githubPr(
 		number: target.number,
 		title: pr.title,
 		state: prState(pr),
-		checks: runs ? checksSummary(runs.check_runs) : undefined,
-		review: reviews
-			? reviewSummary(
-					reviews.map((r) => ({ user: r.user?.login ?? "", state: r.state })),
-				)
-			: undefined,
+		checks: runs ? completeChecks(runs) : undefined,
+		// A full page may hide a later change request: say nothing then.
+		review:
+			reviews && reviews.length < PAGE
+				? reviewSummary(
+						reviews.map((r) => ({ user: r.user?.login ?? "", state: r.state })),
+					)
+				: undefined,
 		headSha: pr.head.sha,
 	};
+}
+
+/**
+ * The checks summary, or nothing when only part of the runs came back and
+ * none of those failed: a later run could still fail.
+ */
+function completeChecks(runs: {
+	total_count: number;
+	check_runs: { status: string; conclusion: string | null }[];
+}): PrPreview["checks"] {
+	const summary = checksSummary(runs.check_runs);
+	if (summary === "failing" || runs.total_count <= runs.check_runs.length)
+		return summary;
+	return undefined;
 }

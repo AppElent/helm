@@ -83,3 +83,34 @@ it("opens the issue directly without a Linear connection", () => {
 	expect(screen.queryByRole("dialog")).toBeNull();
 	expect(link.getAttribute("target")).toBe("_blank");
 });
+
+const withLinear = {
+	...snapshot,
+	connections: [linear],
+} as unknown as HelmSnapshot;
+
+it("offers only the open link when Helm cannot read the issue", async () => {
+	const elsewhere = "https://linear.app/elsewhere/issue/ENG-7/a-slug";
+	view([{ ...issueRef, externalId: "ENG-7", url: elsewhere }], withLinear);
+	fireEvent.click(screen.getByRole("link", { name: /ENG-7/ }));
+	const open = await screen.findByRole("link", { name: /Open in Linear/ });
+	expect(open.getAttribute("href")).toBe(elsewhere);
+	expect(screen.queryByText("Status")).toBeNull();
+});
+
+it("keeps the item's own link and gives focus back to the row on Esc", async () => {
+	const slugged = `${ISSUE}/link-preview`;
+	view([{ ...issueRef, url: slugged }], withLinear);
+	const row = screen.getByRole("link", { name: /APP-1944/ });
+	row.focus();
+	fireEvent.click(row);
+	await screen.findByText("Link preview: first in Helm, then the app");
+	expect(
+		screen.getByRole("link", { name: /Open in Linear/ }).getAttribute("href"),
+	).toBe(slugged);
+	expect(screen.getByRole("dialog").hasAttribute("data-shortcuts-off")).toBe(
+		true,
+	);
+	fireEvent.keyDown(document, { key: "Escape" });
+	expect(document.activeElement).toBe(row);
+});

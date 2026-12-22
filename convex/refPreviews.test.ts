@@ -1,6 +1,6 @@
 // Link previews of Linear issues and GitHub PRs (APP-1944), against fake APIs.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearEnv, ERIC, STRANGER, setup, setupEnv } from "../test/helm";
+import { ANNA, clearEnv, ERIC, STRANGER, setup, setupEnv } from "../test/helm";
 import {
 	clearLinearEnv,
 	connectLinear,
@@ -22,6 +22,7 @@ beforeEach(() => {
 afterEach(() => {
 	clearEnv();
 	clearLinearEnv();
+	delete process.env.HELM_TEST_USER_LINEAR_TEAM;
 	vi.unstubAllGlobals();
 	vi.useRealTimers();
 });
@@ -96,6 +97,52 @@ describe("refPreviews.get", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it("refuses a signed-out caller", async () => {
+		const t = setup();
+		await connectLinear(t);
+		const fetch = stubFetch(() => json({ data: { issue: linearIssue } }));
+		await expect(
+			t.action(api.refPreviews.get, { kind: "issue", url: ISSUE }),
+		).rejects.toThrow();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("reads only with the caller's own connections, not another user's", async () => {
+		const t = setup();
+		await connectLinear(t, ERIC.subject);
+		const fetch = stubFetch(() => json({ data: { issue: linearIssue } }));
+		expect(
+			await t
+				.withIdentity(ANNA)
+				.action(api.refPreviews.get, { kind: "issue", url: ISSUE }),
+		).toBeNull();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it("keeps the confined test identity inside its test team", async () => {
+		process.env.HELM_TEST_USER_LINEAR_TEAM = `${ERIC.subject}:00000000-0000-4000-8000-000000000001`;
+		const t = setup();
+		await connectLinear(t);
+		stubFetch(() => json({ data: { issue: linearIssue } }));
+		expect(
+			await t
+				.withIdentity(ERIC)
+				.action(api.refPreviews.get, { kind: "issue", url: ISSUE }),
+		).toBeNull();
+	});
+
+	it("is null when the key resolves in another workspace", async () => {
+		const t = setup();
+		await connectLinear(t);
+		stubFetch(() => json({ data: { issue: linearIssue } }));
+		expect(
+			await t.withIdentity(ERIC).action(api.refPreviews.get, {
+				kind: "issue",
+				url: "https://linear.app/other/issue/ENG-7",
+			}),
+		).toBeNull();
+	});
+
 	it("is null when Linear cannot find it or refuses", async () => {
 		const t = setup();
 		await connectLinear(t);
@@ -151,6 +198,7 @@ describe("refPreviews.get", () => {
 				});
 			if (url.includes("/check-runs"))
 				return json({
+					total_count: 1,
 					check_runs: [{ status: "completed", conclusion: "failure" }],
 				});
 			if (url.includes("/reviews"))
@@ -172,5 +220,49 @@ describe("refPreviews.get", () => {
 			review: "approved",
 			headSha: "abc1234",
 		});
+	});
+
+	it("says nothing about checks or reviews it could not read in full", async () => {
+		const t = setup();
+		await t.mutation(internal.connections.upsertOAuth, {
+			owner: ERIC.subject,
+			provider: "github",
+			kinds: ["issues", "code"],
+			account: "acme",
+			scopes: ["repo"],
+			secretCipher: await encryptSecret("gh-token"),
+		});
+		stubFetch((url) => {
+			if (url.endsWith("/pulls/12"))
+				return json({
+					html_url: PR,
+					title: "Add retries",
+					state: "open",
+					head: { sha: "abc1234" },
+					base: { repo: { full_name: "acme/app" } },
+				});
+			if (url.includes("/check-runs"))
+				return json({
+					total_count: 150,
+					check_runs: Array.from({ length: 100 }, () => ({
+						status: "completed",
+						conclusion: "success",
+					})),
+				});
+			if (url.includes("/reviews"))
+				return json(
+					Array.from({ length: 100 }, (_, i) => ({
+						user: { login: `r${i}` },
+						state: "APPROVED",
+					})),
+				);
+			return json({}, 404);
+		});
+		const preview = await t
+			.withIdentity(ERIC)
+			.action(api.refPreviews.get, { kind: "pr", url: PR });
+		expect(preview).toMatchObject({ kind: "pr", number: 12 });
+		expect(preview).not.toHaveProperty("checks");
+		expect(preview).not.toHaveProperty("review");
 	});
 });
