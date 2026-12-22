@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when deciding whether to load an external specialist skill (Expo, Vercel React Native, better-*) for a task.
-version: 2.0.1
+version: 2.1.0
 applies_to: [all]
 ---
 
@@ -16,7 +16,7 @@ External skills add expertise for a task without overriding project standards or
 - Keep deliberate product choices and project-owned components. Still report evidence-backed accessibility, correctness, or data-loss problems when a project rule causes them, and propose the fix at that rule's owner.
 - Check advice against the project's installed versions and real workload before applying it.
 - Browser-specific advice (CSS, DOM, ARIA) is not a native recipe: apply the platform equivalent and verify on that platform.
-- External skills stay with their own installer or plugin. Never copy them into developer-tools or silently install dependencies.
+- External skills stay with their own installer or plugin. Never copy them into the toolkit or silently install dependencies. The exception is the workflow skills Eric asked to own (`council`, `full-send`, `full-stop`, `file-pr`, `leaving-pr-comments`): adapted copies of tstack that name their source and license.
 - Capture a useful general lesson as a developer-tools issue only when asked; never promote it to shared policy automatically.
 
 ## Implementation
