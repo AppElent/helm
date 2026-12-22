@@ -11,6 +11,8 @@ import { beginSignOut, cancelSignOut, endSignOut } from "./sign-out-gate";
 /** How long sign-out waits for the server to forget this phone. */
 export const RELEASE_WAIT_MS = 3_000;
 
+let inFlight: Promise<boolean> | null = null;
+
 /**
  * Signs out so this phone stops getting the account's notifications
  * (APP-2016). Only a signed-in caller can make the server forget this
@@ -22,6 +24,17 @@ export const RELEASE_WAIT_MS = 3_000;
  * the app again.
  */
 export function useSignOut() {
+	const run = useRun();
+	return useCallback(() => {
+		// One sign-out at a time: a second tap joins the first.
+		inFlight ??= run().finally(() => {
+			inFlight = null;
+		});
+		return inFlight;
+	}, [run]);
+}
+
+function useRun() {
 	const { signOut } = useClerk();
 	const convex = useConvex();
 	const t = useMessages();
@@ -60,14 +73,17 @@ export function useSignOut() {
 				return false;
 			}
 		}
+		await Notifications.unregisterForNotificationsAsync().catch(
+			() => undefined,
+		);
 		try {
-			await Notifications.unregisterForNotificationsAsync().catch(
-				() => undefined,
-			);
 			await signOut();
-			return true;
-		} finally {
-			endSignOut();
+		} catch {
+			// Still signed in: register again, notifications back on.
+			cancelSignOut(Promise.resolve());
+			return false;
 		}
+		endSignOut();
+		return true;
 	}, [convex, signOut, t]);
 }

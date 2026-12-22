@@ -105,3 +105,30 @@ it("lets the next account register after signing out", async () => {
 	await result.current();
 	expect(isSigningOut()).toBe(false);
 });
+
+it("joins a second tap to the sign-out under way", async () => {
+	jest.useFakeTimers();
+	mockMutation.mockReturnValue(new Promise(() => {}));
+	const alert = answer("destructive");
+	const { result } = await render();
+	const first = result.current();
+	const second = result.current();
+	expect(second).toBe(first);
+	await jest.advanceTimersByTimeAsync(RELEASE_WAIT_MS);
+	expect(await first).toBe(true);
+	expect(mockMutation).toHaveBeenCalledTimes(1);
+	expect(alert).toHaveBeenCalledTimes(1);
+	expect(mockSignOut).toHaveBeenCalledTimes(1);
+});
+
+it("registers again when signing out fails and the session stays", async () => {
+	mockMutation.mockResolvedValue(null);
+	mockSignOut.mockRejectedValueOnce(new Error("offline"));
+	const again = jest.fn();
+	const stop = onRegisterAgain(again);
+	const { result } = await render();
+	expect(await result.current()).toBe(false);
+	expect(isSigningOut()).toBe(false);
+	expect(again).toHaveBeenCalled();
+	stop();
+});
