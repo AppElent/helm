@@ -71,12 +71,19 @@ export function AccountData() {
 			return;
 		}
 		if (!session.recentSignInAt() && !(await session.confirmIdentity())) return;
+		// Once a batch has returned, rows are gone: a later failure says so.
+		let deletedSome = false;
 		const run = () =>
-			deleteAllAccountData(async () => {
-				const sessionToken = await session.sessionToken();
-				if (!sessionToken) throw new Error("signed out");
-				return await api.deleteData({ expectedSubject, sessionToken });
-			});
+			deleteAllAccountData(
+				async () => {
+					const sessionToken = await session.sessionToken();
+					if (!sessionToken) throw new Error("signed out");
+					return await api.deleteData({ expectedSubject, sessionToken });
+				},
+				() => {
+					deletedSome = true;
+				},
+			);
 		setBusy("delete");
 		try {
 			try {
@@ -91,12 +98,17 @@ export function AccountData() {
 			session.signOut();
 		} catch (caught) {
 			const code = serverErrorCode(caught);
+			const reason =
+				code === "accountChanged"
+					? messages.serverErrors.accountChanged
+					: code === "recentSignInRequired"
+						? copy.recentSignInNeeded
+						: undefined;
+			// What an earlier batch deleted stays said, whatever stopped it.
 			setError(
-				code === "recentSignInRequired"
-					? copy.recentSignInNeeded
-					: code === "accountChanged"
-						? messages.serverErrors.accountChanged
-						: copy.deleteFailed,
+				deletedSome
+					? [copy.deletePartial, reason].filter(Boolean).join(" ")
+					: (reason ?? copy.deleteFailed),
 			);
 		} finally {
 			setBusy(null);

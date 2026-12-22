@@ -1,3 +1,4 @@
+import { USER_LIMITS } from "@helm/core/model";
 // Issue sources and the Linear pull (APP-1096), against a fake Linear API.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -498,6 +499,48 @@ describe("sync limits and races", () => {
 		expect(
 			(await openRows(t)).map((r) => [r.refs[0]?.externalId, r.section]),
 		).toEqual([["ENG-1", "triaged"]]);
+	});
+
+	it("keeps a row answered as often as one item may be closed when it moves (APP-1961)", async () => {
+		const t = setup();
+		let triaged = false;
+		stubLinear((filter) =>
+			JSON.stringify(filter).includes("triage") === !triaged ? [issue(1)] : [],
+		);
+		const connectionId = await connectLinear(t);
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Onlangs getriaged",
+			section: "triaged",
+			filter: { states: ["type:started"] },
+		});
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		const [row] = await openRows(t);
+		if (!row) throw new Error("no row");
+		await t.withIdentity(ERIC).mutation(api.items.answer, {
+			itemId: row.id,
+			itemVersion: row.updatedAt,
+			choiceIndex: 0,
+		});
+		// Nine earlier answers, each superseded by a reopen.
+		await t.run(async (ctx) => {
+			const [answer] = await ctx.db.query("answers").collect();
+			if (!answer) throw new Error("no answer");
+			const { _id, _creationTime, ...copy } = answer;
+			for (let i = 1; i < USER_LIMITS.answersPerItem; i++)
+				await ctx.db.insert("answers", {
+					...copy,
+					supersededAt: NOW,
+					waiting: false,
+				});
+		});
+		triaged = true;
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+		expect(await openRows(t)).toEqual([]);
 	});
 
 	it("does not revoke when another run already refreshed the token", async () => {

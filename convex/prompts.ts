@@ -16,7 +16,7 @@ import {
 	requiredText,
 	text,
 } from "./lib/items";
-import { assertCanPost } from "./lib/limits";
+import { admitPost, closedPost, openedPost } from "./lib/limits";
 
 /** The longest tool name and folder a prompt shows. */
 const TOOL_MAX = 80;
@@ -106,7 +106,7 @@ export const post = mutation({
 			if (existing.postHash !== postHash) throw appError("dedupeKeyConflict");
 			return { item: publicItem(existing), created: false };
 		}
-		await assertCanPost(ctx, caller.userId);
+		await admitPost(ctx, caller.userId);
 		const profile = await ctx.db
 			.query("profiles")
 			.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", caller.userId))
@@ -175,6 +175,7 @@ export const post = mutation({
 		});
 		const item = await ctx.db.get(id);
 		if (!item) throw appError("notFound");
+		await openedPost(ctx, item);
 		return { item: publicItem(item), created: true };
 	},
 });
@@ -215,6 +216,7 @@ export const sweep = internalMutation({
 					closedAt: now,
 					updatedAt: nextVersion(item),
 				});
+				await closedPost(ctx, item._id);
 				await audit(ctx, {
 					owner: item.owner,
 					actor: "helm",

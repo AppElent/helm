@@ -9,15 +9,112 @@ import {
 	toggle,
 } from "@helm/core/filters";
 import { fmt, plural } from "@helm/core/i18n";
-import { Check, ListFilter, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef } from "react";
-import { AppDot, cx, Icon } from "../../components/ui";
+import { Check, ListFilter, Search, X } from "lucide-react";
+import {
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
+import { AppDot, Button, cx, Icon } from "../../components/ui";
 import { useI18n } from "../../lib/i18n";
 
 /**
  * The filter button, its popover and the active chips (APP-1943,
  * designs/filters/filters_final.md W1–W3). Changes apply at once.
  */
+
+/**
+ * Search, the Filter button with its panel, and the active chips: one list's
+ * whole filter bar. `F` opens the panel through the button's id.
+ */
+export function FilterToolbar({
+	filters,
+	facets,
+	query,
+	shown,
+	onFilters,
+	onQuery,
+}: {
+	filters: InboxFilters;
+	facets: Facets;
+	query: string;
+	/** How many rows the list shows now, for the panel's footer. */
+	shown: number;
+	onFilters: (filters: InboxFilters) => void;
+	onQuery: (query: string) => void;
+}) {
+	const { messages } = useI18n();
+	const [open, setOpen] = useState(false);
+	const close = useCallback(() => setOpen(false), []);
+	return (
+		<>
+			<div className="relative flex gap-2">
+				<label htmlFor="inbox-search" className="sr-only">
+					{messages.inboxFilters.search}
+				</label>
+				<div className="relative min-w-0 flex-1">
+					<Icon
+						icon={Search}
+						size={15}
+						className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
+					/>
+					<input
+						id="inbox-search"
+						type="search"
+						value={query}
+						onChange={(event) => onQuery(event.target.value)}
+						placeholder={messages.inboxFilters.search}
+						className="min-h-9 w-full rounded-[var(--radius-control)] border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
+					/>
+				</div>
+				<FilterButton
+					filters={filters}
+					open={open}
+					onToggle={() => setOpen((on) => !on)}
+				/>
+				{open ? (
+					<FilterPanel
+						filters={filters}
+						facets={facets}
+						shown={shown}
+						onChange={onFilters}
+						onClose={close}
+					/>
+				) : null}
+			</div>
+			<ActiveFilterChips filters={filters} onChange={onFilters} />
+		</>
+	);
+}
+
+/** W3: the filters hide every row; the list keeps a way out. */
+export function NoMatches({
+	hidden,
+	onClear,
+}: {
+	hidden: number;
+	onClear: () => void;
+}) {
+	const { messages, locale } = useI18n();
+	const f = messages.inboxFilters;
+	return (
+		<div className="grid justify-items-center gap-1.5 px-6 py-12 text-center">
+			<span className="mb-1.5 grid size-11 place-items-center rounded-xl bg-surface-2 text-ink-3">
+				<Icon icon={ListFilter} size={20} />
+			</span>
+			<h2 className="m-0 text-base font-semibold">{f.emptyTitle}</h2>
+			<p className="m-0 max-w-80 text-sm text-ink-2">
+				{plural(locale, hidden, f.emptyBody)}
+			</p>
+			<Button className="mt-2" onClick={onClear}>
+				{f.clearFilters}
+			</Button>
+		</div>
+	);
+}
 
 export function FilterButton({
 	filters,
@@ -200,28 +297,36 @@ export function FilterPanel({
 					))}
 				</Group>
 			) : null}
-			<Group label={f.groups.blocking}>
-				<Segmented
-					label={f.groups.blocking}
-					value={filters.blocking}
-					options={[
-						{ value: "yes", label: f.blocking.yes, count: facets.blocking.yes },
-						{ value: "no", label: f.blocking.no, count: facets.blocking.no },
-					]}
-					onChange={(blocking) => onChange({ ...filters, blocking })}
-				/>
-			</Group>
-			<Group label={f.groups.time} hint={f.timeHint}>
-				<Segmented
-					label={f.groups.time}
-					value={filters.time}
-					options={[
-						{ value: "quick", label: f.time.quick, count: facets.time.quick },
-						{ value: "long", label: f.time.long, count: facets.time.long },
-					]}
-					onChange={(time) => onChange({ ...filters, time })}
-				/>
-			</Group>
+			{facets.splits.blocking ? (
+				<Group label={f.groups.blocking}>
+					<Segmented
+						label={f.groups.blocking}
+						value={filters.blocking}
+						options={[
+							{
+								value: "yes",
+								label: f.blocking.yes,
+								count: facets.blocking.yes,
+							},
+							{ value: "no", label: f.blocking.no, count: facets.blocking.no },
+						]}
+						onChange={(blocking) => onChange({ ...filters, blocking })}
+					/>
+				</Group>
+			) : null}
+			{facets.splits.time ? (
+				<Group label={f.groups.time} hint={f.timeHint}>
+					<Segmented
+						label={f.groups.time}
+						value={filters.time}
+						options={[
+							{ value: "quick", label: f.time.quick, count: facets.time.quick },
+							{ value: "long", label: f.time.long, count: facets.time.long },
+						]}
+						onChange={(time) => onChange({ ...filters, time })}
+					/>
+				</Group>
+			) : null}
 			<Group label={f.groups.age}>
 				<Segmented
 					label={f.groups.age}
@@ -256,12 +361,7 @@ export function FilterPanel({
 					{facets.apps.map(({ value, count }) => (
 						<CheckRow
 							key={value}
-							label={
-								<span className="inline-flex items-center gap-1.5">
-									<AppDot app={value} />
-									{value}
-								</span>
-							}
+							label={<AppDot app={value} />}
 							count={count}
 							checked={filters.apps.includes(value)}
 							onChange={() =>

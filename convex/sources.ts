@@ -34,7 +34,11 @@ import {
 import { EDITED, type EditDetail, editRule, rowHistory } from "./lib/edits";
 import { appError } from "./lib/errors";
 import { audit, text } from "./lib/items";
-import { assertCanEnableSource } from "./lib/limits";
+import {
+	assertCanAddSource,
+	assertCanEnableSource,
+	requestSync,
+} from "./lib/limits";
 import {
 	catalog,
 	type IssueEdit,
@@ -265,6 +269,7 @@ export const save = mutation({
 			sourceId = row._id;
 		} else {
 			await refuseIfDeleted(ctx, caller.userId);
+			await assertCanAddSource(ctx, caller.userId);
 			if (args.enabled ?? true) await assertCanEnableSource(ctx, caller.userId);
 			sourceId = await ctx.db.insert("sources", {
 				owner: caller.userId,
@@ -276,9 +281,7 @@ export const save = mutation({
 				updatedAt: now,
 			});
 		}
-		await ctx.scheduler.runAfter(0, internal.sync.runOwner, {
-			owner: caller.userId,
-		});
+		await requestSync(ctx, caller.userId);
 		return sourceId;
 	},
 });
@@ -294,9 +297,7 @@ export const remove = mutation({
 		await closeSourceItems(ctx, caller.userId, [row._id]);
 		await ctx.db.delete(row._id);
 		// Another source may match the same issues: it takes them over now.
-		await ctx.scheduler.runAfter(0, internal.sync.runOwner, {
-			owner: caller.userId,
-		});
+		await requestSync(ctx, caller.userId);
 		return null;
 	},
 });
@@ -307,9 +308,7 @@ export const syncNow = mutation({
 	returns: v.null(),
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
-		await ctx.scheduler.runAfter(0, internal.sync.runOwner, {
-			owner: caller.userId,
-		});
+		await requestSync(ctx, caller.userId);
 		return null;
 	},
 });
@@ -591,7 +590,7 @@ export const applyEdit = internalMutation({
 		// Two edits Linear stamped alike: which came last is unknown, so
 		// Helm reads the issue again instead of guessing.
 		if (latest && latest.linearAt === linearAt && latest.value !== value) {
-			await ctx.scheduler.runAfter(0, internal.sync.runOwner, { owner });
+			await requestSync(ctx, owner);
 			return null;
 		}
 		const patch: Partial<

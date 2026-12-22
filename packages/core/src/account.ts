@@ -65,11 +65,17 @@ const MAX_DELETE_CALLS = 200;
 /**
  * Repeats one deletion call until the server says `done`. Each call gets a
  * fresh session token from `call`, since a token lives about a minute.
+ * `onBatch` runs after every call that returned: that batch deleted rows, so
+ * a later failure leaves the account partly deleted (APP-1970).
  */
 export async function deleteAllAccountData(
 	call: () => Promise<{ done: boolean }>,
+	onBatch?: () => void,
 ): Promise<void> {
-	for (let round = 0; round < MAX_DELETE_CALLS; round++)
-		if ((await call()).done) return;
+	for (let round = 0; round < MAX_DELETE_CALLS; round++) {
+		const { done } = await call();
+		onBatch?.();
+		if (done) return;
+	}
 	throw new Error("Deletion did not finish.");
 }

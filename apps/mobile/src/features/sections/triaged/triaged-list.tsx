@@ -12,7 +12,7 @@ import {
 } from "@helm/core/sources";
 import { TRIAGE_PRIORITIES, TRIAGE_RISKS, TRIAGE_TYPES } from "@helm/core/view";
 import { Link } from "expo-router";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, View } from "react-native";
 import {
 	useCatalogCache,
@@ -87,13 +87,38 @@ function useCatalogs(
 	return catalogs;
 }
 
-/** Triaged (T1, T2): the Twijfel segment first, edits go straight to the issue. */
-export function TriagedList({ items, now }: { items: Item[]; now: number }) {
+export type TriagedSegment = "unsure" | "all";
+
+/** The rows a Triaged segment shows. */
+export function segmentRows(items: Item[], segment: TriagedSegment): Item[] {
+	return segment === "unsure"
+		? items.filter((item) => item.uncertainty)
+		: items;
+}
+
+/**
+ * Triaged (T1, T2): the Twijfel segment first, edits go straight to the
+ * issue. The section page owns the segment, so it survives a search that
+ * matches nothing (APP-1976); `empty` replaces the rows when the filters
+ * hide every row of the segment.
+ */
+export function TriagedList({
+	items,
+	now,
+	segment,
+	onSegment,
+	empty,
+}: {
+	items: Item[];
+	now: number;
+	segment: TriagedSegment;
+	onSegment: (segment: TriagedSegment) => void;
+	empty?: ReactNode;
+}) {
 	const t = useMessages();
 	const colors = useColors();
-	const [segment, setSegment] = useState<"unsure" | "all">("unsure");
-	const unsure = items.filter((item) => item.uncertainty);
-	const shown = segment === "unsure" ? unsure : items;
+	const unsure = segmentRows(items, "unsure");
+	const shown = segmentRows(items, segment);
 	const apps = [
 		...new Set(
 			(useItems() ?? [])
@@ -110,37 +135,41 @@ export function TriagedList({ items, now }: { items: Item[]; now: number }) {
 				<Chip
 					label={`${t.triaged.unsure} ${unsure.length}`}
 					selected={segment === "unsure"}
-					onPress={() => setSegment("unsure")}
+					onPress={() => onSegment("unsure")}
 				/>
 				<Chip
 					label={`${t.triaged.all} ${items.length}`}
 					selected={segment === "all"}
-					onPress={() => setSegment("all")}
+					onPress={() => onSegment("all")}
 				/>
 			</View>
-			<View
-				style={[
-					styles.card,
-					{ backgroundColor: colors.surface, borderColor: colors.line },
-				]}
-			>
-				{shown.map((item, index) => (
-					<View key={item.id}>
-						{index > 0 ? (
-							<View
-								style={[styles.separator, { backgroundColor: colors.line }]}
+			{shown.length === 0 && empty ? (
+				empty
+			) : (
+				<View
+					style={[
+						styles.card,
+						{ backgroundColor: colors.surface, borderColor: colors.line },
+					]}
+				>
+					{shown.map((item, index) => (
+						<View key={item.id}>
+							{index > 0 ? (
+								<View
+									style={[styles.separator, { backgroundColor: colors.line }]}
+								/>
+							) : null}
+							<TriagedRow
+								item={item}
+								apps={apps}
+								sources={sources}
+								catalogs={catalogs}
+								now={now}
 							/>
-						) : null}
-						<TriagedRow
-							item={item}
-							apps={apps}
-							sources={sources}
-							catalogs={catalogs}
-							now={now}
-						/>
-					</View>
-				))}
-			</View>
+						</View>
+					))}
+				</View>
+			)}
 		</View>
 	);
 }

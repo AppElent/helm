@@ -1,4 +1,5 @@
 import {
+	type ActiveChip,
 	activeChips,
 	activeFilterCount,
 	chipLabel,
@@ -32,7 +33,6 @@ export function QuickChips({
 	onChange: (filters: InboxFilters) => void;
 }) {
 	const { messages: t } = useI18n();
-	const colors = useColors();
 	const blocking = filters.blocking === "yes";
 	const sections = facets.sections
 		.filter(({ value, count }) => count > 0 || filters.sections.includes(value))
@@ -80,52 +80,64 @@ export function QuickChips({
 						))
 					: null}
 			</ScrollView>
-			{rest.length > 0 ? (
-				<View style={styles.active}>
-					{rest.map((chip) => {
-						const label = chipLabel(chip, t);
-						return (
-							<View
-								key={`${chip.group}:${chip.value}`}
-								style={[
-									styles.removable,
-									{
-										backgroundColor: colors.accentSoft,
-										borderColor: colors.accent,
-									},
-								]}
-							>
-								<AppText variant="subheadline" style={styles.bold}>
-									{label}
-								</AppText>
-								<Pressable
-									accessibilityRole="button"
-									accessibilityLabel={fmt(t.inboxFilters.remove, {
-										name: label,
-									})}
-									hitSlop={8}
-									onPress={() => onChange(removeChip(filters, chip))}
-								>
-									<SymbolView name="xmark" size={12} tintColor={colors.text2} />
-								</Pressable>
-							</View>
-						);
-					})}
-					<Pressable
-						accessibilityRole="button"
-						hitSlop={8}
-						onPress={() => onChange(NO_FILTERS)}
+			<ActiveChips chips={rest} filters={filters} onChange={onChange} />
+		</View>
+	);
+}
+
+/** Active filters with × and "Wis alles"; nothing when none are on. */
+export function ActiveChips({
+	chips,
+	filters,
+	onChange,
+}: {
+	chips: ActiveChip[];
+	filters: InboxFilters;
+	onChange: (filters: InboxFilters) => void;
+}) {
+	const { messages: t } = useI18n();
+	const colors = useColors();
+	if (chips.length === 0) return null;
+	return (
+		<View style={styles.active}>
+			{chips.map((chip) => {
+				const label = chipLabel(chip, t);
+				return (
+					<View
+						key={`${chip.group}:${chip.value}`}
+						style={[
+							styles.removable,
+							{
+								backgroundColor: colors.accentSoft,
+								borderColor: colors.accent,
+							},
+						]}
 					>
-						<AppText
-							variant="subheadline"
-							tone="accentText"
-							style={styles.bold}
-						>
-							{t.inboxFilters.clearAll}
+						<AppText variant="subheadline" style={styles.bold}>
+							{label}
 						</AppText>
-					</Pressable>
-				</View>
-			) : null}
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={fmt(t.inboxFilters.remove, {
+								name: label,
+							})}
+							hitSlop={8}
+							onPress={() => onChange(removeChip(filters, chip))}
+						>
+							<SymbolView name="xmark" size={12} tintColor={colors.text2} />
+						</Pressable>
+					</View>
+				);
+			})}
+			<Pressable
+				accessibilityRole="button"
+				hitSlop={8}
+				onPress={() => onChange(NO_FILTERS)}
+			>
+				<AppText variant="subheadline" tone="accentText" style={styles.bold}>
+					{t.inboxFilters.clearAll}
+				</AppText>
+			</Pressable>
 		</View>
 	);
 }

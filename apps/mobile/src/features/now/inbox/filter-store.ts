@@ -9,19 +9,24 @@ import {
 } from "@helm/core/filters";
 import type { InboxLane } from "@helm/core/inbox";
 import type { Item } from "@helm/core/items";
+import type { SectionKey } from "@helm/core/sections";
 import * as SecureStore from "expo-secure-store";
 import { useCallback, useSyncExternalStore } from "react";
 
 /**
  * The inbox filters per account and list, kept on this iPhone (APP-1943),
  * and the search per list, kept only in memory. One store, so the list, its
- * header and the tab badges read the same view. The filter sheet's open
+ * header and the tab badges read the same view. Each section page keeps
+ * its own filters (APP-1976), under the section key, as on web. The filter sheet's open
  * state lives here too: the navigation bar opens it.
  */
 
+/** A list with its own filters: Beslissen, Doen, or one section page. */
+export type FilterList = InboxLane | SectionKey;
+
 const cache = new Map<string, InboxFilters>();
 const queries = new Map<string, string>();
-const sheet = new Map<InboxLane, boolean>();
+const sheet = new Map<FilterList, boolean>();
 const listeners = new Set<() => void>();
 const emit = () => {
 	for (const listener of listeners) listener();
@@ -30,16 +35,16 @@ const emit = () => {
 /** Signed out: a key no account has. */
 const NO_USER = "-";
 
-const cacheKey = (user: string, lane: InboxLane) => `${user}|${lane}`;
+const cacheKey = (user: string, list: FilterList) => `${user}|${list}`;
 
-function read(user: string, lane: InboxLane): InboxFilters {
-	const key = cacheKey(user, lane);
+function read(user: string, list: FilterList): InboxFilters {
+	const key = cacheKey(user, list);
 	const known = cache.get(key);
 	if (known) return known;
 	let filters: InboxFilters;
 	try {
 		filters = parseFilters(
-			SecureStore.getItem(filtersStorageKey(safeKey(user), lane)),
+			SecureStore.getItem(filtersStorageKey(safeKey(user), list)),
 		);
 	} catch {
 		filters = parseFilters(null);
@@ -53,13 +58,13 @@ const safeKey = (user: string) => user.replace(/[^\w.-]/g, "_");
 
 export function setFilters(
 	user: string,
-	lane: InboxLane,
+	list: FilterList,
 	filters: InboxFilters,
 ) {
-	cache.set(cacheKey(user, lane), filters);
+	cache.set(cacheKey(user, list), filters);
 	try {
 		SecureStore.setItem(
-			filtersStorageKey(safeKey(user), lane),
+			filtersStorageKey(safeKey(user), list),
 			serializeFilters(filters),
 		);
 	} catch {
@@ -78,21 +83,21 @@ function useUser(): string {
 }
 
 export function useFilters(
-	lane: InboxLane,
+	list: FilterList,
 ): [InboxFilters, (filters: InboxFilters) => void] {
 	const user = useUser();
-	const filters = useSyncExternalStore(subscribe, () => read(user, lane));
+	const filters = useSyncExternalStore(subscribe, () => read(user, list));
 	const set = useCallback(
-		(next: InboxFilters) => setFilters(user, lane, next),
-		[user, lane],
+		(next: InboxFilters) => setFilters(user, list, next),
+		[user, list],
 	);
 	return [filters, set];
 }
 
 /** The list's search: in memory only, so the tab badge can follow it. */
-export function useQuery(lane: InboxLane): [string, (query: string) => void] {
+export function useQuery(list: FilterList): [string, (query: string) => void] {
 	const user = useUser();
-	const key = cacheKey(user, lane);
+	const key = cacheKey(user, list);
 	const query = useSyncExternalStore(subscribe, () => queries.get(key) ?? "");
 	const set = useCallback(
 		(next: string) => {
@@ -104,13 +109,13 @@ export function useQuery(lane: InboxLane): [string, (query: string) => void] {
 	return [query, set];
 }
 
-export function setFilterSheet(lane: InboxLane, open: boolean) {
-	sheet.set(lane, open);
+export function setFilterSheet(list: FilterList, open: boolean) {
+	sheet.set(list, open);
 	emit();
 }
 
-export function useFilterSheet(lane: InboxLane): boolean {
-	return useSyncExternalStore(subscribe, () => sheet.get(lane) ?? false);
+export function useFilterSheet(list: FilterList): boolean {
+	return useSyncExternalStore(subscribe, () => sheet.get(list) ?? false);
 }
 
 /** What the filters read from an item. */

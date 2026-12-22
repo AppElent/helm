@@ -13,6 +13,7 @@ import { requireAppCaller } from "./lib/auth";
 import { fromBase64 } from "./lib/crypto";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
+import { makeRoomForDevice } from "./lib/limits";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 
 const deviceValidator = v.object({
@@ -101,6 +102,7 @@ export const register = mutation({
 		if (existing) await ctx.db.patch(existing._id, fields);
 		else {
 			await refuseIfDeleted(ctx, caller.userId);
+			await makeRoomForDevice(ctx, caller.userId);
 			await ctx.db.insert("devices", {
 				owner: caller.userId,
 				installationId,

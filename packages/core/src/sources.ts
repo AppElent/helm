@@ -20,6 +20,9 @@ export const SOURCE_MAX_ISSUES = 200;
  */
 export const SOURCE_MAX_ENABLED = 5;
 
+/** At most this many sources per account, turned on or off (APP-1961). */
+export const SOURCE_MAX_TOTAL = 20;
+
 /** How often the cron pulls every enabled source. */
 export const SOURCE_SYNC_MINUTES = 5;
 

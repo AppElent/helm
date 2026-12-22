@@ -338,6 +338,44 @@ export async function proposalOf(
 		.first();
 }
 
+/** A URL's scheme and host only; nothing when it does not parse. */
+function originOf(url: string): string {
+	try {
+		return new URL(url).origin;
+	} catch {
+		return "";
+	}
+}
+
+/**
+ * The change as a closed proposal keeps it (APP-1970): each proposed callback
+ * URL shrinks to its origin, because a URL can carry a token. Approving has
+ * already stored the full URL encrypted on its connection.
+ */
+export function closedChange(change: SetupChange): SetupChange {
+	return {
+		...change,
+		connections: change.connections.map((connection) => ({
+			...connection,
+			url: originOf(connection.url),
+		})),
+	};
+}
+
+/** Closing a setup item without approve or reject (`resolve_item`) forgets its URLs too. */
+export async function forgetProposedUrls(
+	ctx: MutationCtx,
+	itemId: Id<"items">,
+	now: number,
+): Promise<void> {
+	const row = await proposalOf(ctx, itemId);
+	if (!row || row.change.connections.length === 0) return;
+	await ctx.db.patch(row._id, {
+		change: closedChange(row.change),
+		updatedAt: now,
+	});
+}
+
 const publicChangeValidator = setupChangeValidator;
 
 /** What the card reads: no secret, and no URL beyond the proposed ones. */

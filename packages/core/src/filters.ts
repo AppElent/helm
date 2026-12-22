@@ -169,6 +169,12 @@ export type Facets = {
 	age: Record<AgeFilter, number>;
 	sources: FacetOption<string>[];
 	apps: FacetOption<string>[];
+	/**
+	 * Whether Blokkeert werk and Tijd can split this list: some row blocks
+	 * work or has an estimate, or a value is chosen. Pulled issues (Nieuw,
+	 * Triaged) have neither, so those groups would only offer empty options.
+	 */
+	splits: { blocking: boolean; time: boolean };
 };
 
 /**
@@ -250,6 +256,13 @@ export function facets(
 			sources: [s],
 		})),
 		apps: listed(apps, filters.apps, "apps", (a) => ({ apps: [a] })),
+		splits: {
+			blocking:
+				filters.blocking !== undefined || all.some((facts) => facts.blocksWork),
+			time:
+				filters.time !== undefined ||
+				all.some((facts) => facts.estimateMinutes !== undefined),
+		},
 	};
 }
 

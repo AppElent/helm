@@ -116,6 +116,11 @@ async function seed(t: T, owner: string, rows = 1) {
 			updatedAt: now,
 			lastSeenAt: now,
 		});
+		await ctx.db.insert("usage", {
+			owner,
+			recentPosts: [now],
+			syncAt: now,
+		});
 		for (let i = 0; i < rows; i++) {
 			const itemId = await ctx.db.insert("items", {
 				owner,
@@ -134,6 +139,7 @@ async function seed(t: T, owner: string, rows = 1) {
 				createdAt: now,
 				updatedAt: now,
 			});
+			await ctx.db.insert("openPosts", { owner, itemId });
 			const answerId = await ctx.db.insert("answers", {
 				owner,
 				itemId,
@@ -243,7 +249,7 @@ async function exportAll(t: T, identity: typeof ERIC) {
 
 describe("account data registry", () => {
 	it("covers every owned table, profiles last", () => {
-		expect(OWNED_TABLES).toHaveLength(14);
+		expect(OWNED_TABLES).toHaveLength(16);
 		expect(OWNED_TABLES.at(-1)).toBe("profiles");
 		expect(OWNED_TABLES.slice(0, 2)).toEqual(["sources", "connections"]);
 	});

@@ -11,13 +11,11 @@ import {
 import { sectionHasSource } from "@helm/core/sources";
 import { displayId, type SectionKey } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
-import { ListFilter, Search } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
 	Banner,
 	Button,
 	buttonClass,
-	Icon,
 	RowSkeleton,
 	SectionLabel,
 } from "../../components/ui";
@@ -25,7 +23,7 @@ import { formatTime, useNow } from "../../lib/format";
 import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
-import { ActiveFilterChips, FilterButton, FilterPanel } from "./Filters";
+import { FilterToolbar, NoMatches } from "./Filters";
 import { rowFacts, useListView } from "./filter-store";
 import { Row, StackRow, UnaskedRow } from "./Row";
 import { isInbox, type ListSource } from "./rows";
@@ -79,8 +77,6 @@ function LoadedList({
 	const now = useNow();
 	const { all, rows, filters, query, filtered, setFilters, setQuery } =
 		useListView(snapshot, source);
-	const [panelOpen, setPanelOpen] = useState(false);
-	const closePanel = useCallback(() => setPanelOpen(false), []);
 	const options = useMemo(
 		() => facets(all.map(rowFacts), filters, query, now),
 		[all, filters, query, now],
@@ -97,43 +93,14 @@ function LoadedList({
 			<div className="grid gap-3 px-4 pb-3 sm:px-5">
 				<Banners source={source} snapshot={snapshot} />
 				{all.length > 0 ? (
-					<>
-						<div className="relative flex gap-2">
-							<label htmlFor="inbox-search" className="sr-only">
-								{messages.inboxFilters.search}
-							</label>
-							<div className="relative min-w-0 flex-1">
-								<Icon
-									icon={Search}
-									size={15}
-									className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
-								/>
-								<input
-									id="inbox-search"
-									type="search"
-									value={query}
-									onChange={(event) => setQuery(event.target.value)}
-									placeholder={messages.inboxFilters.search}
-									className="min-h-9 w-full rounded-[var(--radius-control)] border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
-								/>
-							</div>
-							<FilterButton
-								filters={filters}
-								open={panelOpen}
-								onToggle={() => setPanelOpen((open) => !open)}
-							/>
-							{panelOpen ? (
-								<FilterPanel
-									filters={filters}
-									facets={options}
-									shown={rows.length}
-									onChange={setFilters}
-									onClose={closePanel}
-								/>
-							) : null}
-						</div>
-						<ActiveFilterChips filters={filters} onChange={setFilters} />
-					</>
+					<FilterToolbar
+						filters={filters}
+						facets={options}
+						query={query}
+						shown={rows.length}
+						onFilters={setFilters}
+						onQuery={setQuery}
+					/>
 				) : null}
 			</div>
 			{all.length === 0 ? (
@@ -437,31 +404,5 @@ function SectionFooter({
 				</div>
 			) : null}
 		</>
-	);
-}
-
-/** W3: the filters hide every row; the list keeps a way out. */
-function NoMatches({
-	hidden,
-	onClear,
-}: {
-	hidden: number;
-	onClear: () => void;
-}) {
-	const { messages, locale } = useI18n();
-	const f = messages.inboxFilters;
-	return (
-		<div className="grid justify-items-center gap-1.5 px-6 py-12 text-center">
-			<span className="mb-1.5 grid size-11 place-items-center rounded-xl bg-surface-2 text-ink-3">
-				<Icon icon={ListFilter} size={20} />
-			</span>
-			<h2 className="m-0 text-base font-semibold">{f.emptyTitle}</h2>
-			<p className="m-0 max-w-80 text-sm text-ink-2">
-				{plural(locale, hidden, f.emptyBody)}
-			</p>
-			<Button className="mt-2" onClick={onClear}>
-				{f.clearFilters}
-			</Button>
-		</div>
 	);
 }

@@ -10,7 +10,7 @@ export default function Sections() {
 			<Stack.Screen
 				options={{
 					title: t.tabs.sections,
-					headerRight: () => <FilterHeaderButton lane="actions" />,
+					headerRight: () => <FilterHeaderButton list="actions" />,
 				}}
 			/>
 			<NowInboxScreen lane="actions" />
