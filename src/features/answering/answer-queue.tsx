@@ -29,7 +29,8 @@ export type Choice =
 			itemId: string;
 			optionId: string;
 			label: string;
-			displayId: string;
+			/** How the toast names the item: its issues, else its title (APP-2003). */
+			name: string;
 			section: SectionKey;
 			/** The item's version and PR head when the user chose. */
 			version?: number;
@@ -40,7 +41,8 @@ export type Choice =
 			itemId: string;
 			action: "confirm" | "goAhead";
 			label: string;
-			displayId: string;
+			/** The issue's key. */
+			name: string;
 			section: SectionKey;
 	  };
 

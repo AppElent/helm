@@ -175,6 +175,7 @@ const en = {
 		today: "Today",
 		yesterday: "Yesterday",
 		row: "{choice} · {time} · {id}",
+		rowNoIssue: "{choice} · {time}",
 		states: {
 			done: "Done",
 			pending: "In progress",
@@ -526,6 +527,7 @@ const nl = {
 		today: "Vandaag",
 		yesterday: "Gisteren",
 		row: "{choice} · {time} · {id}",
+		rowNoIssue: "{choice} · {time}",
 		states: {
 			done: "Verwerkt",
 			pending: "Bezig",

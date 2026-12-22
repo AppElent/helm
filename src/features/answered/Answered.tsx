@@ -1,8 +1,9 @@
 import { errorMessage } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import { answerState, groupAnswersByDay } from "@helm/core/inbox";
+import { answerMeta, issuesText } from "@helm/core/issue-refs";
 import { writesFieldsDirectly } from "@helm/core/sections";
-import { type Answer, displayId, type SectionKey } from "@helm/core/view";
+import type { Answer, SectionKey } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Check, CircleAlert, Clock } from "lucide-react";
 import { useState } from "react";
@@ -228,11 +229,18 @@ function AnswerRow({
 							·{" "}
 						</>
 					) : null}
-					{fmt(messages.answered.rowMeta, {
-						choice: answer.choice,
-						time: formatTime(answer.at, locale),
-						id: displayId({ id: answer.itemId, refs: answer.item.refs }),
-					})}
+					{answerMeta(
+						{
+							choice: answer.choice,
+							time: formatTime(answer.at, locale),
+							refs: answer.item.refs,
+						},
+						{
+							withIssues: messages.answered.rowMeta,
+							withoutIssues: messages.answered.rowMetaNoIssue,
+						},
+						messages.issueRefs,
+					)}
 				</span>
 			</div>
 			<span className="shrink-0 self-center">
@@ -252,7 +260,7 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 	const navigate = useNavigate();
 	const [busy, setBusy] = useState(false);
 	const state = answerState(answer);
-	const id = displayId({ id: answer.itemId, refs: answer.item.refs });
+	const issues = issuesText(answer.item.refs, messages.issueRefs);
 
 	const run = async (
 		action: () => Promise<void>,
@@ -289,8 +297,12 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 					·
 				</span>
 				<span>{messages.sections[answer.item.section]}</span>
-				<span aria-hidden="true">›</span>
-				<span className="font-mono text-[12px]">{id}</span>
+				{issues ? (
+					<>
+						<span aria-hidden="true">›</span>
+						<span className="font-mono text-[12px]">{issues}</span>
+					</>
+				) : null}
 			</nav>
 			<header className="grid gap-2">
 				<div className="flex flex-wrap items-center gap-1.5">

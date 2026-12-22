@@ -146,6 +146,7 @@ export function toAnswers(
 				item: {
 					title: item.title,
 					displayId: item.displayId,
+					refs: item.refs,
 					section: item.section,
 					kind: item.kind,
 					app: item.app,

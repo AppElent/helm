@@ -1,3 +1,4 @@
+import { rowIssuesText } from "@helm/core/issue-refs";
 import { isPromptKind } from "@helm/core/model";
 import { setupChangesText, setupGroupCount } from "@helm/core/setup";
 import type { App } from "@modelcontextprotocol/ext-apps";
@@ -124,7 +125,8 @@ export function ItemCard({
 							type: "text",
 							text: text.fmt(comment ? v.modelContextNote : v.modelContext, {
 								user: after.userName ?? v.you,
-								id: item.displayId,
+								// For the model, not the user: an id it can look up.
+								id: item.issues?.first ?? item.id,
 								choice: choice ?? "",
 								note: comment ?? "",
 							}),
@@ -224,7 +226,11 @@ export function ItemCard({
 			<div className="chips">
 				{item.app && <span className="chip">{item.app}</span>}
 				{answer?.delegate && <span className="chip accent">{v.behalf}</span>}
-				<span className="chip mono">{item.displayId}</span>
+				{item.issues && (
+					<span className="chip mono">
+						{rowIssuesText(item.issues, text.m.issueRefs)}
+					</span>
+				)}
 				{item.blocksWork && <span className="chip warn">{v.blocksWork}</span>}
 			</div>
 			{item.question && <p className="question">{item.question}</p>}

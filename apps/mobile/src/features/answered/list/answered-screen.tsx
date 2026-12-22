@@ -1,4 +1,5 @@
 import { fmt } from "@helm/core/i18n";
+import { answerMeta } from "@helm/core/issue-refs";
 import type { DeliveryState } from "@helm/core/items";
 import {
 	answerState,
@@ -77,11 +78,14 @@ export function AnsweredScreen({ section }: { section?: string }) {
 								key={answer.id}
 								title={answer.item.title}
 								subtitle={[
-									fmt(t.answered.row, {
-										choice: answer.choice,
-										time,
-										id: answer.item.displayId,
-									}),
+									answerMeta(
+										{ choice: answer.choice, time, refs: answer.item.refs },
+										{
+											withIssues: t.answered.row,
+											withoutIssues: t.answered.rowNoIssue,
+										},
+										t.issueRefs,
+									),
 									answer.delegate &&
 										fmt(t.delegationMobile.markAgent, {
 											agent: answer.delegate.name,

@@ -79,7 +79,10 @@ export type IssueRefMessages = {
 };
 
 /** "+3" after the first key on a row. */
-export function moreText(more: number, messages: IssueRefMessages): string {
+export function moreText(
+	more: number,
+	messages: Pick<IssueRefMessages, "more">,
+): string {
 	return fmt(messages.more, { count: more });
 }
 
@@ -91,4 +94,72 @@ export function rowIssuesLabel(
 	return issues.more > 0
 		? fmt(messages.several, { id: issues.first, count: issues.more })
 		: fmt(messages.one, { id: issues.first });
+}
+
+/** "APP-1449", or "APP-1449 +3" for several: a row's issues as one text. */
+export function rowIssuesText(
+	issues: { first: string; more: number },
+	messages: Pick<IssueRefMessages, "more">,
+): string {
+	return issues.more > 0
+		? `${issues.first} ${moreText(issues.more, messages)}`
+		: issues.first;
+}
+
+/** The item's issues as a row shows them, or undefined without one. */
+export function issuesText(
+	refs: readonly RefLike[],
+	messages: Pick<IssueRefMessages, "more">,
+): string | undefined {
+	const issues = rowIssues(refs);
+	return issues ? rowIssuesText(issues, messages) : undefined;
+}
+
+/** The longest title a toast or banner names an item by. */
+export const NAME_MAX = 40;
+
+/** A title cut at a word, with an ellipsis, to at most `max` characters. */
+export function clipTitle(title: string, max = NAME_MAX): string {
+	const text = title.trim().replace(/\s+/g, " ");
+	if (text.length <= max) return text;
+	const cut = text.slice(0, max - 1);
+	// Cut inside a word: drop that word, unless it is most of the title.
+	const space = cut.lastIndexOf(" ");
+	const atWordEnd = /[\s.,;:!?]/.test(text.charAt(max - 1));
+	const word = atWordEnd || space <= max / 2 ? cut : cut.slice(0, space);
+	return `${word.replace(/[\s.,;:!?–—-]+$/, "")}…`;
+}
+
+/**
+ * How a toast, banner or answer names an item (APP-2003): its issues as the
+ * row shows them, else its title cut short. Never the item's own id, which
+ * looks like an issue key.
+ */
+export function itemName(
+	item: { title: string; refs: readonly RefLike[] },
+	messages: Pick<IssueRefMessages, "more">,
+): string {
+	return issuesText(item.refs, messages) ?? clipTitle(item.title);
+}
+
+/**
+ * An answer's line under its title in History: "Merge · 14:02 · APP-1 +2",
+ * or only choice and time when the item has no issue (the title names it).
+ */
+export function answerMeta(
+	answer: { choice: string; time: string; refs: readonly RefLike[] },
+	templates: { withIssues: string; withoutIssues: string },
+	messages: Pick<IssueRefMessages, "more">,
+): string {
+	const id = issuesText(answer.refs, messages);
+	return id
+		? fmt(templates.withIssues, {
+				choice: answer.choice,
+				time: answer.time,
+				id,
+			})
+		: fmt(templates.withoutIssues, {
+				choice: answer.choice,
+				time: answer.time,
+			});
 }

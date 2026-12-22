@@ -7,6 +7,7 @@ import {
 } from "@helm/core/filters";
 import { fmt } from "@helm/core/i18n";
 import type { InboxLane } from "@helm/core/inbox";
+import { itemName } from "@helm/core/issue-refs";
 import {
 	buildNow,
 	failedDeliveryBanner,
@@ -197,7 +198,9 @@ export function NowInboxScreen({ lane = "now" }: { lane?: InboxLane }) {
 				<Banner
 					symbol="exclamationmark.circle"
 					tone="danger"
-					title={fmt(t.inbox.failedTitle, { id: failed.item.displayId })}
+					title={fmt(t.inbox.failedTitle, {
+						id: itemName(failed.item, t.issueRefs),
+					})}
 					body={fmt(t.inbox.failedBody, {
 						error:
 							failed.deliveries.find((delivery) => delivery.state === "failed")

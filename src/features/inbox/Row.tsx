@@ -1,6 +1,11 @@
 import { fmt } from "@helm/core/i18n";
 import { type InboxRow, oneTapOptions, type RowStack } from "@helm/core/inbox";
-import { moreText, rowIssues, rowIssuesLabel } from "@helm/core/issue-refs";
+import {
+	itemName,
+	moreText,
+	rowIssues,
+	rowIssuesLabel,
+} from "@helm/core/issue-refs";
 import { promptPreview } from "@helm/core/model";
 import { rowTitle, stackWaitText } from "@helm/core/phone-inbox";
 import {
@@ -9,7 +14,6 @@ import {
 	setupCounts,
 } from "@helm/core/setup";
 import {
-	displayId,
 	type Item,
 	prHead,
 	type TriageIssue,
@@ -170,10 +174,9 @@ export function ItemRow({
 	now: number;
 	selected: boolean;
 }) {
-	const { row } = useMessages();
+	const { row, issueRefs } = useMessages();
 	const queue = useAnswerQueue();
 	const taps = oneTapOptions(item, snapshot.prStatus[item.id]);
-	const id = displayId(item);
 	const issues = rowIssues(item.refs);
 	const issuesId = useId();
 	// Prompts look alike by title: show the command or plan (APP-1838).
@@ -184,7 +187,7 @@ export function ItemRow({
 			itemId: item.id,
 			optionId,
 			label,
-			displayId: id,
+			name: itemName(item, issueRefs),
 			section: item.section,
 			version: item.version,
 			headSha: prHead(item),
@@ -335,7 +338,7 @@ export function IssueRow({ issue, now }: { issue: TriageIssue; now: number }) {
 							itemId: issue.id,
 							action,
 							label,
-							displayId: issue.externalId,
+							name: issue.externalId,
 							section: issue.scope,
 						})
 					}

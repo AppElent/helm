@@ -481,6 +481,7 @@ function answers(now: number): Answer[] {
 			item: {
 				title: "Weekoverzicht in de agenda",
 				displayId: "APP-960",
+				refs: [linear("APP-960", "Done")],
 				section: "merge",
 				kind: "merge",
 				app: "Gather",
@@ -514,6 +515,7 @@ function answers(now: number): Answer[] {
 			item: {
 				title: "Widget op het beginscherm",
 				displayId: "APP-920",
+				refs: [linear("APP-920", "Done")],
 				section: "test",
 				kind: "test",
 				app: "Foundry",
@@ -543,6 +545,12 @@ function answers(now: number): Answer[] {
 			item: {
 				title: "Ontwerp: koppelen van een tweede toestel",
 				displayId: "APP-1012",
+				// Several issues: "APP-1012 +2" (APP-2003).
+				refs: [
+					linear("APP-1012", "Done"),
+					linear("APP-1013", "Done"),
+					linear("APP-1014", "Done"),
+				],
 				section: "design",
 				kind: "design",
 				app: "Helm",
@@ -576,7 +584,9 @@ function answers(now: number): Answer[] {
 			itemId: "it_choice_old",
 			item: {
 				title: "Lettertype voor de scorekaart",
-				displayId: "APP-899",
+				// No issue: History names it by its title alone (APP-2003).
+				displayId: "ld_old",
+				refs: [],
 				section: "choice",
 				kind: "choice",
 				app: "Fairway",
@@ -586,8 +596,8 @@ function answers(now: number): Answer[] {
 			deliveries: [
 				{
 					id: "d7",
-					action: "issue.comment",
-					target: "APP-899",
+					action: "callback.notify",
+					target: "Callback T3",
 					state: "done",
 					at: now - 4 * DAY,
 					result: "Opmerking geplaatst",
@@ -1082,7 +1092,7 @@ function answeredItem(answer: Answer): Item {
 		options: [answer.choice, "Niet nu"]
 			.filter((label, index, all) => all.indexOf(label) === index)
 			.map((label) => ({ label })),
-		refs: [],
+		refs: answer.item.refs,
 		blocksWork: false,
 		status: "answered",
 		createdAt: answer.at - DAY,

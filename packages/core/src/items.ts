@@ -134,7 +134,7 @@ export type Answer = {
 	rule?: { id: string; name: string };
 	id: string;
 	itemId: string;
-	item: Pick<Item, "title" | "displayId" | "section" | "kind" | "app">;
+	item: Pick<Item, "title" | "displayId" | "refs" | "section" | "kind" | "app">;
 	choice: string;
 	note?: string;
 	headSha?: string;
