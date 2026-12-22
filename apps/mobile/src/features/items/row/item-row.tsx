@@ -1,4 +1,5 @@
 import { fmt } from "@helm/core/i18n";
+import { moreText, rowIssues, rowIssuesLabel } from "@helm/core/issue-refs";
 import type { Item } from "@helm/core/items";
 import { promptPreview } from "@helm/core/model";
 import {
@@ -57,6 +58,7 @@ export function ItemRow({
 	const issue = item.refs.find(
 		(ref) => ref.kind === "issue" || ref.kind === "error",
 	);
+	const issues = rowIssues(item.refs);
 	const href = { pathname: "/item/[id]", params: { id: item.id } } as const;
 	// A triaged issue in Nu shows why it waits and its priority (W3).
 	const unsure =
@@ -154,7 +156,7 @@ export function ItemRow({
 							/>
 							<View style={styles.body}>
 								<AppText variant="headline" numberOfLines={1}>
-									{rowTitle(item.title, item.displayId)}
+									{rowTitle(item.title, issues?.first ?? "")}
 								</AppText>
 								{subtitle ? (
 									<AppText
@@ -173,6 +175,23 @@ export function ItemRow({
 										item.kind === "setup" && styles.metaWrap,
 									]}
 								>
+									{issues ? (
+										<View
+											testID="row-issues"
+											accessible
+											accessibilityLabel={rowIssuesLabel(issues, t.issueRefs)}
+											style={styles.issues}
+										>
+											<Chip
+												mono
+												label={
+													issues.more > 0
+														? `${issues.first} ${moreText(issues.more, t.issueRefs)}`
+														: issues.first
+												}
+											/>
+										</View>
+									) : null}
 									{item.kind === "setup" ? (
 										<View style={styles.fixed}>
 											<Chip label={t.setup.kindChip} />
@@ -232,15 +251,6 @@ export function ItemRow({
 											{priority}
 										</AppText>
 									) : null}
-									<AppText
-										variant="footnote"
-										tone="text3"
-										mono
-										numberOfLines={1}
-										style={styles.fixed}
-									>
-										{item.displayId}
-									</AppText>
 									<AppText
 										variant="footnote"
 										tone={wait.overdue ? "danger" : "text3"}
@@ -340,7 +350,8 @@ const styles = StyleSheet.create({
 	press: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },
 	body: { flex: 1, gap: 2 },
 	// One line: the app name truncates and the estimate drops first; the
-	// chip, ID and wait keep their width.
+	// chips and wait keep their width. The issue chip comes first, so it
+	// stays at the largest text sizes too.
 	meta: {
 		flexDirection: "row",
 		alignItems: "center",
@@ -351,6 +362,8 @@ const styles = StyleSheet.create({
 	// A setup row has up to three more entries, so it may take a second line.
 	metaWrap: { flexWrap: "wrap", rowGap: 4 },
 	fixed: { flexShrink: 0 },
+	// Shrinks only after the app name, so a long key still shows its start.
+	issues: { flexShrink: 0, maxWidth: "60%" },
 	shrink: { flexShrink: 1, minWidth: 0 },
 	app: {
 		flexDirection: "row",

@@ -47,6 +47,7 @@ import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { HandsSteps } from "./hands-steps";
+import { IssueRefs } from "./issue-refs";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { SetupCard } from "./setup-card";
 
@@ -264,6 +265,8 @@ function ItemDetail({ item }: { item: Item }) {
 		return <View key={idx}>{renderInline(block.text, "text2")}</View>;
 	};
 	const prRef = item.refs.find((ref) => ref.kind === "pr");
+	// Issues have their own section under the question (APP-1993).
+	const linkRefs = orderedRefs(item).filter((ref) => ref.kind !== "issue");
 	const time = new Date(item.createdAt).toLocaleString(locale, {
 		day: "numeric",
 		month: "short",
@@ -410,6 +413,8 @@ function ItemDetail({ item }: { item: Item }) {
 					{item.question}
 				</AppText>
 			) : null}
+
+			{prompt ? null : <IssueRefs item={item} onOpen={openRefOrPreview} />}
 
 			{item.kind === "permission" ? (
 				<View
@@ -657,9 +662,9 @@ function ItemDetail({ item }: { item: Item }) {
 				</AppText>
 			) : null}
 
-			{!prompt && (orderedRefs(item).length > 0 || item.links?.length) ? (
+			{!prompt && (linkRefs.length > 0 || item.links?.length) ? (
 				<GroupedSection header={t.item.links}>
-					{orderedRefs(item).map((ref) => (
+					{linkRefs.map((ref) => (
 						<GroupedRow
 							key={`${ref.kind}:${ref.externalId}`}
 							symbol={REF_SYMBOLS[ref.kind]}

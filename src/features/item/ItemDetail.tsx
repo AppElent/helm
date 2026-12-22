@@ -38,6 +38,7 @@ import { ConfirmCallout } from "../answering/confirm";
 import { useListView } from "../inbox/filter-store";
 import { isInbox, type ListSource } from "../inbox/rows";
 import { Outcome, SetupCard } from "../setup/SetupCard";
+import { IssueRefs } from "./IssueRefs";
 import { OpenInT3 } from "./OpenInT3";
 import {
 	isPrompt,
@@ -257,6 +258,8 @@ function Detail({
 					</p>
 				) : null}
 			</header>
+
+			{prompt ? null : <IssueRefs item={item} snapshot={snapshot} />}
 
 			{prompt ? <PromptClosed item={item} /> : null}
 			{prompt ? <PromptBody item={item} /> : null}
@@ -648,12 +651,14 @@ export function Links({
 	// The Links row whose preview is open (APP-1944).
 	const [previewing, setPreviewing] = useState<string | null>(null);
 	const closePreview = useCallback(() => setPreviewing(null), []);
-	if (item.refs.length === 0 && item.links.length === 0) return null;
+	// Issues have their own block under the question (APP-1993).
+	const refs = item.refs.filter((ref) => ref.kind !== "issue");
+	if (refs.length === 0 && item.links.length === 0) return null;
 	return (
 		<section className="grid gap-2">
 			<SectionLabel>{messages.item.links}</SectionLabel>
 			<ul className="m-0 grid list-none divide-y divide-line rounded-[var(--radius-card)] border border-line bg-surface p-0 [&>li:first-child>:first-child]:rounded-t-[var(--radius-card)] [&>li:last-child>:first-child]:rounded-b-[var(--radius-card)]">
-				{item.refs.map((ref) => {
+				{refs.map((ref) => {
 					const subline =
 						ref.kind === "pr" && ref.repo
 							? fmt(messages.refSubline.pr, {

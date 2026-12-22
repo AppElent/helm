@@ -8,6 +8,7 @@ import {
 	sourceName,
 } from "@helm/core/filters";
 import type { InboxLane } from "@helm/core/inbox";
+import { issueKeys } from "@helm/core/issue-refs";
 import type { Item } from "@helm/core/items";
 import type { SectionKey } from "@helm/core/sections";
 import * as SecureStore from "expo-secure-store";
@@ -130,6 +131,8 @@ export function itemFacts(item: Item): FilterFacts {
 		text: [
 			item.title,
 			item.displayId,
+			// Every linked issue, not only the first (APP-1993).
+			...issueKeys(item.refs),
 			item.question,
 			item.summary,
 			item.details,

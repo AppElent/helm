@@ -1,5 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import { type InboxRow, oneTapOptions, type RowStack } from "@helm/core/inbox";
+import { moreText, rowIssues, rowIssuesLabel } from "@helm/core/issue-refs";
 import { promptPreview } from "@helm/core/model";
 import { rowTitle, stackWaitText } from "@helm/core/phone-inbox";
 import {
@@ -36,7 +37,7 @@ import type { ListSource } from "./rows";
 
 /**
  * One row of Nu or a section (designs/helm_final.md "Row anatomy"): the
- * section tile, the title, a meta line (ID · app · wait), and on the right
+ * section tile, the title, a meta line (issues · app · wait), and on the right
  * one tap with the recommendation or "Bekijk". The whole row opens the item;
  * the buttons sit above that link.
  */
@@ -69,14 +70,44 @@ export function Row({
 	);
 }
 
+/**
+ * The issues a row belongs to (APP-1993): the first key and "+3", in a chip
+ * so they stand out from the rest of the meta line.
+ */
+export function IssueChip({
+	issues,
+}: {
+	issues: { first: string; more: number };
+}) {
+	const { issueRefs } = useMessages();
+	return (
+		<span className="inline-flex max-w-full">
+			<span className="sr-only">{rowIssuesLabel(issues, issueRefs)}</span>
+			<Chip>
+				<span
+					aria-hidden="true"
+					className="truncate font-mono text-[12px] text-ink"
+				>
+					{issues.first}
+				</span>
+				{issues.more > 0 ? (
+					<span aria-hidden="true" className="tabular-nums">
+						{moreText(issues.more, issueRefs)}
+					</span>
+				) : null}
+			</Chip>
+		</span>
+	);
+}
+
 function Meta({
-	id,
+	issues,
 	app,
 	createdAt,
 	now,
 	children,
 }: {
-	id: string;
+	issues?: { first: string; more: number };
 	app?: string;
 	createdAt: number;
 	now: number;
@@ -86,14 +117,9 @@ function Meta({
 	const wait = formatWait(createdAt, now, row);
 	return (
 		<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-ink-3">
-			<span className="font-mono text-[12px]">{id}</span>
-			{app ? (
-				<>
-					<span aria-hidden="true">·</span>
-					<AppDot app={app} />
-				</>
-			) : null}
-			<span aria-hidden="true">·</span>
+			{issues ? <IssueChip issues={issues} /> : null}
+			{app ? <AppDot app={app} /> : null}
+			{issues || app ? <span aria-hidden="true">·</span> : null}
 			<span
 				className={cx(
 					"tabular-nums",
@@ -141,6 +167,7 @@ export function ItemRow({
 	const queue = useAnswerQueue();
 	const taps = oneTapOptions(item, snapshot.prStatus[item.id]);
 	const id = displayId(item);
+	const issues = rowIssues(item.refs);
 	// Prompts look alike by title: show the command or plan (APP-1838).
 	const preview = promptPreview(item);
 	const choose = (optionId: string, label: string) => {
@@ -181,7 +208,7 @@ export function ItemRow({
 					aria-current={selected ? "page" : undefined}
 					className="text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0"
 				>
-					{rowTitle(item.title, id)}
+					{rowTitle(item.title, issues?.first ?? "")}
 				</Link>
 				{preview ? (
 					<p
@@ -193,7 +220,12 @@ export function ItemRow({
 						{preview}
 					</p>
 				) : null}
-				<Meta id={id} app={item.app} createdAt={item.createdAt} now={now}>
+				<Meta
+					issues={issues}
+					app={item.app}
+					createdAt={item.createdAt}
+					now={now}
+				>
 					<SetupMeta proposal={snapshot.setup[item.id]} />
 					{item.blocksWork ? <Chip tone="accent">{row.blocksWork}</Chip> : null}
 					{item.estimateMinutes ? (
@@ -262,7 +294,7 @@ export function IssueRow({ issue, now }: { issue: TriageIssue; now: number }) {
 					{issue.title}
 				</a>
 				<Meta
-					id={issue.externalId}
+					issues={{ first: issue.externalId, more: 0 }}
 					app={issue.app}
 					createdAt={issue.createdAt}
 					now={now}
