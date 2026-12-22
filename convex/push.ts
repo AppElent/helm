@@ -10,16 +10,20 @@
  * credentials, a malformed answer) and a batch still refused after the last
  * try fail the job, so `jobFailures` reports it to Sentry.
  */
+
+import { fmt } from "@helm/core/i18n";
+import { MESSAGES } from "@helm/core/messages";
 import type { Section } from "@helm/core/model";
-import { pushKeyFor } from "@helm/core/push";
+import { pushBody, pushKeyFor } from "@helm/core/push";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import {
 	internalAction,
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
-import { pushContext, summaryItem } from "./lib/push";
+import { pushContext } from "./lib/push";
 import { sectionValidator } from "./lib/validators";
 
 const EXPO_SEND = "https://exp.host/--/api/v2/push/send";
@@ -46,6 +50,7 @@ const messageValidator = v.object({
 		itemId: v.optional(v.string()),
 		section: v.optional(sectionValidator),
 	}),
+	items: v.optional(v.array(v.string())),
 });
 
 type Ticket =
@@ -105,20 +110,33 @@ export const stillDue = internalQuery({
 				const item = id ? await ctx.db.get(id) : null;
 				if (item?.owner !== owner || item.status !== "open") continue;
 				if (!allowed(item)) continue;
-			} else if (section) {
-				if (!allowed(summaryItem(section))) continue;
-				const open = await ctx.db
-					.query("items")
-					.withIndex("by_owner_section_status", (q) =>
-						q.eq("owner", owner).eq("section", section).eq("status", "open"),
-					)
-					.filter((q) =>
-						section === "triaged"
-							? q.neq(q.field("uncertainty"), undefined)
-							: true,
-					)
-					.first();
-				if (!open) continue;
+			} else if (section && message.items) {
+				// A summary counts its items still open; one left goes out as itself.
+				const open: Doc<"items">[] = [];
+				for (const raw of message.items) {
+					const id = ctx.db.normalizeId("items", raw);
+					const item = id ? await ctx.db.get(id) : null;
+					if (item?.owner === owner && item.status === "open" && allowed(item))
+						open.push(item);
+				}
+				if (open.length === 0) continue;
+				if (open.length === 1) {
+					due.push({
+						to: message.to,
+						title: message.title,
+						body: pushBody(open[0].title),
+						sound: message.sound,
+						data: { itemId: open[0]._id },
+					});
+					continue;
+				}
+				due.push({
+					...message,
+					body: fmt(MESSAGES[profile?.locale ?? "nl"].push.summary, {
+						n: open.length,
+					}),
+				});
+				continue;
 			} else continue;
 			due.push(message);
 		}
@@ -151,7 +169,7 @@ export const send = internalAction({
 				const response = await fetch(EXPO_SEND, {
 					method: "POST",
 					headers: headers(),
-					body: JSON.stringify(chunk),
+					body: JSON.stringify(chunk.map(({ items: _, ...sent }) => sent)),
 					signal: AbortSignal.timeout(TIMEOUT_MS),
 				});
 				status = response.status;

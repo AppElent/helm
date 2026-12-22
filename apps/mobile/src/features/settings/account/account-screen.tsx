@@ -42,8 +42,9 @@ export function AccountScreen() {
 	const email = user?.primaryEmailAddress?.emailAddress ?? "";
 
 	const leave = () => {
-		void HelmDeviceKey?.deleteKey();
-		void signOutPhone();
+		void signOutPhone().then((out) => {
+			if (out) void HelmDeviceKey?.deleteKey();
+		});
 	};
 
 	const exportData = async () => {

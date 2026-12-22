@@ -21,6 +21,8 @@ export type PushMessage = {
 	sound: "default";
 	/** `itemId` opens the item on tap; a summary's `section` opens the section. */
 	data: { itemId?: string; section?: Section };
+	/** A summary's items, so a retry counts those still open. Not sent. */
+	items?: string[];
 };
 
 type Opened = Pick<
@@ -69,14 +71,6 @@ export async function pushContext(
 	};
 }
 
-/**
- * A section's summary stands for unsure rows when it is Triaged: the only
- * Triaged rows that notify.
- */
-export function summaryItem(section: Section) {
-	return { section, uncertainty: section === "triaged" ? "unsure" : undefined };
-}
-
 async function queueFor(ctx: MutationCtx, owner: string, items: Opened[]) {
 	const context = await pushContext(ctx, owner);
 	if (!context) return;
@@ -112,6 +106,7 @@ async function queueFor(ctx: MutationCtx, owner: string, items: Opened[]) {
 						title: titleOf(section),
 						body: fmt(m.push.summary, { n: opened.length }),
 						data: { section },
+						items: opened.map((item) => item._id as string),
 					},
 				]
 			: opened.map((item) => ({

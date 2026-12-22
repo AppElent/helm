@@ -144,6 +144,7 @@ describe("an item that opens", () => {
 				body: "4 nieuwe items wachten op je",
 				sound: "default",
 				data: { section: "choice" },
+				items: [item.id, item.id, item.id, item.id],
 			},
 		]);
 	});
@@ -362,36 +363,81 @@ describe("send", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("drops a summary once its section has nothing open", async () => {
+	it("counts a summary's items still open on each attempt", async () => {
 		const t = setup();
 		await register(t, TOKEN);
 		await openItem(t);
+		const ids = [];
+		for (const n of [1, 2, 3, 4])
+			ids.push(
+				(
+					await postAs(t, WRITE, {
+						dedupeKey: `app-${n + 10}:choice`,
+						title: `Item ${n}`,
+					})
+				).item.id as string,
+			);
 		const summary = {
 			to: TOKEN,
 			title: "Keuzes",
 			body: "4 nieuwe items wachten op je",
 			sound: "default" as const,
 			data: { section: "choice" as const },
+			items: ids,
 		};
 		const fetchMock = stubExpo([
 			Response.json({ data: [{ status: "ok", id: "receipt-3" }] }),
+			Response.json({ data: [{ status: "ok", id: "receipt-4" }] }),
 		]);
+		const posted = (call: number) =>
+			JSON.parse(
+				(fetchMock.mock.calls[call] as unknown as [string, { body: string }])[1]
+					.body,
+			);
+		const close = (id: string) =>
+			t.run(async (ctx) => {
+				const row = ctx.db.normalizeId("items", id);
+				if (row) await ctx.db.patch(row, { status: "answered" });
+			});
+		await close(ids[0]);
 		await t.action(internal.push.send, {
 			owner: ERIC.subject,
 			messages: [summary],
 			attempt: 1,
 		});
-		expect(fetchMock).toHaveBeenCalledTimes(1);
-		await t.run(async (ctx) => {
-			for (const item of await ctx.db.query("items").collect())
-				await ctx.db.patch(item._id, { status: "answered" });
-		});
+		// The open item from before the burst does not count; no `items` sent.
+		expect(posted(0)).toEqual([
+			{
+				to: TOKEN,
+				title: "Keuzes",
+				body: "3 nieuwe items wachten op je",
+				sound: "default",
+				data: { section: "choice" },
+			},
+		]);
+		await close(ids[1]);
+		await close(ids[2]);
 		await t.action(internal.push.send, {
 			owner: ERIC.subject,
 			messages: [summary],
 			attempt: 1,
 		});
-		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(posted(1)).toEqual([
+			{
+				to: TOKEN,
+				title: "Keuzes",
+				body: "Item 4",
+				sound: "default",
+				data: { itemId: ids[3] },
+			},
+		]);
+		await close(ids[3]);
+		await t.action(internal.push.send, {
+			owner: ERIC.subject,
+			messages: [summary],
+			attempt: 1,
+		});
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
 
 	it("fails the job on a refusal that a retry will not fix", async () => {

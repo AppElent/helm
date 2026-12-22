@@ -180,6 +180,12 @@ const en = {
 			"Your session is taking longer than usual to reach the server. Reload to try again.",
 		signedInAs: "Signed in as {email}",
 		signOut: "Sign out",
+		signOutOffline: {
+			title: "Helm cannot be reached",
+			body: "Signed out now, this iPhone may keep showing this account's notifications until someone signs in on it again.",
+			anyway: "Sign out anyway",
+			cancel: "Cancel",
+		},
 		errors: {
 			invalidEmail: "Enter a valid email address.",
 			invalidCode: "That code is not right. Check it and try again.",
@@ -495,6 +501,12 @@ const nl = {
 			"Je sessie doet er langer dan normaal over om de server te bereiken. Laad opnieuw om het nog eens te proberen.",
 		signedInAs: "Ingelogd als {email}",
 		signOut: "Uitloggen",
+		signOutOffline: {
+			title: "Helm is niet bereikbaar",
+			body: "Log je nu uit, dan kan deze iPhone de meldingen van dit account blijven tonen tot iemand er opnieuw op inlogt.",
+			anyway: "Toch uitloggen",
+			cancel: "Annuleren",
+		},
 		errors: {
 			invalidEmail: "Vul een geldig e-mailadres in.",
 			invalidCode:
