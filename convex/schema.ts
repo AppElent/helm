@@ -459,6 +459,7 @@ export default defineSchema({
 	})
 		.index("by_owner", ["owner"])
 		.index("by_owner_installation", ["owner", "installationId"])
+		.index("by_installation", ["installationId"])
 		.index("by_pushToken", ["pushToken"]),
 
 	/** Who did what to an item. */

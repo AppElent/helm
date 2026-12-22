@@ -84,7 +84,12 @@ export function pushKeyFor(
 /** An item title as a notification body: one line, at most `PUSH_BODY_MAX`. */
 export function pushBody(title: string): string {
 	const line = title.replace(/\s+/g, " ").trim();
-	return line.length > PUSH_BODY_MAX
-		? `${line.slice(0, PUSH_BODY_MAX - 1).trimEnd()}…`
+	// By code point, so an emoji is never cut in half.
+	const chars = Array.from(line);
+	return chars.length > PUSH_BODY_MAX
+		? `${chars
+				.slice(0, PUSH_BODY_MAX - 1)
+				.join("")
+				.trimEnd()}…`
 		: line;
 }

@@ -4,13 +4,19 @@
  * item. `send` posts the messages and reads the tickets back; a phone Expo
  * says is gone (`DeviceNotRegistered`) loses its token at once from the
  * ticket, or from the receipt `checkReceipts` reads a quarter of an hour
- * later. A batch Expo did not take (no answer, too many requests, a server
- * error) is posted again three times over about ten minutes; after that the
- * job fails, so `jobFailures` reports it to Sentry.
+ * later. Each attempt first drops messages no longer due (`stillDue`). A
+ * batch Expo did not take (no answer, too many requests, a server error) is
+ * posted again three times over about ten minutes. Any other refusal (bad
+ * credentials, a malformed answer) and a batch still refused after the last
+ * try fail the job, so `jobFailures` reports it to Sentry.
  */
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { internalAction, internalMutation } from "./_generated/server";
+import {
+	internalAction,
+	internalMutation,
+	internalQuery,
+} from "./_generated/server";
 
 const EXPO_SEND = "https://exp.host/--/api/v2/push/send";
 const EXPO_RECEIPTS = "https://exp.host/--/api/v2/push/getReceipts";
@@ -56,14 +62,57 @@ function retryable(status: number | null): boolean {
 	return status === null || status === 429 || status >= 500;
 }
 
+/** Ticket and receipt errors worth another try (Expo's error guidance). */
+const TRANSIENT = new Set(["MessageRateExceeded"]);
+
+/**
+ * Of `messages`, the ones still due: the token is on one of `owner`'s
+ * devices now, and the item is still open. A retry runs minutes later, when
+ * the phone may have changed hands, been removed, or the item answered.
+ */
+export const stillDue = internalQuery({
+	args: { owner: v.string(), messages: v.array(messageValidator) },
+	returns: v.array(messageValidator),
+	handler: async (ctx, { owner, messages }) => {
+		const tokens = new Set(
+			(
+				await ctx.db
+					.query("devices")
+					.withIndex("by_owner", (q) => q.eq("owner", owner))
+					.collect()
+			).flatMap((device) => (device.pushToken ? [device.pushToken] : [])),
+		);
+		const due: typeof messages = [];
+		for (const message of messages) {
+			if (!tokens.has(message.to)) continue;
+			if (message.data.itemId) {
+				const itemId = ctx.db.normalizeId("items", message.data.itemId);
+				const item = itemId ? await ctx.db.get(itemId) : null;
+				if (item?.owner !== owner || item.status !== "open") continue;
+			}
+			due.push(message);
+		}
+		return due;
+	},
+});
+
 export const send = internalAction({
-	args: { messages: v.array(messageValidator), attempt: v.number() },
+	args: {
+		owner: v.string(),
+		messages: v.array(messageValidator),
+		attempt: v.number(),
+	},
 	returns: v.null(),
-	handler: async (ctx, { messages, attempt }) => {
+	handler: async (ctx, { owner, messages: queued, attempt }) => {
+		const messages = await ctx.runQuery(internal.push.stillDue, {
+			owner,
+			messages: queued,
+		});
 		const gone = new Set<string>();
 		const receipts: { id: string; token: string }[] = [];
 		const again: (typeof messages)[number][] = [];
-		let lastError = "";
+		/** Only Expo's status or error codes: never a token or a title. */
+		const failures = new Set<string>();
 		for (let i = 0; i < messages.length; i += SEND_CHUNK) {
 			const chunk = messages.slice(i, i + SEND_CHUNK);
 			let status: number | null = null;
@@ -76,22 +125,29 @@ export const send = internalAction({
 					signal: AbortSignal.timeout(TIMEOUT_MS),
 				});
 				status = response.status;
-				if (response.ok)
-					tickets = ((await response.json()) as { data?: Ticket[] }).data;
+				if (response.ok) {
+					const data = ((await response.json()) as { data?: unknown }).data;
+					if (Array.isArray(data) && data.length === chunk.length)
+						tickets = data as Ticket[];
+				}
 			} catch {
-				// No answer, a timeout or a body that is not JSON: post again.
+				// No answer, a timeout or a body that is not JSON.
 			}
 			if (!tickets) {
-				lastError = `Expo push answered ${status ?? "nothing"}`;
 				if (retryable(status)) again.push(...chunk);
+				else failures.add(`Expo push answered ${status ?? "nothing"}`);
 				continue;
 			}
 			chunk.forEach((message, index) => {
 				const ticket = tickets[index];
-				if (ticket?.status === "ok")
+				if (ticket?.status === "ok") {
 					receipts.push({ id: ticket.id, token: message.to });
-				else if (ticket?.details?.error === "DeviceNotRegistered")
-					gone.add(message.to);
+					return;
+				}
+				const code = ticket?.details?.error ?? "unknown";
+				if (code === "DeviceNotRegistered") gone.add(message.to);
+				else if (TRANSIENT.has(code)) again.push(message);
+				else failures.add(`Expo push ticket ${code}`);
 			});
 		}
 		if (gone.size)
@@ -104,12 +160,17 @@ export const send = internalAction({
 			);
 		if (again.length) {
 			const delay = SEND_RETRY_DELAYS_MS[attempt];
-			if (delay === undefined) throw new Error(lastError);
-			await ctx.scheduler.runAfter(delay, internal.push.send, {
-				messages: again,
-				attempt: attempt + 1,
-			});
+			if (delay === undefined) failures.add("Expo push kept refusing");
+			else
+				await ctx.scheduler.runAfter(delay, internal.push.send, {
+					owner,
+					messages: again,
+					attempt: attempt + 1,
+				});
 		}
+		// A failed job is what `jobFailures` reports to Sentry: an expired
+		// APNs key would otherwise leave every phone silent unseen.
+		if (failures.size) throw new Error([...failures].sort().join("; "));
 		return null;
 	},
 });
@@ -120,6 +181,7 @@ export const checkReceipts = internalAction({
 	returns: v.null(),
 	handler: async (ctx, { receipts }) => {
 		const gone = new Set<string>();
+		const failures = new Set<string>();
 		for (let i = 0; i < receipts.length; i += RECEIPT_CHUNK) {
 			const chunk = receipts.slice(i, i + RECEIPT_CHUNK);
 			const response = await fetch(EXPO_RECEIPTS, {
@@ -135,15 +197,15 @@ export const checkReceipts = internalAction({
 				{};
 			for (const { id, token } of chunk) {
 				const receipt = data[id];
-				if (
-					receipt?.status === "error" &&
-					receipt.details?.error === "DeviceNotRegistered"
-				)
-					gone.add(token);
+				if (receipt?.status !== "error") continue;
+				const code = receipt.details?.error ?? "unknown";
+				if (code === "DeviceNotRegistered") gone.add(token);
+				else failures.add(`Expo push receipt ${code}`);
 			}
 		}
 		if (gone.size)
 			await ctx.runMutation(internal.push.forgetTokens, { tokens: [...gone] });
+		if (failures.size) throw new Error([...failures].sort().join("; "));
 		return null;
 	},
 });

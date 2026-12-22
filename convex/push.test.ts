@@ -178,6 +178,33 @@ describe("an item that opens", () => {
 	});
 });
 
+describe("a phone that changes hands", () => {
+	it("stops the previous account's notifications when another signs in with alerts off", async () => {
+		const t = setup();
+		await register(t, TOKEN);
+		await t
+			.withIdentity(ANNA)
+			.mutation(api.devices.register, { installationId: "install-1" });
+		expect(await pushTokens(t)).toEqual([null, null]);
+	});
+
+	it("stops them on sign-out, keeping the device", async () => {
+		const t = setup();
+		await register(t, TOKEN);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.devices.releasePush, { installationId: "install-1" });
+		expect(await pushTokens(t)).toEqual([null]);
+	});
+
+	it("keeps one row per token for the same account", async () => {
+		const t = setup();
+		await register(t, TOKEN);
+		await register(t, TOKEN, "install-2");
+		expect(await pushTokens(t)).toEqual([null, TOKEN]);
+	});
+});
+
 describe("send", () => {
 	function stubExpo(responses: (Response | Error)[]) {
 		const fetchMock = vi.fn(async () => {
@@ -188,18 +215,32 @@ describe("send", () => {
 		vi.stubGlobal("fetch", fetchMock);
 		return fetchMock;
 	}
-	const message = (to: string) => ({
-		to,
-		title: "Keuzes",
-		body: "Pick a name",
-		sound: "default" as const,
-		data: { itemId: "item-1" },
-	});
+
+	/** Eric's open item and a message about it for `to`. */
+	async function openItem(t: T) {
+		const { item } = await postAs(t, WRITE);
+		return (to: string) => ({
+			to,
+			title: "Keuzes",
+			body: "Pick a name",
+			sound: "default" as const,
+			data: { itemId: item.id as string },
+		});
+	}
+
+	async function receiptJobs(t: T) {
+		return await t.run(async (ctx) =>
+			(await ctx.db.system.query("_scheduled_functions").collect())
+				.filter((job) => job.name === "push:checkReceipts")
+				.map((job) => job.args[0]),
+		);
+	}
 
 	it("forgets a phone Expo says is gone, and reads receipts for the rest", async () => {
 		const t = setup();
 		await register(t, TOKEN);
 		await register(t, OTHER_TOKEN, "install-2");
+		const message = await openItem(t);
 		stubExpo([
 			Response.json({
 				data: [
@@ -213,49 +254,112 @@ describe("send", () => {
 			}),
 		]);
 		await t.action(internal.push.send, {
+			owner: ERIC.subject,
 			messages: [message(TOKEN), message(OTHER_TOKEN)],
 			attempt: 0,
 		});
 		expect(await pushTokens(t)).toEqual([TOKEN, null]);
-		const jobs = await t.run(async (ctx) =>
-			(await ctx.db.system.query("_scheduled_functions").collect()).filter(
-				(job) => job.name === "push:checkReceipts",
-			),
-		);
-		expect(jobs.map((job) => job.args[0])).toEqual([
+		expect(await receiptJobs(t)).toEqual([
 			{ receipts: [{ id: "receipt-1", token: TOKEN }] },
 		]);
 	});
 
 	it("posts again when Expo does not take the batch, then fails the job", async () => {
 		const t = setup();
+		await register(t, TOKEN);
+		const message = await openItem(t);
 		stubExpo([new Response("busy", { status: 503 })]);
 		await t.action(internal.push.send, {
+			owner: ERIC.subject,
 			messages: [message(TOKEN)],
 			attempt: 0,
 		});
-		const queued = await sends(t);
-		expect(queued).toEqual([{ messages: [message(TOKEN)], attempt: 1 }]);
+		expect((await sends(t)).at(-1)).toEqual({
+			owner: ERIC.subject,
+			messages: [message(TOKEN)],
+			attempt: 1,
+		});
 		stubExpo([new Error("offline")]);
 		await expect(
 			t.action(internal.push.send, {
+				owner: ERIC.subject,
 				messages: [message(TOKEN)],
 				attempt: SEND_RETRY_DELAYS_MS.length,
 			}),
-		).rejects.toThrow("Expo push answered nothing");
+		).rejects.toThrow("Expo push kept refusing");
 	});
 
-	it("does not post again a batch Expo refused", async () => {
+	it("drops a retry for a phone that changed hands, or an item that closed", async () => {
 		const t = setup();
-		stubExpo([new Response("bad", { status: 400 })]);
+		await register(t, TOKEN);
+		await register(t, OTHER_TOKEN, "install-2");
+		const message = await openItem(t);
+		// Between the 503 and the retry, Anna signs in on Eric's phone.
+		await t
+			.withIdentity(ANNA)
+			.mutation(api.devices.register, { installationId: "install-1" });
+		const fetchMock = stubExpo([
+			Response.json({ data: [{ status: "ok", id: "receipt-2" }] }),
+		]);
 		await t.action(internal.push.send, {
-			messages: [message(TOKEN)],
-			attempt: 0,
+			owner: ERIC.subject,
+			messages: [message(TOKEN), message(OTHER_TOKEN)],
+			attempt: 1,
 		});
-		expect(await sends(t)).toEqual([]);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		const posted = JSON.parse(
+			(fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1]
+				.body,
+		);
+		expect(posted.map((m: { to: string }) => m.to)).toEqual([OTHER_TOKEN]);
+		// Once the item is answered, nothing goes out at all.
+		await t.run(async (ctx) => {
+			for (const item of await ctx.db.query("items").collect())
+				await ctx.db.patch(item._id, { status: "answered" });
+		});
+		stubExpo([]);
+		await t.action(internal.push.send, {
+			owner: ERIC.subject,
+			messages: [message(OTHER_TOKEN)],
+			attempt: 1,
+		});
 	});
 
-	it("forgets a phone a receipt says is gone", async () => {
+	it("fails the job on a refusal that a retry will not fix", async () => {
+		const t = setup();
+		await register(t, TOKEN);
+		const message = await openItem(t);
+		stubExpo([new Response("bad", { status: 400 })]);
+		await expect(
+			t.action(internal.push.send, {
+				owner: ERIC.subject,
+				messages: [message(TOKEN)],
+				attempt: 0,
+			}),
+		).rejects.toThrow("Expo push answered 400");
+		expect(await sends(t)).toHaveLength(0);
+		stubExpo([
+			Response.json({
+				data: [
+					{
+						status: "error",
+						message: "secret",
+						details: { error: "InvalidCredentials" },
+					},
+				],
+			}),
+		]);
+		await expect(
+			t.action(internal.push.send, {
+				owner: ERIC.subject,
+				messages: [message(TOKEN)],
+				attempt: 0,
+			}),
+		).rejects.toThrow(/^Expo push ticket InvalidCredentials$/);
+		expect(await pushTokens(t)).toEqual([TOKEN]);
+	});
+
+	it("forgets a phone a receipt says is gone, and reports other receipt errors", async () => {
 		const t = setup();
 		await register(t, TOKEN);
 		stubExpo([
@@ -265,12 +369,21 @@ describe("send", () => {
 						status: "error",
 						details: { error: "DeviceNotRegistered" },
 					},
+					"receipt-2": {
+						status: "error",
+						details: { error: "InvalidCredentials" },
+					},
 				},
 			}),
 		]);
-		await t.action(internal.push.checkReceipts, {
-			receipts: [{ id: "receipt-1", token: TOKEN }],
-		});
+		await expect(
+			t.action(internal.push.checkReceipts, {
+				receipts: [
+					{ id: "receipt-1", token: TOKEN },
+					{ id: "receipt-2", token: OTHER_TOKEN },
+				],
+			}),
+		).rejects.toThrow("Expo push receipt InvalidCredentials");
 		expect(await pushTokens(t)).toEqual([null]);
 	});
 });

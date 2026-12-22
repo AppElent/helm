@@ -83,5 +83,8 @@ describe("pushBody", () => {
 		const long = pushBody("x".repeat(400));
 		expect(long).toHaveLength(180);
 		expect(long.endsWith("…")).toBe(true);
+		// An emoji at the cut is kept or dropped whole, never split in half.
+		expect(pushBody(`${"x".repeat(178)}🚀!!`)).toBe(`${"x".repeat(178)}🚀…`);
+		expect(pushBody(`${"x".repeat(179)}🚀!`)).toBe(`${"x".repeat(179)}…`);
 	});
 });

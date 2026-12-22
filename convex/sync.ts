@@ -447,7 +447,7 @@ export const apply = internalMutation({
 		let inserted = 0;
 		let updated = 0;
 		let closed = 0;
-		// New rows a notification may be due for (APP-2016).
+		// New and reopened rows a notification may be due for (APP-2016).
 		const opened: Doc<"items">[] = [];
 
 		for (const [dedupeKey, want] of wanted) {
@@ -620,6 +620,8 @@ export const apply = internalMutation({
 				await recordSync(ctx, existing, row.providerUpdatedAt, {
 					edits: new Map(),
 				});
+				const reopened = await ctx.db.get(existing._id);
+				if (reopened) opened.push(reopened);
 				updated++;
 			}
 		}

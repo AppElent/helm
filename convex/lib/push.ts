@@ -72,8 +72,10 @@ async function queueFor(ctx: MutationCtx, owner: string, items: Opened[]) {
 	)
 		.map((device) => device.pushToken)
 		.filter((token): token is string => !!token && isExpoPushToken(token));
-	if (tokens.length === 0) return;
+	const recipients = [...new Set(tokens)];
+	if (recipients.length === 0) return;
 	const m = MESSAGES[profile?.locale ?? "nl"];
+	// A summary carries no item: its tap opens Helm on Nu, where they all are.
 	const contents =
 		due.length > PUSH_BURST
 			? [
@@ -92,7 +94,11 @@ async function queueFor(ctx: MutationCtx, owner: string, items: Opened[]) {
 					data: { itemId: item._id as string },
 				}));
 	const messages: PushMessage[] = contents.flatMap((content) =>
-		tokens.map((to) => ({ to, sound: "default" as const, ...content })),
+		recipients.map((to) => ({ to, sound: "default" as const, ...content })),
 	);
-	await ctx.scheduler.runAfter(0, internal.push.send, { messages, attempt: 0 });
+	await ctx.scheduler.runAfter(0, internal.push.send, {
+		owner,
+		messages,
+		attempt: 0,
+	});
 }

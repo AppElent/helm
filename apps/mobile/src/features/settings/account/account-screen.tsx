@@ -16,6 +16,7 @@ import { api } from "../../../convex/api";
 import { useMessages } from "../../../i18n";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
+import { getInstallationId } from "../../devices/identity/device-identity";
 import {
 	type AskCode,
 	confirmIdentity,
@@ -42,7 +43,14 @@ export function AccountScreen() {
 
 	const leave = () => {
 		void HelmDeviceKey?.deleteKey();
-		void signOut();
+		// Stop this phone's notifications first (APP-2016): after sign-out
+		// the server no longer knows who is asking.
+		void getInstallationId()
+			.then((installationId) =>
+				convex.mutation(api.devices.releasePush, { installationId }),
+			)
+			.catch(() => undefined)
+			.finally(() => void signOut());
 	};
 
 	const exportData = async () => {
