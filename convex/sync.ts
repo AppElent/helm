@@ -122,8 +122,10 @@ export const tick = internalMutation({
 	returns: v.number(),
 	handler: async (ctx) => {
 		const owners = new Set<string>();
-		for await (const source of ctx.db.query("sources"))
-			if (source.enabled) owners.add(source.owner);
+		for await (const source of ctx.db
+			.query("sources")
+			.withIndex("by_enabled", (q) => q.eq("enabled", true)))
+			owners.add(source.owner);
 		for (const owner of owners)
 			await ctx.scheduler.runAfter(0, internal.sync.runOwner, { owner });
 		return owners.size;

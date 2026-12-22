@@ -151,6 +151,16 @@ export const ACCOUNT_TABLES = {
 				: rest;
 		},
 	},
+	openPosts: {
+		owned: (db, owner) =>
+			db.query("openPosts").withIndex("by_owner", (q) => q.eq("owner", owner)),
+		clean: without(),
+	},
+	usage: {
+		owned: (db, owner) =>
+			db.query("usage").withIndex("by_owner", (q) => q.eq("owner", owner)),
+		clean: without(),
+	},
 	audit: {
 		owned: (db, owner) =>
 			db.query("audit").withIndex("by_owner_at", (q) => q.eq("owner", owner)),

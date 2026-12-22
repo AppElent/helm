@@ -51,7 +51,13 @@ import {
 	requirePostedByCaller,
 	text,
 } from "./lib/items";
-import { assertCanPost, assertCanReopen } from "./lib/limits";
+import {
+	admitPost,
+	assertCanReopen,
+	closedPost,
+	isPosted,
+	openedPost,
+} from "./lib/limits";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { agentSetupOf, agentSetupValidator } from "./lib/setup";
 import {
@@ -294,10 +300,10 @@ export const insertPosted = internalMutation({
 				throw appError("dedupeKeyConflict");
 			return { item: publicItem(existing), created: false };
 		}
-		await assertCanPost(ctx, args.owner);
 		const callback = await ownCallback(ctx, args.owner, args.callback);
 		const now = Date.now();
 		await refuseIfDeleted(ctx, args.owner);
+		await admitPost(ctx, args.owner);
 		const id = await ctx.db.insert("items", {
 			owner: args.owner,
 			origin: args.clientId
@@ -323,6 +329,7 @@ export const insertPosted = internalMutation({
 		});
 		const item = await ctx.db.get(id);
 		if (!item) throw appError("notFound");
+		await openedPost(ctx, item);
 		return { item: publicItem(item), created: true };
 	},
 });
@@ -440,6 +447,7 @@ export const resolve = mutation({
 			closedAt: now,
 			updatedAt: nextVersion(item),
 		});
+		await closedPost(ctx, item._id);
 		await audit(ctx, {
 			owner: caller.userId,
 			actor: actorOf(caller),
@@ -619,6 +627,7 @@ export async function storeAnswer(
 		answeredAt: now,
 		updatedAt: nextVersion(item),
 	});
+	await closedPost(ctx, item._id);
 	await audit(ctx, {
 		owner: caller.userId,
 		actor: actorOf(caller),
@@ -719,8 +728,7 @@ export const reopen = mutation({
 			isPromptKind(item.kind)
 		)
 			throw appError("itemClosed");
-		if (item.origin.type === "mcp" || item.origin.type === "app")
-			await assertCanReopen(ctx, caller.userId);
+		await assertCanReopen(ctx, caller.userId, item._id, isPosted(item));
 		const now = Date.now();
 		const previous = await currentAnswer(ctx, item._id);
 		if (previous) {
@@ -743,6 +751,7 @@ export const reopen = mutation({
 			answeredAt: undefined,
 			updatedAt: nextVersion(item),
 		});
+		await openedPost(ctx, item);
 		await audit(ctx, {
 			owner: caller.userId,
 			actor: "user",

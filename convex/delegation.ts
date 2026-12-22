@@ -33,6 +33,7 @@ import {
 	publicAnswerValidator,
 	requiredText,
 } from "./lib/items";
+import { assertCanAddRule } from "./lib/limits";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { delegateValidator, ruleFields, ruleRecord } from "./lib/validators";
 
@@ -280,6 +281,7 @@ export const applyChange = internalMutation({
 			} else {
 				action = "ruleCreated";
 				await refuseIfDeleted(ctx, owner);
+				await assertCanAddRule(ctx, owner);
 				ruleId = await ctx.db.insert("delegationRules", {
 					...fields,
 					owner,
