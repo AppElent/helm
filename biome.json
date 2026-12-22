@@ -19,6 +19,8 @@
 			"!scripts/check-project.mjs",
 			"!scripts/env.mjs",
 			"!scripts/sync-devtools.mjs",
+			"!scripts/agent-settings.mjs",
+			"!scripts/weakened-checks.mjs",
 			"!scripts/run-mobile.mjs",
 			"!scripts/store-screenshots.mjs",
 			"!scripts/workspace.mjs",
