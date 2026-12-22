@@ -349,8 +349,8 @@ export const USER_LIMITS = {
 	/** Open items an agent or the app posted (not pulled issues). */
 	openPosted: 200,
 	/**
-	 * New posted items in any rolling hour, estimated from two fixed hours
-	 * (`usage`, `admitPost`); a repeated dedupeKey is free.
+	 * New posted items in any rolling hour (`usage.recentPosts`); a repeated
+	 * dedupeKey is free.
 	 */
 	postsPerHour: 120,
 	/**
@@ -361,7 +361,7 @@ export const USER_LIMITS = {
 	/** Callback connections (agents' webhooks). */
 	callbacks: 20,
 	/** Routes. */
-	routes: 50,
+	routes: 25,
 	/** Delegation rules. */
 	rules: 50,
 	/** Registered iPhones; one more replaces the one seen longest ago. */

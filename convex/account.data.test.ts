@@ -118,8 +118,7 @@ async function seed(t: T, owner: string, rows = 1) {
 		});
 		await ctx.db.insert("usage", {
 			owner,
-			postWindowStart: now,
-			postsInWindow: rows,
+			recentPosts: [now],
 			syncAt: now,
 		});
 		for (let i = 0; i < rows; i++) {

@@ -171,13 +171,12 @@ describe("posts per hour per account", () => {
 		});
 	});
 
-	it("counts a burst at the edge of an hour with the hour before", async () => {
+	it("counts the posts of the last 60 minutes exactly", async () => {
 		const t = setup();
 		await postAs(t, WRITE, { dedupeKey: "first" });
 		vi.setSystemTime(NOW + 59 * MINUTE);
 		await burst(t, USER_LIMITS.postsPerHour - 1);
-		// Just past the fixed hour, the last 60 minutes still hold 119 posts:
-		// a fixed window would take 120 more, the sliding estimate a few.
+		// Just past the first hour, the last 60 minutes still hold 119 posts.
 		vi.setSystemTime(NOW + 61 * MINUTE);
 		let taken = 0;
 		for (; taken < USER_LIMITS.postsPerHour; taken++) {
@@ -186,7 +185,7 @@ describe("posts per hour per account", () => {
 				.catch(() => false);
 			if (!posted) break;
 		}
-		expect(taken).toBeLessThanOrEqual(3);
+		expect(taken).toBe(1);
 	});
 
 	it("takes posts again once the hour has passed", async () => {
@@ -497,7 +496,7 @@ describe("sync requests", () => {
 		await t.withIdentity(ERIC).mutation(api.sources.syncNow, {});
 		expect(await runs(t)).toEqual([]);
 		await t.mutation(internal.sync.finishRun, { owner });
-		expect(await runs(t)).toEqual([0]);
+		expect(await runs(t)).toEqual([USER_LIMITS.syncCooldownMs / 1000]);
 		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(true);
 	});
 
@@ -513,6 +512,17 @@ describe("sync requests", () => {
 			await t.mutation(internal.sync.beginRun, { owner: ERIC.subject }),
 		).toBe(false);
 		expect(await t.run((ctx) => ctx.db.query("usage").collect())).toEqual([]);
+	});
+
+	it("count the cool-down from when a late run started", async () => {
+		const t = setup();
+		const owner = ERIC.subject;
+		await t.withIdentity(ERIC).mutation(api.sources.syncNow, {});
+		vi.setSystemTime(NOW + 50_000);
+		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(true);
+		await t.withIdentity(ERIC).mutation(api.sources.syncNow, {});
+		await t.mutation(internal.sync.finishRun, { owner });
+		expect((await runs(t)).at(-1)).toBe(50 + USER_LIMITS.syncCooldownMs / 1000);
 	});
 
 	it("put the cron and the app on one schedule", async () => {

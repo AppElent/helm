@@ -48,25 +48,12 @@ export async function admitPost(ctx: MutationCtx, owner: string) {
 	await assertOpenPostedBelowCap(ctx, owner);
 	const now = Date.now();
 	const usage = await usageOf(ctx, owner);
-	// A sliding hour from two fixed ones: this hour's posts plus the part of
-	// the previous hour's that still falls inside the last 60 minutes, as if
-	// those were spread evenly. No burst at a window's edge gets through.
-	let start = usage?.postWindowStart ?? now;
-	let current = usage?.postsInWindow ?? 0;
-	let previous = usage?.postsPrevWindow ?? 0;
-	const hours = Math.floor((now - start) / HOUR_MS);
-	if (hours >= 1) {
-		previous = hours === 1 ? current : 0;
-		current = 0;
-		start += hours * HOUR_MS;
-	}
-	const inLastHour = previous * (1 - (now - start) / HOUR_MS) + current;
-	if (inLastHour >= USER_LIMITS.postsPerHour) throw appError("postRateLimit");
-	await writeUsage(ctx, owner, usage, {
-		postWindowStart: start,
-		postsInWindow: current + 1,
-		postsPrevWindow: previous,
-	});
+	// The exact rolling hour: the times of the last posts, at most
+	// `postsPerHour` numbers, so the row stays small.
+	const recent = (usage?.recentPosts ?? []).filter((at) => now - at < HOUR_MS);
+	if (recent.length >= USER_LIMITS.postsPerHour)
+		throw appError("postRateLimit");
+	await writeUsage(ctx, owner, usage, { recentPosts: [...recent, now] });
 }
 
 /**
@@ -263,6 +250,9 @@ export async function beginSyncRun(
 	await writeUsage(ctx, owner, usage, {
 		syncRunningSince: now,
 		syncPending: undefined,
+		// A run the scheduler started late counts from when it started, so
+		// the next one still waits the whole cool-down.
+		syncAt: Math.max(usage?.syncAt ?? now, now),
 	});
 	return true;
 }

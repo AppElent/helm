@@ -416,12 +416,8 @@ export default defineSchema({
 	 */
 	usage: defineTable({
 		owner: v.string(),
-		/** Start of the hour the post count belongs to. */
-		postWindowStart: v.optional(v.number()),
-		/** New posted items since `postWindowStart`. */
-		postsInWindow: v.optional(v.number()),
-		/** New posted items in the hour before `postWindowStart`. */
-		postsPrevWindow: v.optional(v.number()),
+		/** When the posts of the last hour were made, oldest first (at most `postsPerHour`). */
+		recentPosts: v.optional(v.array(v.number())),
 		/** When the latest requested sync run starts: now, or after the cool-down. */
 		syncAt: v.optional(v.number()),
 		/** When the run now going started; unset when none runs. */
