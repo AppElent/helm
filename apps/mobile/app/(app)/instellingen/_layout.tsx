@@ -56,6 +56,10 @@ export default function SettingsStack() {
 				name="account"
 				options={{ title: t.settings.account.title }}
 			/>
+			<Stack.Screen
+				name="wat-is-er-nieuw"
+				options={{ title: t.whatsNew.title }}
+			/>
 		</Stack>
 	);
 }

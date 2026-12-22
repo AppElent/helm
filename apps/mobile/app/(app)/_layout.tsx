@@ -41,6 +41,10 @@ export default function AppLayout() {
 							name="instellingen"
 							options={{ headerShown: false, presentation: "modal" }}
 						/>
+						<Stack.Screen
+							name="nieuw-in-helm"
+							options={{ presentation: "modal", headerLargeTitle: false }}
+						/>
 					</Stack>
 				</AnswerQueueProvider>
 			</HelmDataProvider>
