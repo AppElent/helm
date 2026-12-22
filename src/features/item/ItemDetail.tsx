@@ -167,7 +167,9 @@ function Detail({
 		previews.images.length > 0 || previews.designLinks.length > 0;
 
 	return (
-		<article className="mx-auto grid max-w-[760px] gap-6 px-4 pt-5 pb-28 sm:px-8">
+		// One column that never grows past the screen, and text that breaks inside a
+		// long identifier rather than widen the page (APP-2002).
+		<article className="mx-auto grid max-w-[760px] grid-cols-[minmax(0,1fr)] gap-6 px-4 pt-5 pb-28 [overflow-wrap:anywhere] sm:px-8">
 			<nav className="flex min-w-0 items-center gap-2 text-[13px] text-ink-3">
 				<Link
 					{...backTarget(from)}

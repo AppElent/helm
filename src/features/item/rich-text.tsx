@@ -46,7 +46,7 @@ function CopyChip({ value }: { value: string }) {
 			aria-label={
 				copied ? messages.item.copied : fmt(messages.item.copyValue, { value })
 			}
-			className="inline cursor-copy rounded bg-surface-2 px-1 py-px font-mono text-[0.92em] text-ink hover:bg-line focus-visible:outline-2 focus-visible:outline-accent"
+			className="inline cursor-copy rounded bg-surface-2 px-1 py-px font-mono text-[0.92em] whitespace-normal text-ink [overflow-wrap:anywhere] hover:bg-line focus-visible:outline-2 focus-visible:outline-accent"
 		>
 			{value}
 			{copied ? (
