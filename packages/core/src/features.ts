@@ -107,9 +107,8 @@ export const FEATURES = defineFeatures([
 	{
 		id: "section-filters",
 		kind: "product",
-		status: "pending-port",
-		platforms: ["web"],
-		reason: `Inbox filters and search (APP-1943) are on Beslissen and Doen on both platforms; a section page has them on the web only until APP-1976 brings them to iOS (${ADR}).`,
+		status: "parity",
+		platforms: ["web", "mobile"],
 		routes: {},
 	},
 	{

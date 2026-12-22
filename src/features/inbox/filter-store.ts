@@ -196,6 +196,8 @@ export function rowFacts(row: InboxRow): FilterFacts {
 		createdAt: issue.createdAt,
 		source: sourceName({ type: "pull", provider: issue.provider }),
 		app: issue.app,
-		text: [issue.title, issue.externalId, issue.reason],
+		// Not `reason`: it holds the issue state and provider, which iOS does
+		// not search; Bron filters on the provider.
+		text: [issue.title, issue.externalId],
 	};
 }

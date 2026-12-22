@@ -43,7 +43,14 @@ function Section({ source, shown }: { source: HelmData; shown: boolean }) {
 	return (
 		<LocaleProvider config={i18nConfig}>
 			<HelmDataProvider source={source}>
-				{shown ? <TriagedList items={[]} now={0} /> : null}
+				{shown ? (
+					<TriagedList
+						items={[]}
+						now={0}
+						segment="unsure"
+						onSegment={() => undefined}
+					/>
+				) : null}
 			</HelmDataProvider>
 		</LocaleProvider>
 	);

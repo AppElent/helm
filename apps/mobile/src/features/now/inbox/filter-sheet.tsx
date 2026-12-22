@@ -6,7 +6,6 @@ import {
 	toggle,
 } from "@helm/core/filters";
 import { plural } from "@helm/core/i18n";
-import type { InboxLane } from "@helm/core/inbox";
 import { SymbolView } from "expo-symbols";
 import type { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -16,17 +15,21 @@ import { GroupedSection } from "../../../ui/grouped-list";
 import { HeaderButton } from "../../../ui/header-button";
 import { SegmentedControl } from "../../../ui/segmented-control";
 import { radius, useColors } from "../../../ui/theme";
-import { setFilterSheet, useFilterSheet } from "./filter-store";
+import {
+	type FilterList,
+	setFilterSheet,
+	useFilterSheet,
+} from "./filter-store";
 
 /** P2: every filter group in a sheet; changes apply at once (APP-1943). */
 export function FilterSheet({
-	lane,
+	list,
 	filters,
 	facets,
 	shown,
 	onChange,
 }: {
-	lane: InboxLane;
+	list: FilterList;
 	filters: InboxFilters;
 	facets: Facets;
 	shown: number;
@@ -35,8 +38,8 @@ export function FilterSheet({
 	const { messages: t, locale } = useI18n();
 	const f = t.inboxFilters;
 	const colors = useColors();
-	const open = useFilterSheet(lane);
-	const close = () => setFilterSheet(lane, false);
+	const open = useFilterSheet(list);
+	const close = () => setFilterSheet(list, false);
 	const any = "any" as const;
 	const counted = (label: string, count: number) => `${label} ${count}`;
 	return (
@@ -82,54 +85,58 @@ export function FilterSheet({
 							))}
 						</GroupedSection>
 					) : null}
-					<Segment label={f.groups.blocking}>
-						<SegmentedControl
-							wrap
-							accessibilityLabel={f.groups.blocking}
-							value={filters.blocking ?? any}
-							options={[
-								{ value: any, label: f.any },
-								{
-									value: "yes",
-									label: counted(f.blocking.yes, facets.blocking.yes),
-								},
-								{
-									value: "no",
-									label: counted(f.blocking.no, facets.blocking.no),
-								},
-							]}
-							onChange={(value) =>
-								onChange({
-									...filters,
-									blocking: value === any ? undefined : value,
-								})
-							}
-						/>
-					</Segment>
-					<Segment label={f.groups.time} footer={f.timeHint}>
-						<SegmentedControl
-							wrap
-							accessibilityLabel={f.groups.time}
-							value={filters.time ?? any}
-							options={[
-								{ value: any, label: f.any },
-								{
-									value: "quick",
-									label: counted(f.time.quick, facets.time.quick),
-								},
-								{
-									value: "long",
-									label: counted(f.time.long, facets.time.long),
-								},
-							]}
-							onChange={(value) =>
-								onChange({
-									...filters,
-									time: value === any ? undefined : value,
-								})
-							}
-						/>
-					</Segment>
+					{facets.splits.blocking ? (
+						<Segment label={f.groups.blocking}>
+							<SegmentedControl
+								wrap
+								accessibilityLabel={f.groups.blocking}
+								value={filters.blocking ?? any}
+								options={[
+									{ value: any, label: f.any },
+									{
+										value: "yes",
+										label: counted(f.blocking.yes, facets.blocking.yes),
+									},
+									{
+										value: "no",
+										label: counted(f.blocking.no, facets.blocking.no),
+									},
+								]}
+								onChange={(value) =>
+									onChange({
+										...filters,
+										blocking: value === any ? undefined : value,
+									})
+								}
+							/>
+						</Segment>
+					) : null}
+					{facets.splits.time ? (
+						<Segment label={f.groups.time} footer={f.timeHint}>
+							<SegmentedControl
+								wrap
+								accessibilityLabel={f.groups.time}
+								value={filters.time ?? any}
+								options={[
+									{ value: any, label: f.any },
+									{
+										value: "quick",
+										label: counted(f.time.quick, facets.time.quick),
+									},
+									{
+										value: "long",
+										label: counted(f.time.long, facets.time.long),
+									},
+								]}
+								onChange={(value) =>
+									onChange({
+										...filters,
+										time: value === any ? undefined : value,
+									})
+								}
+							/>
+						</Segment>
+					) : null}
 					<Segment label={f.groups.age}>
 						<SegmentedControl
 							wrap

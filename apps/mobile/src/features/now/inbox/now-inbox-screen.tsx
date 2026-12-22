@@ -302,7 +302,7 @@ export function NowInboxScreen({ lane = "now" }: { lane?: InboxLane }) {
 				))
 			)}
 			<FilterSheet
-				lane={lane}
+				list={lane}
 				filters={filters}
 				facets={options}
 				shown={shown.length}

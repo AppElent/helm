@@ -1,6 +1,6 @@
 import type { SourceCatalog, SourceFields } from "@helm/core/sources";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
 import type { HelmApi } from "../../lib/helm/api";
 import { createFakeHelm } from "../../lib/helm/fake";
@@ -8,6 +8,7 @@ import { demoState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { SessionProvider, stubSession } from "../../lib/session";
 import { AnswerQueueProvider, useAnswerQueue } from "../answering/answer-queue";
+import { resetFilterStore } from "../inbox/filter-store";
 import { TriagedTable } from "./TriagedTable";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
@@ -52,6 +53,66 @@ function state(appLocked = false) {
 		),
 	};
 }
+
+beforeEach(() => {
+	act(() => resetFilterStore());
+});
+
+it("filters Triaged with the shared search; Twijfel and Alles follow it (APP-1976)", async () => {
+	renderTable(createFakeHelm(state(), { latencyMs: 0 }));
+	await screen.findByLabelText("Prio APP-832");
+	await act(async () => {
+		fireEvent.change(screen.getByRole("searchbox"), {
+			target: { value: "sentry" },
+		});
+	});
+	expect(
+		screen.getByText("Convex-fouten in de client komen niet in Sentry"),
+	).toBeTruthy();
+	expect(screen.queryByLabelText("Prio APP-832")).toBeNull();
+	expect(
+		screen.getByRole("radio", { name: /Twijfel/ }).parentElement,
+	).toHaveTextContent(/1$/);
+
+	await act(async () => {
+		fireEvent.change(screen.getByRole("searchbox"), {
+			target: { value: "niets past" },
+		});
+	});
+	await act(async () => {
+		fireEvent.click(screen.getByRole("button", { name: "Wis filters" }));
+	});
+	expect(await screen.findByLabelText("Prio APP-832")).toBeTruthy();
+});
+
+it("says the filters hide Twijfel's rows when only certain ones match", async () => {
+	renderTable(createFakeHelm(state(), { latencyMs: 0 }));
+	await screen.findByLabelText("Prio APP-832");
+	await act(async () => {
+		fireEvent.change(screen.getByRole("searchbox"), {
+			target: { value: "runbook voor Helm" },
+		});
+	});
+	expect(screen.getByText("Niets past bij deze filters")).toBeTruthy();
+	await act(async () => {
+		fireEvent.click(screen.getByRole("radio", { name: /Alles/ }));
+	});
+	expect(screen.getByText("Developer Home: runbook voor Helm")).toBeTruthy();
+});
+
+it("leaves Blokkeert werk and Tijd out of the panel: issues have neither", async () => {
+	renderTable(createFakeHelm(state(), { latencyMs: 0 }));
+	await screen.findByLabelText("Prio APP-832");
+	await act(async () => {
+		fireEvent.click(screen.getByRole("button", { name: /^Filter/ }));
+	});
+	expect(screen.getByRole("dialog")).toBeTruthy();
+	expect(
+		screen.queryByRole("radiogroup", { name: "Blokkeert werk" }),
+	).toBeNull();
+	expect(screen.queryByRole("radiogroup", { name: "Tijd" })).toBeNull();
+	expect(screen.getByRole("radiogroup", { name: "Wacht" })).toBeTruthy();
+});
 
 it("puts a failed edit back and offers it again with Opnieuw", async () => {
 	const api = createFakeHelm(state(), { latencyMs: 0 });

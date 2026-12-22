@@ -12,7 +12,7 @@ This replaces decision 6 of [helm_final.md](../helm_final.md) ("Light filters: s
 | --- | --- | --- |
 | Placement | **A:** a Filter button next to search opens a popover (web) or a page sheet (iOS). Active filters show below as chips with × and "Wis alles". On iOS, the quick chips (Alles · Blokkeert · each kind) stay in the list and combine. | Always-visible filter bar; filters behind the search field only |
 | Counts | **A:** every count inside Helm follows the filters and the search: the header ("X van Y wachten op jou · gefilterd"), the wait groups, the option counts in the panel, the sidebar count (web), the tab badge (iOS) and an item's "n van m" with K/J (web). A filtered sidebar count shows a filter icon and no accent fill. The app icon badge and the Live Activity keep counting everything. | Counts that ignore filters; filters that also hide items from the app badge |
-| Scope | **A:** each list keeps its own filters: Beslissen and Doen on both apps, and the section lists on web. Nieuw and Triaged keep their own table controls, and the iOS section pages have no filters yet (follow-up). | One filter set for the whole app |
+| Scope | **A:** each list keeps its own filters: Beslissen and Doen on both apps, and every section list on both apps. Since APP-1976 the iOS section pages have search and the full filter sheet (Soort hides itself), and Nieuw and Triaged show the same search and filters above their own Twijfel/Alles controls, which count what the filters leave. | One filter set for the whole app |
 | Persistence | **A:** filters persist per account and device (localStorage on web, SecureStore on iOS, key `helm.filters.v1.<user>.<list>`), so another account on the same device never sees them. Search lasts only while the app is open. | Persisting search too; filters per session only |
 
 ## Filters
@@ -29,7 +29,7 @@ Groups combine with AND. Values inside a group combine with OR.
 | App | App | each app that occurs | the item's app |
 | Search | — | free text | title, ID, question, summary and details; case-insensitive |
 
-Kind is only shown when the list has more than one kind or one is chosen. A saved value that no longer occurs still shows, with 0, so it can be removed.
+Kind is only shown when the list has more than one kind or one is chosen. Blocks work and Time are only shown when some row blocks work or has an estimate, or a value is chosen: pulled issues in Nieuw and Triaged have neither (APP-1976). A saved value that no longer occurs still shows, with 0, so it can be removed.
 
 ## States
 
@@ -45,5 +45,6 @@ Kind is only shown when the list has more than one kind or one is chosen. A save
 
 - Logic and tests: [packages/core/src/filters.ts](../../packages/core/src/filters.ts).
 - Web: [src/features/inbox/Filters.tsx](../../src/features/inbox/Filters.tsx) and [filter-store.ts](../../src/features/inbox/filter-store.ts).
-- iOS: [apps/mobile/src/features/now/inbox/](../../apps/mobile/src/features/now/inbox/) (`filter-sheet`, `quick-chips`, `filtered-empty`, `filter-store`).
+- iOS: [apps/mobile/src/features/now/inbox/](../../apps/mobile/src/features/now/inbox/) (`filter-sheet`, `quick-chips`, `filtered-empty`, `filter-store`), used by the section page too.
+- Nieuw and Triaged: [src/features/triage/TriagedTable.tsx](../../src/features/triage/TriagedTable.tsx) on web, [section-screen.tsx](../../apps/mobile/src/features/sections/section/section-screen.tsx) on iOS.
 - Copy: the `inboxFilters` area of [packages/core/src/messages/inbox.ts](../../packages/core/src/messages/inbox.ts).
