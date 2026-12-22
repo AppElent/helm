@@ -17,6 +17,7 @@ import { browserLocale, useI18n } from "../../lib/i18n";
 import { followsSystemLocale, markSystemLocale } from "../../lib/i18n/system";
 import { useSession } from "../../lib/session";
 import { useAnswerQueue } from "../answering/answer-queue";
+import { WhatsNewTab } from "../whats-new/WhatsNewTab";
 import { ConnectionsTab } from "./Connections";
 import { DelegationTab } from "./Delegation";
 import { ReportProblem } from "./ReportProblem";
@@ -29,10 +30,11 @@ export const SETTINGS_TABS = [
 	"delegation",
 	"sections",
 	"account",
+	"whats-new",
 ] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
-/** Instellingen (designs/helm_final.md W4–W6): per account, on every device. */
+/** Instellingen (designs/helm_final.md W4–W6): per account, on every device; "Wat is er nieuw" last (APP-1958). */
 export function Settings({ tab }: { tab: SettingsTab }) {
 	const { messages } = useI18n();
 	const snapshot = useHelm();
@@ -65,11 +67,16 @@ export function Settings({ tab }: { tab: SettingsTab }) {
 					>
 						{key === "delegation"
 							? messages.delegationWeb.title
-							: messages.prefs.tabs[key]}
+							: key === "whats-new"
+								? messages.whatsNew.title
+								: messages.prefs.tabs[key]}
 					</Link>
 				))}
 			</nav>
-			{!snapshot ? (
+			{tab === "whats-new" ? (
+				// The feed is public: it does not wait for the account's data.
+				<WhatsNewTab />
+			) : !snapshot ? (
 				<RowSkeleton label={messages.common.loading} />
 			) : tab === "notifications" ? (
 				<NotificationsTab snapshot={snapshot} />

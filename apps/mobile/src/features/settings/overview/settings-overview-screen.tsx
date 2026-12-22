@@ -11,7 +11,7 @@ import { useColors } from "../../../ui/theme";
 import { LanguageSetting } from "../language/language-setting";
 import { AppVersion } from "./app-version";
 
-/** Instellingen (P6): Meldingen, Verbindingen, Routes, Secties, language, Account, Report a problem, version. */
+/** Instellingen (P6): Meldingen, Verbindingen, Routes, Secties, language, Account, Wat is er nieuw, Report a problem, version. */
 export function SettingsOverviewScreen() {
 	const t = useMessages();
 	const colors = useColors();
@@ -75,6 +75,13 @@ export function SettingsOverviewScreen() {
 					symbol="person.crop.circle"
 					title={t.settings.account.title}
 					onPress={() => router.push("/instellingen/account")}
+				/>
+			</GroupedSection>
+			<GroupedSection>
+				<GroupedRow
+					symbol="sparkles"
+					title={t.whatsNew.title}
+					onPress={() => router.push("/instellingen/wat-is-er-nieuw")}
 				/>
 			</GroupedSection>
 			<GroupedSection footer={t.feedback.hint}>
