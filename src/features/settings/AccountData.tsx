@@ -98,14 +98,17 @@ export function AccountData() {
 			session.signOut();
 		} catch (caught) {
 			const code = serverErrorCode(caught);
-			setError(
+			const reason =
 				code === "accountChanged"
 					? messages.serverErrors.accountChanged
-					: deletedSome
-						? copy.deletePartial
-						: code === "recentSignInRequired"
-							? copy.recentSignInNeeded
-							: copy.deleteFailed,
+					: code === "recentSignInRequired"
+						? copy.recentSignInNeeded
+						: undefined;
+			// What an earlier batch deleted stays said, whatever stopped it.
+			setError(
+				deletedSome
+					? [copy.deletePartial, reason].filter(Boolean).join(" ")
+					: (reason ?? copy.deleteFailed),
 			);
 		} finally {
 			setBusy(null);

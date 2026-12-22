@@ -44,7 +44,13 @@ jest.mock("expo-file-system", () => ({
 		create() {}
 		delete() {}
 		write(content: string) {
-			mockWrite(content);
+			// Async, as in expo-file-system 58: the share must wait for it.
+			return new Promise<void>((resolve) =>
+				setTimeout(() => {
+					mockWrite(content);
+					resolve();
+				}, 0),
+			);
 		}
 	},
 }));
@@ -135,12 +141,12 @@ it("says part is already deleted when a later batch fails", async () => {
 	expect(mockSignOut).not.toHaveBeenCalled();
 });
 
-it("says nothing was deleted when the first batch fails", async () => {
+it("says some data may be gone when the first call fails", async () => {
 	mockDeleteData.mockRejectedValueOnce(new Error("offline"));
 	await renderScreen();
 	await fireEvent.press(screen.getByText("Delete your Helm data"));
 	await flush();
-	expect(lastAlertBody()).toMatch(/Nothing was deleted/);
+	expect(lastAlertBody()).toMatch(/may already be gone/);
 });
 
 it("shares the export as a helm-export .json file", async () => {
@@ -158,4 +164,78 @@ it("shares the export as a helm-export .json file", async () => {
 	expect(JSON.parse(mockWrite.mock.calls[0]?.[0]).tables.items).toEqual([
 		{ a: 1 },
 	]);
+});
+
+it("shares only after the file is written", async () => {
+	mockQuery.mockResolvedValue({ table: "items", rows: [], next: null });
+	const share = jest.spyOn(Share, "share").mockImplementation(async () => {
+		expect(mockWrite).toHaveBeenCalled();
+		return { action: "sharedAction", activityType: undefined };
+	});
+	await renderScreen();
+	await fireEvent.press(screen.getByText("Download your data"));
+	await flush();
+	await flush();
+	expect(share).toHaveBeenCalled();
+});
+
+function oldSession() {
+	mockSession.reload.mockResolvedValueOnce({
+		factorVerificationAge: [900, -1],
+	});
+	const needsCode = {
+		status: "needs_first_factor",
+		supportedFirstFactors: [
+			{ strategy: "email_code", emailAddressId: "idn_1", safeIdentifier: "e" },
+		],
+	};
+	mockSession.startVerification.mockResolvedValue(needsCode);
+	mockSession.prepareFirstFactorVerification.mockResolvedValue(needsCode);
+}
+
+it("confirms identity before the destructive confirm", async () => {
+	oldSession();
+	jest.spyOn(Alert, "prompt").mockImplementation((_title, _body, buttons) => {
+		if (Array.isArray(buttons)) buttons[0]?.onPress?.("");
+	});
+	await renderScreen();
+	await fireEvent.press(screen.getByText("Delete your Helm data"));
+	await flush();
+	// Cancelled at the code: the destructive confirm never showed.
+	expect(alert.mock.calls.map((call) => call[0])).not.toContain(
+		"Delete your Helm data?",
+	);
+	expect(mockDeleteData).not.toHaveBeenCalled();
+});
+
+it("keeps the partial warning when the second confirmation fails", async () => {
+	mockDeleteData.mockResolvedValueOnce({ done: false }).mockRejectedValueOnce(
+		Object.assign(new Error("x"), {
+			data: { code: "recentSignInRequired" },
+		}),
+	);
+	mockSession.reload
+		.mockResolvedValueOnce({ factorVerificationAge: [1, -1] })
+		.mockRejectedValueOnce(new Error("offline"));
+	await renderScreen();
+	await fireEvent.press(screen.getByText("Delete your Helm data"));
+	await flush();
+	const body = String(lastAlertBody());
+	expect(body).toMatch(/Part of your Helm data/);
+	expect(body).toMatch(/could not confirm/);
+	expect(body).not.toMatch(/Nothing was deleted/);
+});
+
+it("keeps the partial warning when another account signs in halfway", async () => {
+	mockDeleteData
+		.mockResolvedValueOnce({ done: false })
+		.mockRejectedValueOnce(
+			Object.assign(new Error("x"), { data: { code: "accountChanged" } }),
+		);
+	await renderScreen();
+	await fireEvent.press(screen.getByText("Delete your Helm data"));
+	await flush();
+	const body = String(lastAlertBody());
+	expect(body).toMatch(/Part of your Helm data/);
+	expect(body).toMatch(/Another account/);
 });

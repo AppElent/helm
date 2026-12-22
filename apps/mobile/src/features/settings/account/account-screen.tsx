@@ -37,7 +37,7 @@ export function AccountScreen() {
 	const { session } = useSession();
 	const convex = useConvex();
 	const deleteData = useAction(api.account.deleteData);
-	const [busy, setBusy] = useState<"export" | "delete" | null>(null);
+	const [busy, setBusy] = useState<"export" | "verify" | "delete" | null>(null);
 	const email = user?.primaryEmailAddress?.emailAddress ?? "";
 
 	const leave = () => {
@@ -58,7 +58,7 @@ export function AccountScreen() {
 			const saved = new File(Paths.cache, accountExportFileName());
 			if (saved.exists) saved.delete();
 			saved.create();
-			saved.write(JSON.stringify(file, null, 2));
+			await saved.write(JSON.stringify(file, null, 2));
 			await Share.share({ url: saved.uri, title: saved.name });
 		} catch {
 			Alert.alert(copy.exportFailed);
@@ -113,65 +113,82 @@ export function AccountScreen() {
 		return identity === "confirmed";
 	};
 
+	/** The destructive confirm; resolves `true` on "Verwijder alles". */
+	const confirmDelete = () =>
+		new Promise<boolean>((resolve) =>
+			Alert.alert(copy.confirmTitle, copy.confirmBody, [
+				{ text: copy.cancel, style: "cancel", onPress: () => resolve(false) },
+				{
+					text: copy.confirm,
+					style: "destructive",
+					onPress: () => resolve(true),
+				},
+			]),
+		);
+
+	/** Why deleting stopped, keeping what an earlier batch already deleted. */
+	const failure = (code: string | undefined, deletedSome: boolean) => {
+		const reason =
+			code === "accountChanged"
+				? t.serverErrors.accountChanged
+				: code === "recentSignInRequired"
+					? copy.recentSignInNeeded
+					: undefined;
+		if (deletedSome)
+			return reason ? `${copy.deletePartial}\n\n${reason}` : copy.deletePartial;
+		return reason ?? copy.deleteFailed;
+	};
+
+	/**
+	 * Confirm it's you, then the destructive confirm, then the batches; locked
+	 * from the first tap until it ends, so a slow network can't start twice.
+	 */
 	const runDelete = async () => {
 		const expectedSubject = user?.id;
-		if (!expectedSubject) return;
-		if (!(await confirmed())) return;
-		// Once a batch has returned, rows are gone: a later failure says so.
-		let deletedSome = false;
-		const run = () =>
-			deleteAllAccountData(
-				async () => {
-					// Skip the cache: the token carries the sign-in age (`fva`).
-					const sessionToken = await getToken({ skipCache: true });
-					if (!sessionToken) throw new Error("signed out");
-					return await deleteData({ expectedSubject, sessionToken });
-				},
-				() => {
-					deletedSome = true;
-				},
-			);
-		setBusy("delete");
+		if (!expectedSubject || busy) return;
+		setBusy("verify");
 		try {
+			if (!(await confirmed())) return;
+			if (!(await confirmDelete())) return;
+			// Once a batch has returned, rows are gone: a later failure says so.
+			let deletedSome = false;
+			const run = () =>
+				deleteAllAccountData(
+					async () => {
+						// Skip the cache: the token carries the sign-in age (`fva`).
+						const sessionToken = await getToken({ skipCache: true });
+						if (!sessionToken) throw new Error("signed out");
+						return await deleteData({ expectedSubject, sessionToken });
+					},
+					() => {
+						deletedSome = true;
+					},
+				);
+			setBusy("delete");
 			try {
-				await run();
+				try {
+					await run();
+				} catch (caught) {
+					// The sign-in can expire halfway: confirm once more and continue
+					// where it stopped.
+					if (serverErrorCode(caught) !== "recentSignInRequired") throw caught;
+					setBusy("verify");
+					if (!(await confirmed(deletedSome ? copy.deletePartial : undefined)))
+						return;
+					setBusy("delete");
+					await run();
+				}
+				leave();
 			} catch (caught) {
-				// The sign-in can expire halfway: confirm once more and continue
-				// where it stopped.
-				if (serverErrorCode(caught) !== "recentSignInRequired") throw caught;
-				setBusy(null);
-				if (!(await confirmed(deletedSome ? copy.deletePartial : undefined)))
-					return;
-				setBusy("delete");
-				await run();
+				Alert.alert(
+					copy.deleteRow,
+					failure(serverErrorCode(caught), deletedSome),
+				);
 			}
-			leave();
-		} catch (caught) {
-			const code = serverErrorCode(caught);
-			Alert.alert(
-				copy.deleteRow,
-				code === "accountChanged"
-					? t.serverErrors.accountChanged
-					: deletedSome
-						? copy.deletePartial
-						: code === "recentSignInRequired"
-							? copy.recentSignInNeeded
-							: copy.deleteFailed,
-			);
 		} finally {
 			setBusy(null);
 		}
 	};
-
-	const confirmDelete = () =>
-		Alert.alert(copy.confirmTitle, copy.confirmBody, [
-			{ text: copy.cancel, style: "cancel" },
-			{
-				text: copy.confirm,
-				style: "destructive",
-				onPress: () => void runDelete(),
-			},
-		]);
 
 	return (
 		<ScrollView
@@ -202,7 +219,7 @@ export function AccountScreen() {
 					title={busy === "delete" ? copy.deleting : copy.deleteRow}
 					tone="danger"
 					chevron={false}
-					onPress={busy ? undefined : confirmDelete}
+					onPress={busy ? undefined : () => void runDelete()}
 				/>
 				<GroupedRow
 					title={t.privacy.link}

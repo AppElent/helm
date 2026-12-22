@@ -70,7 +70,8 @@ const en = {
 		confirm: "Delete everything",
 		cancel: "Cancel",
 		deleting: "Deleting…",
-		deleteFailed: "Nothing was deleted. Please try again.",
+		deleteFailed:
+			"Deleting did not finish, and some of your Helm data may already be gone. Try again; Helm continues where it stopped.",
 		deletePartial:
 			"Part of your Helm data is already deleted, the rest is not. Try again; Helm continues where it stopped.",
 		recentSignInNeeded:
@@ -81,8 +82,7 @@ const en = {
 			"We emailed a code to {email}. Enter it to delete your Helm data.",
 		verifyWrong: "That code is not right. Enter the code from the email.",
 		verifyConfirm: "Confirm",
-		verifyFailed:
-			"Helm could not confirm it's you. Nothing was deleted. Please try again.",
+		verifyFailed: "Helm could not confirm it's you. Please try again.",
 		deletedTitle: "Your Helm data was deleted",
 		restart: "Start again",
 		deletedBody:
@@ -161,7 +161,8 @@ const nl = {
 		confirm: "Verwijder alles",
 		cancel: "Annuleer",
 		deleting: "Bezig met verwijderen…",
-		deleteFailed: "Er is niets verwijderd. Probeer het opnieuw.",
+		deleteFailed:
+			"Verwijderen is niet afgerond; een deel van je Helm-gegevens kan al weg zijn. Probeer het opnieuw; Helm gaat verder waar het stopte.",
 		deletePartial:
 			"Een deel van je Helm-gegevens is al verwijderd, de rest nog niet. Probeer het opnieuw; Helm gaat verder waar het stopte.",
 		recentSignInNeeded:
@@ -173,7 +174,7 @@ const nl = {
 		verifyWrong: "Die code klopt niet. Vul de code uit de e-mail in.",
 		verifyConfirm: "Bevestig",
 		verifyFailed:
-			"Helm kon niet bevestigen dat jij het bent. Er is niets verwijderd. Probeer het opnieuw.",
+			"Helm kon niet bevestigen dat jij het bent. Probeer het opnieuw.",
 		deletedTitle: "Je Helm-gegevens zijn verwijderd",
 		restart: "Opnieuw beginnen",
 		deletedBody:
