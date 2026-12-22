@@ -54,7 +54,7 @@ const ref = z
 			.max(LIMITS.url)
 			.optional()
 			.describe(
-				"An http(s) link. A thread ref from t3 may also carry its t3-thread://v2/<environment>/<threadId> link.",
+				"An http(s) link. On a thread ref from t3, send the thread's t3-thread://v2/<environment>/<threadId> link: without it the user sees the thread but cannot open it.",
 			),
 		headSha: z
 			.string()
@@ -119,7 +119,9 @@ const content = {
 		.array(ref)
 		.max(LIMITS.refs)
 		.optional()
-		.describe("The issue, PR, thread, design or error this is about."),
+		.describe(
+			'The issue, PR, thread, design or error this is about. Give every ref its url; a T3 thread as { kind: "thread", provider: "t3", externalId: "<threadId>", url: "t3-thread://v2/<environment>/<threadId>" }.',
+		),
 	tier: z.enum(TIERS).optional().describe("The change's risk tier."),
 	blocksWork: z
 		.boolean()

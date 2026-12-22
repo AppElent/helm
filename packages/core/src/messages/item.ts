@@ -117,6 +117,9 @@ const en = {
 		copied: "Copied",
 		copyFailed: "Copying did not work. Try again.",
 		failed: "T3 did not open. Copy the prompt and paste it in a new thread.",
+		discussTitle: "Discuss in T3",
+		discussBody:
+			"Opens a new thread to think this choice through with an agent. You still answer here.",
 	},
 	routeActions: {
 		"issue.comment": "Issue comment",
@@ -397,6 +400,9 @@ const nl = {
 		copyFailed: "Kopiëren lukte niet. Probeer het opnieuw.",
 		failed:
 			"T3 ging niet open. Kopieer de prompt en plak hem in een nieuwe thread.",
+		discussTitle: "Bespreek in T3",
+		discussBody:
+			"Opent een nieuwe thread om deze keuze met een agent door te nemen. Je antwoordt daarna hier.",
 	},
 	routeActions: {
 		"issue.comment": "Issue-opmerking",

@@ -7,6 +7,7 @@ import {
 	orderedRefs,
 	waitLabel,
 } from "@helm/core/phone-inbox";
+import { refLink } from "@helm/core/ref-url";
 import {
 	extractVisualPreviews,
 	leadSummary,
@@ -636,14 +637,18 @@ function ItemDetail({ item }: { item: Item }) {
 						<GroupedRow
 							key={`${ref.kind}:${ref.externalId}`}
 							symbol={REF_SYMBOLS[ref.kind]}
+							symbolTint={refLink(ref) ? undefined : colors.text3}
 							title={refLabel(ref)}
 							subtitle={refExtra(ref)}
 							accessory={ref === prRef ? prChip : undefined}
-							onPress={() =>
-								openRef(ref, {
-									openApp: (url) => Linking.openURL(url),
-									openWeb: (url) => WebBrowser.openBrowserAsync(url),
-								})
+							onPress={
+								refLink(ref)
+									? () =>
+											openRef(ref, {
+												openApp: (url) => Linking.openURL(url),
+												openWeb: (url) => WebBrowser.openBrowserAsync(url),
+											})
+									: undefined
 							}
 						/>
 					))}
