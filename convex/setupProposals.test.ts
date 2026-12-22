@@ -481,3 +481,47 @@ describe("setupProposals.reject", () => {
 		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
 	});
 });
+
+describe("closed proposals (APP-1970)", () => {
+	async function storedUrls(t: T) {
+		const rows = await t.run((ctx) => ctx.db.query("setupProposals").collect());
+		return rows.flatMap((row) => row.change.connections.map((c) => c.url));
+	}
+
+	it("keeps the full callback URL only while open", async () => {
+		const t = setup();
+		const { connection, routeId } = await existing(t);
+		await propose(t, proposal(routeId, connection.id));
+		expect(await storedUrls(t)).toEqual(["https://t3.example.com/wake"]);
+	});
+
+	it("keeps only the origin once approved", async () => {
+		const t = setup();
+		const { connection, routeId } = await existing(t);
+		const { item } = await propose(t, proposal(routeId, connection.id));
+		await t
+			.withIdentity(ERIC)
+			.action(api.setupProposals.approve, { itemId: item.id });
+		expect(await storedUrls(t)).toEqual(["https://t3.example.com"]);
+	});
+
+	it("keeps only the origin once rejected", async () => {
+		const t = setup();
+		const { connection, routeId } = await existing(t);
+		const { item } = await propose(t, proposal(routeId, connection.id));
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.setupProposals.reject, { itemId: item.id });
+		expect(await storedUrls(t)).toEqual(["https://t3.example.com"]);
+	});
+
+	it("keeps only the origin once the agent resolves it", async () => {
+		const t = setup();
+		const { connection, routeId } = await existing(t);
+		const { item } = await propose(t, proposal(routeId, connection.id));
+		await t
+			.withIdentity(AGENT)
+			.mutation(api.items.resolve, { itemId: item.id, outcome: "obsolete" });
+		expect(await storedUrls(t)).toEqual(["https://t3.example.com"]);
+	});
+});

@@ -6,7 +6,7 @@ const en = {
 	privacy: {
 		title: "Privacy",
 		link: "Privacy policy",
-		updated: "Updated on 21 December 2026",
+		updated: "Updated on 22 December 2026",
 		back: "Back",
 		sections: [
 			{
@@ -39,7 +39,7 @@ const en = {
 			{
 				title: "Services we use",
 				paragraphs: [
-					"These providers process data on our behalf, only to make Helm work: Clerk (sign-in, US), Convex (Helm's database), Cloudflare (hosting the web app), Sentry (crash and error reports, US: technical data, never your email address or your name; a problem report you send also holds your message and any screenshot you attach), Expo (building the iPhone app and delivering its updates) and Apple (push notifications and Live Activities on your iPhone).",
+					"These providers process data on our behalf, only to make Helm work: Clerk (sign-in, US), Convex (Helm's database, in the EU: Ireland), Cloudflare (hosting the web app), Sentry (crash and error reports, US: technical data, never your email address or your name; a problem report you send also holds your message and any screenshot you attach), Expo (building the iPhone app and delivering its updates) and Apple (push notifications and Live Activities on your iPhone).",
 					"Transfers outside the European Economic Area use appropriate safeguards, such as the EU-US Data Privacy Framework or the European Commission's standard contractual clauses. We do not sell your data, show no ads, and do not use your data for marketing or profiling.",
 				],
 			},
@@ -71,10 +71,18 @@ const en = {
 		cancel: "Cancel",
 		deleting: "Deleting…",
 		deleteFailed:
-			"Not everything was deleted. Try again; Helm continues where it stopped.",
+			"Helm could not confirm whether deleting finished: some or all of your Helm data may already be gone. Try again; Helm continues where it stopped.",
+		deletePartial:
+			"Part of your Helm data is already deleted, the rest is not. Try again; Helm continues where it stopped.",
 		recentSignInNeeded:
 			"Deleting needs a sign-in in the last 5 minutes. Sign in again, then choose Delete your Helm data.",
 		signInAgain: "Sign in again",
+		verifyTitle: "Confirm it's you",
+		verifyBody:
+			"We emailed a code to {email}. Enter it to delete your Helm data.",
+		verifyWrong: "That code is not right. Enter the code from the email.",
+		verifyConfirm: "Confirm",
+		verifyFailed: "Helm could not confirm it's you. Please try again.",
 		deletedTitle: "Your Helm data was deleted",
 		restart: "Start again",
 		deletedBody:
@@ -88,7 +96,7 @@ const nl = {
 	privacy: {
 		title: "Privacy",
 		link: "Privacybeleid",
-		updated: "Bijgewerkt op 21 december 2026",
+		updated: "Bijgewerkt op 22 december 2026",
 		back: "Terug",
 		sections: [
 			{
@@ -121,7 +129,7 @@ const nl = {
 			{
 				title: "Diensten die we gebruiken",
 				paragraphs: [
-					"Deze dienstverleners verwerken gegevens namens ons, alleen om Helm te laten werken: Clerk (inloggen, VS), Convex (de database van Helm), Cloudflare (hosting van de web-app), Sentry (crash- en foutrapporten, VS: technische gegevens, nooit je e-mailadres of je naam; een probleemmelding die je stuurt bevat ook je bericht en een screenshot als je die toevoegt), Expo (het bouwen van de iPhone-app en het leveren van updates) en Apple (pushmeldingen en Live Activities op je iPhone).",
+					"Deze dienstverleners verwerken gegevens namens ons, alleen om Helm te laten werken: Clerk (inloggen, VS), Convex (de database van Helm, in de EU: Ierland), Cloudflare (hosting van de web-app), Sentry (crash- en foutrapporten, VS: technische gegevens, nooit je e-mailadres of je naam; een probleemmelding die je stuurt bevat ook je bericht en een screenshot als je die toevoegt), Expo (het bouwen van de iPhone-app en het leveren van updates) en Apple (pushmeldingen en Live Activities op je iPhone).",
 					"Doorgifte buiten de Europese Economische Ruimte gebeurt met passende waarborgen, zoals het EU-VS-gegevensprivacykader of de standaardcontractbepalingen van de Europese Commissie. We verkopen je gegevens niet, tonen geen advertenties en gebruiken je gegevens niet voor marketing of profilering.",
 				],
 			},
@@ -154,10 +162,19 @@ const nl = {
 		cancel: "Annuleer",
 		deleting: "Bezig met verwijderen…",
 		deleteFailed:
-			"Niet alles is verwijderd. Probeer het opnieuw; Helm gaat verder waar het stopte.",
+			"Helm kon niet bevestigen of het verwijderen klaar is: je Helm-gegevens kunnen al deels of helemaal weg zijn. Probeer het opnieuw; Helm gaat verder waar het stopte.",
+		deletePartial:
+			"Een deel van je Helm-gegevens is al verwijderd, de rest nog niet. Probeer het opnieuw; Helm gaat verder waar het stopte.",
 		recentSignInNeeded:
 			"Verwijderen vraagt om een inlog van de laatste 5 minuten. Log opnieuw in en kies dan Verwijder je Helm-gegevens.",
 		signInAgain: "Opnieuw inloggen",
+		verifyTitle: "Bevestig dat jij het bent",
+		verifyBody:
+			"We hebben een code gemaild naar {email}. Vul die in om je Helm-gegevens te verwijderen.",
+		verifyWrong: "Die code klopt niet. Vul de code uit de e-mail in.",
+		verifyConfirm: "Bevestig",
+		verifyFailed:
+			"Helm kon niet bevestigen dat jij het bent. Probeer het opnieuw.",
 		deletedTitle: "Je Helm-gegevens zijn verwijderd",
 		restart: "Opnieuw beginnen",
 		deletedBody:

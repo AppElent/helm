@@ -53,7 +53,11 @@ import {
 } from "./lib/items";
 import { assertCanPost, assertCanReopen } from "./lib/limits";
 import { requireRecentSignIn } from "./lib/recentSignIn";
-import { agentSetupOf, agentSetupValidator } from "./lib/setup";
+import {
+	agentSetupOf,
+	agentSetupValidator,
+	forgetProposedUrls,
+} from "./lib/setup";
 import {
 	publicThreadStart,
 	publicThreadStartValidator,
@@ -440,6 +444,7 @@ export const resolve = mutation({
 			closedAt: now,
 			updatedAt: nextVersion(item),
 		});
+		if (item.kind === "setup") await forgetProposedUrls(ctx, item._id, now);
 		await audit(ctx, {
 			owner: caller.userId,
 			actor: actorOf(caller),

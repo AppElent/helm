@@ -39,6 +39,7 @@ import {
 import { assertCanPost } from "./lib/limits";
 import {
 	checkChange,
+	closedChange,
 	normalizeChange,
 	proposalOf,
 	publicSetup,
@@ -552,6 +553,7 @@ export const apply = internalMutation({
 		await ctx.db.patch(row._id, {
 			state: "applied",
 			applied: { connectionIds, routeIds, at: now },
+			change: closedChange(row.change),
 			updatedAt: now,
 		});
 		await audit(ctx, {
@@ -624,7 +626,11 @@ export const reject = mutation({
 			answeredAt: now,
 			updatedAt: nextVersion(item),
 		});
-		await ctx.db.patch(row._id, { state: "rejected", updatedAt: now });
+		await ctx.db.patch(row._id, {
+			state: "rejected",
+			change: closedChange(row.change),
+			updatedAt: now,
+		});
 		await audit(ctx, {
 			owner: caller.userId,
 			actor: "user",
