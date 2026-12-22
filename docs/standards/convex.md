@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when writing or reviewing Convex functions, schema changes, migrations, seeds, tests, or account deletion and export.
-version: 3.0.1
+version: 3.1.0
 applies_to: [backend]
 ---
 
@@ -32,9 +32,9 @@ Every public function authenticates and validates its caller, fails with a keyed
 
 ### Migrations
 
-- A schema change starts from a data model Eric approved before the build (tables, relations, and what happens to existing data; RUNBOOK `Data model`). Build to it; a deviation goes back to Eric.
+- A schema change starts from a written data model, reviewed before the build (tables, relations, and what happens to existing data). Build to it and record a deviation there. Developer-home `RUNBOOK.md` § Decisions says when Eric chooses it.
 - Change schema in steps that each deploy cleanly: widen (add an optional field or a new table), backfill, switch readers, then narrow in a later deploy. Widen and backfill keep every supported client working: the web app the last deploy shipped and every native build still on phones. Before the backfill starts, update every backend write path to populate and maintain the new field, including writes from older clients. Completed migrations skip later writes. A failed migration stops its deploy run before the Worker step, so the new backend serves the old web app until it is fixed.
-- A schema PR declares its step on a `Schema step:` line under its `Risk:` line: `widen`, `backfill` or `narrow`, with the migrations it adds or depends on. A narrow PR, which makes a backfilled field required or drops what an old client reads, links the production deploy run whose summary shows each of those migrations `success`, confirms that no supported client depends on the old shape, and asks Eric before merge.
+- A schema PR declares its step on a `Schema step:` line under its `Risk:` line: `widen`, `backfill` or `narrow`, with the migrations it adds or depends on. A narrow PR, which makes a backfilled field required or drops what an old client reads, links the production deploy run whose summary shows each of those migrations `success`, and confirms that no supported client depends on the old shape. Developer-home `RUNBOOK.md` § Policy says when Eric merges it.
 - A backfill is a migration of the Convex migrations component (`@convex-dev/migrations`), defined with `migrations.define` in `convex/migrations.ts`. It is idempotent (`migrateOne` changes nothing on a row already done), runs in the component's batches (100 documents by default; set a smaller `batchSize` for large documents) and resumes from its cursor after a failure. Its comment names what retires it, usually the narrow PR. Test it with convex-test: a row before and after, and a second run that changes nothing. Its errors name ids, never user content. Keep raw errors out of deployment logs and summaries.
 - `convex/migrations.ts` lists every migration a deploy runs, in order, in one series, exported twice: `runAll` (`migrations.runner(series)`) and `status` (an internal query returning `migrations.getStatus` for the same series). The production job and the dev push run `runAll` after `convex deploy` and before the Worker deploy, then wait on `status` until each migration is complete ([deployments](deployments.md)). No person and no request runs a production backfill. Once the narrow PR has merged and every deployment's run shows the migration complete, remove it from the series and the file.
 - Exception: a backfill that cannot be a component migration, because it needs an outside secret or service (an identity provider's key, a third-party API), is an internal action that Eric runs by hand, as a hand step with the exact command. It is idempotent and batched like a migration, and its PR says why the workflow cannot run it.
