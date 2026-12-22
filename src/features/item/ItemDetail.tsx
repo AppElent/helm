@@ -379,7 +379,7 @@ function Detail({
 			{item.details && item.kind === "hands" ? (
 				<section className="grid gap-2">
 					<SectionLabel>{messages.item.steps}</SectionLabel>
-					<RichText source={item.details} />
+					<RichText source={item.details} handOff />
 				</section>
 			) : null}
 

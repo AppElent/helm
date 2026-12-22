@@ -1,5 +1,10 @@
 import type { Item } from "@helm/core/items";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import {
+	fireEvent,
+	render,
+	screen,
+	within,
+} from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
 import { ItemDetailScreen } from "./item-detail-screen";
@@ -151,5 +156,73 @@ describe("a plan's code block (APP-1899)", () => {
 		const code = screen.getByText("if (x) {\n  y();\n}");
 		expect(block).toContainElement(code);
 		expect(code).toHaveStyle({ fontFamily: "Menlo" });
+	});
+});
+
+jest.mock("expo-clipboard", () => ({
+	setStringAsync: jest.fn(() => Promise.resolve(true)),
+}));
+
+describe("a hands item's step values (APP-1941)", () => {
+	afterEach(() => {
+		mockCurrent = mockItem;
+	});
+
+	const spotify = {
+		...mockItem,
+		title: "Spotify-app aanmaken",
+		details: [
+			"1. Klik **Create app**: naam `Arcade Club content`, redirect URI `http://127.0.0.1:8888/callback`, vink **Web API** aan.",
+			"2. Run `pnpm infisical secrets set spotify-client-secret --env=dev` en plak het secret.",
+			"Klaar als: `https://example.com/a/very/long/path/that/is/long` werkt nu.",
+		].join("\n"),
+	} as Item;
+
+	it("keeps values in the sentence, in order, and copies one on tap", async () => {
+		const { setStringAsync } = jest.requireMock("expo-clipboard");
+		mockCurrent = spotify;
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={spotify.id} />
+			</LocaleProvider>,
+		);
+		expect(
+			screen.getByText(
+				"1. Klik Create app: naam Arcade Club content, redirect URI http://127.0.0.1:8888/callback, vink Web API aan.",
+			),
+		).toBeOnTheScreen();
+		await fireEvent.press(screen.getByText("http://127.0.0.1:8888/callback"));
+		expect(setStringAsync).toHaveBeenCalledWith(
+			"http://127.0.0.1:8888/callback",
+		);
+		expect(
+			screen.getByText("http://127.0.0.1:8888/callback ✓"),
+		).toBeOnTheScreen();
+		expect(
+			screen.getByText(
+				"Klaar als: https://example.com/a/very/long/path/that/is/long werkt nu.",
+			),
+		).toBeOnTheScreen();
+	});
+
+	it("gives a long value its own copy block after the words that name it", async () => {
+		const { setStringAsync } = jest.requireMock("expo-clipboard");
+		mockCurrent = spotify;
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={spotify.id} />
+			</LocaleProvider>,
+		);
+		const block = screen.getByTestId("copy-block");
+		expect(
+			screen.getByText(
+				"pnpm infisical secrets set spotify-client-secret --env=dev",
+			),
+		).toBeOnTheScreen();
+		expect(screen.getByText("en plak het secret.")).toBeOnTheScreen();
+		await fireEvent.press(within(block).getByRole("button"));
+		expect(setStringAsync).toHaveBeenCalledWith(
+			"pnpm infisical secrets set spotify-client-secret --env=dev",
+		);
 	});
 });

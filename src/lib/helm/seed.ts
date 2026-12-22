@@ -1042,7 +1042,8 @@ export function emptyState(): HelmState {
  * nothing pulled yet: W7b, W9h), `source-failed` (a failing and a disabled
  * source: W7, W9e, W9i) and `linear-revoked` (Test says revoked: W9d).
  * `prompts` adds Claude Code prompts (APP-1838): two open, and one the
- * terminal answered first.
+ * terminal answered first. `hands` adds a hands item whose steps name values
+ * in their sentences, short and long (APP-1941).
  */
 export function sourceScenario(
 	name: string,
@@ -1101,6 +1102,8 @@ export function sourceScenario(
 		};
 	if (name === "prompts")
 		return { ...demo, items: [...promptItems(now), ...demo.items] };
+	if (name === "hands")
+		return { ...demo, items: [spotifyItem(now), ...demo.items] };
 	if (name === "linear-revoked")
 		return {
 			...demo,
@@ -1111,6 +1114,41 @@ export function sourceScenario(
 			})),
 		};
 	return undefined;
+}
+
+/** The Arcade Club item of 21 Dec 2026, for the `hands` scenario (APP-1941). */
+function spotifyItem(now: number): Item {
+	return {
+		id: "hands-spotify",
+		origin: { type: "mcp", client: "T3" },
+		section: "hands",
+		kind: "hands",
+		title: "Spotify-app aanmaken",
+		app: "Arcade Club",
+		why: "Alleen jij kunt inloggen bij Spotify en secrets in Infisical zetten.",
+		question: "Maak de Spotify-app en zet de sleutels in Infisical.",
+		details: [
+			"1. Open de [Spotify developer dashboard](https://developer.spotify.com/dashboard) en klik **Create app**: naam `Arcade Club content`, redirect URI `http://127.0.0.1:8888/callback`, vink **Web API** aan.",
+			"2. Open de app › **Settings** en kopieer de Client ID en het Client secret.",
+			"3. Zet in Infisical, omgeving dev, map /arcade-club het secret `spotify-client-id` met de Client ID.",
+			"4. Of zet het Client secret in de terminal: `infisical secrets set spotify-client-secret --env=dev --path=/arcade-club` en plak het als hij erom vraagt.",
+			"",
+			"Klaar als: dev › /arcade-club heeft `spotify-client-id` en `spotify-client-secret`.",
+		].join("\n"),
+		options: [
+			{ id: "done", label: "Gedaan" },
+			{ id: "problem", label: "Probleem" },
+			{ id: "later", label: "Later" },
+		],
+		recommended: "done",
+		links: [],
+		refs: [],
+		hasCallback: false,
+		blocksWork: false,
+		estimateMinutes: 5,
+		status: "open",
+		createdAt: now - 20 * 60_000,
+	};
 }
 
 /** Claude Code prompts for the `prompts` scenario (APP-1838). */

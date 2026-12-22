@@ -11,6 +11,7 @@ const TAB_BY_SLUG: Record<string, SettingsTab> = {
 	"namens-jou": "delegation",
 	secties: "sections",
 	account: "account",
+	"wat-is-er-nieuw": "whats-new",
 };
 
 /** The settings tab a `/instellingen/<slug>` link means, or none. */

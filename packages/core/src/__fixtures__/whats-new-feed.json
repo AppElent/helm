@@ -1,0 +1,101 @@
+{
+	"schemaVersion": 1,
+	"app": "helm",
+	"name": "Helm",
+	"page": {
+		"nl": "https://appelent.nl/apps/helm/whats-new",
+		"en": "https://appelent.nl/en/apps/helm/whats-new"
+	},
+	"releases": [
+		{
+			"id": "1.1.0",
+			"version": "1.1.0",
+			"stage": "web",
+			"unreleased": true,
+			"date": "2026-12-21",
+			"page": {
+				"nl": "https://appelent.nl/apps/helm/whats-new#release-1.1.0",
+				"en": "https://appelent.nl/en/apps/helm/whats-new#release-1.1.0"
+			},
+			"updates": [
+				{
+					"date": "2026-12-21",
+					"new": [
+						{
+							"title": {
+								"nl": "Bespreek een keuze in T3",
+								"en": "Discuss a choice in T3"
+							},
+							"body": {
+								"nl": "Twijfel je over een keuze, open hem dan in T3 en bespreek hem met de agent die hem stelde. Je antwoord komt daarna gewoon in Helm terug.",
+								"en": "Not sure about a choice? Open it in T3 and talk it through with the agent that asked. Your answer then comes back to Helm as usual."
+							},
+							"screenshots": [
+								{
+									"url": "https://appelent.nl/assets/2026-w52-helm-discuss.0000000000.webp",
+									"width": 402,
+									"height": 630,
+									"alt": {
+										"nl": "Een keuze met de knop Bespreek in T3 onder de opties",
+										"en": "A choice with the Discuss in T3 button below the options"
+									}
+								}
+							]
+						}
+					],
+					"fixed": [
+						{
+							"nl": "Een T3-link opent alleen nog als hij echt naar een thread wijst.",
+							"en": "A T3 link only opens when it really points to a thread."
+						}
+					]
+				},
+				{
+					"date": "2026-12-18",
+					"new": [],
+					"fixed": [
+						{
+							"nl": "Filters in de inbox blijven staan als je terugkomt.",
+							"en": "Inbox filters stay set when you come back."
+						}
+					]
+				}
+			]
+		},
+		{
+			"id": "1.0.0",
+			"version": "1.0.0",
+			"stage": "testflight",
+			"unreleased": false,
+			"date": "2026-12-05",
+			"page": {
+				"nl": "https://appelent.nl/apps/helm/whats-new#release-1.0.0",
+				"en": "https://appelent.nl/en/apps/helm/whats-new#release-1.0.0"
+			},
+			"updates": [
+				{
+					"date": "2026-12-05",
+					"new": [
+						{
+							"title": {
+								"nl": "Alles wat op jou wacht, op één plek",
+								"en": "Everything waiting for you, in one place"
+							},
+							"body": {
+								"nl": "Beslissingen en overdrachten van je agents komen samen in Nu, per sectie en per app.",
+								"en": "Decisions and hand-offs from your agents come together in Now, per section and per app."
+							},
+							"screenshots": []
+						}
+					],
+					"fixed": [
+						{
+							"nl": "Lukt opslaan niet, dan zegt Helm dat.",
+							"en": "When saving fails, Helm says so."
+						}
+					]
+				}
+			]
+		}
+	]
+}

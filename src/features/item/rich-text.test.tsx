@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { parseBlocks, RichText } from "./rich-text";
 
@@ -24,7 +24,7 @@ describe("item text", () => {
 
 	it("shows a fenced code block in a monospace block that keeps its indentation", () => {
 		const { container } = render(
-			<RichText source={"Zo:\n```ts\nif (x) {\n  y();\n}\n```"} inlineSteps />,
+			<RichText source={"Zo:\n```ts\nif (x) {\n  y();\n}\n```"} />,
 			{ wrapper },
 		);
 		const pre = container.querySelector("pre");
@@ -33,21 +33,90 @@ describe("item text", () => {
 		expect(pre?.textContent).toBe("if (x) {\n  y();\n}");
 	});
 
-	it("turns the code in a step into its own copy row", () => {
-		render(<RichText source={"1. Run: `pnpm verify`"} />, { wrapper });
-		expect(screen.getByText("Run:")).toBeInTheDocument();
-		expect(screen.getByText("pnpm verify")).toBeInTheDocument();
+	it("keeps a hand-off step's values in its sentence, in order, as chips that copy", async () => {
+		const writeText = vi.fn(() => Promise.resolve());
+		Object.assign(navigator, { clipboard: { writeText } });
+		const { container } = render(
+			<RichText
+				handOff
+				source={
+					"1. Klik **Create app**: naam `Arcade Club content`, redirect URI `http://127.0.0.1:8888/callback`, vink **Web API** aan."
+				}
+			/>,
+			{ wrapper },
+		);
+		expect(container.querySelector("li")?.textContent).toBe(
+			"1Klik Create app: naam Arcade Club content, redirect URI http://127.0.0.1:8888/callback, vink Web API aan.",
+		);
+		const chips = screen.getAllByRole("button", { name: /^Kopieer / });
+		expect(chips.map((chip) => chip.textContent)).toEqual([
+			"Arcade Club content",
+			"http://127.0.0.1:8888/callback",
+		]);
+		fireEvent.click(chips[1] as HTMLElement);
+		expect(writeText).toHaveBeenCalledWith("http://127.0.0.1:8888/callback");
+		expect(
+			await screen.findByRole("button", { name: "Gekopieerd" }),
+		).toBeInTheDocument();
 	});
 
-	it("keeps a plan step's code in its sentence with inlineSteps", () => {
+	it("puts a long value in a copy row right after the words that name it", () => {
 		const { container } = render(
-			<RichText source={"1. Create `notes.md` in the folder"} inlineSteps />,
+			<RichText
+				handOff
+				source={
+					"1. Run `pnpm infisical secrets set spotify-client-secret --env=dev` en plak het secret."
+				}
+			/>,
+			{ wrapper },
+		);
+		const parts = [...(container.querySelector("li > div")?.children ?? [])];
+		expect(parts.map((part) => part.textContent)).toEqual([
+			"Run",
+			"pnpm infisical secrets set spotify-client-secret --env=dev",
+			"en plak het secret.",
+		]);
+		expect(
+			screen.queryByRole("button", { name: /^Kopieer / }),
+		).not.toBeInTheDocument();
+	});
+
+	it("keeps numbering a hand-off after a code block, which copies whole", () => {
+		const { container } = render(
+			<RichText source={"1. Open\n```\na\n  b\n```\n2. Plak"} handOff />,
+			{ wrapper },
+		);
+		const numbers = [...container.querySelectorAll("li > span:first-child")];
+		expect(numbers.map((n) => n.textContent)).toEqual(["1", "2"]);
+		expect(screen.getByRole("button", { name: "Kopieer" })).toBeInTheDocument();
+	});
+
+	it("keeps a step's code in its sentence outside a hand-off", () => {
+		const { container } = render(
+			<RichText source={"1. Create `notes.md` in the folder"} />,
 			{ wrapper },
 		);
 		expect(container.querySelector("li")?.textContent).toContain(
 			"Create notes.md in the folder",
 		);
 		expect(container.querySelector("code")?.textContent).toBe("notes.md");
+	});
+
+	it("gives a hands item's other lines copy chips too, and drops the comma after a copy row", () => {
+		const { container } = render(
+			<RichText
+				source={
+					"1. Zet `A` op `https://example.com/a/very/long/path/that/is/long`, daarna herstart.\nKlaar als: `spotify-client-id` staat er."
+				}
+				handOff
+			/>,
+			{ wrapper },
+		);
+		const parts = [...(container.querySelector("li > div")?.children ?? [])];
+		expect(parts.at(-1)?.textContent).toBe("daarna herstart.");
+		expect(
+			screen.getByRole("button", { name: "Kopieer spotify-client-id" }),
+		).toBeInTheDocument();
 	});
 
 	it("never interprets HTML", () => {

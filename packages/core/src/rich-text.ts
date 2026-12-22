@@ -14,7 +14,8 @@ export type InlineSpan =
 export type RichBlock =
 	| { type: "heading"; level: 2 | 3; text: string }
 	| { type: "image"; alt: string; url: string }
-	| { type: "steps"; items: string[] }
+	/** `start` is the first step's number when it is not 1 (a list resumed after a code block). */
+	| { type: "steps"; items: string[]; start?: number }
 	| { type: "bullets"; items: string[] }
 	| { type: "code"; text: string }
 	| { type: "text"; text: string };
@@ -102,6 +103,58 @@ export function parseInline(text: string): InlineSpan[] {
 	return spans.length > 0 ? spans : [{ type: "text", text }];
 }
 
+/** Longer values than this get their own copy block instead of a chip. */
+export const LONG_VALUE = 32;
+
+/**
+ * A step in reading order: runs of sentence, with short values as inline
+ * code, and a copy block for each long value at the place it is named
+ * (APP-1941). A run that is only punctuation or space is dropped, and so is
+ * the punctuation a run starts with right after a copy row.
+ */
+export type StepPart =
+	| { type: "line"; spans: InlineSpan[] }
+	| { type: "copy"; text: string };
+
+export function stepParts(text: string): StepPart[] {
+	const parts: StepPart[] = [];
+	let run: InlineSpan[] = [];
+	const endRun = () => {
+		const spans = trimSpans(run);
+		// A run after a copy row starts a new line: no leading ", ".
+		const first = spans[0];
+		if (parts.at(-1)?.type === "copy" && first?.type === "text") {
+			first.text = first.text.replace(/^[,.;:!?)]+\s*/, "");
+			if (!first.text) spans.shift();
+		}
+		if (
+			spans.some(
+				(span) => span.type !== "text" || /[\p{L}\p{N}]/u.test(span.text),
+			)
+		)
+			parts.push({ type: "line", spans });
+		run = [];
+	};
+	for (const span of parseInline(text)) {
+		if (span.type === "code" && span.text.length > LONG_VALUE) {
+			endRun();
+			parts.push({ type: "copy", text: span.text });
+		} else run.push(span);
+	}
+	endRun();
+	return parts;
+}
+
+/** A run without the space at its edges. */
+function trimSpans(spans: InlineSpan[]): InlineSpan[] {
+	const out = spans.map((span) => ({ ...span }));
+	const first = out[0];
+	if (first?.type === "text") first.text = first.text.trimStart();
+	const last = out[out.length - 1];
+	if (last?.type === "text") last.text = last.text.trimEnd();
+	return out.filter((span) => span.type !== "text" || span.text);
+}
+
 /**
  * Parses block-level Markdown into headings, images, steps, bullets, code
  * blocks and paragraphs. A fenced block (``` or ~~~) keeps its lines as
@@ -148,12 +201,19 @@ export function parseRichBlocks(source: string): RichBlock[] {
 			});
 			continue;
 		}
-		const step = line.match(/^\d+[.)]\s+(.*)$/);
+		const step = line.match(/^(\d+)[.)]\s+(.*)$/);
 		const bullet = line.match(/^[-*]\s+(.*)$/);
 		const last = blocks[blocks.length - 1];
-		if (step?.[1] !== undefined) {
-			if (last?.type === "steps") last.items.push(step[1]);
-			else blocks.push({ type: "steps", items: [step[1]] });
+		if (step?.[1] !== undefined && step[2] !== undefined) {
+			if (last?.type === "steps") last.items.push(step[2]);
+			else {
+				const start = Number(step[1]);
+				blocks.push(
+					start > 1
+						? { type: "steps", items: [step[2]], start }
+						: { type: "steps", items: [step[2]] },
+				);
+			}
 		} else if (bullet?.[1] !== undefined) {
 			if (last?.type === "bullets") last.items.push(bullet[1]);
 			else blocks.push({ type: "bullets", items: [bullet[1]] });

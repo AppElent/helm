@@ -180,6 +180,15 @@ export const FEATURES = defineFeatures([
 		routes: { mobile: ["(app)/instellingen/secties"] },
 	},
 	{
+		id: "whats-new",
+		kind: "product",
+		status: "parity",
+		platforms: ["web", "mobile"],
+		routes: {
+			mobile: ["(app)/instellingen/wat-is-er-nieuw", "(app)/nieuw-in-helm"],
+		},
+	},
+	{
 		id: "language",
 		kind: "floor",
 		status: "parity",

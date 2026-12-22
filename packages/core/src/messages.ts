@@ -6,6 +6,7 @@ import { mcp } from "./messages/mcp.ts";
 import { type PhoneMessages, phone } from "./messages/phone.ts";
 import { settings as prefs } from "./messages/settings.ts";
 import { sources } from "./messages/sources.ts";
+import { whatsNew } from "./messages/whats-new.ts";
 
 /**
  * Every piece of UI text in Helm, web and mobile alike, in one catalog.
@@ -303,7 +304,8 @@ type HelmAreas = typeof account.en &
 	typeof inbox.en &
 	typeof item.en &
 	typeof mcp.en &
-	typeof sources.en & { prefs: typeof prefs.en };
+	typeof sources.en &
+	typeof whatsNew.en & { prefs: typeof prefs.en };
 
 const nl = {
 	delegationWeb: {
@@ -603,6 +605,7 @@ export const MESSAGES: Record<Locale, Messages> = {
 		...item.en,
 		...mcp.en,
 		...sources.en,
+		...whatsNew.en,
 		prefs: prefs.en,
 	},
 	nl: {
@@ -612,6 +615,7 @@ export const MESSAGES: Record<Locale, Messages> = {
 		...item.nl,
 		...mcp.nl,
 		...sources.nl,
+		...whatsNew.nl,
 		prefs: prefs.nl,
 	},
 };
