@@ -13,15 +13,23 @@ import { getInstallationId } from "../identity/device-identity";
  * under way) is refused, and Expo reports it gone. The next sign-in
  * registers again.
  */
+/** How long sign-out waits for the server to forget this phone. */
+export const RELEASE_WAIT_MS = 3_000;
+
 export function useSignOut() {
 	const { signOut } = useClerk();
 	const convex = useConvex();
 	return useCallback(async () => {
-		await getInstallationId()
-			.then((installationId) =>
-				convex.mutation(api.devices.releasePush, { installationId }),
-			)
-			.catch(() => undefined);
+		// Offline, a mutation waits for the connection: never let that hold
+		// up signing out. Unregistering below covers a release that is late.
+		const release = getInstallationId().then((installationId) =>
+			convex.mutation(api.devices.releasePush, { installationId }),
+		);
+		release.catch(() => undefined);
+		await Promise.race([
+			release,
+			new Promise((resolve) => setTimeout(resolve, RELEASE_WAIT_MS)),
+		]).catch(() => undefined);
 		await Notifications.unregisterForNotificationsAsync().catch(
 			() => undefined,
 		);
