@@ -1,4 +1,10 @@
 import type { CatalogCache } from "@helm/core/catalog-cache";
+import {
+	applyFilters,
+	facets,
+	hasFilters,
+	NO_FILTERS,
+} from "@helm/core/filters";
 import { fmt } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
 import {
@@ -22,7 +28,7 @@ import {
 	unsureText,
 } from "@helm/core/view";
 import { ExternalLink } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Banner,
 	Button,
@@ -31,6 +37,7 @@ import {
 	Icon,
 	RowSkeleton,
 } from "../../components/ui";
+import { useNow } from "../../lib/format";
 import {
 	type HelmSnapshot,
 	useCatalogCache,
@@ -40,6 +47,8 @@ import {
 import { useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
 import { useAnswerQueue } from "../answering/answer-queue";
+import { FilterToolbar, NoMatches } from "../inbox/Filters";
+import { rowFacts, useFilters, useQuery } from "../inbox/filter-store";
 import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
 
 /**
@@ -61,10 +70,24 @@ export function TriagedTable({
 		? messages.providers[snapshot.issuesProvider]
 		: messages.providers.linear;
 
-	const triaged = (snapshot?.issues ?? []).filter((i) => i.scope === scope);
-	const unsure = triaged.filter((i) => i.unsure);
+	const now = useNow();
+	const [filters, setFilters] = useFilters(scope);
+	const [query, setQuery] = useQuery(scope);
+	const triaged = useMemo(
+		() => (snapshot?.issues ?? []).filter((i) => i.scope === scope),
+		[snapshot?.issues, scope],
+	);
+	// The shared inbox filters (APP-1976): Twijfel and Alles count what the
+	// filters and the search leave.
+	const filtered = hasFilters(filters, query);
+	const matching = applyFilters(triaged, issueFacts, filters, query, now);
+	const options = useMemo(
+		() => facets(triaged.map(issueFacts), filters, query, now),
+		[triaged, filters, query, now],
+	);
+	const unsure = matching.filter((i) => i.unsure);
 	const segmented = scope === "triaged";
-	const shown = segmented && segment === "unsure" ? unsure : triaged;
+	const shown = segmented && segment === "unsure" ? unsure : matching;
 	const catalogs = useCatalogs(snapshot?.sources);
 	const catalogFailed =
 		snapshot !== undefined &&
@@ -113,6 +136,18 @@ export function TriagedTable({
 							}
 						/>
 					) : null}
+					{triaged.length > 0 ? (
+						<div className="grid gap-3">
+							<FilterToolbar
+								filters={filters}
+								facets={options}
+								query={query}
+								shown={shown.length}
+								onFilters={setFilters}
+								onQuery={setQuery}
+							/>
+						</div>
+					) : null}
 					{segmented ? (
 						<fieldset className="m-0 inline-flex w-fit rounded-[var(--radius-control)] border border-line bg-surface-2 p-0.5">
 							<legend className="sr-only">{messages.triage.filters}</legend>
@@ -138,13 +173,21 @@ export function TriagedTable({
 										? messages.triage.unsure
 										: messages.triage.all}
 									<span className="text-ink-3 tabular-nums">
-										{key === "unsure" ? unsure.length : triaged.length}
+										{key === "unsure" ? unsure.length : matching.length}
 									</span>
 								</label>
 							))}
 						</fieldset>
 					) : null}
-					{shown.length === 0 ? (
+					{filtered && matching.length === 0 && triaged.length > 0 ? (
+						<NoMatches
+							hidden={triaged.length}
+							onClear={() => {
+								setQuery("");
+								setFilters(NO_FILTERS);
+							}}
+						/>
+					) : shown.length === 0 ? (
 						<p className="m-0 rounded-[var(--radius-panel)] border border-line bg-surface px-6 py-10 text-center text-sm text-ink-2">
 							{segmented && segment === "unsure"
 								? messages.triage.emptyUnsure
@@ -185,6 +228,10 @@ export function TriagedTable({
 		</div>
 	);
 }
+
+/** What the filters read from an issue: the same as its row in Nu. */
+const issueFacts = (issue: TriageIssue) =>
+	rowFacts({ type: "issue", id: issue.id, issue });
 
 const GRID =
 	"md:grid-cols-[minmax(0,1fr)_118px_128px_104px_88px_118px_112px] md:items-center md:gap-3";

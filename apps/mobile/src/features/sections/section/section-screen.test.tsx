@@ -1,4 +1,5 @@
 import type { Connection } from "@helm/core/connections";
+import type { Item } from "@helm/core/items";
 import type { SourceView } from "@helm/core/sources";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
@@ -6,13 +7,29 @@ import { SectionScreen } from "./section-screen";
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock("../../items/row/item-row", () => ({ ItemRow: () => null }));
-jest.mock("../triaged/triaged-list", () => ({ TriagedList: () => null }));
+jest.mock("@clerk/expo", () => ({ useAuth: () => ({ userId: "user_1" }) }));
+jest.mock("expo-secure-store", () => ({
+	getItem: () => null,
+	setItem: () => undefined,
+}));
+jest.mock("../../items/row/item-row", () => {
+	const { Text } = require("react-native");
+	return { ItemRow: ({ item }: { item: Item }) => <Text>{item.title}</Text> };
+});
+jest.mock("../triaged/triaged-list", () => {
+	const { Text } = require("react-native");
+	return {
+		TriagedList: ({ items }: { items: Item[] }) => (
+			<Text>{items.map((item) => item.title).join(", ")}</Text>
+		),
+	};
+});
 
+let mockItems: Item[] = [];
 let mockSources: SourceView[] | undefined = [];
 let mockConnections: Connection[] = [];
 jest.mock("../../../data/helm-data", () => ({
-	useItems: () => [],
+	useItems: () => mockItems,
 	useAnswers: () => [],
 	useSources: () => mockSources,
 	useConnections: () => ({
@@ -40,7 +57,22 @@ const source: SourceView = {
 	createdAt: 1,
 };
 
-function renderSection(section: "new" | "triaged") {
+const item = (over: Partial<Item>): Item =>
+	({
+		id: over.title,
+		displayId: "HLM-1",
+		section: "hands",
+		status: "open",
+		title: "",
+		blocksWork: false,
+		createdAt: Date.now() - 60_000,
+		origin: { type: "mcp", client: "Claude Code" },
+		refs: [],
+		options: [],
+		...over,
+	}) as unknown as Item;
+
+function renderSection(section: "new" | "triaged" | "hands") {
 	return render(
 		<LocaleProvider config={i18nConfig}>
 			<SectionScreen section={section} />
@@ -50,6 +82,7 @@ function renderSection(section: "new" | "triaged") {
 
 beforeEach(() => {
 	jest.clearAllMocks();
+	mockItems = [];
 	mockSources = [];
 	mockConnections = [linear];
 });
@@ -82,4 +115,53 @@ it("waits for the sources before saying there is none", async () => {
 	mockSources = undefined;
 	await renderSection("new");
 	expect(screen.queryByText("New has no source yet")).toBeNull();
+});
+
+describe("search and filters (APP-1976)", () => {
+	beforeEach(() => {
+		mockItems = [
+			item({ title: "Zet de sleutel", app: "Foundry" }),
+			item({ title: "Koppel de agenda", app: "Gather" }),
+			item({ title: "Elders", section: "test" }),
+		];
+	});
+
+	it("narrows the section with the search and says so", async () => {
+		await renderSection("hands");
+		expect(screen.getByText("Zet de sleutel")).toBeTruthy();
+		expect(screen.queryByText("Elders")).toBeNull();
+		await fireEvent.changeText(
+			screen.getByLabelText("Search title and details"),
+			"agenda",
+		);
+		expect(screen.queryByText("Zet de sleutel")).toBeNull();
+		expect(screen.getByText("Koppel de agenda")).toBeTruthy();
+		expect(screen.getByText(/1 of 2/)).toBeTruthy();
+	});
+
+	it("offers a way out when nothing matches", async () => {
+		await renderSection("hands");
+		await fireEvent.changeText(
+			screen.getByLabelText("Search title and details"),
+			"nothing",
+		);
+		await fireEvent.press(
+			screen.getByRole("button", { name: "Clear filters" }),
+		);
+		expect(screen.getByText("Zet de sleutel")).toBeTruthy();
+	});
+
+	it("hands Triaged only the matching items", async () => {
+		mockSources = [{ ...source, section: "triaged" }];
+		mockItems = [
+			item({ title: "Bug in Fairway", section: "triaged" }),
+			item({ title: "Nieuwe widget", section: "triaged" }),
+		];
+		await renderSection("triaged");
+		await fireEvent.changeText(
+			screen.getByLabelText("Search title and details"),
+			"widget",
+		);
+		expect(screen.getByText("Nieuwe widget")).toBeTruthy();
+	});
 });

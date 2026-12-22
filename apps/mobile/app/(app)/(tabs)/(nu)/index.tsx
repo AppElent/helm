@@ -19,7 +19,7 @@ export default function Now() {
 					title: t.now.title,
 					headerRight: () => (
 						<View style={{ flexDirection: "row", gap: 18 }}>
-							<FilterHeaderButton lane="now" />
+							<FilterHeaderButton list="now" />
 							<Link href="/instellingen" asChild>
 								<Pressable accessibilityLabel={t.nav.settings} hitSlop={10}>
 									<SymbolView

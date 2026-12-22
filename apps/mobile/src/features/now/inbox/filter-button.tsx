@@ -1,16 +1,15 @@
 import { activeFilterCount } from "@helm/core/filters";
-import type { InboxLane } from "@helm/core/inbox";
 import { SymbolView } from "expo-symbols";
 import { Pressable } from "react-native";
 import { useMessages } from "../../../i18n";
 import { useColors } from "../../../ui/theme";
-import { setFilterSheet, useFilters } from "./filter-store";
+import { type FilterList, setFilterSheet, useFilters } from "./filter-store";
 
 /** The navigation bar's filter icon; filled while filters are on. */
-export function FilterHeaderButton({ lane }: { lane: InboxLane }) {
+export function FilterHeaderButton({ list }: { list: FilterList }) {
 	const t = useMessages();
 	const colors = useColors();
-	const [filters] = useFilters(lane);
+	const [filters] = useFilters(list);
 	const count = activeFilterCount(filters);
 	return (
 		<Pressable
@@ -19,7 +18,7 @@ export function FilterHeaderButton({ lane }: { lane: InboxLane }) {
 				count > 0 ? `${t.inboxFilters.title}, ${count}` : t.inboxFilters.title
 			}
 			hitSlop={10}
-			onPress={() => setFilterSheet(lane, true)}
+			onPress={() => setFilterSheet(list, true)}
 		>
 			<SymbolView
 				name={

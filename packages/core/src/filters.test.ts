@@ -166,6 +166,24 @@ describe("facets", () => {
 			{ value: "Codex", count: 0 },
 		]);
 	});
+
+	it("says whether Blokkeert werk and Tijd can split the list", () => {
+		expect(facets(rows, NO_FILTERS, "", NOW).splits).toEqual({
+			blocking: true,
+			time: true,
+		});
+		// Pulled issues: nothing blocks work and nothing has an estimate.
+		const issues = [facts({ id: "a" }), facts({ id: "b" })];
+		expect(facets(issues, NO_FILTERS, "", NOW).splits).toEqual({
+			blocking: false,
+			time: false,
+		});
+		// A chosen value stays visible, so it can be removed.
+		expect(
+			facets(issues, { ...NO_FILTERS, blocking: "yes", time: "quick" }, "", NOW)
+				.splits,
+		).toEqual({ blocking: true, time: true });
+	});
 });
 
 describe("chips and counts", () => {

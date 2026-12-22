@@ -1,19 +1,35 @@
+import {
+	activeChips,
+	applyFilters,
+	facets,
+	hasFilters,
+	NO_FILTERS,
+} from "@helm/core/filters";
 import { fmt } from "@helm/core/i18n";
 import type { SectionKey } from "@helm/core/sections";
 import { SOURCE_SECTIONS, sectionHasSource } from "@helm/core/sources";
 import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { useMemo } from "react";
+import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { useAnswers, useItems, useSources } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { SmallButton } from "../../../ui/small-button";
-import { radius, useColors } from "../../../ui/theme";
+import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { ItemRow } from "../../items/row/item-row";
+import { FilterSheet } from "../../now/inbox/filter-sheet";
+import { itemFacts, useFilters, useQuery } from "../../now/inbox/filter-store";
+import { FilteredEmpty } from "../../now/inbox/filtered-empty";
+import { ActiveChips } from "../../now/inbox/quick-chips";
 import { TriagedList } from "../triaged/triaged-list";
 import { SectionNoSource } from "./section-no-source";
 
-/** One section: its open items, oldest first, then the answered link. */
+/**
+ * One section: its open items, oldest first, then the answered link. Search
+ * and the shared filters narrow it (APP-1976); Soort hides itself, as a
+ * section holds one kind.
+ */
 export function SectionScreen({ section }: { section: SectionKey }) {
 	const t = useMessages();
 	const colors = useColors();
@@ -23,9 +39,25 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 	const answered = (useAnswers() ?? []).filter(
 		(answer) => answer.item.section === section,
 	).length;
-	const open = (items ?? [])
-		.filter((item) => item.section === section && item.status === "open")
-		.sort((a, b) => a.createdAt - b.createdAt);
+	const [filters, setFilters] = useFilters(section);
+	const [query, setQuery] = useQuery(section);
+	const open = useMemo(
+		() =>
+			(items ?? [])
+				.filter((item) => item.section === section && item.status === "open")
+				.sort((a, b) => a.createdAt - b.createdAt),
+		[items, section],
+	);
+	const filtered = hasFilters(filters, query);
+	const shown = applyFilters(open, itemFacts, filters, query, now);
+	const options = useMemo(
+		() => facets(open.map(itemFacts), filters, query, now),
+		[open, filters, query, now],
+	);
+	const clear = () => {
+		setQuery("");
+		setFilters(NO_FILTERS);
+	};
 	// W9h: Nieuw and Triaged stay empty until a source fills them (as on web).
 	const sources = useSources();
 	const sourceSection = SOURCE_SECTIONS.find((key) => key === section);
@@ -42,12 +74,39 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 			contentContainerStyle={styles.content}
 		>
 			<AppText variant="subheadline" tone="text2" style={styles.inset}>
-				{t.sectionSubtitles[section]}
+				{filtered
+					? `${fmt(t.inboxFilters.of, { shown: shown.length, total: open.length })} · ${t.inboxFilters.filtered}`
+					: t.sectionSubtitles[section]}
 			</AppText>
+			{open.length > 0 ? (
+				<>
+					<TextInput
+						value={query}
+						onChangeText={setQuery}
+						placeholder={t.inboxFilters.search}
+						placeholderTextColor={colors.text3}
+						accessibilityLabel={t.inboxFilters.search}
+						clearButtonMode="while-editing"
+						returnKeyType="search"
+						autoCorrect={false}
+						style={[
+							styles.search,
+							{ backgroundColor: colors.surface2, color: colors.text },
+						]}
+					/>
+					<ActiveChips
+						chips={activeChips(filters)}
+						filters={filters}
+						onChange={setFilters}
+					/>
+				</>
+			) : null}
 			{sourceSection && noSource ? (
 				<SectionNoSource section={sourceSection} />
+			) : filtered && open.length > 0 && shown.length === 0 ? (
+				<FilteredEmpty hidden={open.length} onClear={clear} />
 			) : section === "triaged" ? (
-				<TriagedList items={open} now={now} />
+				<TriagedList items={shown} now={now} />
 			) : open.length === 0 ? (
 				<AppText tone="text2" style={styles.inset}>
 					{fmt(t.sectionList.empty, { section: t.sections[section] })}
@@ -59,7 +118,7 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 						{ backgroundColor: colors.surface, borderColor: colors.line },
 					]}
 				>
-					{open.map((item, index) => (
+					{shown.map((item, index) => (
 						<View key={item.id}>
 							{index > 0 ? (
 								<View
@@ -81,6 +140,13 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 					/>
 				</View>
 			) : null}
+			<FilterSheet
+				list={section}
+				filters={filters}
+				facets={options}
+				shown={shown.length}
+				onChange={setFilters}
+			/>
 		</ScrollView>
 	);
 }
@@ -88,6 +154,12 @@ export function SectionScreen({ section }: { section: SectionKey }) {
 const styles = StyleSheet.create({
 	content: { padding: 16, paddingBottom: 120, gap: 16 },
 	inset: { paddingHorizontal: 4, alignItems: "flex-start" },
+	search: {
+		minHeight: 36,
+		borderRadius: 10,
+		paddingHorizontal: 10,
+		...type.body,
+	},
 	card: {
 		borderRadius: radius.panel,
 		borderWidth: StyleSheet.hairlineWidth,
