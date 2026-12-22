@@ -9,12 +9,12 @@ import {
 import * as Clipboard from "expo-clipboard";
 import * as WebBrowser from "expo-web-browser";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
-import { SmallButton } from "../../../ui/small-button";
-import { radius, useColors } from "../../../ui/theme";
+import { useColors } from "../../../ui/theme";
+import { CopyBlock } from "./copy-block";
 
 /**
  * A hands item's details as rows, in the order written (APP-1941): each step
@@ -217,52 +217,8 @@ function Other({
 	);
 }
 
-/** A long or multi-line value, full width, with its own Copy button. */
-function CopyBlock({
-	value,
-	copied,
-	onCopy,
-}: {
-	value: string;
-	copied: boolean;
-	onCopy: () => void;
-}) {
-	const { messages: t } = useI18n();
-	const colors = useColors();
-	return (
-		<View
-			testID="copy-block"
-			style={[
-				styles.block,
-				{ backgroundColor: colors.surface2, borderColor: colors.line },
-			]}
-		>
-			<ScrollView horizontal style={styles.flex}>
-				<AppText variant="footnote" mono selectable>
-					{value}
-				</AppText>
-			</ScrollView>
-			<SmallButton
-				label={copied ? t.item.copied : t.item.copy}
-				onPress={onCopy}
-			/>
-		</View>
-	);
-}
-
 const styles = StyleSheet.create({
 	parts: { gap: 8 },
 	bold: { fontWeight: "600" },
 	link: { textDecorationLine: "underline" },
-	flex: { flex: 1 },
-	block: {
-		flexDirection: "row",
-		alignItems: "center",
-		gap: 8,
-		borderRadius: radius.card,
-		borderWidth: StyleSheet.hairlineWidth,
-		paddingLeft: 12,
-		paddingRight: 6,
-		paddingVertical: 6,
-	},
 });

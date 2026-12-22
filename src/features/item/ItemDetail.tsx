@@ -302,17 +302,7 @@ function Detail({
 			) : null}
 
 			{lead ? (
-				<div className="grid gap-2 text-sm leading-6 text-ink-2">
-					{lead.text.split(/\n{2,}/).map((paragraph, idx) => (
-						<p
-							// biome-ignore lint/suspicious/noArrayIndexKey: static paragraphs
-							key={idx}
-							className="m-0 whitespace-pre-line"
-						>
-							<InlineText text={paragraph} />
-						</p>
-					))}
-				</div>
+				<RichText source={lead.text} hideImages className="gap-2 text-ink-2" />
 			) : null}
 
 			{hasPreviews ? (

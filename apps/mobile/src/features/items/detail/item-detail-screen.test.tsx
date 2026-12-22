@@ -235,10 +235,81 @@ describe("a plan's code block (APP-1899)", () => {
 				<ItemDetailScreen id={mockItem.id} />
 			</LocaleProvider>,
 		);
-		const block = screen.getByTestId("code-block");
+		const block = screen.getByTestId("copy-block");
 		const code = screen.getByText("if (x) {\n  y();\n}");
 		expect(block).toContainElement(code);
 		expect(code).toHaveStyle({ fontFamily: "Menlo" });
+	});
+});
+
+describe("copying code in any item (APP-1995)", () => {
+	afterEach(() => {
+		mockCurrent = mockItem;
+	});
+
+	const choice = (overrides: Partial<Item>) =>
+		({
+			...mockItem,
+			kind: "choice",
+			section: "choice",
+			title: "Welke route?",
+			question: "Kies er een",
+			options: [{ label: "A" }, { label: "B" }],
+			...overrides,
+		}) as Item;
+
+	it("gives a long value in the summary a copy block that copies it whole", async () => {
+		const { setStringAsync } = jest.requireMock("expo-clipboard");
+		const command =
+			"pnpm exec convex run migrations:backfill --prod-like --batch 50";
+		mockCurrent = choice({
+			summary: `Draai \`${command}\` eerst, en kies daarna. Kort: \`pnpm verify\`.`,
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		const block = screen.getByTestId("copy-block");
+		expect(within(block).getByText(command)).toBeOnTheScreen();
+		expect(
+			screen.getByText("eerst, en kies daarna. Kort: pnpm verify."),
+		).toBeOnTheScreen();
+		await fireEvent.press(within(block).getByRole("button"));
+		expect(setStringAsync).toHaveBeenCalledWith(command);
+	});
+
+	it("copies a multi-line fenced block in the details as one string", async () => {
+		const { setStringAsync } = jest.requireMock("expo-clipboard");
+		mockCurrent = choice({
+			summary: "Zie de details.",
+			details: "Zo:\n```sh\npnpm install\npnpm verify\n  && pnpm build\n```",
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		await fireEvent.press(screen.getByText("Details"));
+		const block = screen.getByTestId("copy-block");
+		await fireEvent.press(within(block).getByRole("button"));
+		expect(setStringAsync).toHaveBeenCalledWith(
+			"pnpm install\npnpm verify\n  && pnpm build",
+		);
+	});
+
+	it("copies a permission prompt's command whole with one tap", async () => {
+		const { setStringAsync } = jest.requireMock("expo-clipboard");
+		const command =
+			"pnpm exec convex run seed:reset && pnpm exec convex run seed:demo";
+		mockCurrent = prompt({ details: command });
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		await fireEvent.press(screen.getByRole("button", { name: "Copy" }));
+		expect(setStringAsync).toHaveBeenCalledWith(command);
 	});
 });
 

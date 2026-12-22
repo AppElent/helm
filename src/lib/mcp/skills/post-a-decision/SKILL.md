@@ -2,7 +2,7 @@
 name: post-a-decision
 description: Use when you need the user to decide, approve, test or hand something back, and they are not answering you in chat. Covers writing a good Helm item and posting it with post_item.
 metadata:
-  version: "5"
+  version: "6"
   access: write
 ---
 
@@ -34,6 +34,10 @@ metadata:
      (dev, /arcade-club, Settings › API) are plain text or bold.
      A multi-line value goes in a fenced block directly after its step. Keep
      each step on one line: a line under it shows as its own paragraph.
+     One command is one value: chain steps that always run together with
+     `&&`, or put them in one fenced block, rather than one copy row per
+     line. In every kind, a fenced block and a value over 32 characters copy
+     whole with one tap.
    - `refs`: the issue, PR, thread or design. A `merge` item needs a `pr` ref
      with its `headSha`; without it, the user cannot approve it.
    - On a `merge` item, set `merges: true` on exactly the one option that

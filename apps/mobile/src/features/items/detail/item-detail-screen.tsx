@@ -12,10 +12,12 @@ import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import {
 	extractVisualPreviews,
+	type InlineSpan,
 	leadSummary,
 	parseInline,
 	parseRichBlocks,
 	type RichBlock,
+	stepParts,
 } from "@helm/core/rich-text";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
@@ -46,6 +48,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import { CopyValue } from "./copy-block";
 import { HandsSteps } from "./hands-steps";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { SetupCard } from "./setup-card";
@@ -137,9 +140,12 @@ function ItemDetail({ item }: { item: Item }) {
 	const detailBlocks =
 		item.details && item.kind !== "hands" ? parseRichBlocks(item.details) : [];
 	const header = promptHeader(item.summary);
-	const renderInline = (text: string, tone: "text" | "text2" = "text2") => (
+	const renderSpans = (
+		spans: InlineSpan[],
+		tone: "text" | "text2" = "text2",
+	) => (
 		<AppText tone={tone} selectable>
-			{parseInline(text).map((span, idx) => {
+			{spans.map((span, idx) => {
 				if (span.type === "code") {
 					return (
 						<AppText
@@ -181,6 +187,25 @@ function ItemDetail({ item }: { item: Item }) {
 			})}
 		</AppText>
 	);
+	// A value over LONG_VALUE gets its own copy block where it is named (APP-1995).
+	const renderLine = (text: string, tone: "text" | "text2" = "text2") => {
+		const parts = stepParts(text);
+		if (!parts.some((part) => part.type === "copy"))
+			return renderSpans(parseInline(text), tone);
+		return (
+			<View style={styles.lineParts}>
+				{parts.map((part, idx) =>
+					part.type === "copy" ? (
+						// biome-ignore lint/suspicious/noArrayIndexKey: parts of one static line
+						<CopyValue key={idx} value={part.text} />
+					) : (
+						// biome-ignore lint/suspicious/noArrayIndexKey: parts of one static line
+						<View key={idx}>{renderSpans(part.spans, tone)}</View>
+					),
+				)}
+			</View>
+		);
+	};
 	const renderBlock = (block: RichBlock, idx: number) => {
 		if (block.type === "image") {
 			if (previews.images.length > 0) return null;
@@ -220,7 +245,7 @@ function ItemDetail({ item }: { item: Item }) {
 						<View key={bIdx} style={styles.bulletRow}>
 							<AppText tone="text2">•</AppText>
 							<View style={styles.bulletBody}>
-								{renderInline(bullet, "text2")}
+								{renderLine(bullet, "text2")}
 							</View>
 						</View>
 					))}
@@ -228,23 +253,8 @@ function ItemDetail({ item }: { item: Item }) {
 			);
 		}
 		if (block.type === "code") {
-			// A plan's code keeps its indentation; long lines scroll sideways (APP-1899).
-			return (
-				<ScrollView
-					key={idx}
-					horizontal
-					testID="code-block"
-					style={[
-						styles.codeBlock,
-						{ backgroundColor: colors.surface2, borderColor: colors.line },
-					]}
-					contentContainerStyle={styles.codeBlockContent}
-				>
-					<AppText variant="footnote" mono selectable>
-						{block.text}
-					</AppText>
-				</ScrollView>
-			);
+			// Code keeps its indentation, long lines scroll sideways (APP-1899), and it copies whole (APP-1995).
+			return <CopyValue key={idx} value={block.text} />;
 		}
 		if (block.type === "steps") {
 			return (
@@ -254,14 +264,14 @@ function ItemDetail({ item }: { item: Item }) {
 						<View key={sIdx} style={styles.bulletRow}>
 							<AppText tone="text2">{`${sIdx + 1}.`}</AppText>
 							<View style={styles.bulletBody}>
-								{renderInline(stepText, "text2")}
+								{renderLine(stepText, "text2")}
 							</View>
 						</View>
 					))}
 				</View>
 			);
 		}
-		return <View key={idx}>{renderInline(block.text, "text2")}</View>;
+		return <View key={idx}>{renderLine(block.text, "text2")}</View>;
 	};
 	const prRef = item.refs.find((ref) => ref.kind === "pr");
 	const time = new Date(item.createdAt).toLocaleString(locale, {
@@ -487,10 +497,9 @@ function ItemDetail({ item }: { item: Item }) {
 
 			{lead ? (
 				<View style={styles.block}>
-					{lead.text.split(/\n{2,}/).map((paragraph, idx) => (
-						// biome-ignore lint/suspicious/noArrayIndexKey: static paragraphs
-						<View key={idx}>{renderInline(paragraph, "text2")}</View>
-					))}
+					{parseRichBlocks(lead.text)
+						.filter((block) => block.type !== "image")
+						.map(renderBlock)}
 				</View>
 			) : null}
 
@@ -763,11 +772,7 @@ const styles = StyleSheet.create({
 	previewCaption: { paddingHorizontal: 12, paddingVertical: 8 },
 	detailBlocks: { gap: 10 },
 	bulletList: { gap: 6 },
-	codeBlock: {
-		borderRadius: radius.card,
-		borderWidth: StyleSheet.hairlineWidth,
-	},
-	codeBlockContent: { paddingHorizontal: 12, paddingVertical: 10 },
+	lineParts: { gap: 8 },
 	bulletRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
 	bulletBody: { flex: 1 },
 	command: {
