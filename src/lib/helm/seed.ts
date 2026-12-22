@@ -661,7 +661,8 @@ export function demoState(now: number): HelmState {
 				title: "Agenda toont maaltijden en taken",
 				section: "merge",
 				app: "Gather",
-				refs: [issue("APP-343")],
+				// Several issues: rows and banners say "APP-343 +2" (APP-2003).
+				refs: [issue("APP-343"), issue("APP-344"), issue("APP-345")],
 				options: [{ id: "merge", label: "Mergen" }],
 			},
 			choice: "Mergen",
@@ -697,7 +698,8 @@ export function demoState(now: number): HelmState {
 				title: "Foundry: kilo's of ponden als standaard",
 				section: "choice",
 				app: "Foundry",
-				refs: [issue("APP-298", "Done")],
+				// No issue: History names it by its title alone (APP-2003).
+				refs: [],
 				options: [{ id: "kg", label: "Kilo's" }],
 			},
 			choice: "Kilo's",

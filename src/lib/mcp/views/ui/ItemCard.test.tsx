@@ -22,7 +22,7 @@ const card: ItemCardResult = {
 	now: NOW,
 	item: {
 		id: "item_1",
-		displayId: "APP-12",
+		issues: { first: "APP-12", more: 0 },
 		section: "choice",
 		kind: "choice",
 		status: "open",
@@ -34,7 +34,14 @@ const card: ItemCardResult = {
 			{ label: "Rudder", consequence: "Nieuwe domeinnaam." },
 		],
 		recommended: 0,
-		refs: [],
+		refs: [
+			{
+				kind: "issue",
+				provider: "linear",
+				externalId: "APP-12",
+				url: "https://linear.app/appelent/issue/APP-12",
+			},
+		],
 		links: [],
 		blocksWork: true,
 		agent: "T3",
@@ -346,7 +353,7 @@ const inbox: InboxResult = {
 			items: [
 				{
 					id: "item_1",
-					displayId: "APP-12",
+					issues: { first: "APP-12", more: 0 },
 					title: "Welke naam?",
 					app: "Helm",
 					waitingSince: NOW - 50 * 3600_000,

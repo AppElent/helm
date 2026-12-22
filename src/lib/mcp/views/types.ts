@@ -46,8 +46,8 @@ export type ViewRef = {
 
 export type ViewItem = {
 	id: string;
-	/** The issue ref's id, else the item id (as rows show it). */
-	displayId: string;
+	/** The first issue and how many more (APP-2003); absent without one. */
+	issues?: { first: string; more: number };
 	section: Section;
 	kind: ItemKind;
 	status: ItemStatus;
@@ -100,7 +100,8 @@ export type ItemCardResult = ViewBase & {
 
 export type InboxItem = {
 	id: string;
-	displayId: string;
+	/** The first issue and how many more (APP-2003); absent without one. */
+	issues?: { first: string; more: number };
 	title: string;
 	app?: string;
 	waitingSince: number;

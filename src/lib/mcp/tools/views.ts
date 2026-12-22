@@ -1,4 +1,5 @@
 import { fmt, plural } from "@helm/core/i18n";
+import { rowIssues, rowIssuesText } from "@helm/core/issue-refs";
 import { MESSAGES } from "@helm/core/messages";
 import {
 	isAppOnlyKind,
@@ -34,15 +35,10 @@ export const itemIdInput = z
 	.min(1)
 	.describe("An item id from list_open_items, show_inbox or post_item.");
 
-/** The id rows show: the issue ref's, else the item id. */
-export function displayIdOf(item: Pick<PublicItem, "refs" | "id">): string {
-	return item.refs.find((ref) => ref.kind === "issue")?.externalId ?? item.id;
-}
-
 export function viewItem(item: PublicItem): ViewItem {
 	return {
 		id: item.id,
-		displayId: displayIdOf(item),
+		issues: rowIssues(item.refs),
 		section: item.section,
 		kind: item.kind,
 		status: item.status,
@@ -132,7 +128,12 @@ export function itemCardText(
 	const { item, answer, setup } = result;
 	const m = MESSAGES[result.locale];
 	const lines = [
-		`${item.title} (${m.sections[item.section]} · ${item.displayId})`,
+		`${item.title} (${[
+			m.sections[item.section],
+			item.issues && rowIssuesText(item.issues, m.issueRefs),
+		]
+			.filter(Boolean)
+			.join(" · ")})`,
 	];
 	if (item.question) lines.push(item.question);
 	if (item.why) lines.push(`${m.item.whyYou}: ${item.why}`);
@@ -194,7 +195,7 @@ function inboxSections(items: PublicItem[]): InboxSection[] {
 					key === "triaged" ? rows.filter((i) => i.uncertainty).length : 0,
 				items: rows.slice(0, SECTION_PREVIEW).map((item) => ({
 					id: item.id,
-					displayId: displayIdOf(item),
+					issues: rowIssues(item.refs),
 					title: item.title,
 					app: item.app,
 					waitingSince: item.waitingSince,
@@ -239,7 +240,13 @@ export const viewTools = [
 					`${m.sections[section.key]}: ${section.open}${section.blocking ? ` (${section.blocking} ${m.mcpViews.blocksWork})` : ""}\n${section.items
 						.map(
 							(item) =>
-								`- ${item.title} · ${item.displayId} · ${waitLabel(item.waitingSince, result.now, result.locale)}`,
+								`- ${[
+									item.title,
+									item.issues && rowIssuesText(item.issues, m.issueRefs),
+									waitLabel(item.waitingSince, result.now, result.locale),
+								]
+									.filter(Boolean)
+									.join(" · ")}`,
 						)
 						.join("\n")}`,
 			);

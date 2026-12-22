@@ -51,7 +51,7 @@ function ConfirmBody({ titleId }: { titleId: string }) {
 				</p>
 				{choice ? (
 					<p className="m-0 text-sm font-medium">
-						{choice.label} · {choice.displayId}
+						{choice.label} · {choice.name}
 					</p>
 				) : null}
 			</div>

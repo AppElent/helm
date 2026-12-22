@@ -1,3 +1,4 @@
+import { rowIssuesText } from "@helm/core/issue-refs";
 import { SECTION_GROUPS } from "@helm/core/model";
 import type { App } from "@modelcontextprotocol/ext-apps";
 import { useEffect, useState } from "react";
@@ -176,7 +177,11 @@ export function Inbox({
 																<span className="muted small">
 																	{[
 																		item.app,
-																		item.displayId,
+																		item.issues &&
+																			rowIssuesText(
+																				item.issues,
+																				text.m.issueRefs,
+																			),
 																		text.wait(item.waitingSince, result.now),
 																	]
 																		.filter(Boolean)

@@ -1,10 +1,11 @@
 import { fmt } from "@helm/core/i18n";
 import { displayOrder, headMoved, isMergeOption } from "@helm/core/inbox";
+import { issuesText, itemName } from "@helm/core/issue-refs";
 import { PROMPT_OPTIONS } from "@helm/core/model";
 import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
-import { displayId, type Item, prHead, type Ref } from "@helm/core/view";
+import { type Item, prHead, type Ref } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
 	ArrowLeft,
@@ -104,7 +105,7 @@ function Detail({
 	const noteRef = useRef<HTMLTextAreaElement>(null);
 	const pr = snapshot.prStatus[item.id];
 	const moved = headMoved(item, pr);
-	const id = displayId(item);
+	const issues = issuesText(item.refs, messages.issueRefs);
 	const open = item.status === "open";
 	const prompt = isPrompt(item);
 	const answer = snapshot.answers.find((a) => a.itemId === item.id);
@@ -192,8 +193,14 @@ function Detail({
 							? messages.nav.actions
 							: messages.sections[item.section]}
 				</Link>
-				<span aria-hidden="true">›</span>
-				<span className="min-w-0 truncate font-mono text-[12px]">{id}</span>
+				{issues ? (
+					<>
+						<span aria-hidden="true">›</span>
+						<span className="min-w-0 truncate font-mono text-[12px]">
+							{issues}
+						</span>
+					</>
+				) : null}
 				{index >= 0 ? (
 					<span className="ml-auto flex items-center gap-1">
 						<span className="mr-1 tabular-nums" title={messages.item.keyHints}>
@@ -416,7 +423,7 @@ function Detail({
 											itemId: item.id,
 											optionId: option.id,
 											label: option.label,
-											displayId: id,
+											name: itemName(item, messages.issueRefs),
 											section: item.section,
 											version: item.version,
 											headSha: prHead(item),

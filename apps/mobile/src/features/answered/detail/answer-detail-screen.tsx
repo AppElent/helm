@@ -18,6 +18,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 import { SetupCard } from "../../items/detail/setup-card";
 import { SetupOutcome } from "../../items/detail/setup-outcome";
+import { RowIssues } from "../../items/row/row-issues";
 import { STATE_TONE } from "../list/answered-screen";
 
 /** Beantwoord detail (B2): your answer and what Helm did with it. */
@@ -83,7 +84,7 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 					{answer.item.title}
 				</AppText>
 				<View style={styles.chips}>
-					<Chip label={answer.item.displayId} mono />
+					<RowIssues refs={answer.item.refs} />
 					{answer.delegate ? <Chip label={d.mark} /> : null}
 					{setup ? <Chip label={t.setup.kindChip} /> : null}
 					{answer.item.app ? <Chip label={answer.item.app} /> : null}

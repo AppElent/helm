@@ -45,7 +45,7 @@ async function failASend(api: ReturnType<typeof createFakeHelm>) {
 			itemId: "app-505",
 			optionId: "works",
 			label: "Werkt",
-			displayId: "APP-505",
+			name: "APP-505",
 			section: "test",
 		}),
 	);
@@ -83,7 +83,7 @@ it("counts a notice's 5 seconds only once it shows", async () => {
 			itemId: "app-505",
 			optionId: "works",
 			label: "Werkt",
-			displayId: "APP-505",
+			name: "APP-505",
 			section: "test",
 		}),
 	);

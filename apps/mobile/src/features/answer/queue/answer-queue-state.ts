@@ -14,7 +14,8 @@ export type QueuedAnswer = {
 	input: AnswerInput;
 	/** The option label, for the toast and the item's dimmed row. */
 	choice: string;
-	displayId: string;
+	/** What the toast names the item by: its issues, else its title (APP-2003). */
+	subject: Pick<Item, "title" | "refs">;
 	/** Merge and release: the server needs a recent Face ID confirmation. */
 	confirms: boolean;
 	/** Commits when this passes, and the phone is online. */
@@ -45,7 +46,7 @@ export function queueAnswer(
 			confirmation,
 		},
 		choice: option.label,
-		displayId: item.displayId,
+		subject: { title: item.title, refs: item.refs },
 		confirms: needsConfirmationSection(item.section),
 		deadline: now + UNDO_MS,
 		paused: false,

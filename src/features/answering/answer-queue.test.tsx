@@ -17,7 +17,7 @@ const TEST: Choice = {
 	itemId: "app-505",
 	optionId: "works",
 	label: "Werkt",
-	displayId: "APP-505",
+	name: "APP-505",
 	section: "test",
 };
 const MERGE: Choice = {
@@ -25,7 +25,7 @@ const MERGE: Choice = {
 	itemId: "app-356",
 	optionId: "merge",
 	label: "Mergen",
-	displayId: "APP-356",
+	name: "APP-356",
 	section: "merge",
 };
 
@@ -93,7 +93,7 @@ describe("the answering flow", () => {
 				...TEST,
 				itemId: "app-219",
 				optionId: "a",
-				displayId: "APP-219",
+				name: "APP-219",
 			}),
 		);
 		expect(answer).toHaveBeenCalledTimes(1);
@@ -222,7 +222,7 @@ describe("the answering flow", () => {
 				...TEST,
 				itemId: "app-219",
 				optionId: "more",
-				displayId: "APP-219",
+				name: "APP-219",
 			}),
 		);
 		await act(async () => vi.advanceTimersByTime(UNDO_MS));

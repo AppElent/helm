@@ -8,8 +8,9 @@ import {
 	waitParts,
 	waitTemplate,
 } from "@helm/core/inbox";
+import { itemName } from "@helm/core/issue-refs";
 import { sectionHasSource } from "@helm/core/sources";
-import { displayId, type SectionKey } from "@helm/core/view";
+import type { SectionKey } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import {
@@ -282,7 +283,7 @@ function Banners({
 					<Banner
 						key={answer.id}
 						title={fmt(messages.states.failedDeliveryTitle, {
-							id: displayId({ id: answer.itemId, refs: answer.item.refs }),
+							id: itemName(answer.item, messages.issueRefs),
 						})}
 						body={fmt(messages.states.failedDeliveryBody, {
 							error: delivery?.lastError ?? "",

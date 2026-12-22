@@ -33,7 +33,7 @@ export function Toaster() {
 				<span className="min-w-0 truncate">
 					{fmt(answering.toast, {
 						choice: pending.label,
-						id: pending.displayId,
+						id: pending.name,
 					})}
 				</span>
 				{pending.paused ? (
@@ -79,7 +79,7 @@ export function Toaster() {
 					<span className="font-semibold">
 						{fmt(answering.toast, {
 							choice: failed.label,
-							id: failed.displayId,
+							id: failed.name,
 						})}
 					</span>{" "}
 					{failed.message}

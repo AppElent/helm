@@ -1,4 +1,5 @@
 import { fmt } from "@helm/core/i18n";
+import { itemName } from "@helm/core/issue-refs";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -57,7 +58,7 @@ export function AnswerToast({
 							? t.answer.notSent
 							: fmt(t.answer.toast, {
 									option: entry.choice,
-									id: entry.displayId,
+									id: itemName(entry.subject, t.issueRefs),
 								})}
 					</AppText>
 					{failed ? null : (

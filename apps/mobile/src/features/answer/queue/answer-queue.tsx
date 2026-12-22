@@ -1,6 +1,7 @@
 import { isConfirmationRecent } from "@helm/core/devices";
 import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
+import { itemName } from "@helm/core/issue-refs";
 import type { Item } from "@helm/core/items";
 import { askedHeadSha } from "@helm/core/phone-inbox";
 import { needsConfirmationSection } from "@helm/core/sections";
@@ -93,14 +94,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	 * otherwise iOS asks. Null when cancelled or unavailable.
 	 */
 	const sign = useCallback(
-		async (entry: Pick<QueuedAnswer, "input" | "choice" | "displayId">) => {
+		async (entry: Pick<QueuedAnswer, "input" | "choice" | "subject">) => {
 			const { itemId, choiceIndex, headSha, itemVersion } = entry.input;
 			const ask = (reuse: boolean) =>
 				confirmAnswer(
 					{ itemId, choiceIndex, headSha, itemVersion },
 					fmt(t.answer.confirmReason, {
 						option: entry.choice,
-						id: entry.displayId,
+						id: itemName(entry.subject, t.issueRefs),
 					}),
 					reuse,
 				).catch(() => ({ type: "unavailable" as const }));
@@ -254,7 +255,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 							headSha: askedHeadSha(item),
 						},
 						choice: option.label,
-						displayId: item.displayId,
+						subject: item,
 					});
 					if (!signed) return false;
 					confirmation = signed;

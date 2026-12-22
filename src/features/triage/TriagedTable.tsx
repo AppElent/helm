@@ -494,7 +494,7 @@ function TriageRow({
 					itemId: issue.id,
 					action: goAhead ? "goAhead" : "confirm",
 					label: goAhead ? triage.goAhead : triage.looksRight,
-					displayId: issue.externalId,
+					name: issue.externalId,
 					section: "triaged",
 				}),
 		};

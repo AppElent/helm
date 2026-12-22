@@ -169,7 +169,6 @@ describe("MCP views", () => {
 			helmUrl: ORIGIN,
 			item: {
 				id: "item_1",
-				displayId: "item_1",
 				appOnly: false,
 				agent: "T3",
 				options: [{ label: "Helm" }, { label: "Rudder" }],
@@ -177,7 +176,7 @@ describe("MCP views", () => {
 		});
 		expect(english.content[0]?.text).toBe(
 			[
-				"Pick a name (Decisions · item_1)",
+				"Pick a name (Decisions)",
 				"1. Helm",
 				"2. Rudder",
 				`Helm: ${ORIGIN}/i/item_1`,
@@ -211,7 +210,7 @@ describe("MCP views", () => {
 		});
 		expect(dutch.content[0]?.text).toBe(
 			[
-				"Pick a name (Keuzes · item_1)",
+				"Pick a name (Keuzes)",
 				"Welke naam?",
 				"Waarom jij: Jij kiest namen.",
 				"1. Helm",

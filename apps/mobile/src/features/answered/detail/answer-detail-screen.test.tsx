@@ -12,6 +12,7 @@ const base: Answer = {
 	item: {
 		title: "Helm instellen voor de T3-fabriek",
 		displayId: "setup1",
+		refs: [],
 		section: "choice",
 		kind: "setup",
 		app: "Helm",
