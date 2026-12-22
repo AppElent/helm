@@ -9,8 +9,9 @@ import { Linking } from "react-native";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
 import { ItemDetailScreen } from "./item-detail-screen";
 
+const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
-	useRouter: () => ({ push: jest.fn(), back: jest.fn() }),
+	useRouter: () => ({ push: mockPush, back: jest.fn() }),
 }));
 jest.mock("expo-network", () => ({
 	useNetworkState: () => ({ isConnected: true }),
@@ -52,10 +53,12 @@ const mockItem = {
 } as unknown as Item;
 let mockCurrent: Item = mockItem;
 let mockSettings: { t3Factory: boolean } | undefined;
+let mockConnections: { kind: string; provider: string; status: string }[] = [];
 jest.mock("../../../data/helm-data", () => ({
 	useItem: () => mockCurrent,
 	useSetupProposal: () => null,
 	useSettings: () => mockSettings,
+	useConnections: () => ({ connections: mockConnections }),
 }));
 
 it("shows Open in T3 only once the account's settings are in (APP-1960)", async () => {
@@ -123,6 +126,48 @@ it("opens a Linear issue in Links in the Linear app, not the in-app browser", as
 	await fireEvent.press(screen.getByRole("button", { name: /APP-1/ }));
 	expect(openURL).toHaveBeenCalledWith("https://linear.app/x");
 	expect(openBrowserAsync).not.toHaveBeenCalled();
+});
+
+it("opens the preview sheet for a Linear issue Helm can read (APP-1944)", async () => {
+	const openURL = jest
+		.spyOn(Linking, "openURL")
+		.mockClear()
+		.mockResolvedValue(undefined);
+	mockPush.mockClear();
+	mockConnections = [{ kind: "issues", provider: "Linear", status: "active" }];
+	mockCurrent = {
+		...mockItem,
+		refs: [
+			{
+				kind: "issue",
+				provider: "Linear",
+				externalId: "APP-1",
+				url: "https://linear.app/acme/issue/APP-1",
+				state: "Todo",
+			},
+		],
+	} as unknown as Item;
+	try {
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+		await fireEvent.press(screen.getByRole("button", { name: /APP-1/ }));
+		expect(mockPush).toHaveBeenCalledWith({
+			pathname: "/voorbeeld",
+			params: {
+				kind: "issue",
+				url: "https://linear.app/acme/issue/APP-1",
+				externalId: "APP-1",
+				state: "Todo",
+			},
+		});
+		expect(openURL).not.toHaveBeenCalled();
+	} finally {
+		mockConnections = [];
+		mockCurrent = mockItem;
+	}
 });
 
 const prompt = (overrides: Partial<Item>) =>

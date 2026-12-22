@@ -109,6 +109,7 @@ function useActions(): HelmActions {
 	const removeConnection = useMutation(api.connections.remove);
 	const editIssue = useAction(api.sources.editIssue);
 	const approveSetup = useAction(api.setupProposals.approve);
+	const getPreview = useAction(api.refPreviews.get);
 	const rejectSetup = useMutation(api.setupProposals.reject);
 	const open = useOpenItems();
 	// Read at call time, so `actions` stays the same object while these
@@ -284,6 +285,9 @@ function useActions(): HelmActions {
 					connectionId: connectionId as Id<"connections">,
 				});
 			},
+			async refPreview(ref) {
+				return await getPreview({ kind: ref.kind, url: ref.url });
+			},
 		};
 	}, [
 		saveRule,
@@ -308,6 +312,7 @@ function useActions(): HelmActions {
 		editIssue,
 		approveSetup,
 		rejectSetup,
+		getPreview,
 	]);
 }
 

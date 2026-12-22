@@ -51,6 +51,16 @@ export default function AppLayout() {
 							}}
 						/>
 						<Stack.Screen
+							name="voorbeeld"
+							options={{
+								presentation: "formSheet",
+								headerShown: false,
+								sheetAllowedDetents: [0.6, 1],
+								sheetGrabberVisible: true,
+								contentStyle: { backgroundColor: colors.bg },
+							}}
+						/>
+						<Stack.Screen
 							name="instellingen"
 							options={{ headerShown: false, presentation: "modal" }}
 						/>

@@ -8,6 +8,7 @@ import {
 	waitLabel,
 	waitTemplate,
 } from "@helm/core/phone-inbox";
+import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import {
 	extractVisualPreviews,
@@ -29,6 +30,7 @@ import {
 	View,
 } from "react-native";
 import {
+	useConnections,
 	useItem,
 	useSettings,
 	useSetupProposal,
@@ -92,6 +94,22 @@ function ItemDetail({ item }: { item: Item }) {
 	const pending = queue.pendingFor(item.id);
 	const proposal = useSetupProposal(item);
 	const settings = useSettings();
+	const connections = useConnections();
+	// A Linear issue or GitHub PR Helm can read opens its preview sheet first;
+	// any other ref opens directly (APP-1944).
+	const openRefOrPreview = (ref: ItemRef) => {
+		if (!canPreview(ref, connections?.connections ?? []))
+			return openRef(ref, deviceOpeners);
+		router.push({
+			pathname: "/voorbeeld",
+			params: {
+				kind: ref.kind,
+				url: ref.url,
+				externalId: ref.externalId,
+				...(ref.state ? { state: ref.state } : {}),
+			},
+		});
+	};
 	// A setup item is approved only from its loaded, open, current change: a
 	// stale proposal can still be rejected, not approved.
 	const setupBlocked =
@@ -647,9 +665,7 @@ function ItemDetail({ item }: { item: Item }) {
 							title={refLabel(ref)}
 							subtitle={refExtra(ref)}
 							accessory={ref === prRef ? prChip : undefined}
-							onPress={
-								refLink(ref) ? () => openRef(ref, deviceOpeners) : undefined
-							}
+							onPress={refLink(ref) ? () => openRefOrPreview(ref) : undefined}
 						/>
 					))}
 					{(item.links ?? []).map((link) => (

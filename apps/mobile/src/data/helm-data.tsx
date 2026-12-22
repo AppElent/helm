@@ -11,6 +11,7 @@ import type {
 import type { Locale } from "@helm/core/i18n";
 import type { Answer, AnswerInput, Item, TriageFields } from "@helm/core/items";
 import type { NotificationSettings } from "@helm/core/notification-settings";
+import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
 import type { SetupProposal } from "@helm/core/setup";
 import type {
 	SourceCatalog,
@@ -102,6 +103,11 @@ export type HelmActions = {
 	syncNow(): Promise<void>;
 	/** Removes the connection with its sources and their items. */
 	removeConnection(connectionId: string): Promise<void>;
+	/**
+	 * The preview of a Linear issue or GitHub PR ref (APP-1944), read with the
+	 * user's connection; `null` when Helm cannot read it.
+	 */
+	refPreview(ref: { kind: string; url: string }): Promise<RefPreview | null>;
 };
 
 export type HelmData = {
@@ -135,6 +141,9 @@ export type HelmData = {
 
 const Context = createContext<HelmData | null>(null);
 const CatalogContext = createContext<CatalogCache<SourceCatalog> | null>(null);
+const PreviewContext = createContext<CatalogCache<RefPreview | null> | null>(
+	null,
+);
 
 export function HelmDataProvider({
 	source,
@@ -146,13 +155,26 @@ export function HelmDataProvider({
 	// One catalog cache per signed-in session: `AccessGate` mounts the app
 	// per account, so a sign-out or another user drops it.
 	const [catalogs] = useState(() => createCatalogCache<SourceCatalog>());
+	const [previews] = useState(() =>
+		createCatalogCache<RefPreview | null>({ ttlMs: PREVIEW_TTL_MS }),
+	);
 	return (
 		<Context.Provider value={source}>
 			<CatalogContext.Provider value={catalogs}>
-				{children}
+				<PreviewContext.Provider value={previews}>
+					{children}
+				</PreviewContext.Provider>
 			</CatalogContext.Provider>
 		</Context.Provider>
 	);
+}
+
+/** This session's link previews (APP-1944), keyed by link. */
+export function usePreviewCache(): CatalogCache<RefPreview | null> {
+	const previews = useContext(PreviewContext);
+	if (!previews)
+		throw new Error("usePreviewCache must be used within HelmDataProvider");
+	return previews;
 }
 
 /**
