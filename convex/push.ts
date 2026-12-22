@@ -116,7 +116,12 @@ export const stillDue = internalQuery({
 				for (const raw of message.items) {
 					const id = ctx.db.normalizeId("items", raw);
 					const item = id ? await ctx.db.get(id) : null;
-					if (item?.owner === owner && item.status === "open" && allowed(item))
+					if (
+						item?.owner === owner &&
+						item.status === "open" &&
+						item.section === section &&
+						allowed(item)
+					)
 						open.push(item);
 				}
 				if (open.length === 0) continue;

@@ -6,6 +6,7 @@ import { Alert } from "react-native";
 import { api } from "../../../convex/api";
 import { useMessages } from "../../../i18n";
 import { getInstallationId } from "../identity/device-identity";
+import { beginSignOut, cancelSignOut, endSignOut } from "./sign-out-gate";
 
 /** How long sign-out waits for the server to forget this phone. */
 export const RELEASE_WAIT_MS = 3_000;
@@ -14,8 +15,9 @@ export const RELEASE_WAIT_MS = 3_000;
  * Signs out so this phone stops getting the account's notifications
  * (APP-2016). Only a signed-in caller can make the server forget this
  * phone's token, so sign-out waits for that. When Helm cannot be reached in
- * time, the person chooses: stay, or sign out knowing this iPhone may keep
- * the account's notifications until the next sign-in on it releases them.
+ * time or refuses, the person chooses: stay, or sign out knowing this iPhone
+ * may keep the account's notifications until the next sign-in on it releases
+ * them.
  * The phone also unregisters at Apple, which stops them until iOS registers
  * the app again.
  */
@@ -24,20 +26,23 @@ export function useSignOut() {
 	const convex = useConvex();
 	const t = useMessages();
 	return useCallback(async () => {
+		beginSignOut();
 		const release = getInstallationId().then((installationId) =>
 			convex.mutation(api.devices.releasePush, { installationId }),
 		);
-		// Offline, a mutation waits for the connection: never forever.
+		// Offline, a mutation waits for the connection: never forever. Only a
+		// release that went through counts; a refusal leaves the token.
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		const released = await Promise.race([
-			// A refusal is an answer too (a deleted account has no devices).
 			release.then(
 				() => true,
-				() => true,
+				() => false,
 			),
-			new Promise<false>((resolve) =>
-				setTimeout(() => resolve(false), RELEASE_WAIT_MS),
-			),
+			new Promise<false>((resolve) => {
+				timer = setTimeout(() => resolve(false), RELEASE_WAIT_MS);
+			}),
 		]);
+		clearTimeout(timer);
 		if (!released) {
 			const copy = t.auth.signOutOffline;
 			const anyway = await new Promise<boolean>((resolve) =>
@@ -50,12 +55,19 @@ export function useSignOut() {
 					},
 				]),
 			);
-			if (!anyway) return false;
+			if (!anyway) {
+				cancelSignOut(release);
+				return false;
+			}
 		}
-		await Notifications.unregisterForNotificationsAsync().catch(
-			() => undefined,
-		);
-		await signOut();
-		return true;
+		try {
+			await Notifications.unregisterForNotificationsAsync().catch(
+				() => undefined,
+			);
+			await signOut();
+			return true;
+		} finally {
+			endSignOut();
+		}
 	}, [convex, signOut, t]);
 }

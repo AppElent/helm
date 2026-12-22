@@ -400,6 +400,14 @@ describe("send", () => {
 				if (row) await ctx.db.patch(row, { status: "answered" });
 			});
 		await close(ids[0]);
+		// One moved to another section (also on): no longer this summary's.
+		await t.withIdentity(ERIC).mutation(api.settings.update, {
+			notification: { section: "merge", enabled: true },
+		});
+		await t.run(async (ctx) => {
+			const row = ctx.db.normalizeId("items", ids[3]);
+			if (row) await ctx.db.patch(row, { section: "merge" });
+		});
 		await t.action(internal.push.send, {
 			owner: ERIC.subject,
 			messages: [summary],
@@ -410,13 +418,12 @@ describe("send", () => {
 			{
 				to: TOKEN,
 				title: "Keuzes",
-				body: "3 nieuwe items wachten op je",
+				body: "2 nieuwe items wachten op je",
 				sound: "default",
 				data: { section: "choice" },
 			},
 		]);
 		await close(ids[1]);
-		await close(ids[2]);
 		await t.action(internal.push.send, {
 			owner: ERIC.subject,
 			messages: [summary],
@@ -426,12 +433,12 @@ describe("send", () => {
 			{
 				to: TOKEN,
 				title: "Keuzes",
-				body: "Item 4",
+				body: "Item 3",
 				sound: "default",
-				data: { itemId: ids[3] },
+				data: { itemId: ids[2] },
 			},
 		]);
-		await close(ids[3]);
+		await close(ids[2]);
 		await t.action(internal.push.send, {
 			owner: ERIC.subject,
 			messages: [summary],

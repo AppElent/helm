@@ -16,6 +16,7 @@ import {
 	getDevicePublicKey,
 	getInstallationId,
 } from "../identity/device-identity";
+import { isSigningOut, onRegisterAgain } from "./sign-out-gate";
 
 Notifications.setNotificationHandler({
 	handleNotification: async () => ({
@@ -71,6 +72,7 @@ export function useDeviceRegistration() {
 		});
 		return () => state.remove();
 	}, []);
+	useEffect(() => onRegisterAgain(() => setRefresh((n) => n + 1)), []);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` only re-runs the registration.
 	useEffect(() => {
@@ -85,7 +87,8 @@ export function useDeviceRegistration() {
 						? ensurePushPermission().catch(() => null)
 						: Promise.resolve(null),
 				]);
-			if (cancelled) return;
+			// Never write the token back while a sign-out releases it.
+			if (cancelled || isSigningOut()) return;
 			const registration: DeviceRegistration = {
 				installationId,
 				name: Constants.deviceName ?? "iPhone",
