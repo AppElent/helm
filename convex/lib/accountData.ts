@@ -21,7 +21,6 @@ type Owned<T extends TableNames> = {
 type Excluded = { excluded: string };
 type Treatment<T extends TableNames> = Owned<T> | Excluded;
 
-/** Drops the given fields; the owner is never exported (it is the caller). */
 /** The host of a URL, or nothing when it does not parse. */
 function hostOf(url: string): string | undefined {
 	try {
@@ -31,6 +30,7 @@ function hostOf(url: string): string | undefined {
 	}
 }
 
+/** Drops the given fields; the owner is never exported (it is the caller). */
 function without<T extends TableNames>(...fields: string[]) {
 	const drop = new Set(["owner", ...fields]);
 	return (row: Doc<T>): Row =>

@@ -69,4 +69,16 @@ describe("deleteAllAccountData", () => {
 			}),
 		).rejects.toThrow("offline");
 	});
+
+	it("reports each batch that returned, so a later failure is a partial delete", async () => {
+		const onBatch = vi.fn();
+		const call = vi
+			.fn()
+			.mockResolvedValueOnce({ done: false })
+			.mockRejectedValueOnce(new Error("offline"));
+		await expect(deleteAllAccountData(call, onBatch)).rejects.toThrow(
+			"offline",
+		);
+		expect(onBatch).toHaveBeenCalledTimes(1);
+	});
 });
