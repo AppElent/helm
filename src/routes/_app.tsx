@@ -58,16 +58,8 @@ function AppGate() {
 	);
 	const state = accessState({ ...input, timedOut });
 	const hasProfile = viewer?.status === "allowed" && viewer.profile !== null;
-	// Kept here, above every remount: the account this tab saw a profile for.
-	const [seen, setSeen] = useState<string | undefined>(undefined);
-	useEffect(() => {
-		if (hasProfile && userId) setSeen(userId);
-	}, [hasProfile, userId]);
-	const deleted =
-		viewer?.status === "allowed" &&
-		viewer.profile === null &&
-		seen !== undefined &&
-		seen === userId;
+	// From the server, so a reload or an account switch cannot forget it.
+	const deleted = viewer?.status === "allowed" && viewer.deleted === true;
 
 	useEffect(() => {
 		if (state === "signedOut") void navigate({ to: "/sign-in" });
@@ -111,7 +103,7 @@ function ProfileSync({
 	children,
 }: {
 	hasProfile: boolean;
-	/** This tab saw the profile and it is gone (APP-1953). */
+	/** The account deleted its Helm data (APP-1953). */
 	deleted: boolean;
 	profileLocale: Locale | undefined;
 	children: React.ReactNode;
@@ -123,8 +115,7 @@ function ProfileSync({
 	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
-		// Once this tab has seen the profile, never create it again: a
-		// deletion elsewhere (APP-1953) must not be undone by this tab.
+		// After a deletion only the user's own Start again creates it.
 		if (hasProfile || asked.current || deleted) return;
 		asked.current = true;
 		void ensure({
@@ -149,20 +140,40 @@ function ProfileSync({
 	return children;
 }
 
-/** The profile this tab saw is gone: the Helm data was deleted. */
+/** The account deleted its Helm data: start again empty, or sign out. */
 function DataDeleted() {
 	const { signOut } = useAuth();
+	const { user } = useUser();
+	const restart = useMutation(api.profiles.restart);
+	const [busy, setBusy] = useState(false);
 	const { accountData, auth } = useI18n().messages;
 	return (
 		<StatusScreen
 			title={accountData.deletedTitle}
 			body={accountData.deletedBody}
 			action={
-				<PrimaryButton
-					onClick={() => void signOut({ redirectUrl: "/sign-in" })}
-				>
-					{auth.signOut}
-				</PrimaryButton>
+				<div className="flex flex-wrap justify-center gap-2">
+					<PrimaryButton
+						disabled={busy}
+						onClick={() => {
+							setBusy(true);
+							void restart({
+								locale: browserLocale(),
+								timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+								name: user?.fullName ?? undefined,
+							}).finally(() => setBusy(false));
+						}}
+					>
+						{accountData.restart}
+					</PrimaryButton>
+					<button
+						type="button"
+						onClick={() => void signOut({ redirectUrl: "/sign-in" })}
+						className="min-h-10 rounded-[var(--radius-control)] border border-line-2 px-4 text-sm font-medium text-ink hover:bg-surface-2"
+					>
+						{auth.signOut}
+					</button>
+				</div>
 			}
 		/>
 	);

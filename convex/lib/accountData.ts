@@ -163,6 +163,10 @@ export const ACCOUNT_TABLES = {
 				.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", owner)),
 		clean: without("clerkUserId"),
 	},
+	accountDeletions: {
+		excluded:
+			"The deletion marker itself: written when deletion is done, removed by profiles.restart.",
+	},
 	jobFailureCursor: {
 		excluded: "Job-failure bookkeeping (APP-1082): no owner, no user data.",
 	},

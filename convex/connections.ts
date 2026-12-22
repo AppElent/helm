@@ -14,6 +14,7 @@ import {
 	mutation,
 	query,
 } from "./_generated/server";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf } from "./lib/callbackUrl";
 import { linearConfinement } from "./lib/confine";
@@ -265,6 +266,7 @@ export async function insertConnection(
 		sameKind.some((row) => row.name.toLowerCase() === args.name.toLowerCase())
 	)
 		throw appError("nameTaken");
+	await refuseIfDeleted(ctx, args.owner);
 	const id = await ctx.db.insert("connections", {
 		...args,
 		keyVersion: KEY_VERSION,
@@ -503,6 +505,8 @@ export const upsertOAuth = internalMutation({
 	},
 	returns: v.array(publicConnectionValidator),
 	handler: async (ctx, args) => {
+		// An OAuth exchange that finishes after deletion stores nothing.
+		await refuseIfDeleted(ctx, args.owner);
 		const now = Date.now();
 		const ids: Id<"connections">[] = [];
 		for (const kind of args.kinds) {

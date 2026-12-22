@@ -12,7 +12,7 @@ import {
 	stubClerkJwks,
 	type T,
 } from "../test/helm";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { TableNames } from "./_generated/dataModel";
 import { ACCOUNT_TABLES, OWNED_TABLES } from "./lib/accountData";
 
@@ -398,5 +398,83 @@ describe("account.deleteData", () => {
 		expect(await run()).toEqual({ done: true });
 		const left = await counts(t, ERIC.subject);
 		for (const table of OWNED_TABLES) expect(left[table]).toBe(0);
+	});
+});
+
+describe("after deletion (accountDeletions)", () => {
+	async function deleted() {
+		const t = setup();
+		await seed(t, ERIC.subject);
+		await seed(t, ANNA.subject);
+		expect(
+			await t.withIdentity(ERIC).action(api.account.deleteData, {
+				expectedSubject: ERIC.subject,
+				sessionToken: await sessionToken({}),
+			}),
+		).toEqual({ done: true });
+		return t;
+	}
+
+	it("tells every client, and refuses writes from open apps and agents", async () => {
+		const t = await deleted();
+		const eric = t.withIdentity(ERIC);
+		expect(await eric.query(api.profiles.viewer, {})).toMatchObject({
+			status: "allowed",
+			profile: null,
+			deleted: true,
+		});
+		const refused = { data: { code: "accountDeleted" } };
+		await expect(
+			eric.mutation(api.profiles.ensure, { locale: "nl" }),
+		).rejects.toMatchObject(refused);
+		await expect(
+			eric.mutation(api.devices.register, {
+				installationId: "phone-queued",
+				pushToken: "queued-push-token",
+			}),
+		).rejects.toMatchObject(refused);
+		await expect(
+			eric.mutation(api.settings.update, { hiddenSections: ["design"] }),
+		).rejects.toMatchObject(refused);
+		await expect(
+			t.mutation(internal.connections.upsertOAuth, {
+				owner: ERIC.subject,
+				provider: "github",
+				kinds: ["issues", "code"],
+				scopes: [],
+				secretCipher: "late-oauth-cipher",
+			}),
+		).rejects.toMatchObject(refused);
+		await expect(
+			t.withIdentity(agent("helm:read helm:write")).action(api.items.post, {
+				dedupeKey: "after-delete",
+				kind: "choice",
+				title: "Pick",
+				agent: "T3",
+			} as never),
+		).rejects.toMatchObject(refused);
+		const left = await counts(t, ERIC.subject);
+		for (const table of OWNED_TABLES) expect(left[table]).toBe(0);
+		// Anna is not affected.
+		expect(
+			await t.withIdentity(ANNA).query(api.profiles.viewer, {}),
+		).toMatchObject({ deleted: false });
+	});
+
+	it("starts again only from the app, with an empty Helm", async () => {
+		const t = await deleted();
+		await expect(
+			t
+				.withIdentity(agent("helm:read helm:write"))
+				.mutation(api.profiles.restart, { locale: "nl" }),
+		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
+		const eric = t.withIdentity(ERIC);
+		await eric.mutation(api.profiles.restart, { locale: "en", name: "Eric" });
+		expect(await eric.query(api.profiles.viewer, {})).toMatchObject({
+			deleted: false,
+			profile: { locale: "en", name: "Eric" },
+		});
+		await eric.mutation(api.settings.update, { hiddenSections: ["design"] });
+		expect((await counts(t, ERIC.subject)).items).toBe(0);
 	});
 });

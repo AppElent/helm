@@ -48,6 +48,7 @@ describe("profiles.viewer", () => {
 		const t = setup();
 		expect(await t.withIdentity(ERIC).query(api.profiles.viewer, {})).toEqual({
 			status: "allowed",
+			deleted: false,
 			userId: "user_eric",
 			profile: null,
 		});
@@ -102,6 +103,7 @@ describe("profiles.ensure", () => {
 
 		expect(await t.withIdentity(ERIC).query(api.profiles.viewer, {})).toEqual({
 			status: "allowed",
+			deleted: false,
 			userId: "user_eric",
 			profile: { locale: "nl", name: undefined, timezone: undefined },
 		});

@@ -35,15 +35,18 @@ export function StatusScreen({
 export function PrimaryButton({
 	children,
 	onClick,
+	disabled,
 }: {
 	children: ReactNode;
 	onClick: () => void;
+	disabled?: boolean;
 }) {
 	return (
 		<button
 			type="button"
 			onClick={onClick}
-			className="inline-flex min-h-10 items-center justify-center rounded-[var(--radius-control)] bg-accent px-4 text-sm font-semibold text-on-accent hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+			disabled={disabled}
+			className="inline-flex disabled:opacity-60 min-h-10 items-center justify-center rounded-[var(--radius-control)] bg-accent px-4 text-sm font-semibold text-on-accent hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
 		>
 			{children}
 		</button>

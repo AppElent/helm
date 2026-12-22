@@ -294,6 +294,8 @@ const en = {
 			"Write a note first: Claude reads it as what to change or as your question.",
 		accountChanged:
 			"Another account is signed in now. Nothing more was deleted; check which account you use and try again.",
+		accountDeleted:
+			"This account deleted its Helm data. Nothing is saved until you choose Start again in Helm.",
 	},
 };
 
@@ -594,6 +596,8 @@ const nl = {
 			"Schrijf eerst een notitie: Claude leest die als wat er anders moet of als je vraag.",
 		accountChanged:
 			"Er is nu een ander account ingelogd. Er is niets meer verwijderd; kijk welk account je gebruikt en probeer het opnieuw.",
+		accountDeleted:
+			"Dit account heeft zijn Helm-gegevens verwijderd. Er wordt niets bewaard tot je in Helm kiest voor Opnieuw beginnen.",
 	},
 } satisfies typeof en;
 

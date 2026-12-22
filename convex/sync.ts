@@ -19,6 +19,7 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { linearConfinement, teamAllowed } from "./lib/confine";
 import {
 	editedSince,
@@ -446,6 +447,7 @@ export const apply = internalMutation({
 				)
 				.unique();
 			if (!existing) {
+				await refuseIfDeleted(ctx, owner);
 				const id = await ctx.db.insert("items", {
 					owner,
 					...fields,

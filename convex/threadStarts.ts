@@ -14,6 +14,7 @@ import {
 	type QueryCtx,
 	query,
 } from "./_generated/server";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { decryptSecret, standardWebhookHeaders } from "./lib/crypto";
 import { appError } from "./lib/errors";
@@ -163,6 +164,7 @@ export const begin = internalMutation({
 			id = existing._id;
 			await ctx.db.patch(id, { ...fields, attempts: existing.attempts + 1 });
 		} else {
+			await refuseIfDeleted(ctx, owner);
 			id = await ctx.db.insert("threadStarts", {
 				owner,
 				itemId: item._id,

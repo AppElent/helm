@@ -29,7 +29,13 @@ export function isAllowed(raw: string | undefined, userId: string): boolean {
  */
 export type Viewer =
 	| { status: "notAllowed"; userId: string }
-	| { status: "allowed"; userId: string; profile: { locale: Locale } | null };
+	| {
+			status: "allowed";
+			userId: string;
+			profile: { locale: Locale } | null;
+			/** Deleted its Helm data and has not started again (APP-1953). */
+			deleted?: boolean;
+	  };
 
 export type AccessState =
 	| "loading"

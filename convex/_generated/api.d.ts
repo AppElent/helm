@@ -19,6 +19,7 @@ import type * as devices from "../devices.js";
 import type * as items from "../items.js";
 import type * as jobFailures from "../jobFailures.js";
 import type * as lib_accountData from "../lib/accountData.js";
+import type * as lib_accountDeletion from "../lib/accountDeletion.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_callbackUrl from "../lib/callbackUrl.js";
 import type * as lib_confine from "../lib/confine.js";
@@ -65,6 +66,7 @@ declare const fullApi: ApiFromModules<{
   items: typeof items;
   jobFailures: typeof jobFailures;
   "lib/accountData": typeof lib_accountData;
+  "lib/accountDeletion": typeof lib_accountDeletion;
   "lib/auth": typeof lib_auth;
   "lib/callbackUrl": typeof lib_callbackUrl;
   "lib/confine": typeof lib_confine;

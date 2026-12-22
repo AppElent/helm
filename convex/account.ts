@@ -8,6 +8,7 @@ import {
 	OWNED_TABLES,
 	ownedRows,
 } from "./lib/accountData";
+import { isDeleted } from "./lib/accountDeletion";
 import { requireAppCaller } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { requireRecentSignIn } from "./lib/recentSignIn";
@@ -75,6 +76,13 @@ export const deleteBatch = internalMutation({
 			budget -= rows.length;
 			if (budget === 0) return { done: false };
 		}
+		// In the same transaction as the last delete: from here on every
+		// write that would start new data is refused (`refuseIfDeleted`).
+		if (!(await isDeleted(ctx, caller.userId)))
+			await ctx.db.insert("accountDeletions", {
+				owner: caller.userId,
+				deletedAt: Date.now(),
+			});
 		return { done: true };
 	},
 });

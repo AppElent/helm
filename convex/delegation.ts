@@ -23,6 +23,7 @@ import {
 	query,
 } from "./_generated/server";
 import { itemHeadSha, storeAnswer } from "./items";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { verifyDeviceSignature } from "./lib/crypto";
 import { appError } from "./lib/errors";
@@ -278,6 +279,7 @@ export const applyChange = internalMutation({
 				await ctx.db.patch(ruleId, { ...fields, updatedAt: now });
 			} else {
 				action = "ruleCreated";
+				await refuseIfDeleted(ctx, owner);
 				ruleId = await ctx.db.insert("delegationRules", {
 					...fields,
 					owner,

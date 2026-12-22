@@ -14,6 +14,7 @@ import {
 } from "./_generated/server";
 import { insertConnection } from "./connections";
 import { appKeyOf, cleanContent, nextVersion } from "./items";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf, storedCallbackOf } from "./lib/callbackUrl";
 import {
@@ -207,6 +208,7 @@ export const insert = internalMutation({
 		// The options are Helm's own, in the owner's language, never the agent's.
 		const m = MESSAGES[profile?.locale ?? "nl"].setup;
 		const now = Date.now();
+		await refuseIfDeleted(ctx, args.owner);
 		const itemId = await ctx.db.insert("items", {
 			owner: args.owner,
 			origin: { type: "mcp", clientId: args.clientId, agent: args.agent },
@@ -491,6 +493,7 @@ export const apply = internalMutation({
 			.withIndex("by_owner_order", (q) => q.eq("owner", args.owner))
 			.collect();
 		let order = existing.reduce((max, r) => Math.max(max, r.order + 1), 0);
+		await refuseIfDeleted(ctx, args.owner);
 		const routeIds: Id<"routes">[] = [];
 		for (const op of row.change.routes) {
 			if (op.op === "add") {

@@ -40,6 +40,7 @@ const CODE_LIST = {
 	promptNotAllowed: true,
 	noteRequired: true,
 	accountChanged: true,
+	accountDeleted: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));

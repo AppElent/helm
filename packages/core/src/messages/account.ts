@@ -47,7 +47,7 @@ const en = {
 				title: "Download and delete",
 				paragraphs: [
 					"Under Settings, Account, you download everything Helm stores about you as a JSON file, without secrets or tokens, and you delete your Helm data at once. Deleting needs a sign-in in the last five minutes. Your AppElent account and your data in other apps stay; you delete those in the app concerned or by emailing {email}.",
-					"We keep your data as long as you use Helm. Error and problem reports are deleted within 90 days.",
+					"We keep your data as long as you use Helm. After you delete it, Helm keeps only that your account deleted its data, and when, so nothing is saved again until you start again; starting again removes that too. Error and problem reports are deleted within 90 days.",
 					"You have the right to access, correct, delete or export your data, to restrict or object to its processing, and to withdraw your consent. For any other request, email {email}; we answer within a month. You can also complain to the Dutch Data Protection Authority (Autoriteit Persoonsgegevens) or the authority in your own country.",
 					"Helm is not meant for children under 16. If we change this policy, we update the date at the top.",
 				],
@@ -66,7 +66,7 @@ const en = {
 			"Your AppElent account stays, and so does your data in other apps.",
 		confirmTitle: "Delete your Helm data?",
 		confirmBody:
-			"Helm deletes your items, answers, history, connections and their secrets, sources, routes, rules, settings and devices. This cannot be undone. Your AppElent account stays: agents you connected keep their access to it and can post new items. You are signed out afterwards.",
+			"Helm deletes your items, answers, history, connections and their secrets, sources, routes, rules, settings and devices. This cannot be undone. Your AppElent account stays, and agents you connected keep their access to it, but Helm saves nothing from them or from your other devices until you choose Start again. You are signed out afterwards.",
 		confirm: "Delete everything",
 		cancel: "Cancel",
 		deleting: "Deleting…",
@@ -76,8 +76,9 @@ const en = {
 			"Deleting needs a sign-in in the last 5 minutes. Sign in again, then choose Delete your Helm data.",
 		signInAgain: "Sign in again",
 		deletedTitle: "Your Helm data was deleted",
+		restart: "Start again",
 		deletedBody:
-			"Your Helm data was deleted, here or on another device. Sign out; when you sign in again, Helm starts empty.",
+			"Your Helm data was deleted, here or on another device. Helm saves nothing until you start again, from this device or an agent. Start again with an empty Helm, or sign out.",
 	},
 };
 
@@ -128,7 +129,7 @@ const nl = {
 				title: "Downloaden en verwijderen",
 				paragraphs: [
 					"Onder Instellingen, Account, download je alles wat Helm van je bewaart als JSON-bestand, zonder geheimen of tokens, en verwijder je je Helm-gegevens direct. Verwijderen vraagt om een inlog van de laatste vijf minuten. Je AppElent-account en je gegevens in andere apps blijven bestaan; die verwijder je in de app zelf of door {email} te mailen.",
-					"We bewaren je gegevens zolang je Helm gebruikt. Fout- en probleemmeldingen worden binnen 90 dagen verwijderd.",
+					"We bewaren je gegevens zolang je Helm gebruikt. Na verwijderen onthoudt Helm alleen dat je account zijn gegevens verwijderde, en wanneer, zodat er niets meer wordt bewaard tot je opnieuw begint; opnieuw beginnen wist ook dat. Fout- en probleemmeldingen worden binnen 90 dagen verwijderd.",
 					"Je hebt het recht je gegevens in te zien, te corrigeren, te verwijderen of te exporteren, de verwerking te beperken of er bezwaar tegen te maken, en je toestemming in te trekken. Voor elk ander verzoek mail je {email}; we reageren binnen een maand. Je kunt ook een klacht indienen bij de Autoriteit Persoonsgegevens of bij de toezichthouder in je eigen land.",
 					"Helm is niet bedoeld voor kinderen jonger dan 16 jaar. Als we dit beleid wijzigen, passen we de datum bovenaan aan.",
 				],
@@ -148,7 +149,7 @@ const nl = {
 			"Je AppElent-account blijft bestaan, net als je gegevens in andere apps.",
 		confirmTitle: "Je Helm-gegevens verwijderen?",
 		confirmBody:
-			"Helm verwijdert je items, antwoorden, geschiedenis, verbindingen en hun geheimen, bronnen, routes, regels, instellingen en apparaten. Dit kan niet ongedaan worden gemaakt. Je AppElent-account blijft bestaan: agents die je koppelde, houden toegang daartoe en kunnen nieuwe items plaatsen. Daarna word je uitgelogd.",
+			"Helm verwijdert je items, antwoorden, geschiedenis, verbindingen en hun geheimen, bronnen, routes, regels, instellingen en apparaten. Dit kan niet ongedaan worden gemaakt. Je AppElent-account blijft bestaan en agents die je koppelde houden daar toegang toe, maar Helm bewaart niets van hen of van je andere apparaten tot je kiest voor Opnieuw beginnen. Daarna word je uitgelogd.",
 		confirm: "Verwijder alles",
 		cancel: "Annuleer",
 		deleting: "Bezig met verwijderen…",
@@ -158,8 +159,9 @@ const nl = {
 			"Verwijderen vraagt om een inlog van de laatste 5 minuten. Log opnieuw in en kies dan Verwijder je Helm-gegevens.",
 		signInAgain: "Opnieuw inloggen",
 		deletedTitle: "Je Helm-gegevens zijn verwijderd",
+		restart: "Opnieuw beginnen",
 		deletedBody:
-			"Je Helm-gegevens zijn verwijderd, hier of op een ander apparaat. Log uit; als je opnieuw inlogt, begint Helm leeg.",
+			"Je Helm-gegevens zijn verwijderd, hier of op een ander apparaat. Helm bewaart niets tot je opnieuw begint, ook niet van dit apparaat of van een agent. Begin opnieuw met een lege Helm, of log uit.",
 	},
 } satisfies AccountMessages;
 

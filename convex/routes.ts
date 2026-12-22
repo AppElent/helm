@@ -6,6 +6,7 @@ import {
 import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
@@ -134,6 +135,7 @@ export const save = mutation({
 			.query("routes")
 			.withIndex("by_owner_order", (q) => q.eq("owner", caller.userId))
 			.collect();
+		await refuseIfDeleted(ctx, caller.userId);
 		return await ctx.db.insert("routes", {
 			owner: caller.userId,
 			name,

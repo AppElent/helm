@@ -24,6 +24,7 @@ import {
 	type QueryCtx,
 	query,
 } from "./_generated/server";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireAppCaller } from "./lib/auth";
 import {
 	type Confinement,
@@ -260,6 +261,7 @@ export const save = mutation({
 			if (!enabled) await closeSourceItems(ctx, caller.userId, [row._id]);
 			sourceId = row._id;
 		} else {
+			await refuseIfDeleted(ctx, caller.userId);
 			sourceId = await ctx.db.insert("sources", {
 				owner: caller.userId,
 				connectionId: args.connectionId,

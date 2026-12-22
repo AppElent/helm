@@ -57,6 +57,17 @@ export default defineSchema({
 		createdAt: v.number(),
 	}).index("by_clerkUserId", ["clerkUserId"]),
 
+	/**
+	 * That an account deleted its Helm data (APP-1953): only the Clerk user id
+	 * and when. While it exists Helm refuses every write that would start new
+	 * data, so an open app or agent cannot put rows back; `profiles.restart`
+	 * removes it when the user starts again.
+	 */
+	accountDeletions: defineTable({
+		owner: v.string(),
+		deletedAt: v.number(),
+	}).index("by_owner", ["owner"]),
+
 	/** A link to an outside service, typed by kind (v2.1). */
 	connections: defineTable({
 		owner: v.string(),
