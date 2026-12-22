@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when enabling or changing Dependabot, or reviewing automated dependency PRs.
-version: 5.0.2
+version: 5.1.0
 applies_to: [web, mobile, backend]
 ---
 
@@ -33,7 +33,7 @@ Dependabot delivers security fixes and routine bumps as small, reviewable PRs; a
   - The workflow creates no labels and fails when one is missing; create them with Implementation step 3.
   - The job runs only for `dependabot[bot]` PRs (by author, so a person's push still relabels), on a plain `pull_request` trigger, with `contents: read` and `pull-requests: write`.
 - **Default:** weekly npm updates grouped by dependency type and minor/patch, at most 5 open PRs; monthly grouped GitHub Actions updates.
-- **Default:** merge a patch-only PR (`blast-radius:low`: every update a patch, nothing under `.github/`) on green CI, without a changelog review. Merge every other Dependabot PR by hand after CI passes and the changelog is reviewed. Auto-merge, if adopted, covers only `blast-radius:low` PRs, behind required checks; a minor update, a dev dependency's included, is `blast-radius:med` and never auto-merges.
+- **Default:** merge a patch-only PR (`blast-radius:low`: every update a patch, nothing under `.github/`) on green CI, without a changelog review. For every other Dependabot PR an agent reads the changelog and merges once CI passes; it files an issue when the update needs code changes. Auto-merge, if adopted, covers only `blast-radius:low` PRs, behind required checks; a minor update, a dev dependency's included, is `blast-radius:med` and never auto-merges.
 
 ## Implementation
 
@@ -49,7 +49,7 @@ Dependabot delivers security fixes and routine bumps as small, reviewable PRs; a
    create() { grep -qx "$1" <<<"$existing" || gh label create "$1" --color "$2" --description "$3"; }
    create blast-radius:low 0e8a16 "Copy, styling, small fixes, tests, docs. Green CI and self-check"
    create blast-radius:med fbca04 "Features, UI flows, shared behaviour, new dependencies. One code review"
-   create blast-radius:high b60205 "Schema, migrations, deletes, auth, payments, secrets, CI/deploy, major upgrades. Eric merges"
+   create blast-radius:high b60205 "Schema, migrations, auth, payments, secrets, CI/deploy, major upgrades. One review, rollback noted"
    ```
 
 4. Note the Dependabot setup in the project's dependency-upgrade runbook.

@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read before designing or changing any user interface.
-version: 1.6.0
+version: 1.7.0
 applies_to: [web, mobile]
 ---
 
@@ -24,4 +24,4 @@ Every screen designs all its states, preserves input, and makes destructive acti
 ## Verify
 
 - Delayed, empty, and failed responses as well as success. A screenshot does not establish interaction behavior.
-- Every pull request that changes UI carries screenshots: iOS simulator and web, light and dark, and a small screen. The reviewer judges the screenshots as well as the code. New screens or flows are designed and approved before they are built ([design studies](design-studies.md)); their screenshots are compared with the approved design, and a visible deviation waits for the owner's approval before merge. Small UI fixes proceed with the screenshots in the PR.
+- Every pull request that changes UI carries screenshots: iOS simulator and web, light and dark, and a small screen. The reviewer judges the screenshots as well as the code. New screens or flows are designed and approved before they are built ([design studies](design-studies.md)); their screenshots are compared with the approved design, and the pull request explains a visible deviation. Small UI fixes proceed with the screenshots in the PR.
