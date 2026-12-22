@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
+import { type } from "../../../ui/theme";
 import { ItemDetailScreen } from "./item-detail-screen";
 
 const mockPush = jest.fn();
@@ -511,5 +512,60 @@ describe("a hands item's step values (APP-1941)", () => {
 		expect(setStringAsync).toHaveBeenCalledWith(
 			"pnpm infisical secrets set spotify-client-secret --env=dev",
 		);
+	});
+});
+
+describe("inline code in a question (APP-2013)", () => {
+	afterEach(() => {
+		mockCurrent = mockItem;
+	});
+
+	const datamodel = (overrides: Partial<Item>) =>
+		({
+			...mockItem,
+			kind: "datamodel",
+			section: "design",
+			title: "Nieuwe index",
+			options: [{ label: "Ja" }, { label: "Nee" }],
+			...overrides,
+		}) as Item;
+
+	it("shows the code without backticks, in monospace, at the question's size", async () => {
+		mockCurrent = datamodel({
+			question:
+				"Mag de nieuwe index `by_group_and_pinned` op `notes` gebouwd worden?",
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		expect(
+			screen.getByText(
+				"Mag de nieuwe index by_group_and_pinned op notes gebouwd worden?",
+			),
+		).toBeOnTheScreen();
+		expect(screen.queryByText(/`/)).toBeNull();
+		const code = screen.getByText("by_group_and_pinned");
+		expect(code).toHaveStyle({ fontFamily: "Menlo" });
+		expect(code).not.toHaveStyle({ fontSize: type.body.fontSize });
+	});
+
+	it("keeps a sentence's closing punctuation off its own line after a copy block", async () => {
+		const value = "by_group_and_pinned_and_deletedAt_and_updatedAt";
+		mockCurrent = datamodel({
+			question: "Bouwen?",
+			existingData: `Bestaande notities komen in \`${value}\`.`,
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		expect(
+			within(screen.getByTestId("copy-block")).getByText(value),
+		).toBeOnTheScreen();
+		expect(screen.getByText("Bestaande notities komen in")).toBeOnTheScreen();
+		expect(screen.queryByText(".")).toBeNull();
 	});
 });

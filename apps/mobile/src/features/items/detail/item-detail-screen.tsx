@@ -141,52 +141,57 @@ function ItemDetail({ item }: { item: Item }) {
 	const detailBlocks =
 		item.details && item.kind !== "hands" ? parseRichBlocks(item.details) : [];
 	const header = promptHeader(item.summary);
+	const spanNodes = (spans: InlineSpan[]) =>
+		spans.map((span, idx) => {
+			if (span.type === "code") {
+				return (
+					<AppText
+						// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
+						key={idx}
+						inline
+						mono
+						tone="accentText"
+					>
+						{span.text}
+					</AppText>
+				);
+			}
+			if (span.type === "bold") {
+				return (
+					<AppText
+						// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
+						key={idx}
+						inline
+						tone="text"
+						style={styles.bold}
+					>
+						{span.text}
+					</AppText>
+				);
+			}
+			if (span.type === "link") {
+				return (
+					<AppText
+						// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
+						key={idx}
+						inline
+						tone="accentText"
+						style={styles.linkText}
+						onPress={() => openLink(span.url, deviceOpeners)}
+					>
+						{span.label}
+					</AppText>
+				);
+			}
+			return span.text;
+		});
 	const renderSpans = (
 		spans: InlineSpan[],
 		tone: "text" | "text2" = "text2",
 		variant: "body" | "headline" = "body",
 	) => (
 		<AppText tone={tone} variant={variant} selectable>
-			{spans.map((span, idx) => {
-				if (span.type === "code") {
-					return (
-						<AppText
-							// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
-							key={idx}
-							mono
-							tone="accentText"
-						>
-							{span.text}
-						</AppText>
-					);
-				}
-				if (span.type === "bold") {
-					return (
-						<AppText
-							// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
-							key={idx}
-							tone="text"
-							style={styles.bold}
-						>
-							{span.text}
-						</AppText>
-					);
-				}
-				if (span.type === "link") {
-					return (
-						<AppText
-							// biome-ignore lint/suspicious/noArrayIndexKey: static inline spans
-							key={idx}
-							tone="accentText"
-							style={styles.linkText}
-							onPress={() => openLink(span.url, deviceOpeners)}
-						>
-							{span.label}
-						</AppText>
-					);
-				}
-				return span.text;
-			})}
+			{spanNodes(spans)}
 		</AppText>
 	);
 	// A value over LONG_VALUE gets its own copy block where it is named (APP-1995).
@@ -424,8 +429,9 @@ function ItemDetail({ item }: { item: Item }) {
 			) : null}
 
 			{item.question && !closed ? (
+				// Inline code, bold and links read as on web, without backticks (APP-2013).
 				<AppText style={type.question} selectable>
-					{item.question}
+					{spanNodes(parseInline(item.question))}
 				</AppText>
 			) : null}
 

@@ -279,7 +279,22 @@ describe("stepParts with keepSeparators (APP-1995)", () => {
 			{ type: "copy", text: a },
 			{ type: "line", spans: [{ type: "text", text: "&&" }] },
 			{ type: "copy", text: b },
-			{ type: "line", spans: [{ type: "text", text: ", daarna klaar." }] },
+			{ type: "line", spans: [{ type: "text", text: "daarna klaar." }] },
+		]);
+	});
+
+	it("drops the closing punctuation after a copy row (APP-2013)", () => {
+		const value = "by_group_and_pinned_and_deletedAt_and_updatedAt";
+		expect(
+			stepParts(`Bestaande data blijft in \`${value}\`.`, {
+				keepSeparators: true,
+			}),
+		).toEqual([
+			{
+				type: "line",
+				spans: [{ type: "text", text: "Bestaande data blijft in" }],
+			},
+			{ type: "copy", text: value },
 		]);
 	});
 });

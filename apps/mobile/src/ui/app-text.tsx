@@ -8,6 +8,7 @@ export function AppText({
 	variant = "body",
 	tone = "text",
 	mono = false,
+	inline = false,
 	style,
 	...props
 }: TextProps & {
@@ -15,13 +16,15 @@ export function AppText({
 	tone?: "text" | "text2" | "text3" | "accentText" | "danger" | "ok";
 	/** IDs and commit SHAs. */
 	mono?: boolean;
+	/** A span inside other text: it keeps that text's size and weight. */
+	inline?: boolean;
 }) {
 	const colors = useColors();
 	return (
 		<Text
 			{...props}
 			style={[
-				type[variant],
+				!inline && type[variant],
 				{ color: colors[tone] },
 				mono && { fontFamily: "Menlo" },
 				style,

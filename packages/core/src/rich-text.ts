@@ -110,9 +110,10 @@ export const LONG_VALUE = 32;
 /**
  * A step in reading order: runs of sentence, with short values as inline
  * code, and a copy block for each long value at the place it is named
- * (APP-1941). In a hand-off step a run that is only punctuation or space is
- * dropped, and so is the punctuation a run starts with right after a copy
- * row. With `keepSeparators` (any other text, APP-1995) every non-empty run
+ * (APP-1941). The punctuation a run starts with right after a copy row is
+ * dropped, so a sentence's closing "." never sits alone under it (APP-2013).
+ * In a hand-off step a run that is only punctuation or space is dropped too.
+ * With `keepSeparators` (any other text, APP-1995) every other non-empty run
  * stays, so an `&&` between two commands is still read.
  */
 export type StepPart =
@@ -128,15 +129,15 @@ export function stepParts(
 	const endRun = () => {
 		const spans = trimSpans(run);
 		run = [];
-		if (keepSeparators) {
-			if (spans.length > 0) parts.push({ type: "line", spans });
-			return;
-		}
-		// A run after a copy row starts a new line: no leading ", ".
+		// A run after a copy row starts a new line: no leading ", " (APP-2013).
 		const first = spans[0];
 		if (parts.at(-1)?.type === "copy" && first?.type === "text") {
 			first.text = first.text.replace(/^[,.;:!?)]+\s*/, "");
 			if (!first.text) spans.shift();
+		}
+		if (keepSeparators) {
+			if (spans.length > 0) parts.push({ type: "line", spans });
+			return;
 		}
 		if (
 			spans.some(

@@ -1165,7 +1165,7 @@ function spotifyItem(now: number): Item {
 	};
 }
 
-/** A choice whose summary and details hold commands, for the `code` scenario (APP-1995). */
+/** A choice whose question, summary and details hold code, for the `code` scenario (APP-1995, APP-2013). */
 function codeItem(now: number): Item {
 	return {
 		id: "choice-backfill",
@@ -1175,7 +1175,7 @@ function codeItem(now: number): Item {
 		title: "Backfill nu of na de release?",
 		app: "Helm",
 		why: "De backfill raakt alle accounts op dev; jij kiest het moment.",
-		question: "Wanneer draaien we de backfill?",
+		question: "Wanneer draaien we `migrations:backfillUsage` op `dev`?",
 		summary:
 			"De migratie staat klaar. Draai `pnpm exec convex run migrations:backfillUsage --batch 50` op dev om hem te testen, of wacht tot na de release.",
 		details: [
@@ -1186,6 +1186,7 @@ function codeItem(now: number): Item {
 			"  && pnpm exec convex run migrations:checkUsage",
 			"```",
 			"Kort: `pnpm verify` blijft groen.",
+			"Bestaande data blijft in `usage_by_account_and_day_and_updatedAt`.",
 		].join("\n"),
 		options: [
 			{ id: "now", label: "Nu" },
