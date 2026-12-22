@@ -1,12 +1,19 @@
 #!/usr/bin/env node
-import { readFile, readdir, realpath } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSafeProjectPath } from './lib/env/files.mjs';
 import { manifestWarnings, validateManifest } from './lib/project/manifest.mjs';
 import { agentPermissionFindings, GUARD_FILE, GUARD_SOURCE, QUESTION_GUARD_FILE, QUESTION_GUARD_SOURCE } from './lib/project/agent-permissions.mjs';
 import { STOP_FILE, STOP_SOURCE, stopCheckFindings } from './lib/project/stop-checks.mjs';
-import { convexJsonProblems, packageScriptProblems, workflowProblems } from './lib/project/standard-rules.mjs';
+import { appConfigProblems, convexJsonProblems, dependabotProblems, deployWorkflowProblems, easJsonProblems, packageScriptProblems, previewWorkflowProblems, workflowProblems } from './lib/project/standard-rules.mjs';
+import { SKIP_DIRS, SOURCE_ROOTS, SOURCE_RULES, scansPath, sourceProblems } from './lib/project/source-rules.mjs';
+
+// developer-home runs this file from its own toolkit/scripts; an app runs its synced
+// copy from scripts/. Only the source repository skips the app-only rules.
+const toolkitRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+export const isToolkitSource = root => root === toolkitRoot && basename(dirname(fileURLToPath(import.meta.url))) === 'scripts' && basename(resolve(dirname(fileURLToPath(import.meta.url)), '..')) === 'toolkit';
 
 export async function checkProject(root) {
   root = await realpath(root);
@@ -42,6 +49,8 @@ export async function checkProject(root) {
     sourceText: await read(GUARD_SOURCE),
     questionGuardText: await read(QUESTION_GUARD_FILE),
     questionSourceText: await read(QUESTION_GUARD_SOURCE),
+    toolkitSource: isToolkitSource(root),
+    synced: await read('.appelent/devtools.json') !== null,
   })) add(finding.level, finding.message);
   for (const finding of stopCheckFindings({
     settingsText: await read('.claude/settings.json'),
@@ -65,6 +74,9 @@ export async function checkProject(root) {
     if (!problems.length) add('pass', 'convex.json: aiFiles disabled');
   }
   await checkWorkflows(root, read, add);
+  await checkDependabot(read, add);
+  await checkExpoApps(root, read, add);
+  await checkSource(root, read, add);
   for (const path of await wranglerPaths(root, read, add)) {
     let config;
     try { config = parseJsonc(await read(path)); } catch (error) { add('warn', `${path}: ${unreadable(error, 'JSONC')}`); continue; }
@@ -75,7 +87,7 @@ export async function checkProject(root) {
   try { toml = [...await read('wrangler.toml') !== null ? ['wrangler.toml'] : [], ...await childPaths(root, read, add, 'wrangler.toml')]; }
   catch (error) { add('warn', `wrangler.toml: ${unreadable(error, 'TOML')}`); }
   for (const path of toml) add('warn', `${path}: use wrangler.jsonc; environments in TOML are not checked`);
-  add('info', 'Read-only file checks of package, Convex, workflow, and Wrangler metadata; no app code, dotenv values, providers, builds, or live acceptance were inspected');
+  add('info', 'Read-only file checks of package, Convex, workflow, and Wrangler metadata, plus source pattern scans; no dotenv values, providers, builds, or live acceptance were inspected');
   return { ok: !findings.some(x => x.level === 'fail'), findings };
 }
 
@@ -160,6 +172,48 @@ async function checkCi(read, add) {
   if ((name === undefined || name === 'check') && !('strategy' in check)) add('pass', `CI: ${path} has a job named check (the required status check)`);
 }
 
+// Source rules (lib/project/source-rules.mjs): one warning a finding, at most
+// ten a rule, and one pass line naming the rules every scanned file meets. They
+// parse with the project's own TypeScript and are skipped without it. The walk
+// prunes skipped folders and never follows a symlink, the top folders included.
+async function checkSource(root, read, add) {
+  let ts;
+  try { ts = createRequire(resolve(root, 'package.json'))('typescript'); }
+  catch { add('info', 'Source rules skipped: the project has no typescript package to parse with'); return; }
+  const found = new Map();
+  let incomplete = 0;
+  const walk = async dir => {
+    let entries;
+    try {
+      if ((await lstat(resolve(root, dir))).isSymbolicLink()) return;
+      entries = await readdir(resolve(root, dir), { withFileTypes: true });
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') { incomplete++; add('warn', `${dir}/: could not be listed (${error.code ?? error.message})`); }
+      return;
+    }
+    for (const entry of entries) {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory() && !SKIP_DIRS.has(entry.name)) await walk(path);
+      if (!entry.isFile() || !scansPath(path)) continue;
+      let text;
+      try { text = await read(path); }
+      catch (error) { incomplete++; add('warn', `${path}: could not be read (${error.code ?? error.message})`); continue; }
+      for (const problem of sourceProblems(ts, path, text ?? '')) {
+        if (!found.has(problem.id)) found.set(problem.id, []);
+        found.get(problem.id).push(`${path}:${problem.line}`);
+      }
+    }
+  };
+  for (const top of SOURCE_ROOTS) await walk(top);
+  for (const rule of SOURCE_RULES) {
+    const where = found.get(rule.id) ?? [];
+    for (const place of where.slice(0, 10)) add('warn', `${place}: ${rule.message} (${rule.standard})`);
+    if (where.length > 10) add('warn', `${rule.id}: ${where.length - 10} more like the above (${rule.standard})`);
+  }
+  const clean = SOURCE_RULES.filter(rule => !found.has(rule.id)).map(rule => rule.id);
+  if (clean.length && !incomplete) add('pass', `Source rules met: ${clean.join(', ')}`);
+}
+
 async function checkWorkflows(root, read, add) {
   let entries = [];
   try { entries = await readdir(resolve(root, '.github/workflows'), { withFileTypes: true }); }
@@ -168,11 +222,49 @@ async function checkWorkflows(root, read, add) {
   for (const entry of entries.filter(x => x.isFile() && /\.ya?ml$/.test(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
     const path = `.github/workflows/${entry.name}`;
     let problems;
-    try { problems = workflowProblems(await read(path)); } catch (error) { add('warn', `${path}: ${unreadable(error, 'YAML')}`); continue; }
+    try {
+      const yaml = await read(path);
+      problems = [
+        ...workflowProblems(yaml, entry.name),
+        ...(/^deploy[\w.-]*\.ya?ml$/.test(entry.name) ? deployWorkflowProblems(yaml) : []),
+        ...(/^preview\.ya?ml$/.test(entry.name) ? previewWorkflowProblems(yaml) : []),
+      ];
+    } catch (error) { add('warn', `${path}: ${unreadable(error, 'YAML')}`); continue; }
     for (const problem of problems) add('warn', `${path}: ${problem}`);
     if (!problems.length) clean++;
   }
-  if (clean) add('pass', `Workflows: ${clean} without pull_request_target or secrets in workflow or job env`);
+  if (clean) add('pass', `Workflows: ${clean} without pull_request_target or secrets in workflow or job env, and deploy and preview rules met`);
+}
+
+async function checkDependabot(read, add) {
+  for (const path of ['.github/dependabot.yml', '.github/dependabot.yaml']) {
+    let yaml;
+    try { yaml = await read(path); } catch (error) { add('warn', `${path}: ${unreadable(error, 'YAML')}`); return; }
+    if (yaml === null) continue;
+    const problems = dependabotProblems(yaml);
+    for (const problem of problems) add('warn', `${path}: ${problem}`);
+    if (!problems.length) add('pass', `${path}: every ecosystem ignores majors`);
+    return;
+  }
+}
+
+// An Expo app is a directory with eas.json: the repository root or a workspace app.
+async function checkExpoApps(root, read, add) {
+  let paths = [];
+  try { paths = [...await read('eas.json') !== null ? ['eas.json'] : [], ...await childPaths(root, read, add, 'eas.json')]; }
+  catch (error) { add('warn', `eas.json: ${unreadable(error, 'JSON')}`); return; }
+  for (const path of paths) {
+    const dir = path.slice(0, -'eas.json'.length);
+    try {
+      const problems = easJsonProblems(await read(path)).map(x => `${path}: ${x}`);
+      let configPath = null, configText = null;
+      for (const name of ['app.config.ts', 'app.config.js']) { configText = await read(`${dir}${name}`); if (configText !== null) { configPath = `${dir}${name}`; break; } }
+      const appJson = await read(`${dir}app.json`);
+      problems.push(...appConfigProblems({ appJson, configText }).map(x => `${configPath ?? `${dir}app.json`}: ${x}`));
+      for (const problem of problems) add('warn', problem);
+      if (!problems.length) add('pass', `${dir || './'}: EAS app versions, fingerprint runtime and APP_VARIANT`);
+    } catch (error) { add('warn', `${path}: ${unreadable(error, 'JSON')}`); }
+  }
 }
 
 // Top-level jobs under `jobs:` with their direct settings as raw strings; enough for the

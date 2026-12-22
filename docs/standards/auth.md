@@ -2,13 +2,13 @@
 type: standard
 kind: capability
 description: Read when adding or changing Clerk/Convex authentication, session readiness, or account flows.
-version: 3.7.0
+version: 4.0.0
 applies_to: [web, mobile, backend]
 ---
 
 # Authentication
 
-Clerk owns sessions and navigation; Convex verifies tokens and gates every protected read and write.
+Clerk owns sessions and navigation; Convex verifies tokens and gates every protected read and write. Steps: [setup](auth/setup.md); password-manager fields: [password managers](auth/password-managers.md).
 
 ## Rules
 
@@ -16,7 +16,7 @@ Clerk owns sessions and navigation; Convex verifies tokens and gates every prote
 
 ### Clerk plan
 
-- **Required:** use only Clerk features on the free plan (Eric, 27 Nov 2026). Today that means no MFA (authenticator app, backup codes, SMS), no Organizations, no more social connections than the free plan allows (Apple and Microsoft on; Google stays off for now), and no other Pro add-ons. Turning a paid feature on, also on a development instance for a test, needs Eric's yes first.
+- Use only Clerk features on the free plan. Today that means no MFA (authenticator app, backup codes, SMS), no Organizations, no more social connections than the free plan allows (Apple and Microsoft on; Google stays off for now), and no other Pro add-ons. Turning a paid feature on, also on a development instance for a test, needs Eric's yes first.
 - Keep the apps' second-factor and `needs_client_trust` sign-in steps. They also handle Clerk's client-trust check, so this rule does not remove them.
 
 ### Session readiness and protected data
@@ -35,48 +35,9 @@ Clerk owns sessions and navigation; Convex verifies tokens and gates every prote
 
 ### Password managers
 
-iCloud Keychain, Google Password Manager, 1Password and similar managers must offer, fill, save, and update credentials on every account screen.
-
-- Mark every credential field. Web: `autocomplete` `username` on the email or username field, `current-password` on sign-in and on the current field of change password, `new-password` on sign-up, reset, and the new field of change password, `one-time-code` on code fields. Native: the same `autoComplete` values plus iOS `textContentType` `username`, `password`, `newPassword`, or `oneTimeCode`.
-- Every form that sets a password names the account. Web: put the copied [`UsernameHint`](auth/examples/web/UsernameHint.tsx) in the form. Native: show the email as a read-only field with `textContentType="username"` above the password fields, on the reset step and on change password.
-- Keep each flow in its own form or screen with a real submit. Native change password gets its own pushed screen: iOS AutoFill reads an inline current and new password pair as two new passwords and clears both without `onChangeText` when the strong-password offer is declined.
-- AutoFill can set a native field without `onChangeText`. Also sync each credential field from `onEndEditing`, and submit the field's latest text: the keyboard's return key submits its own event text, and the primary button stays enabled while a credential field is focused, blurs it, and submits from that field's `onEndEditing`. Test a button press before `onEndEditing`.
-- **Default:** native new-password fields pass iOS `passwordRules` matching the Clerk instance's password policy (`minlength: 8;` for Clerk's default), so generated passwords pass Clerk.
-- Never block paste into credential fields, and never split a password over several inputs.
+- iCloud Keychain, Google Password Manager, 1Password and similar managers must offer, fill, save, and update credentials on every account screen. Mark every credential field, name the account in every form that sets a password, keep each flow in its own form or screen with a real submit, and never block paste or split a password. Field values, native AutoFill hazards and checks: [password managers](auth/password-managers.md).
 - Linking the app to its website, so a manager offers the website's saved logins in the app, is the `webcredentials` part of [app links](app-links.md) (associated domains and the `apple-app-site-association` file).
-
-## Implementation
-
-### Web wiring
-
-Follow [Convex's Clerk integration](https://docs.convex.dev/auth/clerk). Validate public configuration through the app's environment schema; keep server keys server-only. For @clerk/react (Clerk Core 3) apps:
-
-```tsx
-import { ClerkProvider, useAuth } from '@clerk/react';
-import { ConvexReactClient } from 'convex/react';
-import { ConvexProviderWithClerk } from 'convex/react-clerk';
-
-const convex = new ConvexReactClient(publicConvexUrl);
-// publicClerkKey/publicConvexUrl come from app-validated public configuration.
-<ClerkProvider publishableKey={publicClerkKey}>
-  <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
-    <App />
-  </ConvexProviderWithClerk>
-</ClerkProvider>;
-```
-
-Use the installed SDK's adapter; preserve its generation and app-specific router options.
-
-### Web account UI
-
-For @clerk/react (Clerk Core 3) custom flows, copy the [web examples](auth/examples/web/index.ts) and their siblings into an app-owned directory; the index header lists what they provide and need. Import [tokens.css](auth/examples/web/tokens.css) from the app stylesheet, map its `--auth-*` variables onto the app palette (keep `--auth-border` at 3:1 or more against the page, card and field backgrounds, `--auth-fg` and `--auth-muted` at 4.5:1, and `--auth-accent-fg` at 4.5:1 on `--auth-accent`, also at the primary button's 90% hover opacity), and add the [env typings](auth/examples/web/vite-env.d.ts) unless the app already declares those keys. Routes, labels, and branding stay app-owned through `AuthConfigProvider` and component props.
-
-### Native and headless behavior
-
-Copy needed [native helper](auth/examples/native.ts) behavior into app-owned code. Use the installed @clerk/expo version's official token cache and session finalization.
 
 ## Verify
 
 Verify zero protected requests while Clerk is signed in and Convex is delayed, including provider-level subscriptions. Test authentication gained/lost/regained, account switching, draft handling, stalled-handshake recovery without redirect loops, new/existing accounts, incomplete/MFA flows, expired sessions, and unauthorized calls. Exercise cold launch and background/resume on a native device/build; report runtime verification separately from helper tests.
-
-For password managers, on an iOS build with iCloud Keychain on, and in Safari and Chrome on the web: sign up and accept the save prompt, sign out and sign in from the AutoFill bar, reset the password and confirm the manager updates the existing entry instead of adding one, change the password the same way, and fill an emailed code from the keyboard suggestion. Decline the strong-password offer once on each new-password field and confirm the fields keep their values.

@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when adding a workspace package, moving top-level folders, or wiring web, Convex, and mobile to shared code.
-version: 1.0.1
+version: 1.1.0
 applies_to: [web, mobile, backend]
 ---
 
@@ -16,7 +16,7 @@ One repository holds the web app, the Convex backend, the Expo app, and the code
 - `pnpm-workspace.yaml` lists `apps/*` and `packages/*`; the root package is the web app.
 - `packages/core` has no dependencies, only dev tools. It holds pure TypeScript that runs unchanged in the browser, on the Worker, in Convex, and on Hermes: no DOM, Node, React, or Convex imports, `lib: ["ES2022"]`, `types: []`.
 - **Default:** `packages/core` exports raw `.ts` subpaths with no build step: `"./geo": "./src/geo.ts"`, or `"./*": "./src/*.ts"`. Vite, Metro, and Convex's bundler read these directly; there is no `dist/`, watch process, or build-before-typecheck ordering. Import a subpath (`@app/core/geo`), not a barrel.
-- Mobile reaches `convex/_generated` by relative path through one module, `apps/mobile/src/convex/api.ts`, which re-exports `api`, `Doc`, and `Id`. Screens import from that module, never from a deep `../../convex/_generated` path. `convex/` is not a workspace package.
+- Mobile reaches `convex/_generated` by relative path through one module, `apps/mobile/src/convex/api.ts`, which re-exports `api`, `Doc`, and `Id`. Screens import from that module, never from a deep `../../convex/_generated` path (`check-project` warns). `convex/` is not a workspace package.
 - Package names: the root `package.json` is named for the app (`my-app`). Workspace packages use the app's scope: `@<app>/core`, `@<app>/mobile`. Every package is `private: true` and depends on siblings with `workspace:*`.
 - Root scripts drive every target: `typecheck` covers web, `convex`, `packages/core`, and `apps/mobile` (directly or through `pnpm --filter`), and `check` includes Biome and the [mobile structure](mobile-structure.md) check.
 

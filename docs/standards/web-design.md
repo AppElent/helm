@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read before designing or changing browser UI.
-version: 1.2.1
+version: 1.3.0
 applies_to: [web]
 ---
 
@@ -27,7 +27,7 @@ Browser UI is semantic, keyboard-accessible, responsive, and recoverable. Builds
 
 A page below a collection index renders breadcrumbs from that index down to itself. The shell keeps global navigation; only the page knows which record it shows, so it owns the local hierarchy.
 
-- Back points at the parent's address, built with the app's route helpers so context such as the active group travels with it. It never calls `history.back()`: where someone came from is not the collection the page belongs to.
+- Back points at the parent's address, built with the app's route helpers so context such as the active group travels with it. It never calls `history.back()` (`check-project` warns): where someone came from is not the collection the page belongs to.
 - The current page is the one step without a link, rendered `aria-current="page"`.
 - Crumb labels arrive already localized. Content labels, such as a record's name, are not translated, so the page resolves them and the breadcrumb component reads no message catalog.
 - Collection indexes and flat shell pages get no trail: a one-step trail repeats what the shell already says.

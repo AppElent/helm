@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read before reporting any change as complete or accepted.
-version: 2.5.2
+version: 3.0.0
 applies_to: [all]
 ---
 
@@ -22,15 +22,15 @@ Completion claims rest on the target's checks and observed runtime evidence, wit
 
 ## Stop hook
 
-A Claude Code session in an app cannot end while lint, types or related tests fail on its changes. The Stop hook [`stop-checks.mjs`](verification/stop-checks.mjs) runs each time the agent tries to finish:
+A Claude Code session in an app cannot end while lint, types or related tests fail on its changes: the Stop hook [`stop-checks.mjs`](verification/stop-checks.mjs) runs on each attempt to finish.
 
-- It looks at the files changed since the branch left the default branch (committed, uncommitted and untracked). With no changes, or the same changes that passed before, it exits 0 at once. Untracked files count, so keep tool output (`.wrangler`, `.expo`, `dist`) in `.gitignore`.
-- Otherwise it runs, in order: `biome check` on the changed files, `pnpm run typecheck` in each changed workspace package and in every workspace package that depends on it through a `workspace:` dependency (skipping a package the root `typecheck` already filters to), then `vitest related` and `jest --findRelatedTests` for the changed code (at most 4 test workers on a Mac outside CI). A full check takes about 20 to 30 seconds, longer for a change in a shared package; a repeat of a passed state takes under a second.
-- A failing check exits 2 with the failing check, its command, and the last lines of its output. Claude Code shows that to the agent, which must fix the cause and try again. It may not weaken or skip a check to get past the hook.
-- Limits: the run has a 180-second budget (`APPELENT_STOP_CHECKS_BUDGET_MS`). After 3 blocked attempts in a row (`APPELENT_STOP_CHECKS_MAX_BLOCKS`) the session may end, and the hook tells the user that the checks still fail. A timeout, a check that cannot start, or missing `node_modules` never blocks: the hook lets the session end with a note to run `pnpm verify`. A new user message starts a new count.
-- The hook is a fast first gate, not a replacement for `pnpm verify` and CI, which still run the full suite before a PR is reported done.
-- `APPELENT_STOP_CHECKS=off` in the session environment turns it off, for example for a session that only reads.
-- Only Claude Code runs it. Codex and Grok threads in T3 read their own configuration, not `.claude/settings.json`, so their briefs keep `pnpm verify` as an explicit step before they report done.
+- It checks the files changed since the branch left the default branch, untracked included, so keep tool output (`.wrangler`, `.expo`, `dist`) in `.gitignore`. No changes, or changes that already passed, exit at once.
+- It runs `biome check` on the changed files, `pnpm run typecheck` in each changed workspace package and its `workspace:` dependents (skipping one the root `typecheck` already filters to), then `vitest related` and `jest --findRelatedTests` (at most 4 workers on a Mac outside CI). A full run takes 20 to 30 seconds, a repeat of a passed state under one.
+- A failure exits 2 with the check, its command and its last output lines. Fix the cause and try again; never weaken or skip a check to get past it.
+- It never blocks on a timeout (180-second budget, `APPELENT_STOP_CHECKS_BUDGET_MS`), a check that cannot start or missing `node_modules`, and after 3 blocked attempts in a row (`APPELENT_STOP_CHECKS_MAX_BLOCKS`) it lets the session end and tells the user the checks still fail. A new user message resets the count.
+- It is a fast first gate: `pnpm verify` and CI still run before a PR is reported done.
+- `APPELENT_STOP_CHECKS=off` turns it off, for example for a read-only session.
+- Only Claude Code runs it; Codex and Grok threads in T3 keep `pnpm verify` as an explicit step before they report done.
 
 ## Implementation
 

@@ -21,10 +21,15 @@
 // - `find … -delete` or `find … -exec rm` outside the project, or on a project
 //   root without a name or path filter
 // - package scripts that deploy or ship (`deploy`, `deploy:*`, `ship:*`
-//   except `:dev`, and any script ending in `:prod`/`:production`)
+//   except `:dev`, any script ending in `:prod`/`:production`, and any
+//   with such a segment inside, such as `mobile:update:production:ios`)
 // - recursive `rm` of a target built from a shell variable or substitution
 //   (`rm -rf "$S/dh"`), with the way out in the reason: a prompt stalls an
 //   unattended run
+// - `simlock nuke`, `simlock release --all`, and `simctl` on Simlock's device
+//   set (`~/.simlock`), with the T3 way out in the reason (mobile-run.md)
+// It asks before `asc screenshots delete` and `asc screenshots upload
+// --replace`, which need Eric's go (mobile-run/store-screenshots.md).
 // It asks when it cannot tell what runs: a shell reading its script from a
 // pipe other than `echo`, `printf` or a heredoc (`curl … | sh`), a shell
 // reading a script file it cannot read (`bash < missing.sh`; a readable one is
@@ -40,6 +45,18 @@
 // written by developer-home `pnpm codex-guard`). Codex sends the same input
 // but rejects an `ask` decision and runs the command anyway, so every ask
 // becomes a deny there, and its workspace root stands in for the project.
+// Codex has no rules for reading files either, so in this mode a command
+// that names a secret file from the deny list (`cat .env.local`,
+// `source .env`, `cp ~/.ssh/id_ed25519 x`, `grep X < .env`) is refused too;
+// Claude Code enforces those with its own `Read(...)` rules (APP-1979).
+//
+// With `--antigravity` it runs as an Antigravity (`agy`) plugin PreToolUse
+// hook (written by developer-home `pnpm antigravity-guard`). The input is
+// camelCase (`toolCall.args.CommandLine`), the answer is
+// `{"decision":"deny","reason":…}` or nothing, and every ask becomes a deny,
+// as for Codex, and secret files are refused as for Codex. Input a tool sends to a running task (`Input`) is checked as a
+// command too, since it may go to a shell; it must end a line, so a command
+// cannot be sent in pieces.
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -88,14 +105,18 @@ export function parse(source) {
   let redirectTarget = false;
   // An input redirect (`bash < script.sh`): its target is the command's stdin.
   let redirectInput = false;
+  // Any `<` redirect, on any descriptor (`3< file`, `<> file`): the file is read.
+  let redirectReads = false;
   // The command before a `|`; the next command gets it as `pipedFrom`, so a
   // shell that reads its script from the pipe can be checked.
   let pendingPipe = null;
   const endWord = () => {
     if (inWord && redirectTarget) {
       if (redirectInput) words.stdinFile = word;
+      if (redirectReads) (words.inputs ??= []).push(word);
       redirectTarget = false;
       redirectInput = false;
+      redirectReads = false;
     }
     else if (inWord && hereString) hereStrings.push(word);
     else if (inWord) words.push(word);
@@ -108,13 +129,15 @@ export function parse(source) {
     hereString = false;
     redirectTarget = false;
     redirectInput = false;
+    redirectReads = false;
     if (hereStrings.length) {
       const recipient = words.length ? unwrap(words).words?.[0] : undefined;
       // Checked as `<recipient> -c <body>`, so wrappers such as `env -C` apply.
       if (recipient !== undefined && SHELLS.has(programName(recipient))) for (const body of hereStrings) commands.push([...words, "-c", body]);
       hereStrings.length = 0;
     }
-    if (words.length) {
+    // A redirect alone (`$(<.env)`) still reads its file, so it is kept.
+    if (words.length || words.inputs) {
       if (pendingPipe) words.pipedFrom = pendingPipe;
       pendingPipe = null;
       commands.push(words);
@@ -269,15 +292,18 @@ export function parse(source) {
       i = at;
     } else if (c === "<" || c === ">") {
       // A redirect and its target (and a leading fd number) are not arguments.
-      if (inWord && /^\d+$/.test(word)) { word = ""; inWord = false; }
+      let fd = "";
+      if (inWord && /^\d+$/.test(word)) { fd = word; word = ""; inWord = false; }
       endWord();
       // `<` reads a file; `<&` duplicates a descriptor and `<>` opens read-write.
-      const input = c === "<" && source[i + 1] !== "&" && source[i + 1] !== ">";
+      const reads = c === "<" && source[i + 1] !== "&";
+      const input = reads && source[i + 1] !== ">" && (fd === "" || fd === "0");
       i++;
       while (source[i] === ">" || source[i] === "&") i++;
       while (source[i] === " " || source[i] === "\t") i++;
       redirectTarget = true;
       redirectInput = input;
+      redirectReads = reads;
     } else if (c === " " || c === "\t") {
       endWord();
       i++;
@@ -318,7 +344,7 @@ const WRAPPER_VALUE_FLAGS = {
   caffeinate: ["-t", "-w"],
 };
 const PACKAGE_MANAGERS = new Set(["pnpm", "npm", "yarn", "bun"]);
-const PACKAGE_VALUE_FLAGS = ["--filter", "-F", "-C", "--dir", "--prefix", "--workspace", "--cwd", "--reporter", "--loglevel"];
+const PACKAGE_VALUE_FLAGS = ["--filter", "--filter-prod", "-F", "-C", "--dir", "--prefix", "--workspace", "--cwd", "--reporter", "--loglevel", "--workspace-concurrency", "--resume-from", "--test-pattern", "--changed-files-ignore-pattern"];
 // Variables named by `export NAME=value` earlier in the same Bash call.
 let exported = {};
 
@@ -348,6 +374,8 @@ function unwrap(words) {
   // Directories a wrapper switches to before running the command
   // (`env -C dir`, `sudo -D dir`, `pnpm -C dir exec`).
   const chdir = [];
+  // Files a wrapper reads itself (`xargs -a FILE`).
+  const reads = [];
   let rest = [...words];
   for (;;) {
     while (rest.length && ASSIGNMENT.test(rest[0])) {
@@ -357,7 +385,7 @@ function unwrap(words) {
     if (!rest.length) {
       // A bare `CDPATH=/x` sets a shell variable that later `cd`s use.
       if (env.CDPATH !== undefined) exported.CDPATH = env.CDPATH;
-      return { env, words: rest, chdir };
+      return { env, words: rest, chdir, reads };
     }
     const program = programName(rest[0]);
     if (KEYWORDS.has(rest[0])) {
@@ -378,7 +406,7 @@ function unwrap(words) {
           exported[token] = exported[token] || "(set earlier)";
         }
       }
-      return { env, words: [], chdir };
+      return { env, words: [], chdir, reads };
     } else if (WRAPPER_VALUE_FLAGS[program]) {
       rest.shift();
       // Walk the options as the wrapper does, so `sudo -u root -D /x` finds -D.
@@ -394,11 +422,11 @@ function unwrap(words) {
       rest.shift();
       while (rest.length && (rest[0].startsWith("-") || ASSIGNMENT.test(rest[0]))) {
         const token = rest.shift();
-        if (token === "-S" || token === "--split-string") return { env, nested: parse(rest.join(" ")), subshell: true, chdir };
+        if (token === "-S" || token === "--split-string") return { env, nested: parse(rest.join(" ")), subshell: true, chdir, reads };
         // Attached forms: `--split-string='eas submit'`, `-S'eas submit'`, `-iS…`.
-        if (token.startsWith("--split-string=")) return { env, nested: parse([token.slice(15), ...rest].join(" ")), subshell: true, chdir };
+        if (token.startsWith("--split-string=")) return { env, nested: parse([token.slice(15), ...rest].join(" ")), subshell: true, chdir, reads };
         const cluster = /^-[a-zA-Z]*S(.*)$/.exec(token);
-        if (cluster && !token.startsWith("--")) return { env, nested: parse((cluster[1] ? [cluster[1], ...rest] : rest).join(" ")), subshell: true, chdir };
+        if (cluster && !token.startsWith("--")) return { env, nested: parse((cluster[1] ? [cluster[1], ...rest] : rest).join(" ")), subshell: true, chdir, reads };
         if (token === "-C" || token === "--chdir") chdir.push(rest.shift());
         else if (token.startsWith("--chdir=")) chdir.push(token.slice("--chdir=".length));
         // Attached or clustered: `-C/dir`, `-iC/dir`, `-iC /dir`.
@@ -423,7 +451,11 @@ function unwrap(words) {
       let replace;
       while (rest.length && rest[0].startsWith("-") && rest[0] !== "--") {
         const flag = rest.shift();
-        if (flag === "-I") replace = rest.shift();
+        // `xargs -a FILE` reads its arguments from FILE.
+        if (flag === "-a" || flag === "--arg-file") reads.push(rest.shift());
+        else if (/^-a./.test(flag)) reads.push(flag.slice(2));
+        else if (flag.startsWith("--arg-file=")) reads.push(flag.slice(11));
+        else if (flag === "-I") replace = rest.shift();
         else if (flag.startsWith("-I")) replace = flag.slice(2);
         else if (flag === "-i" || flag === "--replace") replace = "{}";
         else if (flag.startsWith("-i") || flag.startsWith("--replace=")) replace = flag.slice(flag.startsWith("-i") ? 2 : 10);
@@ -435,7 +467,7 @@ function unwrap(words) {
     } else if (program === "npx" || program === "bunx") {
       rest.shift();
       const call = shellCall(rest);
-      if (call !== undefined) return { env, nested: parse(call), subshell: true, chdir };
+      if (call !== undefined) return { env, nested: parse(call), subshell: true, chdir, reads };
       while (rest.length && rest[0].startsWith("-")) {
         const flag = rest.shift();
         if (flag === "-p" || flag === "--package") rest.shift();
@@ -449,20 +481,22 @@ function unwrap(words) {
       // `pnpm -c exec 'eas submit'`: shell mode set before `exec`.
       const globalShell = globals.some((word) => word === "-c" || word === "--shell-mode");
       const call = globalShell ? rest.join(" ") : shellCall(rest);
-      if (call !== undefined) return { env, nested: parse(call), subshell: true, chdir };
+      if (call !== undefined) return { env, nested: parse(call), subshell: true, chdir, reads };
       skipFlags(rest, PACKAGE_VALUE_FLAGS);
     } else if (rest[0] === "--") {
       rest.shift();
     } else if (SHELLS.has(program)) {
       const flagIndex = rest.findIndex((word, index) => index > 0 && /^-[a-z]*c[a-z]*$/.test(word));
-      if (flagIndex === -1) return { env, words: rest, chdir };
+      if (flagIndex === -1) return { env, words: rest, chdir, reads };
       // `bash -c -- 'script'`: the terminator comes before the script.
-      const script = rest[flagIndex + 1] === "--" ? rest[flagIndex + 2] : rest[flagIndex + 1];
-      return { env, nested: script === undefined ? [] : parse(script), subshell: true, chdir };
+      const scriptIndex = rest[flagIndex + 1] === "--" ? flagIndex + 2 : flagIndex + 1;
+      const script = rest[scriptIndex];
+      // The words after the script become $0, $1, … (`sh -c 'cat "$1"' sh .env`).
+      return { env, nested: script === undefined ? [] : parse(script), args: rest.slice(scriptIndex + 1), subshell: true, chdir, reads };
     } else if (program === "eval") {
-      return { env, nested: parse(rest.slice(1).join(" ")), chdir };
+      return { env, nested: parse(rest.slice(1).join(" ")), chdir, reads };
     } else {
-      return { env, words: rest, chdir };
+      return { env, words: rest, chdir, reads };
     }
   }
 }
@@ -757,7 +791,10 @@ function checkWrangler(args) {
   }
 }
 
-const SHIP_SCRIPT = /^(deploy|ship)(:(?!dev$).+)?$|(^|:)(prod|production)$/;
+// A `prod`/`production` segment after a colon, or a name ending in one; a
+// leading `production:` (the local build `production:ios:build:local`) is not
+// a release.
+const SHIP_SCRIPT = /^(deploy|ship)(:(?!dev$).+)?$|(^|:)(prod|production)$|:(prod|production):/;
 
 function checkScript(program, args) {
   const skip = (from) => {
@@ -770,6 +807,11 @@ function checkScript(program, args) {
   };
   let j = skip(0);
   let script = args[j];
+  // `pnpm recursive run x` and `pnpm recursive publish`.
+  if (program === "pnpm" && (script === "recursive" || script === "multi" || script === "m")) {
+    j = skip(j + 1);
+    script = args[j];
+  }
   // `npm publish`, `pnpm -r publish`, `yarn npm publish`: a published version cannot be taken back.
   if (script === "publish" || (program === "yarn" && script === "npm" && args[j + 1] === "publish")) {
     if (!args.includes("--dry-run")) deny(`${program} publish releases a package version to the registry, which cannot be taken back.`);
@@ -779,16 +821,153 @@ function checkScript(program, args) {
     j = skip(j + 1);
     script = args[j];
   } else if (program === "npm") return undefined; // npm runs scripts only through `run`
-  if (program === "yarn" && script === "workspace") script = args[j + 2];
+  if (program === "yarn" && script === "workspace") script = args[j + 2] === "run" ? args[j + 3] : args[j + 2];
   if (script && SHIP_SCRIPT.test(script)) deny(`The "${script}" script deploys or ships; merges deploy through CI.`);
   // `pnpm convex deploy` runs the package bin directly.
   if (script && BINS.has(script)) return { program: script, args: args.slice(j + 1) };
   return undefined;
 }
 
-const BINS = new Set(["convex", "eas", "eas-cli", "wrangler", "rm", "git"]);
+const BINS = new Set(["convex", "eas", "eas-cli", "wrangler", "rm", "git", "simlock", "asc"]);
+
+// mobile-run.md: Simlock owns its leased simulators and cleans them up itself.
+// Only a whole-pool cleanup is refused; leasing, `release <id>`, `status` and
+// `doctor` pass. The subcommand is the first known command word, so a global
+// flag's value (`--token "$T" nuke`) is not mistaken for it.
+const SIMLOCK_COMMANDS = new Set(["lease", "release", "status", "list", "catalog", "cleanup", "doctor", "nuke", "events", "stats", "update", "daemon", "config", "token", "whoami", "worker", "alerts", "seed", "warm", "component", "baseline", "device", "rotate", "simctl"]);
+function checkSimlock(args) {
+  // Help prints usage before any cleanup runs.
+  if (args.some((word) => word === "--help" || word === "-h" || word === "help")) return;
+  const sub = args.find((word) => SIMLOCK_COMMANDS.has(word));
+  if (sub === "nuke") refuse("simlock nuke deletes every leased simulator, other agents' too. Return your own lease through T3 (device_close); `simlock status` lists leases.");
+  if (sub === "release" && args.some((word) => /^(--all|-a)(=(?!false$).*)?$/i.test(word))) refuse("simlock release --all ends every agent's lease. Release only your own, through T3 (device_close).");
+}
+
+// mobile-run.md: simctl cannot see a Simlock lease, so it never touches
+// Simlock's device set. Only the device-set selector (`--set`) is inspected:
+// plain simctl on Xcode's own set passes, whatever paths its other words name.
+function checkSimctl(args, context, home) {
+  for (let j = 0; j < args.length; j++) {
+    let raw;
+    if (args[j] === "--set") raw = args[++j];
+    else if (args[j].startsWith("--set=")) raw = args[j].slice(6);
+    else continue;
+    if (raw === undefined) return;
+    const path = context.resolvePath(raw);
+    if (path === undefined) ask(`could not tell which device set simctl --set "${raw}" names; Simlock's (~/.simlock) is off limits.`);
+    const simlock = resolve(home, ".simlock");
+    if (resolve(path) === simlock || resolve(path).startsWith(`${simlock}/`)) refuse("simctl on Simlock's device set (~/.simlock) bypasses its leases. Drive a leased simulator only through the agent-device command T3's device_open returns (developer-home toolkit/standards/mobile-run.md).");
+  }
+}
+
+// mobile-run/store-screenshots.md: deleting or replacing store screenshots needs
+// Eric's go; `list`, `upload`/`apply` without --replace, `--dry-run` and help pass.
+// Flags take one or two dashes and an optional `=value`, as Go's flag package
+// reads them, and the last occurrence wins. A risky flag counts unless its value
+// is plainly off; a safe one (help, dry run) only when it is plainly on, so
+// `--dry-run="$X"` does not pass.
+const ascLast = (args, name) => {
+  let value = null;
+  for (const word of args) {
+    const match = new RegExp(`^--?${name}(?:=(.*))?$`, "i").exec(word);
+    if (match) value = match[1] ?? "true";
+  }
+  return value;
+};
+const ascRisky = (args, name) => { const value = ascLast(args, name); return value !== null && !/^(false|0)$/i.test(value); };
+const ascSafe = (args, name) => /^(true|1)$/i.test(ascLast(args, name) ?? "");
+function checkAsc(args) {
+  // The command is the first word that is not a flag or a flag's value: a
+  // global flag before it may take one (`--error-format json screenshots …`).
+  let at = -1;
+  for (let j = 0; j < args.length; j++) {
+    if (args[j].startsWith("-")) continue;
+    const previous = args[j - 1];
+    if (previous?.startsWith("-") && !previous.includes("=") && args[j] !== "screenshots") continue;
+    at = j;
+    break;
+  }
+  if (args[at] !== "screenshots" || ascSafe(args, "help") || ascSafe(args, "h") || ascSafe(args, "dry-run")) return;
+  const sub = args.slice(at + 1).find((word) => !word.startsWith("-"));
+  if (sub === "delete") ask("asc screenshots delete removes App Store screenshots; it needs Eric's go.");
+  if ((sub === "upload" || sub === "apply") && ascRisky(args, "replace")) ask(`asc screenshots ${sub} --replace deletes the existing set first; it needs Eric's go. Without a go, use --skip-existing.`);
+}
+
+const XCRUN_VALUE_FLAGS = new Set(["--sdk", "-sdk", "--toolchain", "-toolchain"]);
+
+// The secret files of the `Read(...)` rules in BASELINE_DENY
+// (toolkit/scripts/lib/project/agent-permissions.mjs; a test keeps them in
+// step): file names anywhere, and paths under the home folder. Checked only
+// with `secretReads` (Codex and Antigravity), which have no read rules.
+export const SECRET_NAMES = [".env", ".env.*", ".dev.vars", ".dev.vars.*", "*.pem", "*.key", "*.p8", "*.p12", "*.jks", "*.keystore", "credentials.json"];
+export const SECRET_HOME = [".ssh/", ".aws/", ".gnupg/", ".config/gh/", ".convex/", ".expo/", ".netrc", ".npmrc"];
+const SECRET_NAME_RE = new RegExp(`^(${SECRET_NAMES.map((name) => name.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*")).join("|")})$`);
+// Programs that take a file name without reading the file.
+const NAME_ONLY = new Set(["ls", "test", "[", "stat", "touch", "rm", "chmod", "echo", "printf"]);
+const GIT_NAME_ONLY = new Set(["check-ignore", "status", "rm"]);
+const GIT_VALUE_OPTIONS = new Set(["-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env", "--list-cmds", "--attr-source"]);
+// A name for each secret pattern, to test a wildcard the guard cannot expand.
+const SECRET_SAMPLES = SECRET_NAMES.map((name) => name.replace("*", "x"));
+// Bash brace expansion of one word (`a{b,c}d`, `x{1..3}`), innermost first;
+// undefined past 256 words, which then counts as a secret.
+function expandBraces(word) {
+  let words = [word];
+  for (let round = 0; round < 16; round++) {
+    let changed = false;
+    const next = [];
+    for (const one of words) {
+      const match = /\{([^{}]*)\}/.exec(one);
+      const body = match?.[1];
+      const range = body === undefined ? null : /^(-?\w+)\.\.(-?\w+)$/.exec(body);
+      let parts;
+      if (range) {
+        const [a, z] = [range[1], range[2]];
+        const numeric = /^-?\d+$/.test(a) && /^-?\d+$/.test(z);
+        const [from, to] = numeric ? [Number(a), Number(z)] : [a.charCodeAt(0), z.charCodeAt(0)];
+        if (Math.abs(to - from) > 256 || (!numeric && (a.length !== 1 || z.length !== 1))) return undefined;
+        parts = Array.from({ length: Math.abs(to - from) + 1 }, (_, n) => (from <= to ? from + n : from - n)).map((v) => (numeric ? String(v) : String.fromCharCode(v)));
+      } else if (body !== undefined && body.includes(",")) parts = body.split(",");
+      if (!parts) { next.push(one); continue; }
+      changed = true;
+      for (const part of parts) next.push(one.slice(0, match.index) + part + one.slice(match.index + match[0].length));
+      if (next.length > 256) return undefined;
+    }
+    words = next;
+    if (!changed) return words;
+  }
+  return undefined;
+}
+// A shell glob as a regex (`[!a]` is `[^a]`), to test it against a literal name.
+function globRegex(glob) {
+  return new RegExp(`^${glob.replace(/\[!?\^?[^\]]*\]|[*?]|[.+^${}()|\\]/g, (part) => (part === "*" ? ".*" : part === "?" ? "." : part.startsWith("[") ? `[${/^\[[!^]/.test(part) ? "^" : ""}${part.slice(/^\[[!^]/.test(part) ? 2 : 1, -1).replace(/[\\\]]/g, "\\$&")}]` : `\\${part}`))}$`);
+}
+// Whether a file-name glob with character classes (`.en[v].local`) could name
+// a secret file: each plain class is tried with each of its characters (up to
+// 256 names, else it counts), and the glob is tested against a sample name for
+// each pattern, with a class as any character.
+function globCouldBeSecret(name) {
+  const asRegex = new RegExp(`^${name.replace(/\[[^\]]*\]|[*?]|[.+^${}()|\\]/g, (part) => (part === "*" ? ".*" : part === "?" || part.startsWith("[") ? "." : `\\${part}`))}$`);
+  if (SECRET_SAMPLES.some((sample) => asRegex.test(sample))) return true;
+  let names = [""];
+  for (const part of name.split(/(\[[^\]]*\])/)) {
+    if (!part.startsWith("[")) { names = names.map((prefix) => prefix + part); continue; }
+    const body = part.slice(1, -1);
+    if (/^[!^]/.test(body)) return true; // a negated class can be almost anything
+    const chars = body.replace(/(.)-(.)/g, (_, a, z) => String.fromCharCode(...Array.from({ length: Math.max(0, z.charCodeAt(0) - a.charCodeAt(0) + 1) }, (__, n) => a.charCodeAt(0) + n)));
+    names = names.flatMap((prefix) => [...chars].map((c) => prefix + c));
+    if (names.length > 256) return true;
+  }
+  return names.some((candidate) => SECRET_NAME_RE.test(candidate.replace(/\*/g, "x").replace(/\?/g, "x")) || (/[*?]/.test(candidate) && SECRET_SAMPLES.some((sample) => new RegExp(`^${candidate.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`).test(sample))));
+}
+const SEARCHES = new Set(["grep", "egrep", "fgrep", "rg", "ag"]);
+// The short options of each search that take a value (GNU and BSD grep, ripgrep).
+const GREP_SHORTS = "ABCDdefm";
+const SEARCH_LONG_VALUES = new Set(["--glob", "--iglob", "--type", "--type-not", "--type-add", "--type-clear", "--max-depth", "--max-count", "--context", "--after-context", "--before-context", "--replace", "--max-filesize", "--threads", "--encoding", "--sort", "--sortr", "--color", "--colors", "--pre", "--pre-glob", "--path-separator", "--engine", "--max-columns", "--include", "--exclude", "--exclude-dir", "--label", "--binary-files", "--devices", "--directories", "--group-separator", "--context-separator", "--field-match-separator", "--field-context-separator", "--dfa-size-limit", "--regex-size-limit"]);
+const SEARCH_LONG_FILES = new Set(["--ignore-file", "--exclude-from"]);
+const SEARCH_VALUE_SHORTS = { grep: GREP_SHORTS, egrep: GREP_SHORTS, fgrep: GREP_SHORTS, rg: "ABCdEefgjMmrTt" };
+const FIND_NAMES = /^-(i?name|i?path|i?wholename|i?regex|i?lname)$/;
 // Programs a substituted command name (`$(echo eas) submit`) is tried as.
-const GUARDED = ["rm", "git", "convex", "eas", "wrangler", "pnpm", "npm", "yarn", "find", "sh"];
+const GUARDED = ["rm", "git", "convex", "eas", "wrangler", "pnpm", "npm", "yarn", "find", "sh", "simlock", "simctl", "asc", "xcrun"];
 const FIND_EXEC = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 // Tests that narrow what `find` deletes in a project root (`-name '*.log'`).
 const FIND_FILTER = /^-(i?name|i?path|i?wholename|i?regex|empty|newer\w*|[acm](time|min))$/;
@@ -882,6 +1061,8 @@ function interpreterReadsStdin(program, args) {
 export function check(command, options) {
   const cwdStart = options.cwd;
   const home = options.home;
+  // The first ask a guarded program raised; thrown once no command is denied.
+  let pendingAsk = null;
   const project = options.projectDir;
   const extraRoots = options.additionalDirectories ?? [];
   const tempRoots = options.tempRoots ?? [];
@@ -946,108 +1127,263 @@ export function check(command, options) {
   const reading = new Set();
   const context = { get cwd() { return cwd; }, get cdSeen() { return cdSeen; }, resolvePath, isDeletable, isRoot };
 
+  // A secret file from the deny list, by name anywhere or by place under home.
+  // A symlink counts by its target too.
+  const homeSecret = (path) => SECRET_HOME.some((entry) => {
+    const target = join(home, entry);
+    return entry.endsWith("/") ? path === target.slice(0, -1) || path.startsWith(target) : path === target;
+  });
+  // `~/.s[s]h/id_ed25519`: a wildcard path under home that could reach a protected folder or file.
+  const homeSecretGlob = (path) => {
+    if (!path.startsWith(`${home}/`)) return false;
+    const parts = path.slice(home.length + 1).split("/");
+    return SECRET_HOME.some((entry) => {
+      const folder = entry.endsWith("/");
+      const names = entry.replace(/\/$/, "").split("/");
+      if (folder ? parts.length < names.length : parts.length !== names.length) return false;
+      return names.every((name, n) => globRegex(parts[n]).test(name));
+    });
+  };
+  const isSecret = (path) => {
+    if (SECRET_NAME_RE.test(basename(path)) || homeSecret(resolve(path))) return true;
+    let target;
+    try { target = realpathSync(path); } catch { return false; }
+    return SECRET_NAME_RE.test(basename(target)) || homeSecret(target);
+  };
+  // `colon`: also a `rev:path` or `host:path` word (`git show HEAD:.env`);
+  // left out for flag values such as `--grep=fix:.env`.
+  const secretRead = (word, colon = true) => {
+    // Bash splits `.env{,.local}` and `x{1..3}` into separate words first.
+    if (/\{[^}]*(,|\.\.)[^}]*\}/.test(word)) {
+      const words = expandBraces(word);
+      return words === undefined || words.some((one) => !/\{[^}]*(,|\.\.)[^}]*\}/.test(one) && secretRead(one, colon));
+    }
+    const raw = word.replace(/\/+$/, "");
+    if (raw === "") return false;
+    if (SECRET_NAME_RE.test(basename(raw))) return true;
+    if (colon && raw.includes(":") && SECRET_NAME_RE.test(basename(raw.slice(raw.lastIndexOf(":") + 1)))) return true;
+    const path = resolvePath(raw);
+    if (path === undefined) return false;
+    if (isSecret(path)) return true;
+    // `cat .env*`, `cat ~/.ssh/*`: check what the wildcard reaches. One the
+    // guard cannot expand (`.en[v]*`) counts when it could name a secret file.
+    if (/[*?[]/.test(raw)) {
+      const matches = expand(resolve(path));
+      if (matches !== undefined) return matches.some(isSecret);
+      return globCouldBeSecret(basename(raw)) || homeSecretGlob(resolve(path));
+    }
+    return false;
+  };
+  const checkSecretReads = (program, allArgs, inputs) => {
+    let args = allArgs;
+    let positional = [];
+    const values = [];
+    // Git's global options come before its subcommand (`git -C status rm x`).
+    let gitAt = 0;
+    const gitDirs = [];
+    if (program === "git") {
+      for (; gitAt < args.length && args[gitAt].startsWith("-"); gitAt++) {
+        if (args[gitAt] === "-C") gitDirs.push(args[++gitAt]);
+        else if (GIT_VALUE_OPTIONS.has(args[gitAt])) gitAt++;
+      }
+      args = args.slice(gitAt);
+    }
+    if (!NAME_ONLY.has(program) && !(program === "git" && GIT_NAME_ONLY.has(args[0]))) {
+      const shorts = SEARCH_VALUE_SHORTS[program];
+      let patternGiven = false;
+      let operands = false;
+      for (let k = 0; k < args.length; k++) {
+        const word = args[k];
+        // After `--` every word is an operand (`rg -- -e .env`).
+        if (operands) { positional.push(word); continue; }
+        if (word === "--") { operands = true; continue; }
+        if (shorts && /^-[a-zA-Z0-9]/.test(word)) {
+          // A short-option cluster (`-rfe x`): the first option that takes a
+          // value takes the rest of the word, or the next word. A -e pattern is
+          // text; a -f file is read; other values (`-A 3`, `-g '*.ts'`) are neither.
+          const at = [...word.slice(1)].findIndex((c) => shorts.includes(c));
+          if (at === -1) continue;
+          const flag = word[at + 1];
+          let value = word.slice(at + 2);
+          if (value === "") value = args[++k] ?? "";
+          if (flag === "e" || flag === "f") patternGiven = true;
+          if (flag === "f") values.push(value);
+          continue;
+        }
+        // A long option's separate value (`rg --glob '*.ts' .env src`); one naming a file it reads is checked.
+        // (grep's `--color` takes its value only after `=`.)
+        if (shorts && !word.includes("=") && (SEARCH_LONG_VALUES.has(word) || SEARCH_LONG_FILES.has(word)) && !(word === "--color" && program !== "rg")) {
+          const value = args[++k] ?? "";
+          if (SEARCH_LONG_FILES.has(word)) values.push(value);
+          continue;
+        }
+        if (shorts && /^--(regexp|file)(=|$)/.test(word)) {
+          patternGiven = true;
+          const value = word.includes("=") ? word.slice(word.indexOf("=") + 1) : args[++k] ?? "";
+          if (word.startsWith("--file")) values.push(value);
+          continue;
+        }
+        // An attached filter value (`--exclude=.env`, `--glob=.env`) is not a file the search reads.
+        if (shorts && word.includes("=") && SEARCH_LONG_VALUES.has(word.slice(0, word.indexOf("=")))) continue;
+        // `find . -name .env` prints names; with -exec or -ok the file is opened, so the name counts.
+        if (program === "find" && FIND_NAMES.test(word) && !args.some((other) => FIND_EXEC.has(other))) { k++; continue; }
+        // `--env-file=.env` names the file in its value.
+        if (!word.startsWith("-")) {
+          positional.push(word);
+          // `dd if=.env`: a `key=value` operand names its file in the value.
+          if (/^[A-Za-z_][\w.-]*=./.test(word)) values.push(word.slice(word.indexOf("=") + 1));
+        }
+        else if (/^--?[^=]+=/.test(word)) values.push(word.slice(word.indexOf("=") + 1));
+        // `curl -T.env`, `-sT.env`: an attached short-option value may start after any letter of the cluster.
+        else if (/^-[A-Za-z]./.test(word)) {
+          for (let i = 2; i < word.length && /[A-Za-z]/.test(word[i - 1]); i++) values.push(word.slice(i));
+        }
+      }
+      // A search's first word is its pattern (`rg -F .env src`), unless -e/-f gave it.
+      if (SEARCHES.has(program) && !patternGiven) positional = positional.slice(1);
+    }
+    // Git reads its operands in the folder its `-C` options name.
+    const before = cwd;
+    for (const dir of gitDirs) cwd = dir === undefined || (cwd === undefined && !isAbsolute(dir)) ? undefined : resolvePath(dir);
+    let secret;
+    try {
+      // `curl -d @.env`, `-F file=@.env`: a leading @ names a file to read.
+      const at = (word) => word.length > 1 && word.startsWith("@") ? [word, word.slice(1)] : [word];
+      secret = positional.flatMap(at).find((word) => secretRead(word)) ?? values.flatMap(at).find((word) => secretRead(word, false));
+    } finally {
+      cwd = before;
+    }
+    secret ??= inputs.find((word) => secretRead(word));
+    if (secret !== undefined) refuse(`"${secret}" is a secret file on the agent deny list (developer-home toolkit/standards/agent-permissions.md), so a command may not read, print, copy or load it. Read env.manifest.ts for variable names, and use the repo env scripts that write values without printing them.`);
+  };
+
   // `inherited` holds variables set for a wrapping command (`KEY=x sh -c '…'`).
   const visit = (commands, inherited = {}) => {
     for (const raw of commands) {
-      const unwrapped = unwrap(raw);
-      const scoped = { ...inherited, ...(unwrapped.env ?? {}) };
-      const saved = cwd;
-      for (const dir of unwrapped.chdir ?? []) cwd = dir === undefined ? undefined : resolvePath(dir);
-      // A child shell or a wrapper's directory change does not reach the
-      // commands after it; `eval` runs in the current shell, so its `cd` does.
-      const restore = unwrapped.subshell || (unwrapped.chdir ?? []).length > 0;
-      if (unwrapped.nested) {
-        visit(unwrapped.nested, scoped);
-        if (restore) cwd = saved;
-        continue;
-      }
-      const { words } = unwrapped;
-      const env = scoped;
-      if (!words.length) { if (restore) cwd = saved; continue; }
-      const program = programName(words[0]);
-      const args = words.slice(1);
-      if (program === "cd") {
-        cdSeen = true;
-        const target = args.find((word) => !word.startsWith("-"));
-        // CDPATH can send a relative `cd build` to /elsewhere/build.
-        const cdpath = env.CDPATH ?? exported.CDPATH ?? options.cdpath;
-        const searched = cdpath && target !== undefined && !isAbsolute(target) && !/^\.\.?(\/|$)/.test(target);
-        if (restore) cwd = saved;
-        // The parser flattens `( … )`, `$( … )` and backticks, so with any of
-        // them in the command a cd may or may not reach later commands.
-        else if (searched || hasSubshell) cwd = undefined;
-        // `cd -` goes to OLDPWD; a cd into a missing folder fails and stays put.
-        else if (args.includes("-")) cwd = undefined;
-        else {
-          const next = target === undefined ? home : resolvePath(target);
-          // (Only when the current folder exists, so a missing target means a failed cd.)
-          const failed = next === undefined || (!isDirectory(next) && !created.has(resolve(next)) && (cwd === undefined || isDirectory(cwd)));
-          cwd = failed ? undefined : next;
-        }
-        continue;
-      }
-      if (/\$/.test(words[0])) {
-        // `$(echo eas) submit`, `$CMD -rf /`: the guard cannot see which
-        // program runs, so it asks when any guarded program would be denied.
-        for (const candidate of [args, ...GUARDED.map((name) => [name, ...args])]) {
-          if (!candidate.length) continue;
-          const before = cwd;
-          try {
-            visit([candidate], env);
-          } catch (error) {
-            if (error instanceof Decision) ask(`could not tell which program "${words[0]}" runs, and with these arguments it may be irreversible.`);
-            throw error;
-          } finally {
-            cwd = before;
+      const before = cwd;
+      // An ask waits for the rest of the call: a later command may be denied
+      // outright, and approving the ask must not let that one through.
+      try {
+        (() => {
+          const unwrapped = unwrap(raw);
+          // The shell opens redirects before a wrapper changes folder (`env -C /tmp cat < .npmrc`).
+          if (options.secretReads) checkSecretReads("", [], raw.inputs ?? []);
+          const scoped = { ...inherited, ...(unwrapped.env ?? {}) };
+          const saved = cwd;
+          for (const dir of unwrapped.chdir ?? []) cwd = dir === undefined ? undefined : resolvePath(dir);
+          // `sh -c 'cat "$1"' sh .env` passes the file as a positional word, so a
+          // shell's arguments after its script are checked too; the script text
+          // itself is checked through its parsed commands.
+          if (options.secretReads) {
+            // A wrapper's own reads (`env -C ~/.ssh xargs -a id_ed25519`) happen in its folder.
+            checkSecretReads("", [], unwrapped.reads ?? []);
+            if (unwrapped.nested) checkSecretReads("", unwrapped.args ?? [], []);
+            else {
+              const own = unwrapped.words ?? [];
+              checkSecretReads(own.length ? programName(own[0]) : "", own.slice(1), []);
+            }
           }
-        }
-        if (restore) cwd = saved;
-        continue;
-      }
-      if (SHELLS.has(program) && raw.stdinFile !== undefined && readsStdin(args)) {
-        // `bash < script.sh`: the file is the script, so its commands are checked.
-        const path = resolvePath(raw.stdinFile);
-        const key = path === undefined ? undefined : resolve(path);
-        let script;
-        try { if (key !== undefined && !reading.has(key)) script = readFileSync(key, "utf8"); } catch { /* unreadable: ask below */ }
-        if (script === undefined) ask(`could not tell what ${program} runs: it reads its script from "${raw.stdinFile}".`);
-        const before = cwd;
-        reading.add(key);
-        visit(parse(script), env);
-        reading.delete(key);
+          // A child shell or a wrapper's directory change does not reach the
+          // commands after it; `eval` runs in the current shell, so its `cd` does.
+          const restore = unwrapped.subshell || (unwrapped.chdir ?? []).length > 0;
+          if (unwrapped.nested) {
+            visit(unwrapped.nested, scoped);
+            if (restore) cwd = saved;
+            return;
+          }
+          const { words } = unwrapped;
+          const env = scoped;
+          if (!words.length) { if (restore) cwd = saved; return; }
+          const program = programName(words[0]);
+          const args = words.slice(1);
+          if (program === "cd") {
+            cdSeen = true;
+            const target = args.find((word) => !word.startsWith("-"));
+            // CDPATH can send a relative `cd build` to /elsewhere/build.
+            const cdpath = env.CDPATH ?? exported.CDPATH ?? options.cdpath;
+            const searched = cdpath && target !== undefined && !isAbsolute(target) && !/^\.\.?(\/|$)/.test(target);
+            if (restore) cwd = saved;
+            // The parser flattens `( … )`, `$( … )` and backticks, so with any of
+            // them in the command a cd may or may not reach later commands.
+            else if (searched || hasSubshell) cwd = undefined;
+            // `cd -` goes to OLDPWD; a cd into a missing folder fails and stays put.
+            else if (args.includes("-")) cwd = undefined;
+            else {
+              const next = target === undefined ? home : resolvePath(target);
+              // (Only when the current folder exists, so a missing target means a failed cd.)
+              const failed = next === undefined || (!isDirectory(next) && !created.has(resolve(next)) && (cwd === undefined || isDirectory(cwd)));
+              cwd = failed ? undefined : next;
+            }
+            return;
+          }
+          if (/\$/.test(words[0])) {
+            // `$(echo eas) submit`, `$CMD -rf /`: the guard cannot see which
+            // program runs, so it asks when any guarded program would be denied.
+            for (const candidate of [args, ...GUARDED.map((name) => [name, ...args])]) {
+              if (!candidate.length) continue;
+              const before = cwd;
+              try {
+                visit([candidate], env);
+              } catch (error) {
+                if (error instanceof Decision) ask(`could not tell which program "${words[0]}" runs, and with these arguments it may be irreversible.`);
+                throw error;
+              } finally {
+                cwd = before;
+              }
+            }
+            if (restore) cwd = saved;
+            return;
+          }
+          if (SHELLS.has(program) && raw.stdinFile !== undefined && readsStdin(args)) {
+            // `bash < script.sh`: the file is the script, so its commands are checked.
+            const path = resolvePath(raw.stdinFile);
+            const key = path === undefined ? undefined : resolve(path);
+            let script;
+            try { if (key !== undefined && !reading.has(key)) script = readFileSync(key, "utf8"); } catch { /* unreadable: ask below */ }
+            if (script === undefined) ask(`could not tell what ${program} runs: it reads its script from "${raw.stdinFile}".`);
+            const before = cwd;
+            reading.add(key);
+            visit(parse(script), env);
+            reading.delete(key);
+            cwd = before;
+            if (restore) cwd = saved;
+            return;
+          }
+          if (raw.pipedFrom && interpreterReadsStdin(program, args) && pipedScript(raw.pipedFrom) === undefined) {
+            // `curl … | node`: like `node -e`, a visible program passes; an unknown one asks.
+            ask(`could not tell what ${program} runs: it reads its program from a pipe.`);
+          }
+          if (SHELLS.has(program) && raw.pipedFrom && readsStdin(args)) {
+            // `echo 'eas submit' | sh`, `cat <<EOF | bash`: the pipe is the script.
+            const script = pipedScript(raw.pipedFrom);
+            if (script === undefined) ask(`could not tell what ${program} runs: it reads its script from a pipe.`);
+            const before = cwd;
+            visit(parse(script), env);
+            cwd = before;
+            if (restore) cwd = saved;
+            return;
+          }
+          if (program === "mkdir") {
+            // `mkdir -p a/b` creates `a` too; without `-p` it fails unless `a` exists.
+            const parents = args.some((word) => word === "--parents" || /^-[a-zA-Z]*p/.test(word));
+            for (let j = 0; j < args.length; j++) {
+              if (args[j] === "-m" || args[j] === "--mode") { j++; continue; }
+              if (args[j].startsWith("-")) continue;
+              const path = resolvePath(args[j]);
+              if (path === undefined) continue;
+              const dir = resolve(path);
+              if (parents) for (let up = dir; up !== dirname(up); up = dirname(up)) created.add(up);
+              else if (isDirectory(dirname(dir)) || created.has(dirname(dir))) created.add(dir);
+            }
+          }
+          dispatch(program, args, env);
+          if (restore) cwd = saved;
+        })();
+      } catch (error) {
+        if (!(error instanceof Decision) || error.kind !== "ask") throw error;
+        pendingAsk ??= error;
         cwd = before;
-        if (restore) cwd = saved;
-        continue;
       }
-      if (raw.pipedFrom && interpreterReadsStdin(program, args) && pipedScript(raw.pipedFrom) === undefined) {
-        // `curl … | node`: like `node -e`, a visible program passes; an unknown one asks.
-        ask(`could not tell what ${program} runs: it reads its program from a pipe.`);
-      }
-      if (SHELLS.has(program) && raw.pipedFrom && readsStdin(args)) {
-        // `echo 'eas submit' | sh`, `cat <<EOF | bash`: the pipe is the script.
-        const script = pipedScript(raw.pipedFrom);
-        if (script === undefined) ask(`could not tell what ${program} runs: it reads its script from a pipe.`);
-        const before = cwd;
-        visit(parse(script), env);
-        cwd = before;
-        if (restore) cwd = saved;
-        continue;
-      }
-      if (program === "mkdir") {
-        // `mkdir -p a/b` creates `a` too; without `-p` it fails unless `a` exists.
-        const parents = args.some((word) => word === "--parents" || /^-[a-zA-Z]*p/.test(word));
-        for (let j = 0; j < args.length; j++) {
-          if (args[j] === "-m" || args[j] === "--mode") { j++; continue; }
-          if (args[j].startsWith("-")) continue;
-          const path = resolvePath(args[j]);
-          if (path === undefined) continue;
-          const dir = resolve(path);
-          if (parents) for (let up = dir; up !== dirname(up); up = dirname(up)) created.add(up);
-          else if (isDirectory(dirname(dir)) || created.has(dirname(dir))) created.add(dir);
-        }
-      }
-      dispatch(program, args, env);
-      if (restore) cwd = saved;
     }
   };
   // `find … -delete` and `find … -exec rm`: every start folder must be
@@ -1086,12 +1422,21 @@ export function check(command, options) {
     else if (program === "eas" || program === "eas-cli") checkEas(args);
     else if (program === "wrangler") checkWrangler(args);
     else if (program === "find") checkFind(args, env);
+    else if (program === "simlock") checkSimlock(args);
+    else if (program === "simctl") checkSimctl(args, context, home);
+    else if (program === "asc") checkAsc(args);
+    else if (program === "xcrun") {
+      let j = 0;
+      while (j < args.length && args[j].startsWith("-")) j += XCRUN_VALUE_FLAGS.has(args[j]) ? 2 : 1;
+      if (args[j] !== undefined) dispatch(programName(args[j]), args.slice(j + 1), env);
+    }
     else if (["pnpm", "npm", "yarn", "bun"].includes(program)) {
       const bin = checkScript(program, args);
       if (bin) dispatch(bin.program, bin.args, env);
     }
   };
   visit(parse(command));
+  if (pendingAsk) throw pendingAsk;
 }
 
 // Returns null when the command may go on to the normal permission flow, or
@@ -1125,6 +1470,49 @@ export function forCodex(result) {
   return { decision: "deny", reason: `${result.reason} Codex cannot ask for approval, so this is denied; spell the command so it can be checked, or leave it to Eric.` };
 }
 
+// Antigravity: what a PreToolUse payload asks to run. `run_command` gives
+// `CommandLine` (and maybe `Cwd`); a tool that sends input to a running task
+// gives `Input`. The task's own folder is unknown (`cwd: null`), so a
+// relative path in its input cannot be resolved and asks. `projectCwd` is the session folder, never the command's `Cwd`, so
+// a `Cwd` cannot widen the project. null when the tool runs nothing.
+export function antigravityCall(input) {
+  const call = input?.toolCall;
+  const args = call?.args && typeof call.args === "object" ? call.args : {};
+  const projectCwd = typeof input?.cwd === "string" && isAbsolute(input.cwd) ? input.cwd : undefined;
+  const roots = Array.isArray(input?.workspacePaths) ? input.workspacePaths.filter((dir) => typeof dir === "string" && isAbsolute(dir)) : [];
+  if (call?.name === "run_command" && typeof args.CommandLine === "string") {
+    const cwd = typeof args.Cwd === "string" && isAbsolute(args.Cwd) ? args.Cwd : projectCwd;
+    return { command: args.CommandLine, cwd, projectCwd, roots };
+  }
+  if (typeof args.Input === "string" && (args.Action === undefined || args.Action === "send_input")) return { command: args.Input, cwd: null, projectCwd, roots, taskInput: true };
+  return null;
+}
+
+// A shell keeps input that does not end a line and runs it with the next
+// input, so a command could be sent in pieces that each look harmless
+// (`npx convex ` then `deploy\n`). Task input must therefore end a line, and
+// not continue it with a backslash.
+export function unfinishedTaskInput(text) {
+  return !/\n$/.test(text) || /(^|[^\\])(\\\\)*\\\r?\n$/.test(text);
+}
+
+// An unattended Antigravity run cannot answer a prompt either (headless runs
+// deny it, T3 threads stall on it), so an ask is a deny.
+export function forAntigravity(result) {
+  if (!result || result.decision !== "ask") return result;
+  return { decision: "deny", reason: `${result.reason} An unattended Antigravity run cannot ask for approval, so this is denied; spell the command so it can be checked, or leave it to Eric.` };
+}
+
+function emitAntigravity(result) {
+  // Nothing on stdout keeps Antigravity's own permission flow; `{}` would deny.
+  if (!result) process.exit(0);
+  // Antigravity lets a hook through when its output is not valid JSON, so the
+  // reason stays short and stdout is flushed before exiting.
+  const reason = `irreversible-guard: ${result.reason}`;
+  const answer = JSON.stringify({ decision: result.decision, reason: reason.length > 2000 ? `${reason.slice(0, 2000)}…` : reason });
+  process.stdout.write(answer, () => process.exit(0));
+}
+
 function emit(result) {
   if (!result) process.exit(0);
   process.stdout.write(
@@ -1135,8 +1523,9 @@ function emit(result) {
         permissionDecisionReason: `irreversible-guard: ${result.reason}`,
       },
     }),
+    // Flush before exiting: a long reason past the pipe buffer would be cut off.
+    () => process.exit(0),
   );
-  process.exit(0);
 }
 
 // realpath on both sides: run through a symlinked path (macOS /tmp) the guard must still run, not exit silently.
@@ -1147,20 +1536,27 @@ const realPath = (path) => {
     return resolve(path);
   }
 };
-if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) {
+function runHook() {
+  const codex = process.argv.includes("--codex");
+  const antigravity = process.argv.includes("--antigravity");
   let input;
   try {
     input = JSON.parse(readFileSync(0, "utf8"));
   } catch {
     const unread = { decision: "ask", reason: "could not read the tool input." };
-    emit(process.argv.includes("--codex") ? forCodex(unread) : unread);
+    if (antigravity) return emitAntigravity(forAntigravity(unread));
+    return emit(codex ? forCodex(unread) : unread);
   }
-  const codex = process.argv.includes("--codex");
-  const command = input?.tool_input?.command;
+  const call = antigravity ? antigravityCall(input) : undefined;
+  const command = antigravity ? call?.command : input?.tool_input?.command;
   if (typeof command !== "string") process.exit(0);
-  const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
-  const roots = codex && Array.isArray(input.workspace_roots) ? input.workspace_roots.filter((dir) => typeof dir === "string" && isAbsolute(dir)) : [];
-  const projectDir = (codex ? roots[0] : process.env.CLAUDE_PROJECT_DIR) || cwd;
+  // A running Antigravity task's folder is unknown (null): left undefined, relative paths ask.
+  const cwd = antigravity && call.cwd === null ? undefined : ((antigravity ? call.cwd : typeof input.cwd === "string" ? input.cwd : undefined) ?? process.cwd());
+  const roots = antigravity ? call.roots : codex && Array.isArray(input.workspace_roots) ? input.workspace_roots.filter((dir) => typeof dir === "string" && isAbsolute(dir)) : [];
+  const projectDir = (codex || antigravity ? roots[0] : process.env.CLAUDE_PROJECT_DIR) || (antigravity ? call.projectCwd ?? process.cwd() : cwd);
+  if (antigravity && call.taskInput && unfinishedTaskInput(command)) {
+    return emitAntigravity({ decision: "deny", reason: "input sent to a running task must end a line (a newline, not after a backslash): a shell would keep it and run it together with the next input, which the guard cannot check. Send the whole line at once." });
+  }
   const temp = [tmpdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
   const result = evaluate(command, {
     cwd,
@@ -1170,6 +1566,9 @@ if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(impo
     tempRoots: [...new Set(temp.map((dir) => resolve(dir)))].filter((dir) => dir !== sep),
     tmpdir: tmpdir(),
     cdpath: process.env.CDPATH,
+    secretReads: codex || antigravity,
   });
-  emit(codex ? forCodex(result) : result);
+  if (antigravity) return emitAntigravity(forAntigravity(result));
+  return emit(codex ? forCodex(result) : result);
 }
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) runHook();

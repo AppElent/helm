@@ -2,13 +2,13 @@
 type: standard
 kind: platform
 description: Read before implementing or reviewing any code change.
-version: 2.2.1
+version: 2.2.2
 applies_to: [all]
 ---
 
 # General coding
 
-Changes extend existing owners, add complexity only when its cost is justified, keep generated output generated, and finish verified.
+Changes extend existing owners, justify added complexity, keep generated output generated, and finish verified.
 
 ## Rules
 

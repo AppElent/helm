@@ -74,6 +74,17 @@ export const BASELINE_DENY = Object.freeze([
   'Bash(pnpm run mobile:update:production*)',
 ]);
 
+// App-only deny rules: agents may not edit the files the toolkit installs, so a
+// session cannot weaken its own hooks or deny list. `/` anchors a path at the
+// project root. Claude Code reads only Edit(path) for file writes (it covers
+// Write and NotebookEdit too). `scripts/agent-settings.mjs` updates these files
+// as a script, which the rules do not block. developer-home is the source and
+// keeps them editable.
+export const APP_DENY = Object.freeze([
+  'Edit(/.claude/hooks/**)',
+  'Edit(/.claude/settings.json)',
+]);
+
 export const GUARD_FILE = '.claude/hooks/irreversible-guard.mjs';
 export const GUARD_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/irreversible-guard.mjs"';
 export const GUARD_SOURCE = 'docs/standards/agent-permissions/irreversible-guard.mjs';
@@ -83,9 +94,13 @@ export const QUESTION_GUARD_SOURCE = 'docs/standards/agent-permissions/unattende
 
 // Returns check-project findings for one project. `settingsText` is the text
 // of .claude/settings.json (null when absent); `guardText` and `sourceText` are
-// the installed hook and the distributed copy (null when absent).
-export function agentPermissionFindings({ settingsText, guardText, sourceText, questionGuardText = null, questionSourceText = null }) {
-  if (settingsText === null) return [{ level: 'info', message: 'No .claude/settings.json; agent deny baseline not checked' }];
+// the installed hook and the distributed copy (null when absent). `toolkitSource`
+// is true in developer-home, which skips the app-only rules. `synced` is true when
+// the project holds a toolkit sync receipt; it then must have settings.
+export function agentPermissionFindings({ settingsText, guardText, sourceText, questionGuardText = null, questionSourceText = null, toolkitSource = false, synced = false }) {
+  if (settingsText === null) return [synced
+    ? { level: 'fail', message: '.claude/settings.json: missing in a project that syncs the toolkit; run node scripts/agent-settings.mjs' }
+    : { level: 'info', message: 'No .claude/settings.json; agent deny baseline not checked' }];
   let settings;
   try { settings = JSON.parse(settingsText); }
   catch { return [{ level: 'fail', message: '.claude/settings.json: not valid JSON' }]; }
@@ -95,8 +110,14 @@ export function agentPermissionFindings({ settingsText, guardText, sourceText, q
   findings.push(missing.length
     ? { level: 'fail', message: `.claude/settings.json: permissions.deny lacks ${missing.length} baseline rule(s): ${missing.join(', ')}` }
     : { level: 'pass', message: '.claude/settings.json: permissions.deny has the agent baseline' });
+  if (!toolkitSource) {
+    const appMissing = APP_DENY.filter(rule => !deny.includes(rule));
+    findings.push(appMissing.length
+      ? { level: 'fail', message: `.claude/settings.json: permissions.deny lacks app rule(s) ${appMissing.join(', ')}; run node scripts/agent-settings.mjs` }
+      : { level: 'pass', message: '.claude/settings.json: permissions.deny protects the installed hooks and settings' });
+  }
   const allow = Array.isArray(settings?.permissions?.allow) ? settings.permissions.allow : [];
-  const shadowed = allow.filter(rule => BASELINE_DENY.includes(rule));
+  const shadowed = allow.filter(rule => BASELINE_DENY.includes(rule) || APP_DENY.includes(rule));
   if (shadowed.length) findings.push({ level: 'warn', message: `.claude/settings.json: allow repeats denied rule(s): ${shadowed.join(', ')}` });
   const entries = Array.isArray(settings?.hooks?.PreToolUse) ? settings.hooks.PreToolUse : [];
   const registered = entries.some(entry =>
