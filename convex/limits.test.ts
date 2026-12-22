@@ -171,10 +171,28 @@ describe("posts per hour per account", () => {
 		});
 	});
 
+	it("counts a burst at the edge of an hour with the hour before", async () => {
+		const t = setup();
+		await postAs(t, WRITE, { dedupeKey: "first" });
+		vi.setSystemTime(NOW + 59 * MINUTE);
+		await burst(t, USER_LIMITS.postsPerHour - 1);
+		// Just past the fixed hour, the last 60 minutes still hold 119 posts:
+		// a fixed window would take 120 more, the sliding estimate a few.
+		vi.setSystemTime(NOW + 61 * MINUTE);
+		let taken = 0;
+		for (; taken < USER_LIMITS.postsPerHour; taken++) {
+			const posted = await postAs(t, WRITE, { dedupeKey: `edge-${taken}` })
+				.then(() => true)
+				.catch(() => false);
+			if (!posted) break;
+		}
+		expect(taken).toBeLessThanOrEqual(3);
+	});
+
 	it("takes posts again once the hour has passed", async () => {
 		const t = setup();
 		await burst(t, USER_LIMITS.postsPerHour);
-		vi.setSystemTime(NOW + 61 * MINUTE);
+		vi.setSystemTime(NOW + 2 * 60 * MINUTE);
 		expect(await postAs(t, WRITE, { dedupeKey: "later" })).toMatchObject({
 			created: true,
 		});
@@ -413,6 +431,34 @@ describe("rows per account", () => {
 		).rejects.toMatchObject({ data: { code: "rulesLimit" } });
 	});
 
+	it("brings an account already past the device cap back to it", async () => {
+		const t = setup();
+		const eric = t.withIdentity(ERIC);
+		await eric.mutation(api.devices.register, { installationId: "first" });
+		await t.run(async (ctx) => {
+			const [row] = await ctx.db.query("devices").collect();
+			if (!row) throw new Error("missing");
+			const { _id, _creationTime, ...copy } = row;
+			// The newest rows first, so the oldest falls outside a short read.
+			for (let i = USER_LIMITS.devices + 1; i >= 1; i--)
+				await ctx.db.insert("devices", {
+					...copy,
+					installationId: `old-${i}`,
+					lastSeenAt: NOW - i * MINUTE,
+				});
+		});
+		vi.setSystemTime(NOW + MINUTE);
+		await eric.mutation(api.devices.register, { installationId: "new" });
+		const ids = await t.run(async (ctx) =>
+			(await ctx.db.query("devices").collect()).map(
+				(row) => row.installationId,
+			),
+		);
+		expect(ids).toHaveLength(USER_LIMITS.devices);
+		expect(ids).toContain("new");
+		expect(ids).not.toContain(`old-${USER_LIMITS.devices + 1}`);
+	});
+
 	it("keeps the devices seen most recently", async () => {
 		const t = setup();
 		const eric = t.withIdentity(ERIC);
@@ -437,24 +483,76 @@ describe("sync requests", () => {
 		return await t.run(async (ctx) =>
 			(await ctx.db.system.query("_scheduled_functions").collect())
 				.filter((job) => job.name.includes("runOwner"))
-				.map((job) => job.scheduledTime),
+				// Seconds after NOW (convex-test adds a millisecond).
+				.map((job) => Math.round((job.scheduledTime - NOW) / 1000)),
 		);
 	}
+
+	it("run one at a time, and start the one asked for meanwhile after it", async () => {
+		const t = setup();
+		const owner = ERIC.subject;
+		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(true);
+		// The cron and the app ask while it runs: no second run starts.
+		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(false);
+		await t.withIdentity(ERIC).mutation(api.sources.syncNow, {});
+		expect(await runs(t)).toEqual([]);
+		await t.mutation(internal.sync.finishRun, { owner });
+		expect(await runs(t)).toEqual([0]);
+		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(true);
+	});
+
+	it("do not start a queued run for an account that deleted its data", async () => {
+		const t = setup();
+		await t.run(async (ctx) => {
+			await ctx.db.insert("accountDeletions", {
+				owner: ERIC.subject,
+				deletedAt: NOW,
+			});
+		});
+		expect(
+			await t.mutation(internal.sync.beginRun, { owner: ERIC.subject }),
+		).toBe(false);
+		expect(await t.run((ctx) => ctx.db.query("usage").collect())).toEqual([]);
+	});
+
+	it("put the cron and the app on one schedule", async () => {
+		const t = setup();
+		stubLinear();
+		const connectionId = await connectLinear(t);
+		await t.run(async (ctx) => {
+			await ctx.db.insert("sources", {
+				owner: ERIC.subject,
+				connectionId,
+				kind: "issueQuery",
+				name: "Nieuw",
+				enabled: true,
+				section: "new",
+				filter: { states: ["type:triage"] },
+				createdAt: NOW,
+				updatedAt: NOW,
+			});
+		});
+		await t.mutation(internal.sync.tick, {});
+		await t.withIdentity(ERIC).mutation(api.sources.syncNow, {});
+		expect(await runs(t)).toEqual([0, USER_LIMITS.syncCooldownMs / 1000]);
+	});
 
 	it("start at most one run per cool-down, and never lose a request", async () => {
 		const t = setup();
 		const eric = t.withIdentity(ERIC);
 		await eric.mutation(api.sources.syncNow, {});
-		expect(await runs(t)).toEqual([NOW]);
+		expect(await runs(t)).toEqual([0]);
 		// Inside the cool-down: one run at its end, then nothing more.
 		vi.setSystemTime(NOW + 10_000);
 		await eric.mutation(api.sources.syncNow, {});
 		await eric.mutation(api.sources.syncNow, {});
-		expect(await runs(t)).toEqual([NOW, NOW + USER_LIMITS.syncCooldownMs]);
+		expect(await runs(t)).toEqual([0, USER_LIMITS.syncCooldownMs / 1000]);
 		// After the cool-down a request runs at once again.
 		vi.setSystemTime(NOW + 3 * USER_LIMITS.syncCooldownMs);
 		await eric.mutation(api.sources.syncNow, {});
 		expect(await runs(t)).toHaveLength(3);
-		expect((await runs(t)).at(-1)).toBe(NOW + 3 * USER_LIMITS.syncCooldownMs);
+		expect((await runs(t)).at(-1)).toBe(
+			(3 * USER_LIMITS.syncCooldownMs) / 1000,
+		);
 	});
 });

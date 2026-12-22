@@ -349,8 +349,8 @@ export const USER_LIMITS = {
 	/** Open items an agent or the app posted (not pulled issues). */
 	openPosted: 200,
 	/**
-	 * New posted items per hour, counted in a fixed window from the first
-	 * post in it (`usage`); a repeated dedupeKey is free.
+	 * New posted items in any rolling hour, estimated from two fixed hours
+	 * (`usage`, `admitPost`); a repeated dedupeKey is free.
 	 */
 	postsPerHour: 120,
 	/**

@@ -116,6 +116,12 @@ async function seed(t: T, owner: string, rows = 1) {
 			updatedAt: now,
 			lastSeenAt: now,
 		});
+		await ctx.db.insert("usage", {
+			owner,
+			postWindowStart: now,
+			postsInWindow: rows,
+			syncAt: now,
+		});
 		for (let i = 0; i < rows; i++) {
 			const itemId = await ctx.db.insert("items", {
 				owner,
@@ -134,6 +140,7 @@ async function seed(t: T, owner: string, rows = 1) {
 				createdAt: now,
 				updatedAt: now,
 			});
+			await ctx.db.insert("openPosts", { owner, itemId });
 			const answerId = await ctx.db.insert("answers", {
 				owner,
 				itemId,

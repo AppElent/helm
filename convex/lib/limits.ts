@@ -3,7 +3,7 @@ import { SOURCE_MAX_ENABLED, SOURCE_MAX_TOTAL } from "@helm/core/sources";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { refuseIfDeleted } from "./accountDeletion";
+import { isDeleted, refuseIfDeleted } from "./accountDeletion";
 import { appError } from "./errors";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -42,21 +42,30 @@ async function writeUsage(
  *
  * It reads the small `openPosts` markers and the `usage` row, never whole
  * items, so a post at the cap fails with `openItemsLimit` whatever the size
- * of the open items (APP-1961). The hour is a fixed window from the first
- * post in it.
+ * of the open items (APP-1961).
  */
 export async function admitPost(ctx: MutationCtx, owner: string) {
 	await assertOpenPostedBelowCap(ctx, owner);
 	const now = Date.now();
 	const usage = await usageOf(ctx, owner);
-	const fresh =
-		usage?.postWindowStart === undefined ||
-		now - usage.postWindowStart >= HOUR_MS;
-	const posts = fresh ? 0 : (usage?.postsInWindow ?? 0);
-	if (posts >= USER_LIMITS.postsPerHour) throw appError("postRateLimit");
+	// A sliding hour from two fixed ones: this hour's posts plus the part of
+	// the previous hour's that still falls inside the last 60 minutes, as if
+	// those were spread evenly. No burst at a window's edge gets through.
+	let start = usage?.postWindowStart ?? now;
+	let current = usage?.postsInWindow ?? 0;
+	let previous = usage?.postsPrevWindow ?? 0;
+	const hours = Math.floor((now - start) / HOUR_MS);
+	if (hours >= 1) {
+		previous = hours === 1 ? current : 0;
+		current = 0;
+		start += hours * HOUR_MS;
+	}
+	const inLastHour = previous * (1 - (now - start) / HOUR_MS) + current;
+	if (inLastHour >= USER_LIMITS.postsPerHour) throw appError("postRateLimit");
 	await writeUsage(ctx, owner, usage, {
-		postWindowStart: fresh ? now : usage?.postWindowStart,
-		postsInWindow: posts + 1,
+		postWindowStart: start,
+		postsInWindow: current + 1,
+		postsPrevWindow: previous,
 	});
 }
 
@@ -166,13 +175,13 @@ export async function assertCanAddCallback(ctx: QueryCtx, owner: string) {
 	if (rows.length >= USER_LIMITS.callbacks) throw appError("callbacksLimit");
 }
 
-/** Refuses a new route past `USER_LIMITS.routes` (`routesLimit`). */
-export async function assertCanAddRoute(ctx: QueryCtx, owner: string) {
-	const rows = await ctx.db
-		.query("routes")
-		.withIndex("by_owner_order", (q) => q.eq("owner", owner))
-		.take(USER_LIMITS.routes);
-	if (rows.length >= USER_LIMITS.routes) throw appError("routesLimit");
+/**
+ * Refuses `adding` more routes when the owner has `existing` already and the
+ * sum passes `USER_LIMITS.routes` (`routesLimit`). The callers have read the
+ * routes already, so this reads nothing again.
+ */
+export function assertRoutesFit(existing: number, adding = 1) {
+	if (existing + adding > USER_LIMITS.routes) throw appError("routesLimit");
 }
 
 /** Refuses a new delegation rule past `USER_LIMITS.rules` (`rulesLimit`). */
@@ -190,10 +199,11 @@ export async function assertCanAddRule(ctx: QueryCtx, owner: string) {
  * refusing would leave a phone without push; the oldest is the one gone.
  */
 export async function makeRoomForDevice(ctx: MutationCtx, owner: string) {
+	// Every device, so an account already past the cap gets back to it.
 	const rows = await ctx.db
 		.query("devices")
 		.withIndex("by_owner", (q) => q.eq("owner", owner))
-		.take(USER_LIMITS.devices + 1);
+		.collect();
 	if (rows.length < USER_LIMITS.devices) return;
 	const oldest = rows
 		.sort((a, b) => a.lastSeenAt - b.lastSeenAt)
@@ -201,20 +211,69 @@ export async function makeRoomForDevice(ctx: MutationCtx, owner: string) {
 	for (const row of oldest) await ctx.db.delete(row._id);
 }
 
+/** A run marked as going for longer than this has died; another may start. */
+const SYNC_RUN_STALE_MS = 10 * 60_000;
+
+function running(usage: Doc<"usage"> | null, now: number): boolean {
+	const since = usage?.syncRunningSince;
+	return since !== undefined && now - since < SYNC_RUN_STALE_MS;
+}
+
 /**
- * Asks for a sync run of the owner's sources, at most one start per
- * `USER_LIMITS.syncCooldownMs`. A request inside the cool-down schedules
- * one run at its end instead, and a request while that run waits adds
- * nothing, so a client in a loop costs one run per minute and a saved
- * change is still pulled. `usage.syncAt` holds the latest run's start.
+ * Asks for a sync run of the owner's sources: every caller, the cron
+ * included, goes through here. At most one run starts per
+ * `USER_LIMITS.syncCooldownMs`, and one at a time. A request inside the
+ * cool-down schedules one run at its end; a request while that run waits
+ * adds nothing; a request while a run goes starts one more when it ends
+ * (`finishSyncRun`), so a change saved meanwhile is still pulled. A client
+ * in a loop costs one run per minute. `usage.syncAt` holds the latest
+ * scheduled start.
  */
 export async function requestSync(ctx: MutationCtx, owner: string) {
 	const now = Date.now();
 	const usage = await usageOf(ctx, owner);
 	const last = usage?.syncAt;
 	if (last !== undefined && last > now) return;
+	if (running(usage, now)) {
+		await writeUsage(ctx, owner, usage, { syncPending: true });
+		return;
+	}
 	const at =
 		last === undefined ? now : Math.max(now, last + USER_LIMITS.syncCooldownMs);
 	await ctx.scheduler.runAt(at, internal.sync.runOwner, { owner });
 	await writeUsage(ctx, owner, usage, { syncAt: at });
+}
+
+/**
+ * Marks the owner's sync run as going, or returns false when one still goes:
+ * then this one is asked for again when that one ends. Also false for an
+ * account that deleted its data.
+ */
+export async function beginSyncRun(
+	ctx: MutationCtx,
+	owner: string,
+): Promise<boolean> {
+	const now = Date.now();
+	const usage = await usageOf(ctx, owner);
+	if (!usage && (await isDeleted(ctx, owner))) return false;
+	if (running(usage, now)) {
+		await writeUsage(ctx, owner, usage, { syncPending: true });
+		return false;
+	}
+	await writeUsage(ctx, owner, usage, {
+		syncRunningSince: now,
+		syncPending: undefined,
+	});
+	return true;
+}
+
+/** Marks the owner's run as done, and asks for the one wanted meanwhile. */
+export async function finishSyncRun(ctx: MutationCtx, owner: string) {
+	const usage = await usageOf(ctx, owner);
+	if (!usage) return;
+	await ctx.db.patch(usage._id, {
+		syncRunningSince: undefined,
+		syncPending: undefined,
+	});
+	if (usage.syncPending) await requestSync(ctx, owner);
 }

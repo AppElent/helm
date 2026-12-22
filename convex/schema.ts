@@ -420,8 +420,14 @@ export default defineSchema({
 		postWindowStart: v.optional(v.number()),
 		/** New posted items since `postWindowStart`. */
 		postsInWindow: v.optional(v.number()),
+		/** New posted items in the hour before `postWindowStart`. */
+		postsPrevWindow: v.optional(v.number()),
 		/** When the latest requested sync run starts: now, or after the cool-down. */
 		syncAt: v.optional(v.number()),
+		/** When the run now going started; unset when none runs. */
+		syncRunningSince: v.optional(v.number()),
+		/** A run was asked for while one ran: it starts when that one ends. */
+		syncPending: v.optional(v.boolean()),
 	}).index("by_owner", ["owner"]),
 
 	/**

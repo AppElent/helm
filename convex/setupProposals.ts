@@ -38,7 +38,7 @@ import {
 } from "./lib/items";
 import {
 	admitPost,
-	assertCanAddRoute,
+	assertRoutesFit,
 	closedPost,
 	openedPost,
 } from "./lib/limits";
@@ -501,11 +501,14 @@ export const apply = internalMutation({
 			.withIndex("by_owner_order", (q) => q.eq("owner", args.owner))
 			.collect();
 		let order = existing.reduce((max, r) => Math.max(max, r.order + 1), 0);
+		assertRoutesFit(
+			existing.length,
+			row.change.routes.filter((op) => op.op === "add").length,
+		);
 		await refuseIfDeleted(ctx, args.owner);
 		const routeIds: Id<"routes">[] = [];
 		for (const op of row.change.routes) {
 			if (op.op === "add") {
-				await assertCanAddRoute(ctx, args.owner);
 				const actions = actionsOf(op.actions);
 				await checkActions(ctx, args.owner, actions);
 				routeIds.push(

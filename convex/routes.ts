@@ -10,7 +10,7 @@ import { refuseIfDeleted } from "./lib/accountDeletion";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
-import { assertCanAddRoute } from "./lib/limits";
+import { assertRoutesFit } from "./lib/limits";
 import {
 	routeActionTypeValidator,
 	routeActionValidator,
@@ -137,7 +137,7 @@ export const save = mutation({
 			.withIndex("by_owner_order", (q) => q.eq("owner", caller.userId))
 			.collect();
 		await refuseIfDeleted(ctx, caller.userId);
-		await assertCanAddRoute(ctx, caller.userId);
+		assertRoutesFit(existing.length);
 		return await ctx.db.insert("routes", {
 			owner: caller.userId,
 			name,
