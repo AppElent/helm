@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Answer, Item } from "./items.ts";
+import { PHONE_MESSAGES } from "./messages.ts";
 import {
 	answerState,
 	buildNow,
@@ -18,7 +19,8 @@ import {
 	waitLabel,
 } from "./phone-inbox.ts";
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 10, 30, 12, 0);
 
@@ -348,24 +350,42 @@ describe("details helpers", () => {
 		]);
 	});
 
-	it("reports a stack's wait range in hours", () => {
-		expect(
+	it("takes a stack's wait unit from its oldest item", () => {
+		const range = (...ages: number[]) =>
 			stackWaitRange(
-				[
-					item({ createdAt: NOW - 2 * HOUR }),
-					item({ createdAt: NOW - 9 * HOUR }),
-				],
+				ages.map((age) => item({ createdAt: NOW - age })),
 				NOW,
-			),
-		).toEqual([2, 9]);
+			);
+		expect(range(2 * HOUR, 9 * HOUR)).toEqual({ unit: "h", min: 2, max: 9 });
+		expect(range(5 * MINUTE, 40 * MINUTE)).toEqual({
+			unit: "m",
+			min: 5,
+			max: 40,
+		});
+		expect(range(10_000, 30_000)).toEqual({ unit: "now", min: 0, max: 0 });
+		expect(range(30 * MINUTE, 20 * HOUR)).toEqual({
+			unit: "h",
+			min: 0,
+			max: 20,
+		});
+		expect(range(50 * HOUR, 6 * DAY + HOUR)).toEqual({
+			unit: "d",
+			min: 2,
+			max: 6,
+		});
 	});
 
-	it("writes an equal wait once and a spread as a range", () => {
-		const nl = { stackWaitRange: "{min}–{max}u", stackWaitOne: "{n}u" };
-		const en = { stackWaitRange: "{min}–{max}h", stackWaitOne: "{n}h" };
-		expect(stackWaitText([4, 4], nl)).toBe("4u");
-		expect(stackWaitText([4, 4], en)).toBe("4h");
-		expect(stackWaitText([2, 9], nl)).toBe("2–9u");
+	it("writes a stack's wait in both languages, never 0u", () => {
+		const nl = PHONE_MESSAGES.nl.inbox;
+		const en = PHONE_MESSAGES.en.inbox;
+		expect(stackWaitText({ unit: "h", min: 4, max: 4 }, nl)).toBe("4u");
+		expect(stackWaitText({ unit: "h", min: 4, max: 4 }, en)).toBe("4h");
+		expect(stackWaitText({ unit: "h", min: 2, max: 9 }, nl)).toBe("2–9u");
+		expect(stackWaitText({ unit: "now", min: 0, max: 0 }, nl)).toBe("<1 min");
+		expect(stackWaitText({ unit: "m", min: 5, max: 40 }, nl)).toBe("5–40 min");
+		expect(stackWaitText({ unit: "m", min: 12, max: 12 }, en)).toBe("12 min");
+		expect(stackWaitText({ unit: "d", min: 2, max: 6 }, nl)).toBe("2–6d");
+		expect(stackWaitText({ unit: "d", min: 3, max: 3 }, en)).toBe("3d");
 	});
 
 	it("drops the item's own ID from the front of a row title", () => {

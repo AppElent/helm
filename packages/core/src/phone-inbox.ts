@@ -1,7 +1,9 @@
-import { fmt } from "./i18n.ts";
 import {
 	answerState,
 	SECTION_GROUP,
+	type StackWait,
+	stackWait,
+	stackWaitText,
 	type WaitParts,
 	waitParts,
 	waitTemplate,
@@ -163,26 +165,15 @@ export function nowHeader(items: Item[]): NowHeader {
 	};
 }
 
-/** Hours range of a stack's subline; `stackWaitText` writes it out. */
-export function stackWaitRange(items: Item[], now: number): [number, number] {
-	const hours = items.map((item) =>
-		Math.floor(Math.max(0, now - item.createdAt) / HOUR),
+/** A stack's wait range; `stackWaitText` writes it out. */
+export function stackWaitRange(items: Item[], now: number): StackWait {
+	return stackWait(
+		items.map((item) => item.createdAt),
+		now,
 	);
-	return [Math.min(...hours), Math.max(...hours)];
 }
 
-/**
- * A stack's wait as text: "4u" when every item waited as long, else "2–9u".
- * `messages` holds the two templates of the caller's catalog.
- */
-export function stackWaitText(
-	[min, max]: [number, number],
-	messages: { stackWaitRange: string; stackWaitOne: string },
-): string {
-	return min === max
-		? fmt(messages.stackWaitOne, { n: min })
-		: fmt(messages.stackWaitRange, { min, max });
-}
+export { stackWaitText };
 
 /**
  * The row title without a leading copy of the item's own ID, so
