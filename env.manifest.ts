@@ -120,19 +120,6 @@ export const ENTRIES = [
 		},
 	},
 	{
-		key: "helmAllowedUserIds",
-		infisicalKey: "helm-allowed-user-ids",
-		description:
-			"Invite list: comma-separated Clerk user ids that may use Helm. Everyone else gets notAllowed.",
-		secret: false,
-		lands: {
-			"convex-functions": {
-				name: "HELM_ALLOWED_USER_IDS",
-				environments: BACKEND,
-			},
-		},
-	},
-	{
 		key: "helmCleanupOperator",
 		infisicalKey: "helm-cleanup-operator",
 		description:

@@ -23,14 +23,14 @@ beforeEach(setupEnv);
 afterEach(clearEnv);
 
 describe("answers.list", () => {
-	it("refuses a signed-out caller and a stranger", async () => {
+	it("refuses a signed-out caller, and shows another account only its own", async () => {
 		const t = setup();
 		await expect(t.query(api.answers.list, {})).rejects.toMatchObject({
 			data: { code: "signInRequired" },
 		});
-		await expect(
-			t.withIdentity(STRANGER).query(api.answers.list, {}),
-		).rejects.toMatchObject({ data: { code: "notAllowed" } });
+		expect(await t.withIdentity(STRANGER).query(api.answers.list, {})).toEqual(
+			[],
+		);
 	});
 
 	it("lists unacknowledged answers, optionally only for the agent's own items", async () => {

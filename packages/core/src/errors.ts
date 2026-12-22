@@ -6,7 +6,6 @@ export type ServerErrorCode = keyof Messages["serverErrors"];
 /** Every code, so a missing one fails typecheck (`satisfies` both ways). */
 const CODE_LIST = {
 	signInRequired: true,
-	notAllowed: true,
 	profileMissing: true,
 	connectedAppNoAccess: true,
 	connectedAppReadOnly: true,
@@ -39,6 +38,9 @@ const CODE_LIST = {
 	setupStale: true,
 	promptNotAllowed: true,
 	noteRequired: true,
+	openItemsLimit: true,
+	postRateLimit: true,
+	sourcesLimit: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));

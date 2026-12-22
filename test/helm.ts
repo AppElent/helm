@@ -87,12 +87,10 @@ export const TEST_ENCRYPTION_KEY = btoa(
 );
 
 export function setupEnv() {
-	process.env.HELM_ALLOWED_USER_IDS = "user_eric, user_anna";
 	process.env.HELM_ENCRYPTION_KEY = TEST_ENCRYPTION_KEY;
 }
 
 export function clearEnv() {
-	delete process.env.HELM_ALLOWED_USER_IDS;
 	delete process.env.HELM_ENCRYPTION_KEY;
 	delete process.env.CLERK_JWT_ISSUER_DOMAIN;
 }

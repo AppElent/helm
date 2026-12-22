@@ -177,9 +177,6 @@ const en = {
 		stalledTitle: "Still connecting",
 		stalledBody:
 			"Your session is taking longer than usual to reach the server. Reload to try again.",
-		notAllowedTitle: "No access yet",
-		notAllowedBody:
-			"Helm is invite-only for now, and this account is not on the list. Ask Eric for an invite.",
 		signedInAs: "Signed in as {email}",
 		signOut: "Sign out",
 		errors: {
@@ -242,7 +239,6 @@ const en = {
 	} satisfies Record<Locale, string>,
 	serverErrors: {
 		signInRequired: "Sign in to continue.",
-		notAllowed: "This account does not have access to Helm.",
 		profileMissing: "Your profile is not set up yet. Reload the page.",
 		connectedAppNoAccess: "This connected app has no access to Helm.",
 		connectedAppReadOnly: "This connected app has read-only access to Helm.",
@@ -291,6 +287,12 @@ const en = {
 			"Only the Helm plugin for Claude Code posts plan and permission prompts, through post_prompt. Nobody changes them after.",
 		noteRequired:
 			"Write a note first: Claude reads it as what to change or as your question.",
+		openItemsLimit:
+			"Helm holds at most 200 open items per account. Answer or close some first.",
+		postRateLimit:
+			"Helm takes at most 120 new items per account per hour. Try again later.",
+		sourcesLimit:
+			"You can have at most 5 issue sources turned on. Turn one off first, or save this one turned off.",
 	},
 };
 
@@ -471,9 +473,6 @@ const nl = {
 		stalledTitle: "Nog aan het verbinden",
 		stalledBody:
 			"Je sessie doet er langer dan normaal over om de server te bereiken. Laad opnieuw om het nog eens te proberen.",
-		notAllowedTitle: "Nog geen toegang",
-		notAllowedBody:
-			"Helm werkt voorlopig alleen op uitnodiging, en dit account staat niet op de lijst. Vraag Eric om een uitnodiging.",
 		signedInAs: "Ingelogd als {email}",
 		signOut: "Uitloggen",
 		errors: {
@@ -535,7 +534,6 @@ const nl = {
 	},
 	serverErrors: {
 		signInRequired: "Log in om verder te gaan.",
-		notAllowed: "Dit account heeft geen toegang tot Helm.",
 		profileMissing:
 			"Je profiel is nog niet aangemaakt. Laad de pagina opnieuw.",
 		connectedAppNoAccess: "Deze gekoppelde app heeft geen toegang tot Helm.",
@@ -588,6 +586,12 @@ const nl = {
 			"Alleen de Helm-plugin voor Claude Code plaatst plan- en toestemmingsvragen, via post_prompt. Niemand wijzigt ze daarna.",
 		noteRequired:
 			"Schrijf eerst een notitie: Claude leest die als wat er anders moet of als je vraag.",
+		openItemsLimit:
+			"Helm bewaart hoogstens 200 open items per account. Beantwoord of sluit er eerst een paar.",
+		postRateLimit:
+			"Helm neemt hoogstens 120 nieuwe items per account per uur aan. Probeer het later opnieuw.",
+		sourcesLimit:
+			"Je kunt hoogstens 5 issuebronnen aan hebben. Zet er eerst een uit, of bewaar deze uitgeschakeld.",
 	},
 } satisfies typeof en;
 

@@ -338,6 +338,23 @@ export type AuditAction =
 	| "setupRejected"
 	| "setupRefused";
 
+/**
+ * What one account may hold or post (APP-1946). Every signed-in AppElent
+ * account has its own Helm, so these keep one account from filling the
+ * shared deployment. Far above a working inbox. Convex enforces them; items
+ * pulled from issue sources count against `SOURCE_MAX_ENABLED` instead.
+ */
+export const USER_LIMITS = {
+	/** Open items an agent or the app posted (not pulled issues). */
+	openPosted: 200,
+	/**
+	 * New posted items in any rolling hour; a repeated dedupeKey is free.
+	 * With `openPosted`, one post reads at most 320 items, inside Convex's
+	 * read budget even at the largest item size.
+	 */
+	postsPerHour: 120,
+} as const;
+
 /** Limits every writer shares; Convex enforces them. */
 export const LIMITS = {
 	title: 200,

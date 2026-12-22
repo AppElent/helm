@@ -21,8 +21,8 @@ and `…/it_prompt_t5r3w1` (answered in the terminal). Simulator rules are in [M
 - The worktree has its dev env files (`pnpm env:apply local --only file`).
 - The change under test is on `main`, or it only touches the web or iOS client.
   Shared dev runs `main`'s Convex functions; never push a branch there for a check.
-- The [one-time setup](#one-time-setup) is done. Signing in shows the inbox, not
-  "Nog geen toegang".
+- The [one-time setup](#one-time-setup) is done. Signing in shows the test
+  identity's own inbox.
 
 ## Project facts
 
@@ -64,7 +64,9 @@ it can sign in on dev. Keep it out of the repo, PRs, issues and screenshots.
 
 ## One-time setup
 
-Do this in order, because anyone who knows the test address can sign in on dev:
+Do this in order, because anyone who knows the test address can sign in on dev
+as this identity. (Any other account on the dev Clerk instance can sign in too,
+but only to its own empty Helm: since APP-1946 there is no invite list.)
 
 - First APP-1500 merges: Helm can confine the test identity to its team.
 - Then APP-1569 makes a new test address. That changes the Clerk id in
@@ -74,9 +76,10 @@ Do this in order, because anyone who knows the test address can sign in on dev:
 
 Eric does steps 1 to 4; an agent does the rest.
 
-1. Add the test identity's Clerk id to `helm-allowed-user-ids` in Infisical,
-   environment `dev`, folder `/helm`, and set the same value as
-   `HELM_ALLOWED_USER_IDS` on shared dev. Keep the ids that are there.
+1. Look up the test identity's Clerk id in [Project facts](#project-facts):
+   step 3 needs it. There is no invite list to add it to: since APP-1946 every
+   signed-in account has its own Helm, so the limit in step 3 is what keeps this
+   identity to its test team.
 2. Create the Linear team `Helm test`.
 3. Set the server limit: `helm-test-user-linear-team` in Infisical, environment
    `dev`, folder `/helm`, and the same value as `HELM_TEST_USER_LINEAR_TEAM` on
@@ -142,8 +145,6 @@ Eric does steps 1 to 4; an agent does the rest.
 
 ## Troubleshooting
 
-- "Nog geen toegang" after signing in: the identity is not on the dev allowlist.
-  That is step 1 of the one-time setup, and Eric's to do.
 - Helm refuses a source or edit for `Helm test`: the server limit is missing or
   has the wrong team id (step 3). Eric's to fix.
 - Linear refuses the callback: the app does not run on `http://localhost:3000`.

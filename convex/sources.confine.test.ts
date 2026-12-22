@@ -57,7 +57,6 @@ function otherIssue(n: number) {
 beforeEach(() => {
 	setupEnv();
 	setupLinearEnv();
-	process.env.HELM_ALLOWED_USER_IDS = "user_eric, user_anna, user_test";
 	process.env[VARIABLE] = `user_test:${TEST_TEAM}`;
 	vi.useFakeTimers();
 	vi.setSystemTime(NOW);
