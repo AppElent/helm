@@ -168,8 +168,10 @@ it("shares the export as a helm-export .json file", async () => {
 
 it("shares only after the file is written", async () => {
 	mockQuery.mockResolvedValue({ table: "items", rows: [], next: null });
+	const order: string[] = [];
+	mockWrite.mockImplementation(() => order.push("written"));
 	const share = jest.spyOn(Share, "share").mockImplementation(async () => {
-		expect(mockWrite).toHaveBeenCalled();
+		order.push("shared");
 		return { action: "sharedAction", activityType: undefined };
 	});
 	await renderScreen();
@@ -177,6 +179,8 @@ it("shares only after the file is written", async () => {
 	await flush();
 	await flush();
 	expect(share).toHaveBeenCalled();
+	expect(order).toEqual(["written", "shared"]);
+	expect(alert).not.toHaveBeenCalled();
 });
 
 function oldSession() {

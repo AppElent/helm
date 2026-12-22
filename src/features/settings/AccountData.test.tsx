@@ -101,7 +101,9 @@ it("says some data may be gone when the first call fails", async () => {
 	vi.spyOn(api, "deleteData").mockRejectedValue(new Error("offline"));
 	await confirmDelete();
 	// A lost response can still have deleted rows: never promise nothing was.
-	expect(await screen.findByText(/kan al weg zijn/)).toBeTruthy();
+	expect(
+		await screen.findByText(/kunnen al deels of helemaal weg zijn/),
+	).toBeTruthy();
 });
 
 it("keeps the partial warning when another account signs in halfway", async () => {

@@ -71,7 +71,7 @@ const en = {
 		cancel: "Cancel",
 		deleting: "Deleting…",
 		deleteFailed:
-			"Deleting did not finish, and some of your Helm data may already be gone. Try again; Helm continues where it stopped.",
+			"Helm could not confirm whether deleting finished: some or all of your Helm data may already be gone. Try again; Helm continues where it stopped.",
 		deletePartial:
 			"Part of your Helm data is already deleted, the rest is not. Try again; Helm continues where it stopped.",
 		recentSignInNeeded:
@@ -162,7 +162,7 @@ const nl = {
 		cancel: "Annuleer",
 		deleting: "Bezig met verwijderen…",
 		deleteFailed:
-			"Verwijderen is niet afgerond; een deel van je Helm-gegevens kan al weg zijn. Probeer het opnieuw; Helm gaat verder waar het stopte.",
+			"Helm kon niet bevestigen of het verwijderen klaar is: je Helm-gegevens kunnen al deels of helemaal weg zijn. Probeer het opnieuw; Helm gaat verder waar het stopte.",
 		deletePartial:
 			"Een deel van je Helm-gegevens is al verwijderd, de rest nog niet. Probeer het opnieuw; Helm gaat verder waar het stopte.",
 		recentSignInNeeded:
