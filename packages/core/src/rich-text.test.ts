@@ -282,4 +282,49 @@ describe("stepParts with keepSeparators (APP-1995)", () => {
 			{ type: "line", spans: [{ type: "text", text: ", daarna klaar." }] },
 		]);
 	});
+
+	it("keeps a separator or suffix after a copy row (APP-2013)", () => {
+		const value = "https://patient-shrimp-973.eu-west-1.convex.cloud";
+		const line = (text: string) =>
+			stepParts(text, { keepSeparators: true }).at(-1);
+		expect(line(`Vergelijk \`${value}\` != leeg.`)).toEqual({
+			type: "line",
+			spans: [{ type: "text", text: "!= leeg." }],
+		});
+		expect(line(`Open \`${value}\`:443 eerst.`)).toEqual({
+			type: "line",
+			spans: [{ type: "text", text: ":443 eerst." }],
+		});
+		expect(line(`(zie \`${value}\`) voor de lookup.`)).toEqual({
+			type: "line",
+			spans: [{ type: "text", text: ") voor de lookup." }],
+		});
+	});
+
+	it("keeps an operator of only punctuation between two copy rows (APP-2013)", () => {
+		const a = "profile.preferences.notificationEmail";
+		const b = "organization.settings.defaultEmail";
+		expect(
+			stepParts(`\`${a}\` ?? \`${b}\`.`, { keepSeparators: true }),
+		).toEqual([
+			{ type: "copy", text: a },
+			{ type: "line", spans: [{ type: "text", text: "??" }] },
+			{ type: "copy", text: b },
+		]);
+	});
+
+	it("drops the closing punctuation after a copy row (APP-2013)", () => {
+		const value = "by_group_and_pinned_and_deletedAt_and_updatedAt";
+		expect(
+			stepParts(`Bestaande data blijft in \`${value}\`.`, {
+				keepSeparators: true,
+			}),
+		).toEqual([
+			{
+				type: "line",
+				spans: [{ type: "text", text: "Bestaande data blijft in" }],
+			},
+			{ type: "copy", text: value },
+		]);
+	});
 });

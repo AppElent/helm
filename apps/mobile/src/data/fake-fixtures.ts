@@ -969,7 +969,11 @@ export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"code",
 ];
 
-/** A choice with a long command in its summary and a fenced block in its details (APP-1995). */
+/**
+ * A choice with a long command in its summary and a fenced block in its
+ * details (APP-1995), inline code in its question and a long value that ends
+ * a sentence (APP-2013).
+ */
 function codeItem(now: number): Item {
 	return {
 		id: "it_code_b4ckf1",
@@ -977,7 +981,7 @@ function codeItem(now: number): Item {
 		section: "choice",
 		kind: "choice",
 		title: "Backfill nu of na de release?",
-		question: "Wanneer draaien we de backfill?",
+		question: "Wanneer draaien we `migrations:backfillUsage` op `dev`?",
 		why: "De backfill raakt alle accounts op dev; jij kiest het moment.",
 		summary:
 			"De migratie staat klaar. Draai `pnpm exec convex run migrations:backfillUsage --batch 50` op dev om hem te testen, of wacht tot na de release.",
@@ -989,6 +993,7 @@ function codeItem(now: number): Item {
 			"  && pnpm exec convex run migrations:checkUsage",
 			"```",
 			"Kort: `pnpm verify` blijft groen.",
+			"Bestaande data blijft in `usage_by_account_and_day_and_updatedAt`.",
 		].join("\n"),
 		options: [{ label: "Nu" }, { label: "Na de release" }],
 		app: "helm",
