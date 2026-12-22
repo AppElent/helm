@@ -1,4 +1,3 @@
-import { activeFilterCount, applyFilters } from "@helm/core/filters";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
 	History,
@@ -10,9 +9,8 @@ import {
 	X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { rowFacts, useFilters } from "../features/inbox/filter-store";
-import { type ListSource, rowsFor } from "../features/inbox/rows";
-import { useNow } from "../lib/format";
+import { useListView } from "../features/inbox/filter-store";
+import type { ListSource } from "../features/inbox/rows";
 import type { HelmSnapshot } from "../lib/helm";
 import { useHelm } from "../lib/helm";
 import { useMessages } from "../lib/i18n";
@@ -108,19 +106,10 @@ function Count({
 	);
 }
 
-/** A lane's count with its saved filters applied. */
+/** A lane's count as its list shows it: filters and search applied. */
 function useLaneCount(snapshot: HelmSnapshot | undefined, lane: ListSource) {
-	const [filters] = useFilters(lane);
-	const now = useNow();
-	if (!snapshot) return { value: 0, filtered: false };
-	const rows = rowsFor(snapshot, lane);
-	const filtered = activeFilterCount(filters) > 0;
-	return {
-		value: filtered
-			? applyFilters(rows, rowFacts, filters, "", now).length
-			: rows.length,
-		filtered,
-	};
+	const { rows, filtered } = useListView(snapshot, lane);
+	return { value: rows.length, filtered };
 }
 
 function Navigation() {

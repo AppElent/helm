@@ -36,7 +36,7 @@ import { restoreLater, useLater } from "../../items/row/later-store";
 import { StackRow } from "../../items/row/stack-row";
 import { failingSource, failingSourceKey } from "./failing-source";
 import { FilterSheet } from "./filter-sheet";
-import { itemFacts, useFilters } from "./filter-store";
+import { itemFacts, useFilters, useQuery } from "./filter-store";
 import { FilteredEmpty } from "./filtered-empty";
 import { NowEmpty } from "./now-empty";
 import { NowSkeleton } from "./now-skeleton";
@@ -63,7 +63,7 @@ export function NowInboxScreen({ lane = "now" }: { lane?: InboxLane }) {
 	const sources = useSources();
 	const connections = useConnections()?.connections;
 	const [filters, setFilters] = useFilters(lane);
-	const [query, setQuery] = useState("");
+	const [query, setQuery] = useQuery(lane);
 	const [, setDismissTick] = useState(0);
 
 	const open = useMemo(

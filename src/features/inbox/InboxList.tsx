@@ -1,9 +1,4 @@
-import {
-	applyFilters,
-	facets,
-	hasFilters,
-	NO_FILTERS,
-} from "@helm/core/filters";
+import { facets, NO_FILTERS } from "@helm/core/filters";
 import { fmt, plural } from "@helm/core/i18n";
 import {
 	buildNowGroups,
@@ -29,12 +24,11 @@ import {
 import { formatTime, useNow } from "../../lib/format";
 import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
-import { useAnswerQueue } from "../answering/answer-queue";
 import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
 import { ActiveFilterChips, FilterButton, FilterPanel } from "./Filters";
-import { rowFacts, useFilters } from "./filter-store";
+import { rowFacts, useListView } from "./filter-store";
 import { Row, StackRow, UnaskedRow } from "./Row";
-import { isInbox, type ListSource, rowsFor } from "./rows";
+import { isInbox, type ListSource } from "./rows";
 
 /**
  * Nu and the section lists (designs/helm_final.md "Nu", "Sections",
@@ -82,19 +76,11 @@ function LoadedList({
 	selectedId?: string;
 }) {
 	const { messages } = useI18n();
-	const queue = useAnswerQueue();
 	const now = useNow();
-	const [query, setQuery] = useState("");
-	const [filters, setFilters] = useFilters(source);
+	const { all, rows, filters, query, filtered, setFilters, setQuery } =
+		useListView(snapshot, source);
 	const [panelOpen, setPanelOpen] = useState(false);
 	const closePanel = useCallback(() => setPanelOpen(false), []);
-
-	const all = useMemo(
-		() => rowsFor(snapshot, source).filter((row) => !queue.isBusy(row.id)),
-		[snapshot, source, queue],
-	);
-	const rows = applyFilters(all, rowFacts, filters, query, now);
-	const filtered = hasFilters(filters, query);
 	const options = useMemo(
 		() => facets(all.map(rowFacts), filters, query, now),
 		[all, filters, query, now],

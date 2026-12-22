@@ -4,16 +4,16 @@ APP-1943, 22 Dec 2026. Build from this companion. The study is [filters_round1.h
 
 Under the factory rules of 22 Dec 2026, a design card is only for a choice that is hard to change later. All four choices here are client-side and easy to change, so the design card was closed as obsolete and recommendation A was built. Eric can change any of them afterwards.
 
-This replaces decision 6 of [helm_final.md](../helm_final.md) ("Light filters: search and App in action sections"). The full filter set now appears in every list. The iOS quick chips of helm_final.md stay, and now combine.
+This replaces decision 6 of [helm_final.md](../helm_final.md) ("Light filters: search and App in action sections"). The full filter set now appears in Beslissen, Doen and the web section lists. The iOS quick chips of helm_final.md stay, and now combine.
 
 ## Decisions
 
 | Question | Decision | Rejected |
 | --- | --- | --- |
 | Placement | **A:** a Filter button next to search opens a popover (web) or a page sheet (iOS). Active filters show below as chips with × and "Wis alles". On iOS, the quick chips (Alles · Blokkeert · each kind) stay in the list and combine. | Always-visible filter bar; filters behind the search field only |
-| Counts | **A:** every count inside Helm follows the filters: the header ("X van Y wachten op jou · gefilterd"), the wait groups, the option counts in the panel, the sidebar count (web) and the tab badge (iOS). A filtered sidebar count shows a filter icon and no accent fill. The app icon badge and the Live Activity keep counting everything. | Counts that ignore filters; filters that also hide items from the app badge |
-| Scope | **A:** each list keeps its own filters: Beslissen, Doen and every section page. | One filter set for the whole app |
-| Persistence | **A:** filters persist per device (localStorage on web, SecureStore on iOS, key `helm.filters.v1.<list>`). Search does not persist. | Persisting search too; filters per session only |
+| Counts | **A:** every count inside Helm follows the filters and the search: the header ("X van Y wachten op jou · gefilterd"), the wait groups, the option counts in the panel, the sidebar count (web), the tab badge (iOS) and an item's "n van m" with K/J (web). A filtered sidebar count shows a filter icon and no accent fill. The app icon badge and the Live Activity keep counting everything. | Counts that ignore filters; filters that also hide items from the app badge |
+| Scope | **A:** each list keeps its own filters: Beslissen and Doen on both apps, and the section lists on web. Nieuw and Triaged keep their own table controls, and the iOS section pages have no filters yet (follow-up). | One filter set for the whole app |
+| Persistence | **A:** filters persist per account and device (localStorage on web, SecureStore on iOS, key `helm.filters.v1.<user>.<list>`), so another account on the same device never sees them. Search lasts only while the app is open. | Persisting search too; filters per session only |
 
 ## Filters
 
@@ -39,7 +39,7 @@ Kind is only shown when the list has more than one kind or one is chosen. A save
 
 ## Keyboard
 
-`F` opens the filter panel on web, wherever the list shows it.
+`F` opens the filter panel on web, wherever the list shows it. While the panel is open it owns the keyboard: the list and item shortcuts pause, and tabbing out closes it.
 
 ## Code
 

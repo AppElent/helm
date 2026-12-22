@@ -1,7 +1,10 @@
 import {
+	applyFilters,
 	type FilterFacts,
 	filtersStorageKey,
+	hasFilters,
 	type InboxFilters,
+	matchesFilters,
 	NO_FILTERS,
 	parseFilters,
 	serializeFilters,
@@ -9,43 +12,70 @@ import {
 } from "@helm/core/filters";
 import type { InboxRow } from "@helm/core/inbox";
 import { displayId } from "@helm/core/view";
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useNow } from "../../lib/format";
+import type { HelmSnapshot } from "../../lib/helm";
+import { useSession } from "../../lib/session";
+import { useAnswerQueue } from "../answering/answer-queue";
+import { type ListSource, rowsFor } from "./rows";
 
 /**
- * The inbox filters per list, kept in this browser (APP-1943). One store, so
- * the list and the sidebar counts read the same filters. Search text is not
- * kept: it lives in the list's own state.
+ * The inbox filters per account and list, kept in this browser (APP-1943),
+ * and the search per list, kept only in memory. One store, so the list, the
+ * sidebar counts and K/J in an item read the same view.
  */
 
-const cache = new Map<string, InboxFilters>();
+const filterCache = new Map<string, InboxFilters>();
+const queries = new Map<string, string>();
 const listeners = new Set<() => void>();
+const emit = () => {
+	for (const listener of listeners) listener();
+};
 
-function read(list: string): InboxFilters {
-	const known = cache.get(list);
+/** Signed out or in a test without an account: a key no account has. */
+const NO_USER = "-";
+
+const cacheKey = (user: string, list: string) => `${user}|${list}`;
+
+function readFilters(user: string, list: string): InboxFilters {
+	const key = cacheKey(user, list);
+	const known = filterCache.get(key);
 	if (known) return known;
 	let filters = NO_FILTERS;
 	try {
 		filters = parseFilters(
-			globalThis.localStorage?.getItem(filtersStorageKey(list)),
+			globalThis.localStorage?.getItem(filtersStorageKey(user, list)),
 		);
 	} catch {
 		// Storage can be missing or blocked; the filters then last this visit.
 	}
-	cache.set(list, filters);
+	filterCache.set(key, filters);
 	return filters;
 }
 
-export function setFilters(list: string, filters: InboxFilters) {
-	cache.set(list, filters);
+export function setFilters(user: string, list: string, filters: InboxFilters) {
+	filterCache.set(cacheKey(user, list), filters);
 	try {
 		globalThis.localStorage?.setItem(
-			filtersStorageKey(list),
+			filtersStorageKey(user, list),
 			serializeFilters(filters),
 		);
 	} catch {
-		// See read().
+		// See readFilters().
 	}
-	for (const listener of listeners) listener();
+	emit();
+}
+
+function setQuery(user: string, list: string, query: string) {
+	queries.set(cacheKey(user, list), query);
+	emit();
+}
+
+/** Forgets the cached filters and every search, e.g. between tests. */
+export function resetFilterStore() {
+	filterCache.clear();
+	queries.clear();
+	emit();
 }
 
 function subscribe(listener: () => void) {
@@ -53,19 +83,97 @@ function subscribe(listener: () => void) {
 	return () => listeners.delete(listener);
 }
 
+function useUser(): string {
+	return useSession().userId ?? NO_USER;
+}
+
 export function useFilters(
 	list: string,
 ): [InboxFilters, (filters: InboxFilters) => void] {
+	const user = useUser();
 	const filters = useSyncExternalStore(
 		subscribe,
-		() => read(list),
+		() => readFilters(user, list),
 		() => NO_FILTERS,
 	);
 	const set = useCallback(
-		(next: InboxFilters) => setFilters(list, next),
-		[list],
+		(next: InboxFilters) => setFilters(user, list, next),
+		[user, list],
 	);
 	return [filters, set];
+}
+
+/** The list's search: in memory only, shared by the list and its counts. */
+export function useQuery(list: string): [string, (query: string) => void] {
+	const user = useUser();
+	const key = cacheKey(user, list);
+	const query = useSyncExternalStore(
+		subscribe,
+		() => queries.get(key) ?? "",
+		() => "",
+	);
+	const set = useCallback(
+		(next: string) => setQuery(user, list, next),
+		[user, list],
+	);
+	return [query, set];
+}
+
+export type ListView = {
+	/** Every row the list could show (answers in flight left out). */
+	all: InboxRow[];
+	/** The rows that pass the filters and the search. */
+	rows: InboxRow[];
+	filters: InboxFilters;
+	query: string;
+	filtered: boolean;
+	setFilters: (filters: InboxFilters) => void;
+	setQuery: (query: string) => void;
+};
+
+/**
+ * What a list shows with its filters and search applied: the list itself,
+ * its sidebar count and K/J in an item use this one view. `keep` stays in
+ * the view even when it does not match, so the open item keeps its place.
+ */
+export function useListView(
+	snapshot: HelmSnapshot | undefined | null,
+	source: ListSource,
+	keep?: string,
+): ListView {
+	const queue = useAnswerQueue();
+	const now = useNow();
+	const [filters, setFilters] = useFilters(source);
+	const [query, setQuery] = useQuery(source);
+	const all = useMemo(
+		() =>
+			snapshot
+				? rowsFor(snapshot, source).filter(
+						(row) => row.id === keep || !queue.isBusy(row.id),
+					)
+				: [],
+		[snapshot, source, queue, keep],
+	);
+	const rows = useMemo(
+		() =>
+			keep
+				? all.filter(
+						(row) =>
+							row.id === keep ||
+							matchesFilters(rowFacts(row), filters, query, now),
+					)
+				: applyFilters(all, rowFacts, filters, query, now),
+		[all, filters, query, now, keep],
+	);
+	return {
+		all,
+		rows,
+		filters,
+		query,
+		filtered: hasFilters(filters, query),
+		setFilters,
+		setQuery,
+	};
 }
 
 /** What the filters read from a web row. */

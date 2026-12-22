@@ -183,8 +183,25 @@ export function facets(
 	query: string,
 	now: number,
 ): Facets {
-	const pool = (group: FilterGroup) =>
-		all.filter((facts) => matchesFilters(facts, filters, query, now, group));
+	// Search once per row, and each group's pool once: the counts then only
+	// test one group per row.
+	const searched = query.trim()
+		? all.filter((facts) => matchesQuery(facts, query))
+		: all;
+	const pools = new Map<FilterGroup, readonly FilterFacts[]>();
+	const pool = (group: FilterGroup) => {
+		let rows = pools.get(group);
+		if (!rows) {
+			rows = searched.filter((facts) =>
+				GROUPS.every(
+					(other) =>
+						other === group || matchesGroup(facts, filters, other, now),
+				),
+			);
+			pools.set(group, rows);
+		}
+		return rows;
+	};
 	const count = (group: FilterGroup, patch: Partial<InboxFilters>) => {
 		const next = { ...filters, ...patch };
 		return pool(group).filter((facts) => matchesGroup(facts, next, group, now))
@@ -290,12 +307,19 @@ export function removeChip(
 }
 
 /**
- * Storage key per list and device: Beslissen, Doen and each section page keep
- * their own filters.
+ * Storage key per account, list and device: Beslissen, Doen and each section
+ * page keep their own filters, and another account on the same device never
+ * sees them (agent and app names can be private).
  */
-export function filtersStorageKey(list: string): string {
-	return `helm.filters.v1.${list}`;
+export function filtersStorageKey(user: string, list: string): string {
+	return `helm.filters.v1.${user}.${list}`;
 }
+
+/**
+ * At most this many sources or apps are kept. The values come from the inbox
+ * itself, so the limit only guards against a corrupt saved value.
+ */
+export const MAX_VALUES = 1000;
 
 const strings = (value: unknown, max: number): string[] =>
 	Array.isArray(value)
@@ -326,8 +350,8 @@ export function parseFilters(raw: string | null | undefined): InboxFilters {
 		sections: strings(record.sections, SECTION_KEYS.length).filter(
 			(s): s is SectionKey => (SECTION_KEYS as readonly string[]).includes(s),
 		),
-		sources: strings(record.sources, 50),
-		apps: strings(record.apps, 50),
+		sources: strings(record.sources, MAX_VALUES),
+		apps: strings(record.apps, MAX_VALUES),
 	};
 	const blocking = pick(record.blocking, ["yes", "no"] as const);
 	const time = pick(record.time, ["quick", "long"] as const);

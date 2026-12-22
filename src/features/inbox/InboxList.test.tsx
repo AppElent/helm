@@ -8,7 +8,7 @@ import { demoState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { SessionProvider, stubSession } from "../../lib/session";
 import { AnswerQueueProvider } from "../answering/answer-queue";
-import { setFilters } from "./filter-store";
+import { resetFilterStore, setFilters } from "./filter-store";
 import { InboxList } from "./InboxList";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -28,15 +28,15 @@ vi.stubGlobal("localStorage", {
 });
 
 afterEach(() => {
-	act(() => setFilters("now", NO_FILTERS));
+	act(() => resetFilterStore());
 	store.clear();
 });
 
-function renderNow() {
+function renderNow(userId = "user_stub") {
 	const api = createFakeHelm(demoState(Date.now()), { latencyMs: 0 });
 	return render(
 		<LocaleProvider config={i18nConfig} initialLocale="nl">
-			<SessionProvider value={stubSession()}>
+			<SessionProvider value={stubSession({ userId })}>
 				<HelmDataProvider api={api}>
 					<AnswerQueueProvider>
 						<InboxList source="now" />
@@ -91,7 +91,9 @@ it("combines a filter with search, shows it as a chip and saves it", async () =>
 	expect(
 		screen.getByText(/van \d+ wachten op jou.*gefilterd/),
 	).toBeInTheDocument();
-	expect(JSON.parse(store.get("helm.filters.v1.now") ?? "{}")).toMatchObject({
+	expect(
+		JSON.parse(store.get("helm.filters.v1.user_stub.now") ?? "{}"),
+	).toMatchObject({
 		blocking: "yes",
 	});
 
@@ -107,4 +109,14 @@ it("combines a filter with search, shows it as a chip and saves it", async () =>
 	expect(
 		screen.queryByRole("button", { name: "Verwijder filter Blokkeert werk" }),
 	).toBeNull();
+});
+
+it("keeps each account's filters apart on one device", async () => {
+	act(() => setFilters("user_stub", "now", { ...NO_FILTERS, blocking: "yes" }));
+	renderNow("user_other");
+	await screen.findByRole("searchbox");
+	expect(
+		screen.queryByRole("button", { name: "Verwijder filter Blokkeert werk" }),
+	).toBeNull();
+	expect(store.get("helm.filters.v1.user_stub.now")).toContain("yes");
 });

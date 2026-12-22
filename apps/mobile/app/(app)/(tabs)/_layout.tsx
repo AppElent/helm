@@ -5,6 +5,7 @@ import { useLater } from "../../../src/features/items/row/later-store";
 import {
 	itemFacts,
 	useFilters,
+	useQuery,
 } from "../../../src/features/now/inbox/filter-store";
 import { visibleInNow } from "../../../src/features/now/inbox/visible-items";
 import { useMessages } from "../../../src/i18n";
@@ -18,21 +19,23 @@ export default function TabsLayout() {
 	const hidden = useSettings()?.hiddenSections ?? [];
 	const later = useLater();
 	const now = useNow();
-	// The badges follow each list's filters (APP-1943); search is not kept.
+	// The badges follow each list's filters and search (APP-1943).
 	const [nowFilters] = useFilters("now");
 	const [actionFilters] = useFilters("actions");
+	const [nowQuery] = useQuery("now");
+	const [actionQuery] = useQuery("actions");
 	const open = applyFilters(
 		visibleInNow(items, hidden, later),
 		itemFacts,
 		nowFilters,
-		"",
+		nowQuery,
 		now,
 	).length;
 	const actions = applyFilters(
 		visibleInNow(items, hidden, later, "actions"),
 		itemFacts,
 		actionFilters,
-		"",
+		actionQuery,
 		now,
 	).length;
 	return (

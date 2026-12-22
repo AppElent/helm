@@ -36,7 +36,7 @@ export function useShortcuts() {
 				}
 			} else if (key === "f") {
 				const filter = document.getElementById("inbox-filter-button");
-				if (filter) {
+				if (filter && isShown(filter)) {
 					event.preventDefault();
 					filter.click();
 				}

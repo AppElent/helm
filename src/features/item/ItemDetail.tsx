@@ -35,7 +35,8 @@ import { safeExternalUrl } from "../../lib/url";
 import { DelegateAnswer, DelegateMark } from "../answered/DelegateAnswer";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConfirmCallout } from "../answering/confirm";
-import { type ListSource, rowsFor } from "../inbox/rows";
+import { useListView } from "../inbox/filter-store";
+import type { ListSource } from "../inbox/rows";
 import { Outcome, SetupCard } from "../setup/SetupCard";
 import { OpenInT3 } from "./OpenInT3";
 import {
@@ -114,9 +115,9 @@ function Detail({
 		(proposal?.state !== "open" || proposal.stale != null);
 
 	// Position in the list this item was opened from (K and J).
-	const list = rowsFor(snapshot, from).filter(
-		(row) =>
-			row.type === "item" && (row.id === item.id || !queue.isBusy(row.id)),
+	// It follows the list's filters and search (APP-1943).
+	const list = useListView(snapshot, from, item.id).rows.filter(
+		(row) => row.type === "item",
 	);
 	const index = list.findIndex((row) => row.id === item.id);
 	const prev = index > 0 ? list[index - 1] : undefined;

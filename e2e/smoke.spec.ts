@@ -439,3 +439,21 @@ test("Claude Code prompts: rows tell them apart, the terminal and Helm answers s
 	await page.goBack();
 	await expect(page.getByText(/op .* om .*, in Helm\./)).toBeVisible();
 });
+
+test("an item's position counts the filtered list (APP-1943)", async ({
+	page,
+}) => {
+	test.skip(isPhone(page), "the side-by-side list is for desktop");
+	await page.goto("/");
+	await page.locator("#inbox-filter-button").click();
+	await page
+		.getByRole("radiogroup", { name: "Blokkeert werk" })
+		.getByText(/^Ja/)
+		.click();
+	await page.keyboard.press("Escape");
+	const rows = page.locator("[data-row-link]");
+	const count = await rows.count();
+	await rows.first().click();
+	// Counted over the filtered list, not every item in Beslissen.
+	await expect(page.getByText(new RegExp(`^\\d van ${count}$`))).toBeVisible();
+});

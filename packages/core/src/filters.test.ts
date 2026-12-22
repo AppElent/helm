@@ -5,6 +5,7 @@ import {
 	applyFilters,
 	type FilterFacts,
 	facets,
+	filtersStorageKey,
 	hasFilters,
 	type InboxFilters,
 	NO_FILTERS,
@@ -212,6 +213,21 @@ describe("storage", () => {
 			apps: [],
 		};
 		expect(parseFilters(serializeFilters(filters))).toEqual(filters);
+	});
+
+	it("keeps more sources than fit on a screen", () => {
+		const sources = Array.from({ length: 51 }, (_, i) => `agent-${i}`);
+		const filters = { ...NO_FILTERS, sources };
+		expect(parseFilters(serializeFilters(filters)).sources).toHaveLength(51);
+	});
+
+	it("keys the filters per account and list", () => {
+		expect(filtersStorageKey("user_a", "now")).not.toBe(
+			filtersStorageKey("user_b", "now"),
+		);
+		expect(filtersStorageKey("user_a", "now")).not.toBe(
+			filtersStorageKey("user_a", "actions"),
+		);
 	});
 
 	it("drops malformed or unknown values", () => {

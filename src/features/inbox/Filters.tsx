@@ -139,11 +139,23 @@ export function FilterPanel({
 				return;
 			onClose();
 		};
+		// Tabbing out of the panel closes it, like a click outside.
+		const onFocus = (event: FocusEvent) => {
+			const target = event.target as Node;
+			if (
+				ref.current?.contains(target) ||
+				document.getElementById("inbox-filter-button")?.contains(target)
+			)
+				return;
+			onClose();
+		};
 		document.addEventListener("keydown", onKey, true);
 		document.addEventListener("pointerdown", onPointer);
+		document.addEventListener("focusin", onFocus);
 		return () => {
 			document.removeEventListener("keydown", onKey, true);
 			document.removeEventListener("pointerdown", onPointer);
+			document.removeEventListener("focusin", onFocus);
 		};
 	}, [onClose]);
 
@@ -153,6 +165,7 @@ export function FilterPanel({
 			id="inbox-filter-panel"
 			role="dialog"
 			aria-labelledby={titleId}
+			data-shortcuts-off
 			className="absolute top-full right-0 z-30 mt-2 max-h-[min(70vh,560px)] w-[min(360px,calc(100vw-32px))] overflow-y-auto rounded-xl border border-line-2 bg-surface text-sm text-ink shadow-2xl"
 		>
 			<div className="flex items-center justify-between border-b border-line px-3.5 py-2.5">
