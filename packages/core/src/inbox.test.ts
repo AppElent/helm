@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyFilters, type FilterFacts, NO_FILTERS } from "./filters.ts";
 import { fmt, plural } from "./i18n.ts";
 import {
 	answerState,
@@ -10,6 +11,9 @@ import {
 	issueInNow,
 	needsRecentSignIn,
 	oneTapOptions,
+	rowApp,
+	rowCreatedAt,
+	rowSection,
 	waitGroup,
 	waitParts,
 	waitTemplate,
@@ -158,6 +162,52 @@ describe("displayOrder", () => {
 			"c",
 			"b",
 		]);
+	});
+
+	// APP-1989: K/J and "n van m" walk what Beslissen renders: wait groups
+	// oldest first, then each group's entries, a folded stack in stack order.
+	it("walks wait groups, then entries, matching buildNowGroups", () => {
+		const mixed = [
+			row(makeItem({ id: "r1", app: "Gather", createdAt: NOW - HOUR })),
+			row(makeItem({ id: "w1", app: "Foundry", createdAt: NOW - 3 * DAY })),
+			row(makeItem({ id: "o1", app: "Gather", createdAt: NOW - 9 * DAY })),
+			row(makeItem({ id: "w2", app: "Gather", createdAt: NOW - 4 * DAY })),
+			row(makeItem({ id: "w3", app: "Foundry", createdAt: NOW - 2 * DAY })),
+			row(makeItem({ id: "r2", app: "Foundry", createdAt: NOW - 2 * HOUR })),
+		];
+		const rendered = buildNowGroups(mixed, NOW).flatMap((group) =>
+			group.entries.flatMap((entry) =>
+				"type" in entry && entry.type === "stack" ? entry.rows : [entry],
+			),
+		);
+		const order = displayOrder(mixed, NOW, true).map((r) => r.id);
+		expect(order).toEqual(rendered.map((r) => r.id));
+		// Older, then the week (Gather w2, Foundry stack w1+w3), then recent.
+		expect(order).toEqual(["o1", "w2", "w1", "w3", "r2", "r1"]);
+	});
+
+	it("follows the filtered rows the list shows", () => {
+		const mixed = [
+			row(makeItem({ id: "a", app: "Foundry", createdAt: NOW - 5 * HOUR })),
+			row(makeItem({ id: "b", app: "Gather", createdAt: NOW - 4 * HOUR })),
+			row(makeItem({ id: "c", app: "Foundry", createdAt: NOW - 3 * HOUR })),
+			row(makeItem({ id: "d", app: "Gather", createdAt: NOW - 2 * HOUR })),
+		];
+		const facts = (r: InboxRow): FilterFacts => ({
+			section: rowSection(r),
+			blocksWork: false,
+			createdAt: rowCreatedAt(r),
+			app: rowApp(r),
+			text: [],
+		});
+		const shown = applyFilters(
+			mixed,
+			facts,
+			{ ...NO_FILTERS, apps: ["Gather"] },
+			"",
+			NOW,
+		);
+		expect(displayOrder(shown, NOW, true).map((r) => r.id)).toEqual(["b", "d"]);
 	});
 
 	it("lists a section oldest first", () => {
