@@ -16,21 +16,28 @@ type Profile = { locale: Locale } | null;
 export function useProfileSync(
 	profile: Profile | undefined,
 	name: string | undefined,
+	userId?: string,
 ) {
 	const { locale, explicit, setLocale } = useI18n();
 	const ensure = useMutation(api.profiles.ensure);
 	const asked = useRef(false);
+	/** The account this phone has seen a profile for. */
+	const seen = useRef<string | undefined>(undefined);
 	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
-		if (profile === null && !asked.current) {
+		// Once this app has seen the profile, never create it again: a
+		// deletion elsewhere (APP-1953) must not be undone by this phone.
+		if (profile) seen.current = userId;
+		const seenHere = seen.current !== undefined && seen.current === userId;
+		if (profile === null && !asked.current && !seenHere) {
 			asked.current = true;
 			const timezone = getCalendars()[0]?.timeZone ?? undefined;
 			ensure({ locale: deviceLocale(), timezone, name }).catch(() => {
 				asked.current = false;
 			});
 		}
-	}, [profile, ensure, name]);
+	}, [profile, ensure, name, userId]);
 
 	const saved = profile?.locale;
 	useEffect(() => {

@@ -105,10 +105,16 @@ function ProfileSync({
 	const { setLocale } = useI18n();
 	const { user } = useUser();
 	const asked = useRef(false);
+	/** The account this tab has seen a profile for. */
+	const seen = useRef<string | undefined>(undefined);
 	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
+		// Once this tab has seen the profile, never create it again: a
+		// deletion elsewhere (APP-1953) must not be undone by this tab.
+		if (hasProfile) seen.current = user?.id;
 		if (hasProfile || asked.current) return;
+		if (seen.current !== undefined && seen.current === user?.id) return;
 		asked.current = true;
 		void ensure({
 			locale: browserLocale(),

@@ -44,6 +44,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 			? viewer.profile
 			: undefined,
 		user?.fullName ?? undefined,
+		userId ?? undefined,
 	);
 
 	switch (state) {
