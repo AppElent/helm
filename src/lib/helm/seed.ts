@@ -219,7 +219,14 @@ export function demoState(now: number): HelmState {
 			],
 			recommended: "works",
 			links: [{ label: "Preview", url: "https://fairway-pr-88.appelent.dev" }],
-			refs: [issue("APP-505", "In Review"), thread],
+			// A test round covers several issues (APP-1993).
+			refs: [
+				issue("APP-505", "In Review"),
+				issue("APP-506", "In Review"),
+				issue("APP-507", "Todo"),
+				issue("APP-508", "Todo"),
+				thread,
+			],
 			hasCallback: true,
 			blocksWork: false,
 			estimateMinutes: 5,

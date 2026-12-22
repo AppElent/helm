@@ -28,6 +28,7 @@ import { openLink } from "../../../ui/open-link";
 import { SmallButton } from "../../../ui/small-button";
 import { radius, useColors } from "../../../ui/theme";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import { RowIssues } from "../../items/row/row-issues";
 import {
 	priorityName,
 	riskName,
@@ -317,9 +318,7 @@ function TriagedRow({
 								{item.title}
 							</AppText>
 							<View style={styles.meta}>
-								<AppText variant="footnote" mono tone="text3">
-									{item.displayId}
-								</AppText>
+								<RowIssues refs={item.refs} />
 								{chip ? <Chip label={chip} tone="accent" /> : null}
 								{[
 									item.app,

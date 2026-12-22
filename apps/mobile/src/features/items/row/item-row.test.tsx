@@ -58,7 +58,14 @@ function item(overrides: Partial<Item> = {}): Item {
 		question: "Een gebruiker vraagt of de pull-adapter de issues mag ophalen",
 		options: [{ label: "Voorstel zo bouwen" }, { label: "Later" }],
 		recommended: 0,
-		refs: [],
+		refs: [
+			{
+				kind: "issue",
+				provider: "Linear",
+				externalId: "APP-1096",
+				url: "https://linear.app/appelent/issue/APP-1096",
+			},
+		],
 		blocksWork: true,
 		app: "Helm",
 		status: "open",
@@ -212,4 +219,41 @@ it("shows a permission's command instead of the shared question (APP-1838)", asy
 	);
 	expect(screen.getByText("pnpm verify")).toBeTruthy();
 	expect(screen.queryByText("Toestaan?")).toBeNull();
+});
+
+describe("the issues on a row (APP-1993)", () => {
+	const issue = (n: number) => ({
+		kind: "issue" as const,
+		provider: "Linear",
+		externalId: `APP-${n}`,
+		url: `https://linear.app/appelent/issue/APP-${n}`,
+	});
+
+	it("shows the first key and a count, read out with the count", async () => {
+		await wrap(
+			<ItemRow
+				item={item({
+					title: "Testronde 3",
+					refs: Array.from({ length: 12 }, (_, i) => issue(i + 1)),
+				})}
+				now={NOW}
+			/>,
+		);
+		expect(screen.getByText("APP-1")).toBeTruthy();
+		expect(screen.getByText("+11")).toBeTruthy();
+		expect(screen.getByTestId("row-issues").props.accessibilityLabel).toMatch(
+			/APP-1.*11/,
+		);
+	});
+
+	it("shows no ID on a row without an issue", async () => {
+		await wrap(
+			<ItemRow
+				item={item({ id: "k57abcdef123456", displayId: "123456", refs: [] })}
+				now={NOW}
+			/>,
+		);
+		expect(screen.queryByTestId("row-issues")).toBeNull();
+		expect(screen.queryByText("123456")).toBeNull();
+	});
 });

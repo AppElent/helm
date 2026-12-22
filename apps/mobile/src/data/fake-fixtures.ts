@@ -260,7 +260,13 @@ function items(now: number): Item[] {
 			],
 			recommended: 0,
 			app: "Arcade Club",
-			refs: [linear("APP-944", "In Review")],
+			// A test round covers several issues (APP-1993).
+			refs: [
+				linear("APP-944", "In Review"),
+				linear("APP-945", "In Review"),
+				linear("APP-946", "Todo"),
+				linear("APP-947", "Todo"),
+			],
 			blocksWork: false,
 			estimateMinutes: 15,
 			status: "open",

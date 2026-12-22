@@ -1,4 +1,5 @@
 import { fmt } from "@helm/core/i18n";
+import { issueRefs, rowIssues } from "@helm/core/issue-refs";
 import type { Item } from "@helm/core/items";
 import { promptPreview } from "@helm/core/model";
 import {
@@ -29,6 +30,7 @@ import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { setLater } from "./later-store";
+import { RowIssues } from "./row-issues";
 import { priorityName, unsureChip } from "./triage-meta";
 
 /**
@@ -54,9 +56,10 @@ export function ItemRow({
 	const pending = queue.pendingFor(item.id);
 	const action = rowAction(item);
 	const wait = waitLabel(item.createdAt, now);
-	const issue = item.refs.find(
-		(ref) => ref.kind === "issue" || ref.kind === "error",
-	);
+	// The first issue with its best link (APP-1993), else an error ref.
+	const issue =
+		issueRefs(item.refs)[0] ?? item.refs.find((ref) => ref.kind === "error");
+	const issues = rowIssues(item.refs);
 	const href = { pathname: "/item/[id]", params: { id: item.id } } as const;
 	// A triaged issue in Nu shows why it waits and its priority (W3).
 	const unsure =
@@ -154,7 +157,7 @@ export function ItemRow({
 							/>
 							<View style={styles.body}>
 								<AppText variant="headline" numberOfLines={1}>
-									{rowTitle(item.title, item.displayId)}
+									{rowTitle(item.title, issues?.first ?? "")}
 								</AppText>
 								{subtitle ? (
 									<AppText
@@ -173,6 +176,11 @@ export function ItemRow({
 										item.kind === "setup" && styles.metaWrap,
 									]}
 								>
+									{issues ? (
+										<View style={styles.issues}>
+											<RowIssues refs={item.refs} />
+										</View>
+									) : null}
 									{item.kind === "setup" ? (
 										<View style={styles.fixed}>
 											<Chip label={t.setup.kindChip} />
@@ -232,15 +240,6 @@ export function ItemRow({
 											{priority}
 										</AppText>
 									) : null}
-									<AppText
-										variant="footnote"
-										tone="text3"
-										mono
-										numberOfLines={1}
-										style={styles.fixed}
-									>
-										{item.displayId}
-									</AppText>
 									<AppText
 										variant="footnote"
 										tone={wait.overdue ? "danger" : "text3"}
@@ -340,7 +339,8 @@ const styles = StyleSheet.create({
 	press: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },
 	body: { flex: 1, gap: 2 },
 	// One line: the app name truncates and the estimate drops first; the
-	// chip, ID and wait keep their width.
+	// chips and wait keep their width. The issue chip comes first, so it
+	// stays at the largest text sizes too.
 	meta: {
 		flexDirection: "row",
 		alignItems: "center",
@@ -351,6 +351,8 @@ const styles = StyleSheet.create({
 	// A setup row has up to three more entries, so it may take a second line.
 	metaWrap: { flexWrap: "wrap", rowGap: 4 },
 	fixed: { flexShrink: 0 },
+	// At most 60% of the line; inside, a long key truncates before the count.
+	issues: { flexShrink: 0, maxWidth: "60%" },
 	shrink: { flexShrink: 1, minWidth: 0 },
 	app: {
 		flexDirection: "row",

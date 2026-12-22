@@ -54,12 +54,24 @@ const mockItem = {
 let mockCurrent: Item = mockItem;
 let mockSettings: { t3Factory: boolean } | undefined;
 let mockConnections: { kind: string; provider: string; status: string }[] = [];
+const mockRefPreview = jest.fn(
+	async (_ref: { kind: string; url: string }): Promise<unknown> => null,
+);
 jest.mock("../../../data/helm-data", () => ({
 	useItem: () => mockCurrent,
 	useSetupProposal: () => null,
 	useSettings: () => mockSettings,
 	useConnections: () => ({ connections: mockConnections }),
+	useHelmActions: () => mockActions,
+	usePreviewCache: () => mockCache,
 }));
+const mockActions = {
+	refPreview: (ref: { kind: string; url: string }) => mockRefPreview(ref),
+};
+const mockCache = {
+	peek: () => undefined,
+	read: (_key: string, fetch: () => Promise<unknown>) => fetch(),
+};
 
 it("shows Open in T3 only once the account's settings are in (APP-1960)", async () => {
 	mockCurrent = mockItem;
@@ -168,6 +180,90 @@ it("opens the preview sheet for a Linear issue Helm can read (APP-1944)", async 
 		mockConnections = [];
 		mockCurrent = mockItem;
 	}
+});
+
+describe("the Issues section (APP-1993)", () => {
+	const twoIssues = {
+		...mockItem,
+		refs: [
+			{
+				kind: "issue",
+				provider: "Linear",
+				externalId: "APP-1",
+				url: "https://linear.app/acme/issue/APP-1",
+				state: "Todo",
+			},
+			{
+				kind: "issue",
+				provider: "Linear",
+				externalId: "APP-2",
+				url: "https://linear.app/acme/issue/APP-2",
+			},
+			{
+				kind: "thread",
+				provider: "T3",
+				externalId: THREAD.id,
+				url: THREAD.url,
+			},
+		],
+	} as unknown as Item;
+
+	beforeEach(() => mockRefPreview.mockClear());
+
+	afterEach(() => {
+		mockConnections = [];
+		mockCurrent = mockItem;
+		mockRefPreview.mockReset();
+		mockRefPreview.mockResolvedValue(null);
+	});
+
+	it("lists every issue with its title and status, and keeps them out of Links", async () => {
+		mockConnections = [
+			{ kind: "issues", provider: "Linear", status: "active" },
+		];
+		mockCurrent = twoIssues;
+		mockRefPreview.mockImplementation(async (ref) =>
+			ref.url.endsWith("APP-1")
+				? {
+						kind: "issue",
+						url: ref.url,
+						key: "APP-1",
+						title: "Rotate the token",
+						state: "In Progress",
+						stateType: "started",
+						priority: 2,
+					}
+				: null,
+		);
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+		expect(await screen.findByText("Rotate the token")).toBeTruthy();
+		expect(screen.getByText("In Progress")).toBeTruthy();
+		expect(screen.getByText("APP-2")).toBeTruthy();
+		// A failed read keeps the key and link.
+		expect(
+			screen.getByText(
+				/Titel en status niet beschikbaar|Title and status unavailable/,
+			),
+		).toBeTruthy();
+		expect(screen.getAllByText(/APP-1$/)).toHaveLength(1);
+		expect(mockRefPreview).toHaveBeenCalledTimes(2);
+	});
+
+	it("reads nothing without a Linear connection and still shows the keys", async () => {
+		mockCurrent = twoIssues;
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.getByText("APP-1")).toBeTruthy();
+		expect(screen.getByText("APP-2")).toBeTruthy();
+		expect(mockRefPreview).not.toHaveBeenCalled();
+	});
 });
 
 const prompt = (overrides: Partial<Item>) =>

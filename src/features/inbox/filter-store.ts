@@ -10,6 +10,7 @@ import {
 	sourceName,
 } from "@helm/core/filters";
 import type { InboxRow } from "@helm/core/inbox";
+import { issueKeys } from "@helm/core/issue-refs";
 import { displayId } from "@helm/core/view";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { useNow } from "../../lib/format";
@@ -183,6 +184,8 @@ export function rowFacts(row: InboxRow): FilterFacts {
 			text: [
 				item.title,
 				displayId(item),
+				// Every linked issue, not only the first (APP-1993).
+				...issueKeys(item.refs),
 				item.question,
 				item.summary,
 				item.details,

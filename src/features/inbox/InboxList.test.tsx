@@ -10,10 +10,21 @@ import { SessionProvider, stubSession } from "../../lib/session";
 import { AnswerQueueProvider } from "../answering/answer-queue";
 import { resetFilterStore, setFilters } from "./filter-store";
 import { InboxList } from "./InboxList";
+import type { ListSource } from "./rows";
 
 vi.mock("@tanstack/react-router", () => ({
-	Link: ({ children, to }: { children: ReactNode; to?: string }) => (
-		<a href={to}>{children}</a>
+	Link: ({
+		children,
+		to,
+		"aria-describedby": describedBy,
+	}: {
+		children: ReactNode;
+		to?: string;
+		"aria-describedby"?: string;
+	}) => (
+		<a href={to} aria-describedby={describedBy}>
+			{children}
+		</a>
 	),
 	useNavigate: () => () => {},
 	useParams: () => ({}),
@@ -32,14 +43,14 @@ afterEach(() => {
 	store.clear();
 });
 
-function renderNow(userId = "user_stub") {
+function renderNow(userId = "user_stub", source: ListSource = "now") {
 	const api = createFakeHelm(demoState(Date.now()), { latencyMs: 0 });
 	return render(
 		<LocaleProvider config={i18nConfig} initialLocale="nl">
 			<SessionProvider value={stubSession({ userId })}>
 				<HelmDataProvider api={api}>
 					<AnswerQueueProvider>
-						<InboxList source="now" />
+						<InboxList source={source} />
 					</AnswerQueueProvider>
 				</HelmDataProvider>
 			</SessionProvider>
@@ -119,4 +130,13 @@ it("keeps each account's filters apart on one device", async () => {
 		screen.queryByRole("button", { name: "Verwijder filter Blokkeert werk" }),
 	).toBeNull();
 	expect(store.get("helm.filters.v1.user_stub.now")).toContain("yes");
+});
+
+it("finds an item by any linked issue and names its issues on the focused link (APP-1993)", async () => {
+	renderNow("user_stub", "test");
+	await search("APP-507");
+	const link = await screen.findByRole("link", {
+		name: "Fairway web: inloggen met testaccount",
+	});
+	expect(link).toHaveAccessibleDescription("Issues APP-505 en nog 3");
 });

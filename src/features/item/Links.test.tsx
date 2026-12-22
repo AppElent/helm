@@ -1,10 +1,17 @@
 import type { Item } from "@helm/core/view";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import { expect, it } from "vitest";
 import { HelmDataProvider, type HelmSnapshot } from "../../lib/helm";
 import { createFakeHelm } from "../../lib/helm/fake";
 import { demoState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
+import { IssueRefs } from "./IssueRefs";
 import { Links } from "./ItemDetail";
 
 const THREAD = "t3-thread://v2/env/mcp:launch:abc";
@@ -19,6 +26,7 @@ const view = (refs: Item["refs"], snap = snapshot) =>
 			api={createFakeHelm(demoState(Date.UTC(2026, 11, 21, 12)))}
 		>
 			<LocaleProvider config={i18nConfig} initialLocale="en">
+				<IssueRefs item={{ ...base, refs, links: [] }} snapshot={snap} />
 				<Links item={{ ...base, refs, links: [] }} snapshot={snap} />
 			</LocaleProvider>
 		</HelmDataProvider>,
@@ -56,7 +64,9 @@ it("opens a preview of a Linear issue Helm can read (APP-1944)", async () => {
 	fireEvent.click(screen.getByRole("link", { name: /APP-1944/ }));
 	const dialog = await screen.findByRole("dialog");
 	expect(
-		await screen.findByText("Link preview: first in Helm, then the app"),
+		await within(dialog).findByText(
+			"Link preview: first in Helm, then the app",
+		),
 	).toBeTruthy();
 	const open = screen.getByRole("link", { name: /Open in Linear/ });
 	expect(open.getAttribute("href")).toBe(ISSUE);
@@ -104,7 +114,9 @@ it("keeps the item's own link and gives focus back to the row on Esc", async () 
 	const row = screen.getByRole("link", { name: /APP-1944/ });
 	row.focus();
 	fireEvent.click(row);
-	await screen.findByText("Link preview: first in Helm, then the app");
+	await within(await screen.findByRole("dialog")).findByText(
+		"Link preview: first in Helm, then the app",
+	);
 	expect(
 		screen.getByRole("link", { name: /Open in Linear/ }).getAttribute("href"),
 	).toBe(slugged);
@@ -125,4 +137,39 @@ it("closes on a second click of the same row instead of reopening", async () => 
 	fireEvent.mouseDown(row);
 	fireEvent.click(row);
 	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("lists issues in their own block with title and status, not in Links (APP-1993)", async () => {
+	const pr = {
+		kind: "pr",
+		provider: "github",
+		externalId: "94",
+		url: "https://github.com/AppElent/helm/pull/94",
+	} as Item["refs"][number];
+	view([issueRef, pr], withLinear);
+	const issues = screen.getByRole("region", { name: "Issues" });
+	expect(within(issues).getByText("APP-1944")).toBeTruthy();
+	expect(
+		await within(issues).findByText(
+			"Link preview: first in Helm, then the app",
+		),
+	).toBeTruthy();
+	const links = screen.getByText("Links").closest("section");
+	if (!links) throw new Error("no Links section");
+	expect(within(links).queryByText(/APP-1944/)).toBeNull();
+	expect(within(links).getByText(/#94/)).toBeTruthy();
+});
+
+it("keeps the key and link of an issue Helm cannot read", async () => {
+	const elsewhere = "https://linear.app/elsewhere/issue/ENG-7/a-slug";
+	view([{ ...issueRef, externalId: "ENG-7", url: elsewhere }], withLinear);
+	const row = screen.getByRole("link", { name: /ENG-7/ });
+	expect(row.getAttribute("href")).toBe(elsewhere);
+	expect(await screen.findByText(/Title and status unavailable/)).toBeTruthy();
+});
+
+it("shows no Links section when issues are the only refs", () => {
+	view([issueRef]);
+	expect(screen.queryByText("Links")).toBeNull();
+	expect(screen.getByRole("region", { name: "Issues" })).toBeTruthy();
 });

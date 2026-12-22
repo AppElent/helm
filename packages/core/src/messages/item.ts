@@ -56,6 +56,13 @@ const en = {
 		pickOne: "Pick an item to see it here.",
 		answeredAt: "Answered: {choice} · {time}",
 	},
+	issueRefs: {
+		heading: "Issues",
+		more: "+{count}",
+		one: "Issue {id}",
+		several: "Issues {id} and {count} more",
+		unread: "Title and status unavailable",
+	},
 	refs: {
 		issue: "Issue {id}",
 		pr: "Pull request #{id}",
@@ -365,6 +372,13 @@ const nl = {
 		toNow: "Terug naar Beslissen",
 		pickOne: "Kies een item om het hier te zien.",
 		answeredAt: "Beantwoord: {choice} · {time}",
+	},
+	issueRefs: {
+		heading: "Issues",
+		more: "+{count}",
+		one: "Issue {id}",
+		several: "Issues {id} en nog {count}",
+		unread: "Titel en status niet beschikbaar",
 	},
 	refs: {
 		issue: "Issue {id}",
