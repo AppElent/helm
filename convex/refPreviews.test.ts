@@ -89,11 +89,13 @@ describe("refPreviews.get", () => {
 		const t = setup();
 		await connectLinear(t);
 		const fetch = stubFetch(() => json({ data: { issue: linearIssue } }));
-		await expect(
-			t
+		// Every signed-in user has their own Helm (APP-1946): a stranger
+		// simply has no connection.
+		expect(
+			await t
 				.withIdentity(STRANGER)
 				.action(api.refPreviews.get, { kind: "issue", url: ISSUE }),
-		).rejects.toThrow();
+		).toBeNull();
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
@@ -196,6 +198,8 @@ describe("refPreviews.get", () => {
 					head: { sha: "abc1234" },
 					base: { repo: { full_name: "acme/app" } },
 				});
+			if (url.includes("/status?"))
+				return json({ total_count: 0, statuses: [] });
 			if (url.includes("/check-runs"))
 				return json({
 					total_count: 1,
@@ -241,6 +245,8 @@ describe("refPreviews.get", () => {
 					head: { sha: "abc1234" },
 					base: { repo: { full_name: "acme/app" } },
 				});
+			if (url.includes("/status?"))
+				return json({ total_count: 0, statuses: [] });
 			if (url.includes("/check-runs"))
 				return json({
 					total_count: 150,
@@ -264,5 +270,41 @@ describe("refPreviews.get", () => {
 		expect(preview).toMatchObject({ kind: "pr", number: 12 });
 		expect(preview).not.toHaveProperty("checks");
 		expect(preview).not.toHaveProperty("review");
+	});
+
+	it("counts a failing commit status as failing checks", async () => {
+		const t = setup();
+		await t.mutation(internal.connections.upsertOAuth, {
+			owner: ERIC.subject,
+			provider: "github",
+			kinds: ["issues", "code"],
+			account: "acme",
+			scopes: ["repo"],
+			secretCipher: await encryptSecret("gh-token"),
+		});
+		stubFetch((url) => {
+			if (url.endsWith("/pulls/12"))
+				return json({
+					html_url: PR,
+					title: "Add retries",
+					state: "open",
+					head: { sha: "abc1234" },
+					base: { repo: { full_name: "acme/app" } },
+				});
+			if (url.includes("/status?"))
+				return json({ total_count: 1, statuses: [{ state: "failure" }] });
+			if (url.includes("/check-runs"))
+				return json({
+					total_count: 1,
+					check_runs: [{ status: "completed", conclusion: "success" }],
+				});
+			if (url.includes("/reviews")) return json([]);
+			return json({}, 404);
+		});
+		expect(
+			await t
+				.withIdentity(ERIC)
+				.action(api.refPreviews.get, { kind: "pr", url: PR }),
+		).toMatchObject({ checks: "failing" });
 	});
 });

@@ -208,13 +208,18 @@ async function githubPr(
 		base: { repo: { full_name: string } };
 	}>(token, `${base}/pulls/${target.number}`);
 	if (!pr) return null;
-	const [runs, reviews] = await Promise.all([
+	const [runs, statuses, reviews] = await Promise.all([
 		github<{
 			total_count: number;
 			check_runs: { status: string; conclusion: string | null }[];
 		}>(
 			token,
 			`${base}/commits/${pr.head.sha}/check-runs?per_page=${PAGE}`,
+		).catch(() => null),
+		// Commit statuses: CI that reports through the older status API.
+		github<{ total_count: number; statuses: { state: string }[] }>(
+			token,
+			`${base}/commits/${pr.head.sha}/status?per_page=${PAGE}`,
 		).catch(() => null),
 		github<{ user: { login: string } | null; state: string }[]>(
 			token,
@@ -228,7 +233,7 @@ async function githubPr(
 		number: target.number,
 		title: pr.title,
 		state: prState(pr),
-		checks: runs ? completeChecks(runs) : undefined,
+		checks: runs && statuses ? completeChecks(runs, statuses) : undefined,
 		// A full page may hide a later change request: say nothing then.
 		review:
 			reviews && reviews.length < PAGE
@@ -241,15 +246,31 @@ async function githubPr(
 }
 
 /**
- * The checks summary, or nothing when only part of the runs came back and
- * none of those failed: a later run could still fail.
+ * The checks summary over check runs and commit statuses, or nothing when
+ * only part of them came back and none of those failed: a later one could
+ * still fail.
  */
-function completeChecks(runs: {
-	total_count: number;
-	check_runs: { status: string; conclusion: string | null }[];
-}): PrPreview["checks"] {
-	const summary = checksSummary(runs.check_runs);
-	if (summary === "failing" || runs.total_count <= runs.check_runs.length)
-		return summary;
-	return undefined;
+function completeChecks(
+	runs: {
+		total_count: number;
+		check_runs: { status: string; conclusion: string | null }[];
+	},
+	statuses: { total_count: number; statuses: { state: string }[] },
+): PrPreview["checks"] {
+	const all = [
+		...runs.check_runs,
+		...statuses.statuses.map((status) =>
+			status.state === "pending"
+				? { status: "in_progress", conclusion: null }
+				: {
+						status: "completed",
+						conclusion: status.state === "success" ? "success" : "failure",
+					},
+		),
+	];
+	const summary = checksSummary(all);
+	const complete =
+		runs.total_count <= runs.check_runs.length &&
+		statuses.total_count <= statuses.statuses.length;
+	return summary === "failing" || complete ? summary : undefined;
 }
