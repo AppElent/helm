@@ -31,9 +31,12 @@ export function ClerkSession({ children }: { children: ReactNode }) {
 	const { signOut } = useAuth();
 	const clerk = useClerk();
 	const saveLocale = useMutation(api.profiles.setLocale);
-	const reverify = useReverification(async () =>
-		clerk.session?.checkAuthorization(RECENT) ? true : REVERIFY_HINT,
-	);
+	const reverify = useReverification(async () => {
+		// The cached factor age can be minutes old: read it fresh, or a
+		// sign-in that just expired would pass without a prompt.
+		await clerk.session?.reload();
+		return clerk.session?.checkAuthorization(RECENT) ? true : REVERIFY_HINT;
+	});
 
 	const value = useMemo<Session>(
 		() => ({

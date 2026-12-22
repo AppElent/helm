@@ -37,10 +37,12 @@ export function AccountScreen() {
 	};
 
 	const exportData = async () => {
+		const expectedSubject = user?.id;
+		if (!expectedSubject) return;
 		setBusy("export");
 		try {
 			const file = await collectAccountExport((cursor) =>
-				convex.query(api.account.exportPage, { cursor }),
+				convex.query(api.account.exportPage, { expectedSubject, cursor }),
 			);
 			// No file module in this build: the share sheet takes the JSON as
 			// text, which Save to Files keeps.

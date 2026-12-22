@@ -88,17 +88,21 @@ const cursorValidator = v.object({
  * One page of the signed-in caller's export, walking the owned tables in
  * registry order. Start without `cursor`; pass `next` until it is null. Rows
  * leave out secrets, ciphers, tokens and auth subjects (`lib/accountData.ts`).
- * Connected apps are refused: the export stays in the Helm app.
+ * Connected apps are refused: the export stays in the Helm app. Every page
+ * names the account that started the export (`expectedSubject`), so an
+ * account switch mid-export cannot mix two accounts in one file.
  */
 export const exportPage = query({
-	args: { cursor: v.optional(cursorValidator) },
+	args: { expectedSubject: v.string(), cursor: v.optional(cursorValidator) },
 	returns: v.object({
 		table: v.string(),
 		rows: v.array(v.any()),
 		next: v.union(cursorValidator, v.null()),
 	}),
-	handler: async (ctx, { cursor }) => {
+	handler: async (ctx, { expectedSubject, cursor }) => {
 		const caller = await requireAppCaller(ctx);
+		if (expectedSubject.length > MAX_SUBJECT) throw appError("invalidInput");
+		if (caller.userId !== expectedSubject) throw appError("accountChanged");
 		const index = cursor
 			? OWNED_TABLES.indexOf(cursor.table as AccountTable)
 			: 0;

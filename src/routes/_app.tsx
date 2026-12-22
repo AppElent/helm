@@ -57,6 +57,17 @@ function AppGate() {
 		CONNECT_TIMEOUT_MS,
 	);
 	const state = accessState({ ...input, timedOut });
+	const hasProfile = viewer?.status === "allowed" && viewer.profile !== null;
+	// Kept here, above every remount: the account this tab saw a profile for.
+	const [seen, setSeen] = useState<string | undefined>(undefined);
+	useEffect(() => {
+		if (hasProfile && userId) setSeen(userId);
+	}, [hasProfile, userId]);
+	const deleted =
+		viewer?.status === "allowed" &&
+		viewer.profile === null &&
+		seen !== undefined &&
+		seen === userId;
 
 	useEffect(() => {
 		if (state === "signedOut") void navigate({ to: "/sign-in" });
@@ -73,7 +84,8 @@ function AppGate() {
 			profileLocale={
 				viewer?.status === "allowed" ? viewer.profile?.locale : undefined
 			}
-			hasProfile={viewer?.status === "allowed" && viewer.profile !== null}
+			hasProfile={hasProfile}
+			deleted={deleted}
 		>
 			<ClerkSession>
 				{/* Keyed by account: another user starts with fresh data and caches. */}
@@ -94,10 +106,13 @@ function AppGate() {
  */
 function ProfileSync({
 	hasProfile,
+	deleted,
 	profileLocale,
 	children,
 }: {
 	hasProfile: boolean;
+	/** This tab saw the profile and it is gone (APP-1953). */
+	deleted: boolean;
 	profileLocale: Locale | undefined;
 	children: React.ReactNode;
 }) {
@@ -105,16 +120,12 @@ function ProfileSync({
 	const { setLocale } = useI18n();
 	const { user } = useUser();
 	const asked = useRef(false);
-	/** The account this tab has seen a profile for. */
-	const seen = useRef<string | undefined>(undefined);
 	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
 		// Once this tab has seen the profile, never create it again: a
 		// deletion elsewhere (APP-1953) must not be undone by this tab.
-		if (hasProfile) seen.current = user?.id;
-		if (hasProfile || asked.current) return;
-		if (seen.current !== undefined && seen.current === user?.id) return;
+		if (hasProfile || asked.current || deleted) return;
 		asked.current = true;
 		void ensure({
 			locale: browserLocale(),
@@ -123,7 +134,7 @@ function ProfileSync({
 		}).catch(() => {
 			asked.current = false;
 		});
-	}, [hasProfile, ensure, user]);
+	}, [hasProfile, ensure, user, deleted]);
 
 	useEffect(() => {
 		const next = savedLocaleToApply(lastSaved.current, profileLocale);
@@ -132,7 +143,29 @@ function ProfileSync({
 		if (next && !followsSystemLocale()) setLocale(next);
 	}, [profileLocale, setLocale]);
 
+	// Deleted here or in another tab or app: show nothing that writes
+	// (APP-1953), only the way out.
+	if (deleted) return <DataDeleted />;
 	return children;
+}
+
+/** The profile this tab saw is gone: the Helm data was deleted. */
+function DataDeleted() {
+	const { signOut } = useAuth();
+	const { accountData, auth } = useI18n().messages;
+	return (
+		<StatusScreen
+			title={accountData.deletedTitle}
+			body={accountData.deletedBody}
+			action={
+				<PrimaryButton
+					onClick={() => void signOut({ redirectUrl: "/sign-in" })}
+				>
+					{auth.signOut}
+				</PrimaryButton>
+			}
+		/>
+	);
 }
 
 /** Clerk or Convex did not answer in time: reload, or sign out and start over. */

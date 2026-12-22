@@ -229,7 +229,10 @@ async function exportAll(t: T, identity: typeof ERIC) {
 	const tables: Record<string, unknown[]> = {};
 	let cursor: { table: string; cursor: string | null } | undefined;
 	for (let page = 0; page < 100; page++) {
-		const result = await client.query(api.account.exportPage, { cursor });
+		const result = await client.query(api.account.exportPage, {
+			expectedSubject: identity.subject,
+			cursor,
+		});
 		tables[result.table] = [...(tables[result.table] ?? []), ...result.rows];
 		if (!result.next) return tables;
 		cursor = result.next;
@@ -248,19 +251,24 @@ describe("account data registry", () => {
 describe("account.exportPage", () => {
 	it("refuses signed-out callers, strangers and connected apps", async () => {
 		const t = setup();
-		await expect(t.query(api.account.exportPage, {})).rejects.toMatchObject({
+		await expect(
+			t.query(api.account.exportPage, { expectedSubject: ERIC.subject }),
+		).rejects.toMatchObject({
 			data: { code: "signInRequired" },
 		});
 		await expect(
-			t.withIdentity(STRANGER).query(api.account.exportPage, {}),
+			t
+				.withIdentity(STRANGER)
+				.query(api.account.exportPage, { expectedSubject: STRANGER.subject }),
 		).rejects.toMatchObject({ data: { code: "notAllowed" } });
 		await expect(
 			t
 				.withIdentity(agent("helm:read helm:write"))
-				.query(api.account.exportPage, {}),
+				.query(api.account.exportPage, { expectedSubject: ERIC.subject }),
 		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
 		await expect(
 			t.withIdentity(ERIC).query(api.account.exportPage, {
+				expectedSubject: ERIC.subject,
 				cursor: { table: "jobFailureWatch", cursor: null },
 			}),
 		).rejects.toMatchObject({ data: { code: "invalidInput" } });
@@ -287,6 +295,18 @@ describe("account.exportPage", () => {
 		expect(text).not.toContain("user_anna");
 		expect(text).not.toContain("provider-cursor");
 		expect(text).not.toContain("post-hash");
+	});
+
+	it("refuses a page for another account than the one exporting", async () => {
+		const t = setup();
+		await seed(t, ERIC.subject);
+		await seed(t, ANNA.subject);
+		await expect(
+			t.withIdentity(ANNA).query(api.account.exportPage, {
+				expectedSubject: ERIC.subject,
+				cursor: { table: "profiles", cursor: null },
+			}),
+		).rejects.toMatchObject({ data: { code: "accountChanged" } });
 	});
 
 	it("pages a table larger than one page", async () => {

@@ -26,14 +26,16 @@ const sync = (profile: Profile, userId: string) =>
 beforeEach(() => mockEnsure.mockClear());
 
 it("creates the profile on a first sign-in", async () => {
-	await sync(null, "user_eric");
+	const view = await sync(null, "user_eric");
 	expect(mockEnsure).toHaveBeenCalledTimes(1);
+	expect(view.result.current.deleted).toBe(false);
 });
 
 it("does not recreate a profile deleted elsewhere (APP-1953)", async () => {
 	const view = await sync({ locale: "nl" }, "user_eric");
 	await view.rerender({ profile: null, userId: "user_eric" });
 	expect(mockEnsure).not.toHaveBeenCalled();
+	expect(view.result.current.deleted).toBe(true);
 });
 
 it("still creates one for another account on this phone", async () => {

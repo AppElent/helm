@@ -39,7 +39,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
 	);
 	const state = accessState({ ...input, timedOut });
 	// Profile writes wait until the server answered for this very account.
-	useProfileSync(
+	const { deleted } = useProfileSync(
 		state === "ready" && viewer?.status === "allowed"
 			? viewer.profile
 			: undefined,
@@ -79,6 +79,20 @@ export function AccessGate({ children }: { children: ReactNode }) {
 				</StatusScreen>
 			);
 		case "ready":
+			// Deleted here or elsewhere: render nothing that writes (devices,
+			// settings) and offer the way out (APP-1953).
+			if (deleted)
+				return (
+					<StatusScreen
+						title={t.accountData.deletedTitle}
+						body={t.accountData.deletedBody}
+					>
+						<PrimaryButton
+							label={t.auth.signOut}
+							onPress={() => clerk.signOut()}
+						/>
+					</StatusScreen>
+				);
 			// Keyed by account: another user starts with fresh data and caches.
 			return <Fragment key={userId}>{children}</Fragment>;
 		default:

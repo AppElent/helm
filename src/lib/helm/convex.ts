@@ -807,8 +807,8 @@ export function createConvexHelm(
 					deviceId: id as Id<"devices">,
 				});
 			}),
-		exportPage: (cursor) =>
-			call(async () => await client.query(api.account.exportPage, { cursor })),
+		exportPage: (args) =>
+			call(async () => await client.query(api.account.exportPage, args)),
 		deleteData: (args) =>
 			call(async () => await client.action(api.account.deleteData, args)),
 

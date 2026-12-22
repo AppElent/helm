@@ -75,6 +75,9 @@ const en = {
 		recentSignInNeeded:
 			"Deleting needs a sign-in in the last 5 minutes. Sign in again, then choose Delete your Helm data.",
 		signInAgain: "Sign in again",
+		deletedTitle: "Your Helm data was deleted",
+		deletedBody:
+			"Your Helm data was deleted, here or on another device. Sign out; when you sign in again, Helm starts empty.",
 	},
 };
 
@@ -154,6 +157,9 @@ const nl = {
 		recentSignInNeeded:
 			"Verwijderen vraagt om een inlog van de laatste 5 minuten. Log opnieuw in en kies dan Verwijder je Helm-gegevens.",
 		signInAgain: "Opnieuw inloggen",
+		deletedTitle: "Je Helm-gegevens zijn verwijderd",
+		deletedBody:
+			"Je Helm-gegevens zijn verwijderd, hier of op een ander apparaat. Log uit; als je opnieuw inlogt, begint Helm leeg.",
 	},
 } satisfies AccountMessages;
 

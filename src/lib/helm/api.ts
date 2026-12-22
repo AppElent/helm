@@ -173,7 +173,10 @@ export type HelmApi = {
 	removeDevice(id: string): Promise<void>;
 
 	/** One page of the account export (APP-1953); start without a cursor. */
-	exportPage(cursor?: ExportCursor): Promise<ExportPage>;
+	exportPage(args: {
+		expectedSubject: string;
+		cursor?: ExportCursor;
+	}): Promise<ExportPage>;
 	/**
 	 * One run of deleting the signed-in account's Helm data; repeat until
 	 * `done`. `sessionToken` is a fresh Clerk session token after a recent

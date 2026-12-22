@@ -43,11 +43,16 @@ export function AccountData() {
 	const [confirming, setConfirming] = useState(false);
 
 	const exportData = async () => {
-		setBusy("export");
 		setError(null);
+		const expectedSubject = session.userId;
+		if (!expectedSubject) {
+			setError(copy.exportFailed);
+			return;
+		}
+		setBusy("export");
 		try {
 			const file = await collectAccountExport((cursor) =>
-				api.exportPage(cursor),
+				api.exportPage({ expectedSubject, cursor }),
 			);
 			download(file, accountExportFileName());
 		} catch {

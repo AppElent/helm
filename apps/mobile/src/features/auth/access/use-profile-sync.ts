@@ -1,7 +1,7 @@
 import { type Locale, savedLocaleToApply } from "@helm/core/i18n";
 import { useMutation } from "convex/react";
 import { getCalendars } from "expo-localization";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../../convex/api";
 import { deviceLocale, useI18n } from "../../../i18n";
 
@@ -22,14 +22,14 @@ export function useProfileSync(
 	const ensure = useMutation(api.profiles.ensure);
 	const asked = useRef(false);
 	/** The account this phone has seen a profile for. */
-	const seen = useRef<string | undefined>(undefined);
+	const [seen, setSeen] = useState<string | undefined>(undefined);
+	const seenHere = seen !== undefined && seen === userId;
 	const lastSaved = useRef<Locale | undefined>(undefined);
 
 	useEffect(() => {
 		// Once this app has seen the profile, never create it again: a
 		// deletion elsewhere (APP-1953) must not be undone by this phone.
-		if (profile) seen.current = userId;
-		const seenHere = seen.current !== undefined && seen.current === userId;
+		if (profile && seen !== userId) setSeen(userId);
 		if (profile === null && !asked.current && !seenHere) {
 			asked.current = true;
 			const timezone = getCalendars()[0]?.timeZone ?? undefined;
@@ -37,7 +37,7 @@ export function useProfileSync(
 				asked.current = false;
 			});
 		}
-	}, [profile, ensure, name, userId]);
+	}, [profile, ensure, name, userId, seen, seenHere]);
 
 	const saved = profile?.locale;
 	useEffect(() => {
@@ -46,4 +46,7 @@ export function useProfileSync(
 		// Following the system and already showing that language: keep "Systeem".
 		if (next && (explicit || next !== locale)) setLocale(next);
 	}, [saved, setLocale, explicit, locale]);
+
+	/** The profile this phone saw is gone: the Helm data was deleted. */
+	return { deleted: profile === null && seenHere };
 }
