@@ -10,6 +10,7 @@ import {
 	cx,
 	Modal,
 	Panel,
+	Switch,
 } from "../../components/ui";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { type HelmSnapshot, useHelmApi } from "../../lib/helm";
@@ -93,9 +94,47 @@ export function ConnectionsTab({ snapshot }: { snapshot: HelmSnapshot }) {
 					<CopyField value={mcpAddress()} />
 				</div>
 			</Panel>
+			<T3Panel on={snapshot.settings.t3Factory} />
 			<ConnectionChooser open={choosing} onClose={() => setChoosing(false)} />
 			<RevokeDialog agent={revoking} onClose={() => setRevoking(null)} />
 		</div>
+	);
+}
+
+/**
+ * "Open in T3" (APP-1960): off, its prompt names no runbook, secret store or
+ * repository; on, it adds the factory's. The switch moves at once and moves
+ * back when saving fails.
+ */
+function T3Panel({ on }: { on: boolean }) {
+	const { messages } = useI18n();
+	const copy = messages.prefs.connections;
+	const api = useHelmApi();
+	const queue = useAnswerQueue();
+	const [optimistic, setOptimistic] = useState<boolean>();
+	const toggle = (next: boolean) => {
+		setOptimistic(next);
+		api
+			.setT3Factory(next)
+			.catch(() => queue.notify(messages.prefs.notifications.saveFailed))
+			.finally(() => setOptimistic(undefined));
+	};
+	return (
+		<Panel title={copy.t3}>
+			<div className="flex min-h-12 items-center gap-3 px-4 py-2.5">
+				<div className="grid min-w-0 flex-1 gap-0.5">
+					<span className="text-sm text-ink">{copy.t3FactoryRow}</span>
+					<span className="text-[12.5px] leading-5 text-ink-3">
+						{copy.t3FactoryHint}
+					</span>
+				</div>
+				<Switch
+					checked={optimistic ?? on}
+					label={copy.t3FactoryRow}
+					onChange={toggle}
+				/>
+			</div>
+		</Panel>
 	);
 }
 

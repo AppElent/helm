@@ -32,6 +32,8 @@ export type NotificationSettings = {
 	quietHours: QuietHours;
 	/** Sections hidden from Nu and the navigation. */
 	hiddenSections: SectionKey[];
+	/** "Open in T3" with the factory's runbook and repositories (APP-1960). */
+	t3Factory: boolean;
 };
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
@@ -39,6 +41,7 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 	liveActivity: false,
 	quietHours: { enabled: false, from: "22:00", to: "07:30" },
 	hiddenSections: [],
+	t3Factory: false,
 };
 
 /** Whether anything needs the iOS notification permission. */

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
 import { createFakeHelm } from "../../lib/helm/fake";
@@ -28,6 +28,7 @@ function renderTab(connections: HelmState["connections"]) {
 			</SessionProvider>
 		</LocaleProvider>,
 	);
+	return api;
 }
 
 /** Only callbacks: other kinds link into the router. */
@@ -41,8 +42,20 @@ it("shows a callback with its secret and last delivery, without a switch", () =>
 	renderTab([openBot()]);
 	expect(screen.getByText("OpenBot")).toBeTruthy();
 	expect(screen.getByText(/a91f.*laatste/)).toBeTruthy();
-	expect(screen.queryByRole("switch")).toBeNull();
+	// The one switch is the account's T3 setting, not the callback's.
+	expect(screen.getAllByRole("switch")).toHaveLength(1);
 	expect(screen.queryByText(/T3-start/)).toBeNull();
+});
+
+it("switches the factory workflow for Open in T3 (APP-1960)", async () => {
+	// The demo account runs the factory.
+	const api = renderTab([]);
+	const toggle = screen.getByRole("switch", { name: "Factory-werkwijze" });
+	expect(toggle.getAttribute("aria-checked")).toBe("true");
+	await act(async () => {
+		fireEvent.click(toggle);
+	});
+	expect(api.getSnapshot()?.settings.t3Factory).toBe(false);
 });
 
 it("says when a callback was revoked, and offers to reconnect", () => {

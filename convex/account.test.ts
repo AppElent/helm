@@ -46,6 +46,7 @@ describe("settings", () => {
 			liveActivity: false,
 			quietHours: { enabled: false, from: "22:00", to: "07:30" },
 			hiddenSections: [],
+			t3Factory: false,
 		});
 		const on = await eric.mutation(api.settings.update, {
 			notification: { section: "merge", enabled: true },
@@ -69,6 +70,26 @@ describe("settings", () => {
 		).toMatchObject({
 			notifications: [],
 		});
+	});
+
+	it("keeps the factory workflow per account and leaves the rest (APP-1960)", async () => {
+		const t = setup();
+		const eric = t.withIdentity(ERIC);
+		await eric.mutation(api.settings.update, { liveActivity: true });
+		const on = await eric.mutation(api.settings.update, { t3Factory: true });
+		expect(on).toMatchObject({ t3Factory: true, liveActivity: true });
+		expect(
+			await eric.mutation(api.settings.update, { liveActivity: false }),
+		).toMatchObject({ t3Factory: true });
+		expect(
+			await t.withIdentity(ANNA).query(api.settings.get, {}),
+		).toMatchObject({ t3Factory: false });
+		await expect(
+			t.withIdentity(WRITE).mutation(api.settings.update, { t3Factory: true }),
+		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
+		expect(
+			await eric.mutation(api.settings.update, { t3Factory: false }),
+		).toMatchObject({ t3Factory: false });
 	});
 });
 

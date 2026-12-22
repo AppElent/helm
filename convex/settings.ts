@@ -27,6 +27,7 @@ const settingsValidator = v.object({
 		to: v.string(),
 	}),
 	hiddenSections: v.array(sectionValidator),
+	t3Factory: v.boolean(),
 });
 
 function publicSettings(row: Doc<"settings"> | null) {
@@ -36,6 +37,7 @@ function publicSettings(row: Doc<"settings"> | null) {
 		liveActivity: row?.liveActivity ?? false,
 		quietHours: row?.quietHours ?? DEFAULT_QUIET_HOURS,
 		hiddenSections: row?.hiddenSections ?? [],
+		t3Factory: row?.t3Factory ?? false,
 	};
 }
 
@@ -69,6 +71,8 @@ export const update = mutation({
 			v.object({ enabled: v.boolean(), from: v.string(), to: v.string() }),
 		),
 		hiddenSections: v.optional(v.array(sectionValidator)),
+		/** "Open in T3" with the factory's runbook and repositories (APP-1960). */
+		t3Factory: v.optional(v.boolean()),
 	},
 	returns: settingsValidator,
 	handler: async (ctx, args) => {
@@ -103,6 +107,7 @@ export const update = mutation({
 			hiddenSections: args.hiddenSections
 				? ([...new Set(args.hiddenSections)] as Section[])
 				: current.hiddenSections,
+			t3Factory: args.t3Factory ?? current.t3Factory,
 			updatedAt: now,
 		};
 		if (existing) await ctx.db.patch(existing._id, next);

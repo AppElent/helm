@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { FakeScenario } from "../../../data/fake-fixtures";
 import { createFakeHelmData } from "../../../data/fake-helm-data";
 import { HelmDataProvider } from "../../../data/helm-data";
@@ -24,8 +24,19 @@ it("lists each callback with its secret and last delivery, without a switch", as
 	expect(screen.getByText("Webhook · OpenBot")).toBeTruthy();
 	expect(screen.getByText(/7f2a/)).toBeTruthy();
 	expect(screen.getByText(/c91e/)).toBeTruthy();
-	expect(screen.queryByRole("switch")).toBeNull();
+	// The one switch is the account's T3 setting, not a callback's.
+	expect(screen.getAllByRole("switch")).toHaveLength(1);
 	expect(screen.queryByText(/T3 start/)).toBeNull();
+});
+
+it("switches the factory workflow for Open in T3 (APP-1960)", async () => {
+	await setup();
+	const toggle = screen.getByRole("switch", { name: "Factory workflow" });
+	expect(toggle.props.value).toBe(false);
+	await fireEvent(toggle, "valueChange", true);
+	expect(
+		screen.getByRole("switch", { name: "Factory workflow" }).props.value,
+	).toBe(true);
 });
 
 it("says when a connection was revoked", async () => {

@@ -168,6 +168,8 @@ export type HelmApi = {
 	setNotification(key: SectionKey | "unsure", on: boolean): Promise<void>;
 	setLiveActivity(on: boolean): Promise<void>;
 	setQuietHours(quietHours: Settings["quietHours"]): Promise<void>;
+	/** "Open in T3" with the factory's runbook and repositories (APP-1960). */
+	setT3Factory(on: boolean): Promise<void>;
 	setSectionHidden(section: SectionKey, hidden: boolean): Promise<void>;
 	removeDevice(id: string): Promise<void>;
 

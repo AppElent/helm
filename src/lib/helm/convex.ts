@@ -221,6 +221,7 @@ function toViewSettings(settings: ServerSettings): Settings {
 		liveActivity: settings.liveActivity,
 		quietHours: settings.quietHours,
 		hiddenSections: settings.hiddenSections,
+		t3Factory: settings.t3Factory,
 	};
 }
 
@@ -787,6 +788,10 @@ export function createConvexHelm(
 		setQuietHours: (quietHours) =>
 			call(async () => {
 				await client.mutation(api.settings.update, { quietHours });
+			}),
+		setT3Factory: (on) =>
+			call(async () => {
+				await client.mutation(api.settings.update, { t3Factory: on });
 			}),
 		setSectionHidden: (section, hidden) =>
 			call(async () => {

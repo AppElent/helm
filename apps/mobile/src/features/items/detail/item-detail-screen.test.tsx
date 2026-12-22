@@ -51,6 +51,7 @@ let mockCurrent: Item = mockItem;
 jest.mock("../../../data/helm-data", () => ({
 	useItem: () => mockCurrent,
 	useSetupProposal: () => null,
+	useSettings: () => undefined,
 }));
 
 it("opens the T3 thread in Links in the T3 app", async () => {

@@ -77,6 +77,10 @@ const en = {
 		},
 		agents: "Agents via MCP",
 		agentsHint: "post with your permission",
+		t3: "Open in T3",
+		t3FactoryRow: "Factory workflow",
+		t3FactoryHint:
+			"Adds the developer-home runbook, Infisical and the AppElent repositories to the prompt. Leave it off unless you run that factory.",
 		agentLine: {
 			one: "{count} item · last {time}",
 			other: "{count} items · last {time}",
@@ -262,6 +266,10 @@ const nl = {
 		},
 		agents: "Agents via MCP",
 		agentsHint: "posten met jouw toestemming",
+		t3: "Open in T3",
+		t3FactoryRow: "Factory-werkwijze",
+		t3FactoryHint:
+			"Voegt het runbook van developer-home, Infisical en de AppElent-repo's toe aan de prompt. Laat hem uit als je die factory niet draait.",
 		agentLine: {
 			one: "{count} item · laatst {time}",
 			other: "{count} items · laatst {time}",

@@ -2,8 +2,14 @@ import { CONNECTION_KINDS, type Connection } from "@helm/core/connections";
 import { fmt } from "@helm/core/i18n";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
-import { ScrollView, StyleSheet, View } from "react-native";
-import { useConnections, useSources } from "../../../data/helm-data";
+import { useState } from "react";
+import { Alert, ScrollView, StyleSheet, Switch, View } from "react-native";
+import {
+	useConnections,
+	useHelmActions,
+	useSettings,
+	useSources,
+} from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
@@ -161,6 +167,8 @@ export function ConnectionsScreen() {
 				/>
 			</GroupedSection>
 
+			<T3Section />
+
 			<View style={styles.add}>
 				<SmallButton label={t.connections.add} grow onPress={openWeb} />
 				<AppText variant="footnote" tone="text2">
@@ -168,6 +176,45 @@ export function ConnectionsScreen() {
 				</AppText>
 			</View>
 		</ScrollView>
+	);
+}
+
+/**
+ * "Open in T3" (APP-1960): off, its prompt names no runbook, secret store or
+ * repository; on, it adds the factory's. The switch moves at once and moves
+ * back when saving fails.
+ */
+function T3Section() {
+	const { messages: t } = useI18n();
+	const colors = useColors();
+	const settings = useSettings();
+	const actions = useHelmActions();
+	const [optimistic, setOptimistic] = useState<boolean>();
+	if (!settings) return null;
+	const toggle = (on: boolean) => {
+		setOptimistic(on);
+		actions
+			.saveSettings({ t3Factory: on })
+			.catch(() => Alert.alert(t.common.error))
+			.finally(() => setOptimistic(undefined));
+	};
+	return (
+		<GroupedSection
+			header={t.connections.t3}
+			footer={t.connections.t3FactoryHint}
+		>
+			<GroupedRow
+				title={t.connections.t3FactoryRow}
+				accessory={
+					<Switch
+						accessibilityLabel={t.connections.t3FactoryRow}
+						value={optimistic ?? settings.t3Factory}
+						trackColor={{ true: colors.accent, false: colors.line2 }}
+						onValueChange={toggle}
+					/>
+				}
+			/>
+		</GroupedSection>
 	);
 }
 

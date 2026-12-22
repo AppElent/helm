@@ -186,6 +186,7 @@ export function toSettings(settings: ServerSettings): NotificationSettings {
 		liveActivity: settings.liveActivity,
 		quietHours: settings.quietHours,
 		hiddenSections: settings.hiddenSections,
+		t3Factory: settings.t3Factory,
 	};
 }
 
@@ -214,6 +215,7 @@ export function settingsUpdates(
 	if (patch.liveActivity !== undefined) rest.liveActivity = patch.liveActivity;
 	if (patch.quietHours) rest.quietHours = patch.quietHours;
 	if (patch.hiddenSections) rest.hiddenSections = patch.hiddenSections;
+	if (patch.t3Factory !== undefined) rest.t3Factory = patch.t3Factory;
 	if (Object.keys(rest).length > 0) updates.push(rest);
 	return updates;
 }

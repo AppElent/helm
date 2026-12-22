@@ -388,6 +388,11 @@ export default defineSchema({
 			to: v.string(),
 		}),
 		hiddenSections: v.array(sectionValidator),
+		/**
+		 * "Open in T3" adds the factory's runbook, Infisical and AppElent
+		 * repositories (APP-1960); unset means off.
+		 */
+		t3Factory: v.optional(v.boolean()),
 		updatedAt: v.number(),
 	}).index("by_owner", ["owner"]),
 

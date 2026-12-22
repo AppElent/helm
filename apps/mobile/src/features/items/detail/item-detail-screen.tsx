@@ -29,7 +29,11 @@ import {
 	TextInput,
 	View,
 } from "react-native";
-import { useItem, useSetupProposal } from "../../../data/helm-data";
+import {
+	useItem,
+	useSettings,
+	useSetupProposal,
+} from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Banner } from "../../../ui/banner";
@@ -87,6 +91,7 @@ function ItemDetail({ item }: { item: Item }) {
 	const queue = useAnswerQueue();
 	const pending = queue.pendingFor(item.id);
 	const proposal = useSetupProposal(item);
+	const settings = useSettings();
 	// A setup item is approved only from its loaded, open, current change: a
 	// stale proposal can still be rejected, not approved.
 	const setupBlocked =
@@ -524,7 +529,11 @@ function ItemDetail({ item }: { item: Item }) {
 				<HandsSteps details={item.details} />
 			) : null}
 
-			<OpenInT3Card key={item.id} item={item} />
+			<OpenInT3Card
+				key={item.id}
+				item={item}
+				factory={settings?.t3Factory ?? false}
+			/>
 
 			{moved ? (
 				<Banner
