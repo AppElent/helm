@@ -168,7 +168,8 @@ export async function assertCanAddCallback(ctx: QueryCtx, owner: string) {
  * routes already, so this reads nothing again.
  */
 export function assertRoutesFit(existing: number, adding = 1) {
-	if (existing + adding > USER_LIMITS.routes) throw appError("routesLimit");
+	if (adding > 0 && existing + adding > USER_LIMITS.routes)
+		throw appError("routesLimit");
 }
 
 /** Refuses a new delegation rule past `USER_LIMITS.rules` (`rulesLimit`). */
@@ -232,20 +233,20 @@ export async function requestSync(ctx: MutationCtx, owner: string) {
 }
 
 /**
- * Marks the owner's sync run as going, or returns false when one still goes:
- * then this one is asked for again when that one ends. Also false for an
- * account that deleted its data.
+ * Marks the owner's sync run as going and returns its start, or null when
+ * one still goes: then this one is asked for again when that one ends. Also
+ * null for an account that deleted its data.
  */
 export async function beginSyncRun(
 	ctx: MutationCtx,
 	owner: string,
-): Promise<boolean> {
+): Promise<number | null> {
 	const now = Date.now();
 	const usage = await usageOf(ctx, owner);
-	if (!usage && (await isDeleted(ctx, owner))) return false;
+	if (!usage && (await isDeleted(ctx, owner))) return null;
 	if (running(usage, now)) {
 		await writeUsage(ctx, owner, usage, { syncPending: true });
-		return false;
+		return null;
 	}
 	await writeUsage(ctx, owner, usage, {
 		syncRunningSince: now,
@@ -254,13 +255,20 @@ export async function beginSyncRun(
 		// the next one still waits the whole cool-down.
 		syncAt: Math.max(usage?.syncAt ?? now, now),
 	});
-	return true;
+	return now;
 }
 
-/** Marks the owner's run as done, and asks for the one wanted meanwhile. */
-export async function finishSyncRun(ctx: MutationCtx, owner: string) {
+/**
+ * Marks the owner's run that started at `startedAt` as done, and asks for
+ * the one wanted meanwhile. A run taken over as dead changes nothing.
+ */
+export async function finishSyncRun(
+	ctx: MutationCtx,
+	owner: string,
+	startedAt: number,
+) {
 	const usage = await usageOf(ctx, owner);
-	if (!usage) return;
+	if (!usage || usage.syncRunningSince !== startedAt) return;
 	await ctx.db.patch(usage._id, {
 		syncRunningSince: undefined,
 		syncPending: undefined,

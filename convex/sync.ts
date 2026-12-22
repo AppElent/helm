@@ -198,30 +198,30 @@ export const runOwner = internalAction({
 	returns: v.null(),
 	handler: async (ctx, { owner }) => {
 		// One run per owner at a time: a later one waits for this one.
-		if (!(await ctx.runMutation(internal.sync.beginRun, { owner })))
-			return null;
+		const startedAt = await ctx.runMutation(internal.sync.beginRun, { owner });
+		if (startedAt === null) return null;
 		try {
 			await runSources(ctx, owner);
 		} finally {
-			await ctx.runMutation(internal.sync.finishRun, { owner });
+			await ctx.runMutation(internal.sync.finishRun, { owner, startedAt });
 		}
 		return null;
 	},
 });
 
-/** Marks the owner's run as started, or false when one is still running. */
+/** Marks the owner's run as started (its start), or null when one still runs. */
 export const beginRun = internalMutation({
 	args: { owner: v.string() },
-	returns: v.boolean(),
+	returns: v.union(v.number(), v.null()),
 	handler: async (ctx, { owner }) => await beginSyncRun(ctx, owner),
 });
 
 /** Marks the owner's run as done, and starts the one asked for meanwhile. */
 export const finishRun = internalMutation({
-	args: { owner: v.string() },
+	args: { owner: v.string(), startedAt: v.number() },
 	returns: v.null(),
-	handler: async (ctx, { owner }) => {
-		await finishSyncRun(ctx, owner);
+	handler: async (ctx, { owner, startedAt }) => {
+		await finishSyncRun(ctx, owner, startedAt);
 		return null;
 	},
 });

@@ -490,14 +490,18 @@ describe("sync requests", () => {
 	it("run one at a time, and start the one asked for meanwhile after it", async () => {
 		const t = setup();
 		const owner = ERIC.subject;
-		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(true);
+		const startedAt = await t.mutation(internal.sync.beginRun, { owner });
+		expect(startedAt).toBe(NOW);
 		// The cron and the app ask while it runs: no second run starts.
-		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(false);
+		expect(await t.mutation(internal.sync.beginRun, { owner })).toBeNull();
 		await t.withIdentity(ERIC).mutation(api.sources.syncNow, {});
 		expect(await runs(t)).toEqual([]);
-		await t.mutation(internal.sync.finishRun, { owner });
+		// A run taken over as dead does not end the one going now.
+		await t.mutation(internal.sync.finishRun, { owner, startedAt: NOW - 1 });
+		expect(await runs(t)).toEqual([]);
+		await t.mutation(internal.sync.finishRun, { owner, startedAt: NOW });
 		expect(await runs(t)).toEqual([USER_LIMITS.syncCooldownMs / 1000]);
-		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(true);
+		expect(await t.mutation(internal.sync.beginRun, { owner })).not.toBeNull();
 	});
 
 	it("do not start a queued run for an account that deleted its data", async () => {
@@ -510,7 +514,7 @@ describe("sync requests", () => {
 		});
 		expect(
 			await t.mutation(internal.sync.beginRun, { owner: ERIC.subject }),
-		).toBe(false);
+		).toBeNull();
 		expect(await t.run((ctx) => ctx.db.query("usage").collect())).toEqual([]);
 	});
 
@@ -519,9 +523,10 @@ describe("sync requests", () => {
 		const owner = ERIC.subject;
 		await t.withIdentity(ERIC).mutation(api.sources.syncNow, {});
 		vi.setSystemTime(NOW + 50_000);
-		expect(await t.mutation(internal.sync.beginRun, { owner })).toBe(true);
+		const startedAt = await t.mutation(internal.sync.beginRun, { owner });
+		if (startedAt === null) throw new Error("not started");
 		await t.withIdentity(ERIC).mutation(api.sources.syncNow, {});
-		await t.mutation(internal.sync.finishRun, { owner });
+		await t.mutation(internal.sync.finishRun, { owner, startedAt });
 		expect((await runs(t)).at(-1)).toBe(50 + USER_LIMITS.syncCooldownMs / 1000);
 	});
 
