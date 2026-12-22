@@ -7,7 +7,6 @@ import {
 	headMoved,
 	type InboxRow,
 	issueInNow,
-	matchesSearch,
 	needsRecentSignIn,
 	oneTapOptions,
 	waitGroup,
@@ -201,14 +200,6 @@ describe("Nu and Triaged", () => {
 		expect(issueInNow({ ...issue, scope: "new" })).toBe(false);
 		expect(issueInNow(issue)).toBe(false);
 		expect(issueInNow({ ...issue, unsure: "riskVsPriority" })).toBe(true);
-	});
-
-	it("searches by ID and title", () => {
-		const r = row(makeItem());
-		expect(matchesSearch(r, "app-333")).toBe(true);
-		expect(matchesSearch(r, "afspraken")).toBe(true);
-		expect(matchesSearch(r, "foundry")).toBe(false);
-		expect(matchesSearch({ type: "issue", id: "t1", issue }, "832")).toBe(true);
 	});
 });
 

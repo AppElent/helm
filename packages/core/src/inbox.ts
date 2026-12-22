@@ -161,16 +161,6 @@ export function issueInNow(issue: TriageIssue): boolean {
 	return issue.unsure !== undefined;
 }
 
-export function matchesSearch(row: InboxRow, query: string): boolean {
-	const q = query.trim().toLowerCase();
-	if (!q) return true;
-	const title = row.type === "item" ? row.item.title : row.issue.title;
-	return (
-		title.toLowerCase().includes(q) ||
-		rowDisplayId(row).toLowerCase().includes(q)
-	);
-}
-
 export type RowStack = {
 	type: "stack";
 	id: string;

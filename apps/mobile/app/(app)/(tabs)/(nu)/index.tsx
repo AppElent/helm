@@ -1,6 +1,7 @@
 import { Link, Stack } from "expo-router";
 import { SymbolView } from "expo-symbols";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
+import { FilterHeaderButton } from "../../../../src/features/now/inbox/filter-button";
 import { NowInboxScreen } from "../../../../src/features/now/inbox/now-inbox-screen";
 import { useAnnounceRelease } from "../../../../src/features/settings/whats-new/use-announce-release";
 import { useMessages } from "../../../../src/i18n";
@@ -17,15 +18,18 @@ export default function Now() {
 				options={{
 					title: t.now.title,
 					headerRight: () => (
-						<Link href="/instellingen" asChild>
-							<Pressable accessibilityLabel={t.nav.settings} hitSlop={10}>
-								<SymbolView
-									name="gearshape"
-									size={22}
-									tintColor={colors.accentText}
-								/>
-							</Pressable>
-						</Link>
+						<View style={{ flexDirection: "row", gap: 18 }}>
+							<FilterHeaderButton lane="now" />
+							<Link href="/instellingen" asChild>
+								<Pressable accessibilityLabel={t.nav.settings} hitSlop={10}>
+									<SymbolView
+										name="gearshape"
+										size={22}
+										tintColor={colors.accentText}
+									/>
+								</Pressable>
+							</Link>
+						</View>
 					),
 				}}
 			/>

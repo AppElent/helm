@@ -1,9 +1,15 @@
+import { applyFilters } from "@helm/core/filters";
 import { NativeTabs } from "expo-router/native-tabs";
 import { useItems, useSettings } from "../../../src/data/helm-data";
 import { useLater } from "../../../src/features/items/row/later-store";
+import {
+	itemFacts,
+	useFilters,
+} from "../../../src/features/now/inbox/filter-store";
 import { visibleInNow } from "../../../src/features/now/inbox/visible-items";
 import { useMessages } from "../../../src/i18n";
 import { useColors } from "../../../src/ui/theme";
+import { useNow } from "../../../src/ui/use-now";
 
 export default function TabsLayout() {
 	const t = useMessages();
@@ -11,8 +17,24 @@ export default function TabsLayout() {
 	const items = useItems() ?? [];
 	const hidden = useSettings()?.hiddenSections ?? [];
 	const later = useLater();
-	const open = visibleInNow(items, hidden, later).length;
-	const actions = visibleInNow(items, hidden, later, "actions").length;
+	const now = useNow();
+	// The badges follow each list's filters (APP-1943); search is not kept.
+	const [nowFilters] = useFilters("now");
+	const [actionFilters] = useFilters("actions");
+	const open = applyFilters(
+		visibleInNow(items, hidden, later),
+		itemFacts,
+		nowFilters,
+		"",
+		now,
+	).length;
+	const actions = applyFilters(
+		visibleInNow(items, hidden, later, "actions"),
+		itemFacts,
+		actionFilters,
+		"",
+		now,
+	).length;
 	return (
 		<NativeTabs tintColor={colors.accent}>
 			<NativeTabs.Trigger name="(nu)">

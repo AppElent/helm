@@ -3,7 +3,8 @@ import { useEffect } from "react";
 
 /**
  * Keyboard (designs/helm_final.md "Keyboard"): J and K move through the
- * list, Enter opens, 1–4 answer, T opens T3, N writes a note, / searches, Esc goes back.
+ * list, Enter opens, 1–4 answer, T opens T3, N writes a note, / searches,
+ * F opens the filters (APP-1943), Esc goes back.
  * Screens mark their parts with data attributes; this hook only finds them.
  */
 export function useShortcuts() {
@@ -32,6 +33,12 @@ export function useShortcuts() {
 				if (search) {
 					event.preventDefault();
 					search.focus();
+				}
+			} else if (key === "f") {
+				const filter = document.getElementById("inbox-filter-button");
+				if (filter) {
+					event.preventDefault();
+					filter.click();
 				}
 			} else if (key === "n" && onItem) {
 				const note = document.getElementById("item-note");
