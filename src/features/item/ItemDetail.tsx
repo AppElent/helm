@@ -47,7 +47,7 @@ import {
 	planApprovedText,
 } from "./PromptBody";
 import { RefPreviewPopover } from "./RefPreviewPopover";
-import { InlineText, RichText } from "./rich-text";
+import { InlineText, Line, RichText } from "./rich-text";
 
 /**
  * One item (designs/helm_final.md "Item detail"): what is asked and why you,
@@ -297,7 +297,7 @@ function Detail({
 					<strong className="font-semibold">
 						{messages.item.existingData}
 					</strong>{" "}
-					{existing.line}
+					<Line text={existing.line} />
 				</div>
 			) : null}
 

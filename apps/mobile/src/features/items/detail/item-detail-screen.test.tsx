@@ -279,6 +279,25 @@ describe("copying code in any item (APP-1995)", () => {
 		expect(setStringAsync).toHaveBeenCalledWith(command);
 	});
 
+	it("gives a long value in a datamodel's existing data a copy block", async () => {
+		const { setStringAsync } = jest.requireMock("expo-clipboard");
+		const command =
+			"pnpm exec convex run migrations:backfillDevices --batch 50";
+		mockCurrent = choice({
+			kind: "datamodel",
+			section: "design",
+			existingData: `Draai eerst \`${command}\`.`,
+		});
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockCurrent.id} />
+			</LocaleProvider>,
+		);
+		const block = screen.getByTestId("copy-block");
+		await fireEvent.press(within(block).getByRole("button"));
+		expect(setStringAsync).toHaveBeenCalledWith(command);
+	});
+
 	it("copies a multi-line fenced block in the details as one string", async () => {
 		const { setStringAsync } = jest.requireMock("expo-clipboard");
 		mockCurrent = choice({

@@ -493,11 +493,11 @@ function ItemDetail({ item }: { item: Item }) {
 			</View>
 
 			{item.kind === "datamodel" && item.existingData ? (
-				<Banner
-					symbol="cylinder.split.1x2"
-					title={t.item.existingData}
-					body={item.existingData}
-				/>
+				<Banner symbol="cylinder.split.1x2" title={t.item.existingData}>
+					<View style={styles.bannerLine}>
+						{renderLine(item.existingData, "text")}
+					</View>
+				</Banner>
 			) : null}
 
 			{lead ? (
@@ -778,6 +778,7 @@ const styles = StyleSheet.create({
 	detailBlocks: { gap: 10 },
 	bulletList: { gap: 6 },
 	lineParts: { gap: 8 },
+	bannerLine: { flex: 1 },
 	bulletRow: { flexDirection: "row", gap: 8, alignItems: "flex-start" },
 	bulletBody: { flex: 1 },
 	command: {

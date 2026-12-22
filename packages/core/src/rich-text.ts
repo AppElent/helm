@@ -72,13 +72,14 @@ const DESIGN_PREVIEW_URL =
 	/claude\.ai\/artifact\/|\/designs\/|\.html(?:[?#].*)?$/i;
 
 /** Parses inline `code`, `**bold**`, and `[label](https://...)` spans safely. */
+/** Inline spans, in order: backtick code first (literal), then bold, then markdown links. */
+const INLINE_SPAN =
+	/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+
 export function parseInline(text: string): InlineSpan[] {
 	const spans: InlineSpan[] = [];
-	// Order matters: backtick code first (literal), then bold, then markdown links.
-	const pattern =
-		/`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
 	let cursor = 0;
-	for (const match of text.matchAll(pattern)) {
+	for (const match of text.matchAll(INLINE_SPAN)) {
 		const index = match.index ?? 0;
 		if (index > cursor) {
 			spans.push({ type: "text", text: text.slice(cursor, index) });
@@ -356,10 +357,19 @@ export function leadSummary(
 	};
 }
 
-/** The first `max` characters, ending before a code span the cut would open but not close. */
+/**
+ * The first `max` characters, ending before a span (code, bold or link) the
+ * cut would split, with the same span boundaries `parseInline` reads.
+ */
 function excerpt(text: string, max: number): string {
-	let cut = text.slice(0, max);
-	if ((cut.match(/`/g)?.length ?? 0) % 2 === 1)
-		cut = cut.slice(0, cut.lastIndexOf("`"));
-	return cut.trimEnd();
+	let end = max;
+	for (const match of text.matchAll(INLINE_SPAN)) {
+		const index = match.index ?? 0;
+		if (index >= max) break;
+		if (index + match[0].length > max) {
+			end = index;
+			break;
+		}
+	}
+	return text.slice(0, end).trimEnd();
 }

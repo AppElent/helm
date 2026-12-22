@@ -149,7 +149,7 @@ function hasLongValue(text: string): boolean {
  * the sentence names it. In a hand-off its short values are chips that copy;
  * elsewhere they stay plain code.
  */
-function Line({
+export function Line({
 	text,
 	copyable = false,
 }: {

@@ -169,6 +169,13 @@ describe("rich-text", () => {
 			"merge",
 		);
 		expect(lead?.text).toBe(`${"x".repeat(400)}…`);
+		// A stray backtick in an earlier paragraph does not move the cut.
+		const kept = leadSummary(
+			undefined,
+			`Een losse \` hier.\n\nDraai ${command} ${"y".repeat(400)}`,
+			"merge",
+		);
+		expect(kept?.text).toContain(command);
 	});
 
 	describe("step values (APP-1941)", () => {
