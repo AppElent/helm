@@ -66,12 +66,3 @@ export function rowsFor(
 	}
 	return items.filter((row) => rowSection(row) === source);
 }
-
-export function appsIn(rows: InboxRow[]): string[] {
-	const apps = new Set<string>();
-	for (const row of rows) {
-		const app = row.type === "item" ? row.item.app : row.issue.app;
-		if (app) apps.add(app);
-	}
-	return [...apps].sort();
-}

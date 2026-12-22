@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Filters in Beslissen en Doen, ronde 1</title>
+<meta name="claude:search" content="Design study, round 1, for filtering a decision inbox on kind, blocks work, estimated time, age, source agent, app and free-text search, with active filter chips, clear-all, filtered counts and an empty result, on web and iPhone, in light and dark.">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+/* Helm tokens from designs/helm_final.md, same canvas as earlier rounds */
+:root{
+ --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,"Segoe UI",sans-serif;
+ --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
+ --page:#E7E9ED;--page-tx:#15181D;--page-tx2:#58616D;--page-card:#fff;--page-line:#D9DDE3;
+ --bg:#F5F6F8;--bg2:#FFFFFF;--surf:#FFFFFF;--surf2:#F1F3F6;--surf3:#E8EBEF;--line:#E6E9ED;--line2:#D6DBE1;
+ --tx:#14171C;--tx2:#57606C;--tx3:#8A929D;--acc:#F2A93B;--acc-tx:#9A5800;--acc-ink:#1C1406;
+ --acc-soft:rgba(242,169,59,.14);--acc-line:rgba(214,140,30,.6);--ok:#1E9A5C;--bad:#CF4336;
+ --frame:#0A0B0D;--scrim:rgba(10,11,13,.38);
+}
+:root[data-theme="dark"]{
+ --page:#08090B;--page-tx:#ECEEF1;--page-tx2:#A3ACB8;--page-card:#121519;--page-line:#232830;
+ --bg:#0E1013;--bg2:#121519;--surf:#171A1F;--surf2:#1F232A;--surf3:#262B33;--line:#232830;--line2:#30363F;
+ --tx:#ECEEF1;--tx2:#A3ACB8;--tx3:#6E7783;--acc-tx:#F5B851;--acc-soft:rgba(242,169,59,.11);--acc-line:rgba(242,169,59,.55);
+ --ok:#46C083;--bad:#F0705F;--frame:#2A2D33;--scrim:rgba(0,0,0,.55);color-scheme:dark;
+}
+body{font-family:var(--sans);background:var(--page);color:var(--page-tx);-webkit-font-smoothing:antialiased;font-size:14px;line-height:1.45}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.cv{padding:40px 48px 80px;max-width:1560px}
+.cv-head h1{font-size:30px;letter-spacing:-.02em}
+.cv-head p{color:var(--page-tx2);max-width:940px;margin-top:6px}
+.sec{margin-top:44px}
+.sec>h2{font-size:21px;letter-spacing:-.01em;margin-bottom:4px}
+.sec>.lede{color:var(--page-tx2);max-width:940px;margin-bottom:20px}
+.choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.ch{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px;min-width:0}
+.ch .k{font-size:11.5px;font-weight:700;color:var(--acc-tx);letter-spacing:.04em;text-transform:uppercase}
+.ch h3{font-size:15.5px;margin:4px 0 8px}
+.ch .op{display:grid;grid-template-columns:22px 1fr;gap:4px 8px;font-size:13.5px;color:var(--page-tx2);margin:6px 0}
+.ch .op strong{color:var(--page-tx)}
+.ch .op .b{width:20px;height:20px;border-radius:6px;background:var(--surf2);font-size:11.5px;font-weight:700;display:grid;place-items:center;color:var(--tx2)}
+.ch .op.rec .b{background:var(--acc);color:var(--acc-ink)}
+.ch .op.rec strong::after{content:"aanbevolen";margin-left:8px;font-size:11px;font-weight:700;color:var(--acc-tx);background:var(--acc-soft);padding:1px 6px;border-radius:5px}
+.note{background:var(--page-card);border:1px solid var(--page-line);border-radius:14px;padding:16px 18px;font-size:13.5px;color:var(--page-tx2);max-width:1400px}
+.note b{color:var(--page-tx)}
+.note ul{padding-left:18px}.note li{margin:3px 0}
+.row{display:flex;gap:36px;flex-wrap:wrap;align-items:flex-start}
+.board{display:flex;flex-direction:column;gap:10px;min-width:0}
+.board>.lbl{font-size:12.5px;color:var(--page-tx2);max-width:420px}
+.board>.lbl b{color:var(--page-tx);font-weight:650}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none}
+.g{background:#3FB97A}.l{background:#6A73E8}.p{background:#A46BE0}.o{background:#E0875B}.c{background:#3AA5C9}
+.mono{font-family:var(--mono);font-size:11.5px;letter-spacing:-.01em}
+/* filter chip (the new part) */
+.fc{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 6px 0 9px;border-radius:8px;background:var(--acc-soft);border:1px solid var(--acc-line);color:var(--tx);font-size:12.5px;font-weight:600;white-space:nowrap}
+.fc svg{width:13px;height:13px;color:var(--tx2)}
+.fc .x{width:18px;height:18px;border-radius:5px;display:grid;place-items:center}
+.clear{font-size:12.5px;font-weight:650;color:var(--acc-tx);white-space:nowrap}
+.bchip{display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:1;padding:3px 6px;border-radius:5px;background:var(--acc-soft);color:var(--acc-tx);font-weight:600;white-space:nowrap}
+/* web */
+.web{width:1000px;background:var(--bg);color:var(--tx);border-radius:14px;border:1px solid var(--page-line);box-shadow:0 18px 50px rgba(20,23,28,.14);display:grid;grid-template-columns:200px 1fr;overflow:hidden;position:relative;height:620px}
+.side{background:var(--bg2);border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
+.side .brand{font-weight:650;padding:2px 8px 14px;display:flex;gap:8px;align-items:center}
+.nl{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:8px;color:var(--tx2)}
+.nl.on{background:var(--surf2);color:var(--tx);font-weight:600}
+.nl .n{margin-left:auto;font-size:11.5px;font-weight:650;min-width:20px;text-align:center;border-radius:6px;padding:0 5px;line-height:20px;color:var(--tx3)}
+.nl .n.acc{background:var(--acc);color:var(--acc-ink)}
+.nl .n.f{display:inline-flex;align-items:center;gap:3px}
+.nl .n svg{width:11px;height:11px}
+.main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+.wh{padding:22px 22px 12px}
+.wh h1{font-size:22px;font-weight:650;letter-spacing:-.01em}
+.wh p{font-size:13.5px;color:var(--tx2);margin-top:2px}
+.wh p b{color:var(--tx);font-weight:650}
+.tb{display:flex;gap:8px;padding:0 22px 10px}
+.search{flex:1;height:34px;border:1px solid var(--line2);border-radius:9px;background:var(--surf);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--tx3);font-size:13.5px}
+.search .kbd{margin-left:auto;font-family:var(--mono);font-size:11px;border:1px solid var(--line2);border-radius:4px;padding:0 5px;color:var(--tx3)}
+.search.typed{color:var(--tx)}
+.fbtn{height:34px;border:1px solid var(--line2);border-radius:9px;background:var(--surf);display:inline-flex;align-items:center;gap:7px;padding:0 11px;font-size:13.5px;font-weight:600;color:var(--tx)}
+.fbtn.on{border-color:var(--acc-line);background:var(--acc-soft)}
+.fbtn .cnt{background:var(--acc);color:var(--acc-ink);font-size:11px;border-radius:5px;padding:0 5px;line-height:17px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:0 22px 12px}
+.wl{font-size:11.5px;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;padding:12px 22px 6px;display:flex;justify-content:space-between;font-weight:650;border-bottom:1px solid var(--line)}
+.wr{display:grid;grid-template-columns:28px 1fr auto;gap:12px;padding:11px 22px;border-bottom:1px solid var(--line);align-items:center;background:var(--bg2)}
+.wr .tile,.pr .tile{width:28px;height:28px;border-radius:8px;background:var(--surf2);color:var(--tx2);display:grid;place-items:center}
+.wr .tile.b,.pr .tile.b{background:var(--acc-soft);color:var(--acc-tx)}
+.wr .t{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr .q{font-size:13px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{display:flex;gap:7px;align-items:center;font-size:11.5px;color:var(--tx3);margin-top:3px;white-space:nowrap}
+.meta .red{color:var(--bad)}
+.wbtn{height:28px;padding:0 11px;border-radius:7px;border:1px solid var(--line2);background:var(--surf2);font:600 12.5px/26px var(--sans);color:var(--tx)}
+/* popover */
+.pop{position:absolute;top:142px;right:22px;width:360px;background:var(--bg2);border:1px solid var(--line2);border-radius:12px;box-shadow:0 18px 50px rgba(10,11,13,.22);z-index:4;font-size:13.5px;overflow:hidden}
+.pop .ph{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.pop .ph b{font-size:14px}
+.pop .grp{padding:10px 14px 8px;border-bottom:1px solid var(--line)}
+.pop .grp:last-of-type{border-bottom:0}
+.pop .gl{font-size:11px;color:var(--tx3);text-transform:uppercase;letter-spacing:.06em;font-weight:650;margin-bottom:6px}
+.ck{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;padding:3px 0;color:var(--tx)}
+.ck .bx{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--line2);display:grid;place-items:center}
+.ck .bx.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink)}
+.ck .bx svg{width:11px;height:11px;stroke-width:2.6}
+.ck .n{font-size:12px;color:var(--tx3);font-variant-numeric:tabular-nums}
+.ck.zero{color:var(--tx3)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--surf2);border-radius:8px;padding:2px;gap:2px}
+.seg span{text-align:center;font-size:12.5px;font-weight:600;color:var(--tx2);padding:5px 4px;border-radius:6px;white-space:nowrap}
+.seg span.on{background:var(--bg2);color:var(--tx);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg span small{font-weight:500;color:var(--tx3);margin-left:3px}
+.hint{font-size:11.5px;color:var(--tx3);margin-top:5px}
+.pop .pf{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-top:1px solid var(--line);background:var(--surf2);font-size:12.5px;color:var(--tx2)}
+/* empty */
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:46px 24px}
+.empty .ic{width:44px;height:44px;border-radius:12px;background:var(--surf2);display:grid;place-items:center;color:var(--tx3);margin-bottom:6px}
+.empty h3{font-size:16px}
+.empty p{font-size:13.5px;color:var(--tx2);max-width:320px}
+.empty .wbtn{margin-top:8px;height:32px;line-height:30px;padding:0 14px}
+/* phone */
+.phone{width:390px;height:844px;border-radius:54px;position:relative;overflow:hidden;box-shadow:0 0 0 11px #0A0B0D,0 0 0 12px var(--frame),0 24px 60px rgba(20,23,28,.25);font-size:17px;flex:none;background:var(--bg);color:var(--tx);margin:12px 12px 0}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;border-radius:20px;background:#000;z-index:9}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:center;padding:6px 34px 0 40px;font-size:16px;font-weight:650}
+.nb{display:flex;justify-content:flex-end;gap:18px;align-items:center;padding:2px 18px;height:40px;color:var(--acc-tx)}
+.nb svg{width:22px;height:22px}
+.nb .fon{position:relative}
+.nb .fon::after{content:"";position:absolute;top:-1px;right:-2px;width:8px;height:8px;border-radius:50%;background:var(--acc);border:1.5px solid var(--bg)}
+.lt{font-size:34px;font-weight:700;letter-spacing:-.02em;padding:0 18px}
+.psearch{margin:8px 16px 0;height:36px;border-radius:10px;background:var(--surf3);display:flex;align-items:center;gap:7px;padding:0 9px;color:var(--tx3);font-size:17px}
+.psearch svg{width:17px;height:17px}
+.ph2{font-size:15px;color:var(--tx2);padding:12px 20px 0}
+.ph2 b{color:var(--tx);font-weight:600}
+.ph2 .a{color:var(--acc-tx)}
+.pchips{display:flex;gap:8px;padding:12px 16px 0;overflow:hidden;white-space:nowrap}
+.pc{height:32px;border-radius:16px;padding:0 13px;background:var(--surf);border:1px solid var(--line2);font-size:15px;font-weight:500;display:inline-flex;align-items:center;gap:5px;flex:none;color:var(--tx)}
+.pc.on{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+.pc svg{width:15px;height:15px}
+.pact{display:flex;gap:6px;padding:10px 16px 0;flex-wrap:wrap;align-items:center}
+.pact .fc{height:28px;font-size:14px;border-radius:9px}
+.pact .clear{font-size:14px}
+.pg{font-size:13px;color:var(--tx2);text-transform:uppercase;padding:18px 20px 6px;display:flex;justify-content:space-between}
+.pg span:last-child{color:var(--tx3)}
+.card{margin:0 16px;background:var(--surf);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.pr{display:grid;grid-template-columns:30px 1fr 12px;gap:12px;padding:11px 14px;align-items:center;border-top:1px solid var(--line)}
+.pr:first-child{border-top:0}
+.pr .tile{width:30px;height:30px}
+.pr .t{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr .q{font-size:14px;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pr .meta{font-size:12.5px}
+.chev{color:var(--tx3)}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:84px;background:var(--bg2);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(3,1fr);padding-top:7px;font-size:10.5px;color:var(--tx3);text-align:center}
+.tabs div{display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+.tabs svg{width:25px;height:25px}
+.tabs .on{color:var(--acc-tx)}
+.tabs .bdg{position:absolute;top:-3px;left:calc(50% + 6px);background:#FF3B30;color:#fff;border-radius:9px;font-size:12px;font-weight:600;padding:0 5px;line-height:17px}
+/* sheet */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:7}
+.sheet{position:absolute;left:0;right:0;bottom:0;top:64px;background:var(--bg);border-radius:14px 14px 0 0;z-index:8;display:flex;flex-direction:column;overflow:hidden}
+.sheet .grab{width:38px;height:5px;border-radius:3px;background:var(--line2);margin:6px auto 0}
+.sheet .sh{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:8px 16px 6px;font-size:17px}
+.sheet .sh b{font-weight:600}
+.sheet .sh .l{color:var(--acc-tx)}
+.sheet .sh .r{color:var(--acc-tx);font-weight:600;text-align:right}
+.gh{font-size:13px;color:var(--tx2);text-transform:uppercase;padding:14px 32px 6px}
+.gl2{margin:0 16px;background:var(--surf);border-radius:10px;overflow:hidden}
+.gr{display:flex;align-items:center;gap:10px;padding:0 16px;height:44px;border-top:1px solid var(--line);font-size:17px}
+.gr:first-child{border-top:0}
+.gr .n{margin-left:auto;color:var(--tx3);font-variant-numeric:tabular-nums}
+.gr .cm{width:20px;color:var(--acc-tx);font-weight:700}
+.gr .cm svg{width:18px;height:18px;stroke-width:2.4}
+.gr.zero{color:var(--tx3)}
+.pseg{margin:0 16px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--surf3);border-radius:9px;padding:2px}
+.pseg span{text-align:center;font-size:13px;font-weight:600;padding:7px 2px;border-radius:7px;color:var(--tx)}
+.pseg span.on{background:var(--bg2);box-shadow:0 2px 6px rgba(0,0,0,.14)}
+.pseg span small{display:block;font-size:11px;font-weight:500;color:var(--tx3)}
+.ft{font-size:13px;color:var(--tx3);padding:6px 32px 0}
+.sfoot{margin-top:auto;padding:12px 16px 34px;background:var(--bg);border-top:1px solid var(--line)}
+.sfoot .big{height:50px;border-radius:12px;background:var(--acc);color:var(--acc-ink);font-weight:650;font-size:17px;display:grid;place-items:center}
+.pempty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;padding:60px 36px 0}
+.pempty .ic{width:56px;height:56px;border-radius:16px;background:var(--surf2);display:grid;place-items:center;color:var(--tx3);margin-bottom:4px}
+.pempty .ic svg{width:26px;height:26px}
+.pempty h3{font-size:20px}
+.pempty p{font-size:15px;color:var(--tx2)}
+.pempty .btn{margin-top:10px;height:44px;border-radius:12px;padding:0 20px;background:var(--surf2);font-weight:600;font-size:17px;display:grid;place-items:center;color:var(--tx)}
+.tag{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--acc-tx)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <defs>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="filter" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4"/></symbol>
+  <symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="hand" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-5.5a1.5 1.5 0 0 1 3 0V11m0-4a1.5 1.5 0 0 1 3 0v6.5A6.5 6.5 0 0 1 10.5 20h-.3a6 6 0 0 1-4.5-2l-2.4-2.9a1.6 1.6 0 0 1 2.3-2.2L8 15"/></symbol>
+  <symbol id="flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/></symbol>
+  <symbol id="split" viewBox="0 0 24 24"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5h13L22 12v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6Z"/></symbol>
+  <symbol id="list" viewBox="0 0 24 24"><path d="m3 7 2 2 4-4M3 17l2 2 4-4M13 6h8M13 12h8M13 18h8"/></symbol>
+  <symbol id="hist" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="nofilter" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4M4 3l17 18"/></symbol>
+ </defs>
+</svg>
+
+<div class="cv">
+ <header class="cv-head">
+  <span class="tag">APP-1943 · ronde 1</span>
+  <h1>Filters in Beslissen en Doen</h1>
+  <p>Eric, 21 dec: "Betere filter mogelijkheden (nu alleen app)." Doen had die dag 26 open items (17 met de hand, 9 testen) uit vijf apps. Deze ronde voegt filters toe op soort, blokkeert werk, geschatte tijd, wachttijd, bron en app, plus zoeken in titel en details. Ze combineren, staan als chips boven de lijst met "Wis alles", en blijven per apparaat bewaard. Alles in Helm-tokens uit <code>helm_final.md</code>; zelfde rij-anatomie als nu.</p>
+ </header>
+
+ <section class="sec">
+  <h2>Vier keuzes</h2>
+  <p class="lede">Elke keuze heeft een aanbeveling; met "Goedgekeurd" neem ik alle vier zoals aanbevolen.</p>
+  <div class="choices">
+   <div class="ch"><div class="k">Keuze 1</div><h3>Waar zitten de filters?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Knop "Filter" + chips</strong><br>Web: een popover naast zoeken. iOS: een sheet via het filtericoon. Actieve filters als chips boven de lijst.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Altijd zichtbare filterbalk</strong><br>Alle groepen als dropdowns in de toolbar. Sneller te zien, maar vol op iPhone.</div></div>
+   </div>
+   <div class="ch"><div class="k">Keuze 2</div><h3>Welke tellers volgen de filters?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Alles in Helm, niet daarbuiten</strong><br>Kop, wachtgroepen, chips, zijbalk en tab-badge tonen de gefilterde aantallen, met een filtertekentje. App-icoonbadge en Live Activity tellen alles.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Alleen de lijst zelf</strong><br>Zijbalk en tab-badge blijven het totaal tonen.</div></div>
+   </div>
+   <div class="ch"><div class="k">Keuze 3</div><h3>Eén filterset of per lijst?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Per lijst</strong><br>Beslissen en Doen bewaren elk hun eigen filters; de soorten verschillen per lijst.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Eén set voor beide</strong><br>Een filter op Testen maakt Beslissen dan leeg.</div></div>
+   </div>
+   <div class="ch"><div class="k">Keuze 4</div><h3>Wat bewaar ik per apparaat?</h3>
+    <div class="op rec"><span class="b">A</span><div><strong>Filters wel, zoektekst niet</strong><br>Zoeken is voor nu; filters zijn hoe je werkt. Zoektekst wist bij weggaan.</div></div>
+    <div class="op"><span class="b">B</span><div><strong>Beide bewaren</strong><br>Ook de zoektekst staat er na een herstart nog.</div></div>
+   </div>
+  </div>
+ </section>
+
+ <section class="sec">
+  <h2>De filters</h2>
+  <div class="note">
+   <ul>
+    <li><b>Soort:</b> de secties die in deze lijst voorkomen (Doen: Met de hand, Testen; Beslissen: Mergen, Keuzes, Design &amp; datamodel, …). Meerdere tegelijk; binnen een groep is het "of".</li>
+    <li><b>Blokkeert werk:</b> Alles · Ja · Nee.</li>
+    <li><b>Tijd:</b> Alles · Snel (≤ 5 min) · Langer. Alleen items met een schatting (<code>estimateMinutes</code>) tellen mee; zonder schatting vallen ze bij Snel en Langer weg. Dat staat als hint onder de groep.</li>
+    <li><b>Wacht:</b> Alles · Langer dan een dag · Langer dan een week (de week is dezelfde grens als de groep "Langer dan een week").</li>
+    <li><b>Bron:</b> de agent of verbinding die het item plaatste (de naam van de MCP-client, of de provider bij opgehaalde issues), meerdere tegelijk.</li>
+    <li><b>App:</b> zoals nu, maar meerdere tegelijk.</li>
+    <li><b>Zoeken:</b> titel, ID, vraag, samenvatting en details, hoofdletterongevoelig. Placeholder "Zoek in titel en details".</li>
+    <li><b>Combineren:</b> tussen groepen is het "en". Elke optie toont hoeveel items je krijgt als je hem aanzet bij de andere filters; opties met 0 zijn grijs maar kiesbaar.</li>
+    <li><b>Kop:</b> met filters "<b>6 van 26</b> wachten op jou · oudste 9d · gefilterd". Stapels en wachtgroepen werken op de gefilterde lijst.</li>
+    <li><b>Leeg resultaat:</b> "Niets past bij deze filters", met hoeveel items de filters verbergen en een knop "Wis filters".</li>
+    <li><b>Oude waarde:</b> een bewaarde app of bron die niet meer voorkomt, blijft als chip staan (met 0) tot je hem wist.</li>
+   </ul>
+  </div>
+ </section>
+
+ <section class="sec">
+  <h2>Web</h2>
+  <p class="lede">De App-select verhuist naar de filterpopover. Zoeken blijft vooraan met <code>/</code>; <code>F</code> opent de filters. Wijzigingen werken direct, er is geen "Toepassen".</p>
+  <div class="row" id="web">
+   <div class="board"><div class="lbl"><b>W1 · Doen met drie filters actief.</b> Zijbalk telt gefilterd, met filtertekentje. Chips met × en "Wis alles".</div>
+    <div class="web">
+     <nav class="side">
+      <div class="brand">Helm</div>
+      <div class="nl"><svg class="i"><use href="#inbox"/></svg>Beslissen<span class="n acc">2</span></div>
+      <div class="nl on"><svg class="i"><use href="#list"/></svg>Doen<span class="n f"><svg class="i"><use href="#filter"/></svg>6</span></div>
+      <div style="flex:1"></div>
+      <div class="nl"><svg class="i"><use href="#hist"/></svg>Beantwoord</div>
+      <div class="nl"><svg class="i"><use href="#gear"/></svg>Instellingen</div>
+     </nav>
+     <div class="main">
+      <div class="wh"><h1>Doen</h1><p><b>6 van 26</b> wachten op jou · oudste 9d · gefilterd</p></div>
+      <div class="tb">
+       <div class="search"><svg class="i"><use href="#search"/></svg>Zoek in titel en details<span class="kbd">/</span></div>
+       <div class="fbtn on"><svg class="i"><use href="#filter"/></svg>Filter<span class="cnt">3</span></div>
+      </div>
+      <div class="chips">
+       <span class="fc">Met de hand<span class="x"><svg class="i"><use href="#x"/></svg></span></span>
+       <span class="fc">Snel (≤ 5 min)<span class="x"><svg class="i"><use href="#x"/></svg></span></span>
+       <span class="fc">App: Foundry, Gather<span class="x"><svg class="i"><use href="#x"/></svg></span></span>
+       <span class="clear">Wis alles</span>
+      </div>
+      <div class="wl"><span>Langer dan een week</span><span>2</span></div>
+      <div class="wr"><span class="tile b"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">Zet de Strava-sleutel in Infisical</div><div class="q">Plak de client secret onder FOUNDRY_STRAVA_SECRET.</div><div class="meta"><span class="bchip">blokkeert werk</span><span class="dot o"></span>Foundry<span class="mono">APP-1702</span><span class="red">9d</span><span>~3 min</span></div></div><span class="wbtn">Bekijk</span></div>
+      <div class="wr"><span class="tile"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">Koppel de gedeelde agenda opnieuw</div><div class="q">Google vraagt opnieuw om toestemming voor Gather.</div><div class="meta"><span class="dot g"></span>Gather<span class="mono">APP-1688</span><span class="red">8d</span><span>~2 min</span></div></div><span class="wbtn">Bekijk</span></div>
+      <div class="wl"><span>Deze week</span><span>3</span></div>
+      <div class="wr"><span class="tile"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">Log in bij Garmin Connect voor de import</div><div class="q">Eenmalig 2FA; daarna haalt Foundry zelf op.</div><div class="meta"><span class="dot o"></span>Foundry<span class="mono">APP-1811</span><span>4d</span><span>~4 min</span></div></div><span class="wbtn">Bekijk</span></div>
+      <div class="wr"><span class="tile"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">2 items in Met de hand · Gather</div><div class="q">Twee boodschappenlijsten samenvoegen · 3–5d</div><div class="meta"><span class="dot g"></span>Gather</div></div><span class="wbtn">Toon</span></div>
+      <div class="wl"><span>Laatste 48 uur</span><span>1</span></div>
+      <div class="wr"><span class="tile"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">Bevestig het e-mailadres van de nieuwe groep</div><div class="q">De link staat in je inbox, 24 uur geldig.</div><div class="meta"><span class="dot g"></span>Gather<span class="mono">APP-1930</span><span>6u</span><span>~1 min</span></div></div><span class="wbtn">Bekijk</span></div>
+     </div>
+    </div>
+   </div>
+
+   <div class="board"><div class="lbl"><b>W2 · Filterpopover open.</b> Getallen per optie bij de andere filters. Esc of klik buiten sluit; Wis alles staat ook hier.</div>
+    <div class="web">
+     <nav class="side">
+      <div class="brand">Helm</div>
+      <div class="nl"><svg class="i"><use href="#inbox"/></svg>Beslissen<span class="n acc">2</span></div>
+      <div class="nl on"><svg class="i"><use href="#list"/></svg>Doen<span class="n f"><svg class="i"><use href="#filter"/></svg>6</span></div>
+      <div style="flex:1"></div>
+      <div class="nl"><svg class="i"><use href="#hist"/></svg>Beantwoord</div>
+      <div class="nl"><svg class="i"><use href="#gear"/></svg>Instellingen</div>
+     </nav>
+     <div class="main">
+      <div class="wh"><h1>Doen</h1><p><b>6 van 26</b> wachten op jou · oudste 9d · gefilterd</p></div>
+      <div class="tb">
+       <div class="search"><svg class="i"><use href="#search"/></svg>Zoek in titel en details<span class="kbd">/</span></div>
+       <div class="fbtn on"><svg class="i"><use href="#filter"/></svg>Filter<span class="cnt">3</span></div>
+      </div>
+      <div class="chips">
+       <span class="fc">Met de hand<span class="x"><svg class="i"><use href="#x"/></svg></span></span>
+       <span class="fc">Snel (≤ 5 min)<span class="x"><svg class="i"><use href="#x"/></svg></span></span>
+       <span class="fc">App: Foundry, Gather<span class="x"><svg class="i"><use href="#x"/></svg></span></span>
+       <span class="clear">Wis alles</span>
+      </div>
+      <div class="wl"><span>Langer dan een week</span><span>2</span></div>
+      <div class="wr"><span class="tile b"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">Zet de Strava-sleutel in Infisical</div><div class="q">Plak de client secret onder FOUNDRY_STRAVA_SECRET.</div><div class="meta"><span class="bchip">blokkeert werk</span><span class="dot o"></span>Foundry<span class="mono">APP-1702</span><span class="red">9d</span></div></div><span class="wbtn">Bekijk</span></div>
+      <div class="pop">
+       <div class="ph"><b>Filters</b><span class="clear">Wis alles</span></div>
+       <div class="grp"><div class="gl">Soort</div>
+        <div class="ck"><span class="bx on"><svg class="i"><use href="#check"/></svg></span>Met de hand<span class="n">6</span></div>
+        <div class="ck"><span class="bx"></span>Testen<span class="n">3</span></div>
+       </div>
+       <div class="grp"><div class="gl">Blokkeert werk</div><div class="seg"><span class="on">Alles</span><span>Ja<small>1</small></span><span>Nee<small>5</small></span></div></div>
+       <div class="grp"><div class="gl">Tijd</div><div class="seg"><span>Alles</span><span class="on">Snel ≤ 5 min<small>6</small></span><span>Langer<small>4</small></span></div><div class="hint">Alleen items met een tijdsschatting.</div></div>
+       <div class="grp"><div class="gl">Wacht</div><div class="seg"><span class="on">Alles</span><span>&gt; 1 dag<small>5</small></span><span>&gt; 1 week<small>2</small></span></div></div>
+       <div class="grp"><div class="gl">Bron</div>
+        <div class="ck"><span class="bx"></span>Claude Code<span class="n">4</span></div>
+        <div class="ck"><span class="bx"></span>Codex<span class="n">2</span></div>
+        <div class="ck zero"><span class="bx"></span>Linear<span class="n">0</span></div>
+       </div>
+       <div class="grp"><div class="gl">App</div>
+        <div class="ck"><span class="bx on"><svg class="i"><use href="#check"/></svg></span><span><span class="dot o"></span> Foundry</span><span class="n">3</span></div>
+        <div class="ck"><span class="bx on"><svg class="i"><use href="#check"/></svg></span><span><span class="dot g"></span> Gather</span><span class="n">3</span></div>
+        <div class="ck"><span class="bx"></span><span><span class="dot l"></span> Helm</span><span class="n">2</span></div>
+        <div class="ck"><span class="bx"></span><span><span class="dot p"></span> Fairway</span><span class="n">1</span></div>
+       </div>
+       <div class="pf"><span>6 items</span><span>Esc sluit</span></div>
+      </div>
+     </div>
+    </div>
+   </div>
+
+   <div class="board"><div class="lbl"><b>W3 · Leeg resultaat.</b> Filters verbergen alles; de lijst blijft, met een uitweg.</div>
+    <div class="web" style="height:420px">
+     <nav class="side">
+      <div class="brand">Helm</div>
+      <div class="nl"><svg class="i"><use href="#inbox"/></svg>Beslissen<span class="n acc">2</span></div>
+      <div class="nl on"><svg class="i"><use href="#list"/></svg>Doen<span class="n f"><svg class="i"><use href="#filter"/></svg>0</span></div>
+      <div style="flex:1"></div>
+      <div class="nl"><svg class="i"><use href="#hist"/></svg>Beantwoord</div>
+     </nav>
+     <div class="main">
+      <div class="wh"><h1>Doen</h1><p><b>0 van 26</b> wachten op jou · gefilterd</p></div>
+      <div class="tb">
+       <div class="search typed"><svg class="i"><use href="#search"/></svg>strava<span class="kbd">/</span></div>
+       <div class="fbtn on"><svg class="i"><use href="#filter"/></svg>Filter<span class="cnt">2</span></div>
+      </div>
+      <div class="chips">
+       <span class="fc">Testen<span class="x"><svg class="i"><use href="#x"/></svg></span></span>
+       <span class="fc">&gt; 1 week<span class="x"><svg class="i"><use href="#x"/></svg></span></span>
+       <span class="clear">Wis alles</span>
+      </div>
+      <div class="empty"><span class="ic"><svg class="i"><use href="#nofilter"/></svg></span><h3>Niets past bij deze filters</h3><p>Je filters en zoekopdracht verbergen 26 items.</p><span class="wbtn">Wis filters</span></div>
+     </div>
+    </div>
+   </div>
+  </div>
+ </section>
+
+ <section class="sec">
+  <h2>iPhone</h2>
+  <p class="lede">De bestaande chiprij (Alles · Blokkeert · secties) blijft als snelle filters, maar zet nu meerdere tegelijk aan en combineert met de rest. Het filtericoon naast het tandwiel opent de sheet met alle groepen; een stip toont dat er filters actief zijn. Zoeken zit onder de grote titel (native zoekbalk).</p>
+  <div class="row" id="ios">
+   <div class="board"><div class="lbl"><b>P1 · Doen met filters.</b> Snelle chips gevuld als ze aan staan; overige filters als chips met ×. Tab-badge gefilterd.</div>
+    <div class="phone"><div class="island"></div>
+     <div class="sb"><span>9:41</span><span>●●●</span></div>
+     <div class="nb"><span class="fon"><svg class="i"><use href="#filter"/></svg></span><svg class="i"><use href="#gear"/></svg></div>
+     <div class="lt">Doen</div>
+     <div class="psearch"><svg class="i"><use href="#search"/></svg>Zoek in titel en details</div>
+     <div class="ph2"><b>6 van 26 wachten op jou</b> · oudste 9d · <span class="a">1 blokkeert werk</span></div>
+     <div class="pchips"><span class="pc">Alles 26</span><span class="pc">Blokkeert 3</span><span class="pc on">Met de hand 6</span><span class="pc">Testen 3</span></div>
+     <div class="pact"><span class="fc">Snel (≤ 5 min)<span class="x"><svg class="i"><use href="#x"/></svg></span></span><span class="fc">App: Foundry, Gather<span class="x"><svg class="i"><use href="#x"/></svg></span></span><span class="clear">Wis alles</span></div>
+     <div class="pg"><span>LANGER DAN EEN WEEK</span><span>2</span></div>
+     <div class="card">
+      <div class="pr"><span class="tile b"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">Zet de Strava-sleutel in Infisical</div><div class="q">Plak de client secret onder FOUNDRY_…</div><div class="meta"><span class="bchip">blokkeert werk</span><span class="dot o"></span>Foundry<span class="mono">APP-1702</span><span class="red">9d</span><span>~3 min</span></div></div><svg class="i chev"><use href="#chev"/></svg></div>
+      <div class="pr"><span class="tile"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">Koppel de gedeelde agenda opnieuw</div><div class="q">Google vraagt opnieuw om toestemming.</div><div class="meta"><span class="dot g"></span>Gather<span class="mono">APP-1688</span><span class="red">8d</span><span>~2 min</span></div></div><svg class="i chev"><use href="#chev"/></svg></div>
+     </div>
+     <div class="pg"><span>DEZE WEEK</span><span>3</span></div>
+     <div class="card">
+      <div class="pr"><span class="tile"><svg class="i"><use href="#hand"/></svg></span><div style="min-width:0"><div class="t">Log in bij Garmin Connect</div><div class="q">Eenmalig 2FA; daarna haalt Foundry…</div><div class="meta"><span class="dot o"></span>Foundry<span class="mono">APP-1811</span><span>4d</span><span>~4 min</span></div></div><svg class="i chev"><use href="#chev"/></svg></div>
+     </div>
+     <div class="tabs"><div><svg class="i"><use href="#inbox"/></svg>Beslissen<span class="bdg">2</span></div><div class="on"><svg class="i"><use href="#list"/></svg>Doen<span class="bdg">6</span></div><div><svg class="i"><use href="#hist"/></svg>Beantwoord</div></div>
+    </div>
+   </div>
+
+   <div class="board"><div class="lbl"><b>P2 · Filtersheet.</b> Groot detent, scrollt. Werkt direct; "Toon 6 items" sluit. Wis alles links.</div>
+    <div class="phone"><div class="island"></div>
+     <div class="sb"><span>9:41</span><span>●●●</span></div>
+     <div class="scrim"></div>
+     <div class="sheet">
+      <div class="grab"></div>
+      <div class="sh"><span class="l">Wis alles</span><b>Filters</b><span class="r">Klaar</span></div>
+      <div class="gh">Soort</div>
+      <div class="gl2"><div class="gr"><span class="cm"><svg class="i"><use href="#check"/></svg></span>Met de hand<span class="n">6</span></div><div class="gr"><span class="cm"></span>Testen<span class="n">3</span></div></div>
+      <div class="gh">Blokkeert werk</div>
+      <div class="pseg"><span class="on">Alles</span><span>Ja<small>1</small></span><span>Nee<small>5</small></span></div>
+      <div class="gh">Tijd</div>
+      <div class="pseg"><span>Alles</span><span class="on">Snel ≤ 5 min<small>6</small></span><span>Langer<small>4</small></span></div>
+      <div class="ft">Alleen items met een tijdsschatting.</div>
+      <div class="gh">Wacht</div>
+      <div class="pseg"><span class="on">Alles</span><span>&gt; 1 dag<small>5</small></span><span>&gt; 1 week<small>2</small></span></div>
+      <div class="gh">Bron</div>
+      <div class="gl2"><div class="gr"><span class="cm"></span>Claude Code<span class="n">4</span></div><div class="gr"><span class="cm"></span>Codex<span class="n">2</span></div></div>
+      <div class="gh">App</div>
+      <div class="gl2"><div class="gr"><span class="cm"><svg class="i"><use href="#check"/></svg></span><span class="dot o"></span>Foundry<span class="n">3</span></div><div class="gr"><span class="cm"><svg class="i"><use href="#check"/></svg></span><span class="dot g"></span>Gather<span class="n">3</span></div></div>
+      <div class="sfoot"><div class="big">Toon 6 items</div></div>
+     </div>
+    </div>
+   </div>
+
+   <div class="board"><div class="lbl"><b>P3 · Leeg resultaat.</b> Zelfde tekst als web; de knop wist filters en zoektekst.</div>
+    <div class="phone"><div class="island"></div>
+     <div class="sb"><span>9:41</span><span>●●●</span></div>
+     <div class="nb"><span class="fon"><svg class="i"><use href="#filter"/></svg></span><svg class="i"><use href="#gear"/></svg></div>
+     <div class="lt">Doen</div>
+     <div class="psearch" style="color:var(--tx)"><svg class="i" style="color:var(--tx3)"><use href="#search"/></svg>strava</div>
+     <div class="ph2"><b>0 van 26 wachten op jou</b> · gefilterd</div>
+     <div class="pchips"><span class="pc">Alles 26</span><span class="pc">Blokkeert 3</span><span class="pc">Met de hand 17</span><span class="pc on">Testen 0</span></div>
+     <div class="pact"><span class="fc">&gt; 1 week<span class="x"><svg class="i"><use href="#x"/></svg></span></span><span class="clear">Wis alles</span></div>
+     <div class="pempty"><span class="ic"><svg class="i"><use href="#nofilter"/></svg></span><h3>Niets past bij deze filters</h3><p>Je filters en zoekopdracht verbergen 26 items.</p><span class="btn">Wis filters</span></div>
+     <div class="tabs"><div><svg class="i"><use href="#inbox"/></svg>Beslissen<span class="bdg">2</span></div><div class="on"><svg class="i"><use href="#list"/></svg>Doen</div><div><svg class="i"><use href="#hist"/></svg>Beantwoord</div></div>
+    </div>
+   </div>
+  </div>
+ </section>
+
+ <section class="sec">
+  <h2>Toegankelijkheid en randgevallen</h2>
+  <div class="note"><ul>
+   <li><b>Web:</b> de popover is een dialoog met focus op de eerste groep; Tab loopt door de opties, Esc sluit en zet focus terug op "Filter". Elke chip-× heeft het label "Verwijder filter {naam}". Het aantal resultaten wordt aangekondigd (<code>aria-live="polite"</code>).</li>
+   <li><b>iOS:</b> de sheet volgt Dynamic Type; segmenten worden onder elkaar gezet bij de grootste tekstgroottes. Elke chip is een knop met "Verwijder filter {naam}"; VoiceOver leest "6 van 26 items" na een wijziging.</li>
+   <li><b>Antwoord geven met filters:</b> een beantwoord item verdwijnt zoals nu; als de filters dan niets meer laten zien, verschijnt het lege resultaat (filters blijven staan).</li>
+   <li><b>Live Activity, app-icoonbadge, MCP <code>show_inbox</code>:</b> ongefilterd; ze staan buiten de lijst.</li>
+   <li><b>Engels:</b> Filters · Kind · Blocks work · Time · Quick ≤ 5 min · Longer · Waiting · &gt; 1 day · &gt; 1 week · Source · App · Clear all · "6 of 26 waiting on you · filtered" · "Nothing matches these filters" · "Clear filters".</li>
+  </ul></div>
+ </section>
+</div>
+<script>
+// ?theme=dark for screenshots
+const t=new URLSearchParams(location.search).get("theme");if(t)document.documentElement.dataset.theme=t;
+</script>
+</body>
+</html>

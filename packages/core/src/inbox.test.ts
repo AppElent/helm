@@ -3,11 +3,11 @@ import { fmt, plural } from "./i18n.ts";
 import {
 	answerState,
 	buildNowGroups,
+	displayOrder,
 	groupAnswersByDay,
 	headMoved,
 	type InboxRow,
 	issueInNow,
-	matchesSearch,
 	needsRecentSignIn,
 	oneTapOptions,
 	waitGroup,
@@ -143,6 +143,30 @@ describe("oneTapOptions", () => {
 	});
 });
 
+describe("displayOrder", () => {
+	const rows = [
+		row(makeItem({ id: "a", app: "Foundry", createdAt: NOW - 5 * HOUR })),
+		row(makeItem({ id: "b", app: "Gather", createdAt: NOW - 4 * HOUR })),
+		row(makeItem({ id: "c", app: "Foundry", createdAt: NOW - 3 * HOUR })),
+	];
+
+	it("unfolds a stack where the inbox shows it", () => {
+		expect(displayOrder(rows, NOW, true).map((r) => r.id)).toEqual([
+			"a",
+			"c",
+			"b",
+		]);
+	});
+
+	it("lists a section oldest first", () => {
+		expect(displayOrder(rows, NOW, false).map((r) => r.id)).toEqual([
+			"a",
+			"b",
+			"c",
+		]);
+	});
+});
+
 describe("buildNowGroups", () => {
 	it("sorts oldest first and hides empty groups", () => {
 		const groups = buildNowGroups(
@@ -201,14 +225,6 @@ describe("Nu and Triaged", () => {
 		expect(issueInNow({ ...issue, scope: "new" })).toBe(false);
 		expect(issueInNow(issue)).toBe(false);
 		expect(issueInNow({ ...issue, unsure: "riskVsPriority" })).toBe(true);
-	});
-
-	it("searches by ID and title", () => {
-		const r = row(makeItem());
-		expect(matchesSearch(r, "app-333")).toBe(true);
-		expect(matchesSearch(r, "afspraken")).toBe(true);
-		expect(matchesSearch(r, "foundry")).toBe(false);
-		expect(matchesSearch({ type: "issue", id: "t1", issue }, "832")).toBe(true);
 	});
 });
 

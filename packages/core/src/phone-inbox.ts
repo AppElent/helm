@@ -7,7 +7,7 @@ import {
 	waitTemplate,
 } from "./inbox.ts";
 import type { Answer, Item } from "./items.ts";
-import { allowsOneTap, SECTION_KEYS, type SectionKey } from "./sections.ts";
+import { allowsOneTap, type SectionKey } from "./sections.ts";
 
 /**
  * Pure inbox rules from designs/helm_final.md ("Nu", "Row anatomy",
@@ -161,43 +161,6 @@ export function nowHeader(items: Item[]): NowHeader {
 		oldest: open[0] ?? null,
 		blocking: open.filter((item) => item.blocksWork).length,
 	};
-}
-
-export type NowFilter =
-	| { type: "all" }
-	| { type: "blocking" }
-	| { type: "section"; section: SectionKey };
-
-export type FilterChip = { filter: NowFilter; count: number };
-
-/** Alles · Blokkeert (when > 0) · each section with items, most first. */
-export function filterChips(items: Item[]): FilterChip[] {
-	const open = items.filter(isInNow);
-	const chips: FilterChip[] = [{ filter: { type: "all" }, count: open.length }];
-	const blocking = open.filter((item) => item.blocksWork).length;
-	if (blocking > 0)
-		chips.push({ filter: { type: "blocking" }, count: blocking });
-	const counts = SECTION_KEYS.map((section) => ({
-		section,
-		count: open.filter((item) => item.section === section).length,
-	}))
-		.filter((entry) => entry.count > 0)
-		.sort((a, b) => b.count - a.count);
-	for (const { section, count } of counts) {
-		chips.push({ filter: { type: "section", section }, count });
-	}
-	return chips;
-}
-
-export function applyFilter(items: Item[], filter: NowFilter): Item[] {
-	switch (filter.type) {
-		case "all":
-			return items;
-		case "blocking":
-			return items.filter((item) => item.blocksWork);
-		case "section":
-			return items.filter((item) => item.section === filter.section);
-	}
 }
 
 /** Hours range of a stack's subline; `stackWaitText` writes it out. */

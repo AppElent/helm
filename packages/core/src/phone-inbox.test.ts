@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Answer, Item } from "./items.ts";
 import {
 	answerState,
-	applyFilter,
 	buildNow,
 	failedDeliveryBanner,
-	filterChips,
 	groupAnswersByDay,
 	headMoved,
 	isInNow,
@@ -188,24 +186,6 @@ describe("nowHeader and filters", () => {
 		expect(header.count).toBe(3);
 		expect(header.oldest?.id).toBe("1");
 		expect(header.blocking).toBe(1);
-	});
-
-	it("chips: All, Blocking when > 0, then sections by count", () => {
-		expect(filterChips(items)).toEqual([
-			{ filter: { type: "all" }, count: 3 },
-			{ filter: { type: "blocking" }, count: 1 },
-			{ filter: { type: "section", section: "merge" }, count: 2 },
-			{ filter: { type: "section", section: "choice" }, count: 1 },
-		]);
-		expect(
-			filterChips([item()]).some((chip) => chip.filter.type === "blocking"),
-		).toBe(false);
-		expect(applyFilter(items, { type: "blocking" }).map((i) => i.id)).toEqual([
-			"1",
-		]);
-		expect(
-			applyFilter(items, { type: "section", section: "merge" }),
-		).toHaveLength(2);
 	});
 });
 

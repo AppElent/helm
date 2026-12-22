@@ -1,9 +1,8 @@
+import { facets, NO_FILTERS } from "@helm/core/filters";
 import { fmt, plural } from "@helm/core/i18n";
 import {
 	buildNowGroups,
 	type InboxRow,
-	matchesSearch,
-	rowApp,
 	rowBlocksWork,
 	rowCreatedAt,
 	waitParts,
@@ -12,8 +11,8 @@ import {
 import { sectionHasSource } from "@helm/core/sources";
 import { displayId, type SectionKey } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
-import { Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ListFilter, Search } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import {
 	Banner,
 	Button,
@@ -25,10 +24,11 @@ import {
 import { formatTime, useNow } from "../../lib/format";
 import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
-import { useAnswerQueue } from "../answering/answer-queue";
 import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
+import { ActiveFilterChips, FilterButton, FilterPanel } from "./Filters";
+import { rowFacts, useListView } from "./filter-store";
 import { Row, StackRow, UnaskedRow } from "./Row";
-import { appsIn, isInbox, type ListSource, rowsFor } from "./rows";
+import { isInbox, type ListSource } from "./rows";
 
 /**
  * Nu and the section lists (designs/helm_final.md "Nu", "Sections",
@@ -76,70 +76,76 @@ function LoadedList({
 	selectedId?: string;
 }) {
 	const { messages } = useI18n();
-	const queue = useAnswerQueue();
 	const now = useNow();
-	const [query, setQuery] = useState("");
-	const [app, setApp] = useState("");
-
-	const all = useMemo(
-		() => rowsFor(snapshot, source).filter((row) => !queue.isBusy(row.id)),
-		[snapshot, source, queue],
+	const { all, rows, filters, query, filtered, setFilters, setQuery } =
+		useListView(snapshot, source);
+	const [panelOpen, setPanelOpen] = useState(false);
+	const closePanel = useCallback(() => setPanelOpen(false), []);
+	const options = useMemo(
+		() => facets(all.map(rowFacts), filters, query, now),
+		[all, filters, query, now],
 	);
-	const rows = all.filter(
-		(row) => matchesSearch(row, query) && (!app || rowApp(row) === app),
-	);
-	const apps = appsIn(all);
-	const filtered = query !== "" || app !== "";
 
 	return (
 		<div className="pb-24">
-			<ListHeader source={source} rows={all} now={now} />
+			<ListHeader
+				source={source}
+				rows={rows}
+				total={filtered ? all.length : undefined}
+				now={now}
+			/>
 			<div className="grid gap-3 px-4 pb-3 sm:px-5">
 				<Banners source={source} snapshot={snapshot} />
 				{all.length > 0 ? (
-					<div className="flex gap-2">
-						<label htmlFor="inbox-search" className="sr-only">
-							{messages.inbox.search}
-						</label>
-						<div className="relative min-w-0 flex-1">
-							<Icon
-								icon={Search}
-								size={15}
-								className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
+					<>
+						<div className="relative flex gap-2">
+							<label htmlFor="inbox-search" className="sr-only">
+								{messages.inboxFilters.search}
+							</label>
+							<div className="relative min-w-0 flex-1">
+								<Icon
+									icon={Search}
+									size={15}
+									className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
+								/>
+								<input
+									id="inbox-search"
+									type="search"
+									value={query}
+									onChange={(event) => setQuery(event.target.value)}
+									placeholder={messages.inboxFilters.search}
+									className="min-h-9 w-full rounded-[var(--radius-control)] border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
+								/>
+							</div>
+							<FilterButton
+								filters={filters}
+								open={panelOpen}
+								onToggle={() => setPanelOpen((open) => !open)}
 							/>
-							<input
-								id="inbox-search"
-								type="search"
-								value={query}
-								onChange={(event) => setQuery(event.target.value)}
-								placeholder={messages.inbox.search}
-								className="min-h-9 w-full rounded-[var(--radius-control)] border border-line bg-surface pr-3 pl-9 text-sm text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
-							/>
+							{panelOpen ? (
+								<FilterPanel
+									filters={filters}
+									facets={options}
+									shown={rows.length}
+									onChange={setFilters}
+									onClose={closePanel}
+								/>
+							) : null}
 						</div>
-						{apps.length > 1 ? (
-							<select
-								aria-label={messages.inbox.app}
-								value={app}
-								onChange={(event) => setApp(event.target.value)}
-								className="min-h-9 max-w-36 rounded-[var(--radius-control)] border border-line bg-surface px-2 text-sm text-ink"
-							>
-								<option value="">{messages.inbox.allApps}</option>
-								{apps.map((name) => (
-									<option key={name} value={name}>
-										{name}
-									</option>
-								))}
-							</select>
-						) : null}
-					</div>
+						<ActiveFilterChips filters={filters} onChange={setFilters} />
+					</>
 				) : null}
 			</div>
 			{all.length === 0 ? (
 				<EmptyList source={source} snapshot={snapshot} />
 			) : rows.length === 0 && filtered ? (
-				<p className="m-0 px-5 py-8 text-center text-sm text-ink-2">
-					{messages.inbox.noMatches}
-				</p>
+				<NoMatches
+					hidden={all.length}
+					onClear={() => {
+						setQuery("");
+						setFilters(NO_FILTERS);
+					}}
+				/>
 			) : isInbox(source) ? (
 				buildNowGroups(rows, now).map((group) => (
 					<section
@@ -211,26 +217,37 @@ function LoadedList({
 function ListHeader({
 	source,
 	rows,
+	total,
 	now,
 }: {
 	source: ListSource;
 	rows?: InboxRow[];
+	/** Set while filters are on: the count before filtering. */
+	total?: number;
 	now?: number;
 }) {
 	const { messages, locale } = useI18n();
 	let subtitle: string | undefined;
 	if (!isInbox(source)) {
 		subtitle = messages.sectionSubtitles[source];
+	} else if (total !== undefined && rows && rows.length === 0) {
+		subtitle = [
+			fmt(messages.inboxFilters.of, { shown: 0, total }),
+			messages.inboxFilters.filtered,
+		].join(" · ");
 	} else if (rows && rows.length > 0 && now !== undefined) {
 		const oldest = Math.min(...rows.map(rowCreatedAt));
 		const { value, unit } = waitParts(oldest, now);
 		const blocking = rows.filter(rowBlocksWork).length;
 		subtitle = [
-			plural(locale, rows.length, messages.inbox.waiting),
+			total !== undefined
+				? fmt(messages.inboxFilters.of, { shown: rows.length, total })
+				: plural(locale, rows.length, messages.inbox.waiting),
 			fmt(messages.inbox.oldest, {
 				age: fmt(waitTemplate(unit, messages.row), { value }),
 			}),
 			blocking ? plural(locale, blocking, messages.inbox.blocking) : undefined,
+			total !== undefined ? messages.inboxFilters.filtered : undefined,
 		]
 			.filter(Boolean)
 			.join(" · ");
@@ -420,5 +437,31 @@ function SectionFooter({
 				</div>
 			) : null}
 		</>
+	);
+}
+
+/** W3: the filters hide every row; the list keeps a way out. */
+function NoMatches({
+	hidden,
+	onClear,
+}: {
+	hidden: number;
+	onClear: () => void;
+}) {
+	const { messages, locale } = useI18n();
+	const f = messages.inboxFilters;
+	return (
+		<div className="grid justify-items-center gap-1.5 px-6 py-12 text-center">
+			<span className="mb-1.5 grid size-11 place-items-center rounded-xl bg-surface-2 text-ink-3">
+				<Icon icon={ListFilter} size={20} />
+			</span>
+			<h2 className="m-0 text-base font-semibold">{f.emptyTitle}</h2>
+			<p className="m-0 max-w-80 text-sm text-ink-2">
+				{plural(locale, hidden, f.emptyBody)}
+			</p>
+			<Button className="mt-2" onClick={onClear}>
+				{f.clearFilters}
+			</Button>
+		</div>
 	);
 }

@@ -1,7 +1,17 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { History, Inbox, ListChecks, Menu, Settings, X } from "lucide-react";
+import {
+	History,
+	Inbox,
+	ListChecks,
+	ListFilter,
+	Menu,
+	Settings,
+	X,
+} from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { rowsFor } from "../features/inbox/rows";
+import { useListView } from "../features/inbox/filter-store";
+import type { ListSource } from "../features/inbox/rows";
+import type { HelmSnapshot } from "../lib/helm";
 import { useHelm } from "../lib/helm";
 import { useMessages } from "../lib/i18n";
 import { HelmMark } from "./HelmMark";
@@ -66,25 +76,47 @@ function Brand({ name }: { name: string }) {
 	);
 }
 
-function Count({ value, accent = false }: { value: number; accent?: boolean }) {
-	if (!value) return null;
+function Count({
+	value,
+	accent = false,
+	filtered = false,
+}: {
+	value: number;
+	accent?: boolean;
+	/** The count follows the list's filters (APP-1943): a filter mark, no fill. */
+	filtered?: boolean;
+}) {
+	const messages = useMessages();
+	if (!value && !filtered) return null;
 	return (
 		<span
 			className={cx(
-				"ml-auto min-w-5 rounded-md px-1.5 text-center text-[11.5px] leading-5 font-semibold tabular-nums",
-				accent ? "bg-accent text-on-accent" : "text-ink-3",
+				"ml-auto inline-flex min-w-5 items-center justify-center gap-0.5 rounded-md px-1.5 text-[11.5px] leading-5 font-semibold tabular-nums",
+				accent && !filtered ? "bg-accent text-on-accent" : "text-ink-3",
 			)}
 		>
+			{filtered ? (
+				<>
+					<Icon icon={ListFilter} size={11} />
+					<span className="sr-only">{messages.inboxFilters.filtered}</span>
+				</>
+			) : null}
 			{value}
 		</span>
 	);
 }
 
+/** A lane's count as its list shows it: filters and search applied. */
+function useLaneCount(snapshot: HelmSnapshot | undefined, lane: ListSource) {
+	const { rows, filtered } = useListView(snapshot, lane);
+	return { value: rows.length, filtered };
+}
+
 function Navigation() {
 	const messages = useMessages();
 	const snapshot = useHelm();
-	const actions = snapshot ? rowsFor(snapshot, "actions").length : 0;
-	const total = snapshot ? rowsFor(snapshot, "now").length : 0;
+	const actions = useLaneCount(snapshot ?? undefined, "actions");
+	const total = useLaneCount(snapshot ?? undefined, "now");
 	return (
 		<>
 			<Link
@@ -95,7 +127,7 @@ function Navigation() {
 			>
 				<Icon icon={Inbox} />
 				{messages.nav.now}
-				<Count value={total} accent />
+				<Count value={total.value} filtered={total.filtered} accent />
 			</Link>
 			<Link
 				to="/sectie/$section"
@@ -105,7 +137,7 @@ function Navigation() {
 			>
 				<Icon icon={ListChecks} />
 				{messages.nav.actions}
-				<Count value={actions} />
+				<Count value={actions.value} filtered={actions.filtered} />
 			</Link>
 			<div className="min-h-6 flex-1" />
 			<Link
