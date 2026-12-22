@@ -358,15 +358,16 @@ export function leadSummary(
 }
 
 /**
- * The first `max` characters, ending before a span (code, bold or link) the
- * cut would split, with the same span boundaries `parseInline` reads.
+ * The first `max` characters, ending before a code span the cut would split,
+ * with the same span boundaries `parseInline` reads. A long bold run or link
+ * may be cut: it still reads, while half a command is wrong to copy.
  */
 function excerpt(text: string, max: number): string {
 	let end = max;
 	for (const match of text.matchAll(INLINE_SPAN)) {
 		const index = match.index ?? 0;
 		if (index >= max) break;
-		if (index + match[0].length > max) {
+		if (match[1] !== undefined && index + match[0].length > max) {
 			end = index;
 			break;
 		}

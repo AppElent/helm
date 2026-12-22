@@ -176,6 +176,13 @@ describe("rich-text", () => {
 			"merge",
 		);
 		expect(kept?.text).toContain(command);
+		// A long bold opening is cut, not dropped.
+		const bold = leadSummary(
+			undefined,
+			`**${"Review the migration before approval. ".repeat(12)}**`,
+			"merge",
+		);
+		expect(bold?.text.length).toBeGreaterThan(300);
 	});
 
 	describe("step values (APP-1941)", () => {
