@@ -161,6 +161,30 @@ describe("rich-text", () => {
 		expect(leadSummary(undefined, "1. Doe dit", "hands")).toBeUndefined();
 	});
 
+	it("never cuts a generated summary inside a code span (APP-1995)", () => {
+		const command = `\`pnpm exec convex run migrations:backfill --batch 50\``;
+		const lead = leadSummary(
+			undefined,
+			`${"x".repeat(400)} ${command}`,
+			"merge",
+		);
+		expect(lead?.text).toBe(`${"x".repeat(400)}…`);
+		// A stray backtick in an earlier paragraph does not move the cut.
+		const kept = leadSummary(
+			undefined,
+			`Een losse \` hier.\n\nDraai ${command} ${"y".repeat(400)}`,
+			"merge",
+		);
+		expect(kept?.text).toContain(command);
+		// A long bold opening is cut, not dropped.
+		const bold = leadSummary(
+			undefined,
+			`**${"Review the migration before approval. ".repeat(12)}**`,
+			"merge",
+		);
+		expect(bold?.text.length).toBeGreaterThan(300);
+	});
+
 	describe("step values (APP-1941)", () => {
 		// The Spotify item of 21 Dec 2026, as the poster wrote it.
 		const spotify = [
@@ -240,5 +264,22 @@ describe("rich-text", () => {
 				{ type: "steps", items: ["Plak"], start: 2 },
 			]);
 		});
+	});
+});
+
+describe("stepParts with keepSeparators (APP-1995)", () => {
+	it("keeps the && between two long commands", () => {
+		const a = "pnpm exec convex run migrations:backfill --batch 50";
+		const b = "pnpm exec convex run migrations:checkUsage --verbose";
+		expect(
+			stepParts(`\`${a}\` && \`${b}\`, daarna klaar.`, {
+				keepSeparators: true,
+			}),
+		).toEqual([
+			{ type: "copy", text: a },
+			{ type: "line", spans: [{ type: "text", text: "&&" }] },
+			{ type: "copy", text: b },
+			{ type: "line", spans: [{ type: "text", text: ", daarna klaar." }] },
+		]);
 	});
 });

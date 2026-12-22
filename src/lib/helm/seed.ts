@@ -1045,7 +1045,8 @@ export function emptyState(): HelmState {
  * source: W7, W9e, W9i) and `linear-revoked` (Test says revoked: W9d).
  * `prompts` adds Claude Code prompts (APP-1838): two open, and one the
  * terminal answered first. `hands` adds a hands item whose steps name values
- * in their sentences, short and long (APP-1941).
+ * in their sentences, short and long (APP-1941). `code` adds a choice whose
+ * summary and details hold commands to copy (APP-1995).
  */
 export function sourceScenario(
 	name: string,
@@ -1106,6 +1107,8 @@ export function sourceScenario(
 		return { ...demo, items: [...promptItems(now), ...demo.items] };
 	if (name === "hands")
 		return { ...demo, items: [spotifyItem(now), ...demo.items] };
+	if (name === "code")
+		return { ...demo, items: [codeItem(now), ...demo.items] };
 	if (name === "linear-revoked")
 		return {
 			...demo,
@@ -1150,6 +1153,42 @@ function spotifyItem(now: number): Item {
 		estimateMinutes: 5,
 		status: "open",
 		createdAt: now - 20 * 60_000,
+	};
+}
+
+/** A choice whose summary and details hold commands, for the `code` scenario (APP-1995). */
+function codeItem(now: number): Item {
+	return {
+		id: "choice-backfill",
+		origin: { type: "mcp", client: "T3" },
+		section: "choice",
+		kind: "choice",
+		title: "Backfill nu of na de release?",
+		app: "Helm",
+		why: "De backfill raakt alle accounts op dev; jij kiest het moment.",
+		question: "Wanneer draaien we de backfill?",
+		summary:
+			"De migratie staat klaar. Draai `pnpm exec convex run migrations:backfillUsage --batch 50` op dev om hem te testen, of wacht tot na de release.",
+		details: [
+			"## Zo test je hem",
+			"```sh",
+			"pnpm install --frozen-lockfile",
+			"pnpm exec convex run migrations:backfillUsage --batch 50 \\",
+			"  && pnpm exec convex run migrations:checkUsage",
+			"```",
+			"Kort: `pnpm verify` blijft groen.",
+		].join("\n"),
+		options: [
+			{ id: "now", label: "Nu" },
+			{ id: "later", label: "Na de release" },
+		],
+		recommended: "now",
+		links: [],
+		refs: [],
+		hasCallback: false,
+		blocksWork: false,
+		status: "open",
+		createdAt: now - 35 * 60_000,
 	};
 }
 

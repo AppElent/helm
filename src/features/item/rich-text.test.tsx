@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
-import { parseBlocks, RichText } from "./rich-text";
+import { Line, parseBlocks, RichText } from "./rich-text";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
 	<LocaleProvider config={i18nConfig} initialLocale="nl">
@@ -117,6 +117,81 @@ describe("item text", () => {
 		expect(
 			screen.getByRole("button", { name: "Kopieer spotify-client-id" }),
 		).toBeInTheDocument();
+	});
+
+	it("gives a long value outside a hand-off a copy row, and keeps short code plain (APP-1995)", () => {
+		const writeText = vi.fn(() => Promise.resolve());
+		Object.assign(navigator, { clipboard: { writeText } });
+		const command =
+			"pnpm exec convex run migrations:backfill --prod-like --batch 50";
+		render(
+			<RichText
+				source={`Draai \`${command}\` eerst.\n- Daarna \`pnpm verify\`.`}
+			/>,
+			{ wrapper },
+		);
+		expect(screen.getByText("pnpm verify").tagName).toBe("CODE");
+		const buttons = screen.getAllByRole("button", { name: "Kopieer" });
+		expect(buttons).toHaveLength(1);
+		fireEvent.click(buttons[0] as HTMLElement);
+		expect(writeText).toHaveBeenCalledWith(command);
+	});
+
+	it("copies a summary's long value whole (APP-1995)", () => {
+		const writeText = vi.fn(() => Promise.resolve());
+		Object.assign(navigator, { clipboard: { writeText } });
+		const command = "gh workflow run convex-dev.yml --ref main --field force=1";
+		render(
+			<RichText
+				source={`Advies: mergen. Daarna \`${command}\`.`}
+				hideImages
+				className="gap-2 text-ink-2"
+			/>,
+			{ wrapper },
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Kopieer" }));
+		expect(writeText).toHaveBeenCalledWith(command);
+	});
+
+	it("gives a datamodel's existing-data line a copy row (APP-1995)", () => {
+		const writeText = vi.fn(() => Promise.resolve());
+		Object.assign(navigator, { clipboard: { writeText } });
+		const command =
+			"pnpm exec convex run migrations:backfillDevices --batch 50";
+		render(<Line text={`Draai eerst \`${command}\`.`} />, { wrapper });
+		fireEvent.click(screen.getByRole("button", { name: "Kopieer" }));
+		expect(writeText).toHaveBeenCalledWith(command);
+	});
+
+	it("copies a multi-line fenced block outside a hand-off as one string (APP-1995)", () => {
+		const writeText = vi.fn(() => Promise.resolve());
+		Object.assign(navigator, { clipboard: { writeText } });
+		render(
+			<RichText
+				source={"Zo:\n```sh\npnpm install\npnpm verify\n  && pnpm build\n```"}
+			/>,
+			{ wrapper },
+		);
+		fireEvent.click(screen.getByRole("button", { name: "Kopieer" }));
+		expect(writeText).toHaveBeenCalledWith(
+			"pnpm install\npnpm verify\n  && pnpm build",
+		);
+	});
+
+	it("gives a heading's long value a copy row and keeps the && between commands (APP-1995)", () => {
+		const writeText = vi.fn(() => Promise.resolve());
+		Object.assign(navigator, { clipboard: { writeText } });
+		const a = "pnpm exec convex run migrations:backfill --batch 50";
+		const b = "pnpm exec convex run migrations:checkUsage --verbose";
+		render(<RichText source={`## Run \`${a}\`\n\`${a}\` && \`${b}\``} />, {
+			wrapper,
+		});
+		expect(screen.getByRole("heading", { level: 3 })).toHaveTextContent(a);
+		expect(screen.getByText("&&")).toBeInTheDocument();
+		const buttons = screen.getAllByRole("button", { name: "Kopieer" });
+		expect(buttons).toHaveLength(3);
+		fireEvent.click(buttons[0] as HTMLElement);
+		expect(writeText).toHaveBeenCalledWith(a);
 	});
 
 	it("never interprets HTML", () => {

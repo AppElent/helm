@@ -404,7 +404,7 @@ export function CopyButton({
 export function CopyField({ value }: { value: string }) {
 	return (
 		<div className="flex min-w-0 items-center gap-2 rounded-[var(--radius-control)] border border-line bg-surface-2 py-1 pr-1 pl-3">
-			<code className="min-w-0 flex-1 font-mono text-[13px] break-all">
+			<code className="min-w-0 flex-1 font-mono text-[13px] wrap-anywhere">
 				{value}
 			</code>
 			<CopyButton value={value} compact />

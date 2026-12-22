@@ -13,6 +13,7 @@ const SCREENS = [
 	{ name: "item-hands-values", path: "/i/hands-spotify?seed=hands&from=now" },
 	{ name: "item-setup", path: "/i/setup-1?from=now" },
 	{ name: "item-plan", path: "/i/prompt-2?seed=prompts&from=choice" },
+	{ name: "item-code", path: "/i/choice-backfill?seed=code&from=choice" },
 	{ name: "triaged", path: "/sectie/triaged" },
 	{ name: "beantwoord", path: "/beantwoord?a=ans-343" },
 	{ name: "verbindingen", path: "/instellingen?tab=connections" },
