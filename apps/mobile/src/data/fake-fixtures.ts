@@ -932,12 +932,89 @@ export function fakeTestRows(now: number, unsure: boolean): SourceTestRow[] {
 /**
  * `providerDown`: Linear does not answer and a source's last sync failed
  * (the W9i banner). `sourceRevoked`: access to Linear was revoked.
+ * `prompts`: Claude Code prompts on top of the default data (APP-1897).
  */
 export type FakeScenario =
 	| "default"
 	| "empty"
 	| "providerDown"
-	| "sourceRevoked";
+	| "sourceRevoked"
+	| "prompts";
+
+export const FAKE_SCENARIOS: readonly FakeScenario[] = [
+	"default",
+	"empty",
+	"providerDown",
+	"sourceRevoked",
+	"prompts",
+];
+
+/**
+ * Claude Code prompts (APP-1838, APP-1897): a permission and a plan waiting,
+ * and a permission the terminal answered first. Text as Helm writes it in
+ * Dutch (`convex/prompts.ts`).
+ */
+function promptItems(now: number): Item[] {
+	const permission = (
+		id: string,
+		details: string,
+		extra: Partial<Item> = {},
+	): Item => ({
+		id,
+		// No issue ref: rows show a short id, as convex-mapping.ts does.
+		displayId: id.slice(-6),
+		section: "choice",
+		kind: "permission",
+		title: "Claude wil een opdracht uitvoeren",
+		question: "Toestaan?",
+		why: "Claude Code heeft jouw toestemming hiervoor nodig.",
+		summary: "Bash · ~/Developer/helm",
+		details,
+		options: [
+			{ label: "Sta toe", consequence: "Eenmalig, voor deze opdracht." },
+			{ label: "Weiger", consequence: "Je notitie is de reden." },
+		],
+		app: "helm",
+		refs: [],
+		blocksWork: false,
+		status: "open",
+		createdAt: now - 3 * 60_000,
+		version: 1,
+		origin: { type: "mcp", client: "Claude Code" },
+		...extra,
+	});
+	return [
+		permission(
+			"it_prompt_q8m4b2",
+			"pnpm exec vitest run packages/core/src/model.test.ts --reporter=verbose && pnpm --filter @helm/mobile test",
+		),
+		permission("it_prompt_k2p9x7", "", {
+			kind: "plan",
+			title: "Claude heeft een plan klaar",
+			question: "Akkoord met dit plan?",
+			why: "Claude Code begint pas als jij het plan goedkeurt.",
+			summary: undefined,
+			details:
+				'## Inboxrijen voor prompts\n\n1. Toon de opdracht of de eerste planregel in de rij.\n2. Voeg `promptPreview` toe aan `@helm/core/model`:\n\n```ts\nexport function promptPreview(item: PromptItem) {\n  if (item.kind === "permission") {\n    return firstLine(item.details);\n  }\n  return firstProse(item.details) ?? firstCode(item.details);\n}\n```',
+			options: [
+				{ label: "Akkoord", consequence: "Claude begint aan het plan." },
+				{ label: "Pas aan", consequence: "Je notitie zegt wat anders moet." },
+				{ label: "Vraag terug", consequence: "Claude antwoordt op je vraag." },
+			],
+			createdAt: now - 8 * 60_000,
+		}),
+		permission(
+			"it_prompt_t5r3w1",
+			"git push origin feat/app-1838-plugin-follow-ups",
+			{
+				status: "resolved",
+				outcome: "answeredElsewhere",
+				closedAt: now - 60_000,
+				createdAt: now - 2 * 60_000,
+			},
+		),
+	];
+}
 
 /** The answered item behind each sample answer, so "Item heropenen" has one to reopen. */
 function answeredItem(answer: Answer): Item {
@@ -1018,6 +1095,8 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 			unreachableProvider: "Linear",
 			sources: failing("unreachable"),
 		};
+	if (scenario === "prompts")
+		return { ...base, items: [...promptItems(now), ...base.items] };
 	if (scenario === "sourceRevoked")
 		return {
 			...base,

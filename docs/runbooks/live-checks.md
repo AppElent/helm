@@ -8,8 +8,11 @@ version: 1.1.0
 
 An agent checks Helm against real Linear data as the test identity, so Eric does
 not have to. Use this when an acceptance criterion names a live sync, a Linear
-write or a signed-in screen. For layout only, `pnpm screenshots` with the demo
-data is enough. Simulator rules are in [Mobile run](../standards/mobile-run.md).
+write or a signed-in screen. For layout only, the demo data is enough: on the
+web `pnpm screenshots`, on iOS a dev build with
+`node scripts/run-mobile.mjs up --device <command> --env EXPO_PUBLIC_HELM_DEMO=prompts`
+(any scenario in `apps/mobile/src/data/fake-fixtures.ts`), which opens the
+inbox without signing in. Simulator rules are in [Mobile run](../standards/mobile-run.md).
 
 ## Prerequisites
 
