@@ -201,7 +201,9 @@ export function RefPreviewPopover({
 				</a>
 				<CopyButton value={url} label={t.copyLink} />
 			</div>
-			<span className="font-mono text-[11px] text-ink-3 pointer-coarse:hidden">{t.keys}</span>
+			<span className="font-mono text-[11px] text-ink-3 pointer-coarse:hidden">
+				{t.keys}
+			</span>
 		</div>
 	);
 }
