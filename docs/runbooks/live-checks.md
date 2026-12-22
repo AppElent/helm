@@ -1,15 +1,20 @@
 ---
 type: runbook
 description: Read when a check needs the real web or iOS app on dev, signed in, with live Linear data.
-version: 1.1.0
+version: 1.2.0
 ---
 
 # Live checks on dev
 
 An agent checks Helm against real Linear data as the test identity, so Eric does
 not have to. Use this when an acceptance criterion names a live sync, a Linear
-write or a signed-in screen. For layout only, `pnpm screenshots` with the demo
-data is enough. Simulator rules are in [Mobile run](../standards/mobile-run.md).
+write or a signed-in screen. For layout only, the demo data is enough: on the
+web `pnpm screenshots`, on iOS a dev build with
+`node scripts/run-mobile.mjs up --device <command> --lang nl --env EXPO_PUBLIC_HELM_DEMO=prompts`
+(any scenario in `apps/mobile/src/data/fake-fixtures.ts`), which opens the
+inbox without signing in. The `prompts` items open with
+`helm-dev://item/it_prompt_k2p9x7` (plan), `…/it_prompt_q8m4b2` (permission)
+and `…/it_prompt_t5r3w1` (answered in the terminal). Simulator rules are in [Mobile run](../standards/mobile-run.md).
 
 ## Prerequisites
 

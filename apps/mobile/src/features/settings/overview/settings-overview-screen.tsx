@@ -2,6 +2,7 @@ import { fmt } from "@helm/core/i18n";
 import * as Sentry from "@sentry/react-native";
 import { useRouter } from "expo-router";
 import { Alert, ScrollView, StyleSheet } from "react-native";
+import { DEMO_SCENARIO } from "../../../data/demo-mode";
 import { useHelmData } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
 import { feedbackAvailable } from "../../../observability/sentry";
@@ -70,13 +71,16 @@ export function SettingsOverviewScreen() {
 				/>
 			</GroupedSection>
 			<LanguageSetting />
-			<GroupedSection>
-				<GroupedRow
-					symbol="person.crop.circle"
-					title={t.settings.account.title}
-					onPress={() => router.push("/instellingen/account")}
-				/>
-			</GroupedSection>
+			{/* The demo has no real account to show (APP-1897). */}
+			{DEMO_SCENARIO ? null : (
+				<GroupedSection>
+					<GroupedRow
+						symbol="person.crop.circle"
+						title={t.settings.account.title}
+						onPress={() => router.push("/instellingen/account")}
+					/>
+				</GroupedSection>
+			)}
 			<GroupedSection>
 				<GroupedRow
 					symbol="sparkles"
