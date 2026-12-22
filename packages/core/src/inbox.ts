@@ -217,6 +217,26 @@ export function buildNowGroups(rows: InboxRow[], now: number): NowGroup[] {
 	}).filter((group) => group.count > 0);
 }
 
+/**
+ * The rows in the order a list shows them, stacks unfolded in place: Nu's
+ * wait groups for an inbox, oldest first for a section. An item's K and J
+ * walk this order, so the next item is the one below it on screen.
+ */
+export function displayOrder(
+	rows: InboxRow[],
+	now: number,
+	grouped: boolean,
+): InboxRow[] {
+	if (!grouped) {
+		return [...rows].sort((a, b) => rowCreatedAt(a) - rowCreatedAt(b));
+	}
+	return buildNowGroups(rows, now).flatMap((group) =>
+		group.entries.flatMap((entry) =>
+			"type" in entry && entry.type === "stack" ? entry.rows : [entry],
+		),
+	);
+}
+
 function makeStack(id: string, rows: InboxRow[], now: number): RowStack {
 	const items = rows.flatMap((row) => (row.type === "item" ? [row.item] : []));
 	const hours = items.map((item) => Math.floor((now - item.createdAt) / HOUR));

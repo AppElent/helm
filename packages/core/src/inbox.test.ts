@@ -3,6 +3,7 @@ import { fmt, plural } from "./i18n.ts";
 import {
 	answerState,
 	buildNowGroups,
+	displayOrder,
 	groupAnswersByDay,
 	headMoved,
 	type InboxRow,
@@ -139,6 +140,30 @@ describe("oneTapOptions", () => {
 		expect(
 			oneTapOptions(makeItem(), { ...pr, head: "eba57b54" })?.primary.id,
 		).toBe("merge");
+	});
+});
+
+describe("displayOrder", () => {
+	const rows = [
+		row(makeItem({ id: "a", app: "Foundry", createdAt: NOW - 5 * HOUR })),
+		row(makeItem({ id: "b", app: "Gather", createdAt: NOW - 4 * HOUR })),
+		row(makeItem({ id: "c", app: "Foundry", createdAt: NOW - 3 * HOUR })),
+	];
+
+	it("unfolds a stack where the inbox shows it", () => {
+		expect(displayOrder(rows, NOW, true).map((r) => r.id)).toEqual([
+			"a",
+			"c",
+			"b",
+		]);
+	});
+
+	it("lists a section oldest first", () => {
+		expect(displayOrder(rows, NOW, false).map((r) => r.id)).toEqual([
+			"a",
+			"b",
+			"c",
+		]);
 	});
 });
 

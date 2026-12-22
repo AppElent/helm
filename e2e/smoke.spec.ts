@@ -455,5 +455,5 @@ test("an item's position counts the filtered list (APP-1943)", async ({
 	const count = await rows.count();
 	await rows.first().click();
 	// Counted over the filtered list, not every item in Beslissen.
-	await expect(page.getByText(new RegExp(`^\\d van ${count}$`))).toBeVisible();
+	await expect(page.getByText(`1 van ${count}`, { exact: true })).toBeVisible();
 });

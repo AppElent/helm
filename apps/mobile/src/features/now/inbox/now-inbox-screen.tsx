@@ -2,6 +2,7 @@ import {
 	applyFilters,
 	facets,
 	hasFilters,
+	matchesQuery,
 	NO_FILTERS,
 } from "@helm/core/filters";
 import { fmt } from "@helm/core/i18n";
@@ -81,6 +82,10 @@ export function NowInboxScreen({ lane = "now" }: { lane?: InboxLane }) {
 	const filtered = hasFilters(filters, query);
 	const shown = applyFilters(open, itemFacts, filters, query, now);
 	const header = nowHeader(shown);
+	// "All" clears the filters but keeps the search, so it counts the search.
+	const searched = nowHeader(
+		open.filter((item) => matchesQuery(itemFacts(item), query)),
+	);
 	const options = useMemo(
 		() => facets(open.map(itemFacts), filters, query, now),
 		[open, filters, query, now],
@@ -221,7 +226,7 @@ export function NowInboxScreen({ lane = "now" }: { lane?: InboxLane }) {
 
 			{total.count > 0 ? (
 				<QuickChips
-					total={total.count}
+					total={searched.count}
 					filters={filters}
 					facets={options}
 					onChange={setFilters}

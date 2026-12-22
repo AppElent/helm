@@ -1,5 +1,5 @@
 import { fmt } from "@helm/core/i18n";
-import { headMoved, isMergeOption } from "@helm/core/inbox";
+import { displayOrder, headMoved, isMergeOption } from "@helm/core/inbox";
 import { PROMPT_OPTIONS } from "@helm/core/model";
 import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
@@ -36,7 +36,7 @@ import { DelegateAnswer, DelegateMark } from "../answered/DelegateAnswer";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConfirmCallout } from "../answering/confirm";
 import { useListView } from "../inbox/filter-store";
-import type { ListSource } from "../inbox/rows";
+import { isInbox, type ListSource } from "../inbox/rows";
 import { Outcome, SetupCard } from "../setup/SetupCard";
 import { OpenInT3 } from "./OpenInT3";
 import {
@@ -114,9 +114,11 @@ function Detail({
 		item.kind === "setup" &&
 		(proposal?.state !== "open" || proposal.stale != null);
 
-	// Position in the list this item was opened from (K and J).
-	// It follows the list's filters and search (APP-1943).
-	const list = useListView(snapshot, from, item.id).rows.filter(
+	// Position in the list this item was opened from (K and J), in the order
+	// the list shows it. It follows the list's filters and search (APP-1943);
+	// an item the filters hide has no position.
+	const view = useListView(snapshot, from, item.id);
+	const list = displayOrder(view.rows, now, isInbox(from)).filter(
 		(row) => row.type === "item",
 	);
 	const index = list.findIndex((row) => row.id === item.id);

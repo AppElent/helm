@@ -4,7 +4,6 @@ import {
 	filtersStorageKey,
 	hasFilters,
 	type InboxFilters,
-	matchesFilters,
 	NO_FILTERS,
 	parseFilters,
 	serializeFilters,
@@ -133,8 +132,9 @@ export type ListView = {
 
 /**
  * What a list shows with its filters and search applied: the list itself,
- * its sidebar count and K/J in an item use this one view. `keep` stays in
- * the view even when it does not match, so the open item keeps its place.
+ * its sidebar count and K/J in an item use this one view. `keep` is the open
+ * item: while its answer is pending it stays in the list, so the item can
+ * move on to the next one. It never escapes the filters or the search.
  */
 export function useListView(
 	snapshot: HelmSnapshot | undefined | null,
@@ -155,15 +155,8 @@ export function useListView(
 		[snapshot, source, queue, keep],
 	);
 	const rows = useMemo(
-		() =>
-			keep
-				? all.filter(
-						(row) =>
-							row.id === keep ||
-							matchesFilters(rowFacts(row), filters, query, now),
-					)
-				: applyFilters(all, rowFacts, filters, query, now),
-		[all, filters, query, now, keep],
+		() => applyFilters(all, rowFacts, filters, query, now),
+		[all, filters, query, now],
 	);
 	return {
 		all,
