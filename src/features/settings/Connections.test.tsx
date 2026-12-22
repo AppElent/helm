@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
 import { createFakeHelm } from "../../lib/helm/fake";
 import { demoState, type HelmState } from "../../lib/helm/seed";
@@ -56,6 +56,26 @@ it("switches the factory workflow for Open in T3 (APP-1960)", async () => {
 		fireEvent.click(toggle);
 	});
 	expect(api.getSnapshot()?.settings.t3Factory).toBe(false);
+});
+
+it("ignores taps while the T3 setting saves, and keeps the saved value on failure", async () => {
+	const api = renderTab([]);
+	let fail: (error: Error) => void = () => {};
+	const save = vi
+		.spyOn(api, "setT3Factory")
+		.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+	const toggle = screen.getByRole("switch", { name: "Factory-werkwijze" });
+	await act(async () => {
+		fireEvent.click(toggle);
+	});
+	expect(toggle.getAttribute("aria-busy")).toBe("true");
+	await act(async () => {
+		fireEvent.click(toggle);
+	});
+	expect(save).toHaveBeenCalledTimes(1);
+	await act(async () => fail(new Error("offline")));
+	expect(toggle.getAttribute("aria-busy")).toBeNull();
+	expect(toggle.getAttribute("aria-checked")).toBe("true");
 });
 
 it("says when a callback was revoked, and offers to reconnect", () => {

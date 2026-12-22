@@ -529,11 +529,10 @@ function ItemDetail({ item }: { item: Item }) {
 				<HandsSteps details={item.details} />
 			) : null}
 
-			<OpenInT3Card
-				key={item.id}
-				item={item}
-				factory={settings?.t3Factory ?? false}
-			/>
+			{/* Waits for the settings: a factory account never gets the generic prompt. */}
+			{settings ? (
+				<OpenInT3Card key={item.id} item={item} factory={settings.t3Factory} />
+			) : null}
 
 			{moved ? (
 				<Banner

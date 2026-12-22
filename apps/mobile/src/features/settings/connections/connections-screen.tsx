@@ -181,8 +181,9 @@ export function ConnectionsScreen() {
 
 /**
  * "Open in T3" (APP-1960): off, its prompt names no runbook, secret store or
- * repository; on, it adds the factory's. The switch moves at once and moves
- * back when saving fails.
+ * repository; on, it adds the factory's. The switch moves at once and is
+ * disabled while it saves, so two saves never overlap; a failed save moves it
+ * back and says so.
  */
 function T3Section() {
 	const { messages: t } = useI18n();
@@ -192,6 +193,7 @@ function T3Section() {
 	const [optimistic, setOptimistic] = useState<boolean>();
 	if (!settings) return null;
 	const toggle = (on: boolean) => {
+		if (optimistic !== undefined) return;
 		setOptimistic(on);
 		actions
 			.saveSettings({ t3Factory: on })
@@ -209,6 +211,7 @@ function T3Section() {
 					<Switch
 						accessibilityLabel={t.connections.t3FactoryRow}
 						value={optimistic ?? settings.t3Factory}
+						disabled={optimistic !== undefined}
 						trackColor={{ true: colors.accent, false: colors.line2 }}
 						onValueChange={toggle}
 					/>

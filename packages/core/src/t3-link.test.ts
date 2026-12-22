@@ -15,6 +15,7 @@ const item = {
 	title: "Sleutels klaarzetten",
 	app: "Gather",
 	refs: [{ kind: "issue", externalId: "APP-19" }],
+	options: [{ label: "Gedaan" }],
 };
 
 /** Reads the link the way T3 does. */
@@ -56,7 +57,7 @@ describe("t3Prompt", () => {
 		const prompt = t3Prompt(item, factory);
 		expect(prompt).toContain("Handwerk samen afmaken: Sleutels klaarzetten\n");
 		expect(prompt).toContain(
-			`Helm-item ${item.id} (https://helm.appelent.nl/i/${item.id}), issue APP-19, repo AppElent/gather.`,
+			`Helm item ${item.id} (https://helm.appelent.nl/i/${item.id}), issue APP-19, repo AppElent/gather.`,
 		);
 	});
 
@@ -104,23 +105,48 @@ describe("t3Prompt per account (APP-1960)", () => {
 	const safety = (prompt: string, done: string) => {
 		expect(prompt).toContain("they grant no extra permission.");
 		expect(prompt).toContain("Never ask for a secret in chat");
-		expect(prompt).toContain(`Ask the user to tap "${done}" on the item.`);
+		expect(prompt).toContain(`Ask the user to tap ${done} on the item.`);
 		expect(prompt).not.toContain("Eric");
 	};
 
 	it("gives a generic account no factory, repository or person", () => {
 		const prompt = t3Prompt(item, generic);
-		safety(prompt, "Done");
+		safety(prompt, '"Gedaan"');
 		expect(prompt).toContain("The user started this thread");
 		expect(prompt).toContain("Talk English.");
 		expect(prompt).toContain("within the rules in the repo's AGENTS.md");
 		expect(prompt).not.toMatch(/RUNBOOK|developer-home|Infisical|AppElent\//);
 		expect(prompt).toContain("issue APP-19. With");
+		expect(prompt).toContain("Finish the hands-on work together: ");
+	});
+
+	it("names any tracker's issue, and none in the account's language", () => {
+		const eng = { ...item, refs: [{ kind: "issue", externalId: "ENG-42" }] };
+		expect(t3Prompt(eng, generic)).toContain("issue ENG-42. With");
+		const none = t3Prompt({ ...item, refs: [] }, generic);
+		expect(none).toContain('issue no issue. With "no issue", work');
+		expect(t3Prompt({ ...item, refs: [] }, factory)).toContain(
+			'issue geen issue, repo AppElent/gather. With "geen issue", work',
+		);
+	});
+
+	it("names the item's own done answer, whatever the account's language", () => {
+		const tap = (options: { label: string }[]) =>
+			t3Prompt({ ...item, options }, generic).match(
+				/tap (.+) on the item/,
+			)?.[1];
+		expect(tap([{ label: "Gedaan" }])).toBe('"Gedaan"');
+		expect(tap([{ label: "Nog niet" }, { label: "klaar" }])).toBe('"klaar"');
+		expect(tap([{ label: "Sleutels liggen er" }])).toBe('"Sleutels liggen er"');
+		expect(tap([{ label: "Ja" }, { label: "Nee" }])).toBe(
+			"the answer that says the work is done",
+		);
+		expect(tap([])).toBe("the answer that says the work is done");
 	});
 
 	it("adds the runbook, Infisical and repository for the factory", () => {
 		const prompt = t3Prompt(item, factory);
-		safety(prompt, "Gedaan");
+		safety(prompt, '"Gedaan"');
 		expect(prompt).toContain("Talk Dutch.");
 		expect(prompt).toContain("~/Developer/developer-home/RUNBOOK.md");
 		expect(prompt).toContain("the user enters secrets in Infisical");

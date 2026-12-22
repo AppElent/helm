@@ -107,7 +107,8 @@ export const update = mutation({
 			hiddenSections: args.hiddenSections
 				? ([...new Set(args.hiddenSections)] as Section[])
 				: current.hiddenSections,
-			t3Factory: args.t3Factory ?? current.t3Factory,
+			// Stored only once the user sets it, so other saves add no field.
+			t3Factory: args.t3Factory ?? existing?.t3Factory,
 			updatedAt: now,
 		};
 		if (existing) await ctx.db.patch(existing._id, next);

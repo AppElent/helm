@@ -103,21 +103,22 @@ export function ConnectionsTab({ snapshot }: { snapshot: HelmSnapshot }) {
 
 /**
  * "Open in T3" (APP-1960): off, its prompt names no runbook, secret store or
- * repository; on, it adds the factory's. The switch moves at once and moves
- * back when saving fails.
+ * repository; on, it adds the factory's. While a save runs the switch is
+ * pending and ignores taps, so two saves never overlap; a failed save says so.
  */
 function T3Panel({ on }: { on: boolean }) {
 	const { messages } = useI18n();
 	const copy = messages.prefs.connections;
 	const api = useHelmApi();
 	const queue = useAnswerQueue();
-	const [optimistic, setOptimistic] = useState<boolean>();
+	const [saving, setSaving] = useState(false);
 	const toggle = (next: boolean) => {
-		setOptimistic(next);
+		if (saving) return;
+		setSaving(true);
 		api
 			.setT3Factory(next)
 			.catch(() => queue.notify(messages.prefs.notifications.saveFailed))
-			.finally(() => setOptimistic(undefined));
+			.finally(() => setSaving(false));
 	};
 	return (
 		<Panel title={copy.t3}>
@@ -129,7 +130,8 @@ function T3Panel({ on }: { on: boolean }) {
 					</span>
 				</div>
 				<Switch
-					checked={optimistic ?? on}
+					checked={on}
+					pending={saving}
 					label={copy.t3FactoryRow}
 					onChange={toggle}
 				/>

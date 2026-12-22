@@ -76,6 +76,9 @@ describe("settings", () => {
 		const t = setup();
 		const eric = t.withIdentity(ERIC);
 		await eric.mutation(api.settings.update, { liveActivity: true });
+		// Other saves store no t3Factory, so a rollback finds none.
+		const rows = await t.run((ctx) => ctx.db.query("settings").collect());
+		expect(rows[0]).not.toHaveProperty("t3Factory");
 		const on = await eric.mutation(api.settings.update, { t3Factory: true });
 		expect(on).toMatchObject({ t3Factory: true, liveActivity: true });
 		expect(
