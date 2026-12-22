@@ -113,9 +113,9 @@ export const LONG_VALUE = 32;
  * (APP-1941). In a hand-off step a run that is only punctuation or space is
  * dropped, and so is the punctuation a run starts with right after a copy
  * row. With `keepSeparators` (any other text, APP-1995) every non-empty run
- * stays, so an `&&` between two commands is still read, except a run of only
- * sentence punctuation right after a copy row: a sentence's closing "." never
- * sits alone under it (APP-2013).
+ * stays, so an `&&` between two commands is still read, except a final run
+ * of only sentence punctuation right after a copy row: a sentence's closing
+ * "." never sits alone under it (APP-2013).
  */
 export type StepPart =
 	| { type: "line"; spans: InlineSpan[] }
@@ -127,15 +127,16 @@ export function stepParts(
 ): StepPart[] {
 	const parts: StepPart[] = [];
 	let run: InlineSpan[] = [];
-	const endRun = () => {
+	const endRun = (last = false) => {
 		const spans = trimSpans(run);
 		run = [];
 		const afterCopy = parts.at(-1)?.type === "copy";
 		const first = spans[0];
 		if (keepSeparators) {
 			// A sentence's closing "." never sits alone under a copy row (APP-2013);
-			// a separator or suffix such as `!=`, `:443` or `)` stays.
+			// a separator or suffix such as `!=`, `??`, `:443` or `)` stays.
 			const lonePunctuation =
+				last &&
 				afterCopy &&
 				spans.length === 1 &&
 				first?.type === "text" &&
@@ -162,7 +163,7 @@ export function stepParts(
 			parts.push({ type: "copy", text: span.text });
 		} else run.push(span);
 	}
-	endRun();
+	endRun(true);
 	return parts;
 }
 

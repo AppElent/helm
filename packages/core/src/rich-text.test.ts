@@ -301,6 +301,18 @@ describe("stepParts with keepSeparators (APP-1995)", () => {
 		});
 	});
 
+	it("keeps an operator of only punctuation between two copy rows (APP-2013)", () => {
+		const a = "profile.preferences.notificationEmail";
+		const b = "organization.settings.defaultEmail";
+		expect(
+			stepParts(`\`${a}\` ?? \`${b}\`.`, { keepSeparators: true }),
+		).toEqual([
+			{ type: "copy", text: a },
+			{ type: "line", spans: [{ type: "text", text: "??" }] },
+			{ type: "copy", text: b },
+		]);
+	});
+
 	it("drops the closing punctuation after a copy row (APP-2013)", () => {
 		const value = "by_group_and_pinned_and_deletedAt_and_updatedAt";
 		expect(
