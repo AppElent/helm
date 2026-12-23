@@ -523,7 +523,8 @@ export function createConvexHelm(
 			routes: read(watches.routes),
 			sources: read(watches.sources),
 			setup: read(watches.setup),
-			behalf: read(watches.behalf),
+			// An extra, not a gate: a failing behalf query only hides the quiet row.
+			behalf: read(watches.behalf) ?? [],
 		};
 		state = Object.values(next).every((value) => value !== undefined)
 			? (next as ServerState)

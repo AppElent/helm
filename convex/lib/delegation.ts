@@ -53,10 +53,18 @@ export function recommendedIndex(item: Item): number | undefined {
  * Whether the user took the item over: an earlier answer was reversed or
  * the item reopened. Helm then never answers it by default again, since its
  * wait (counted from creation) has usually passed and the job would fire at
- * once ("Later beslissen" means later, by the user). No delegate answers
- * it again either.
+ * once ("Later beslissen" means later, by the user).
  */
-export async function takenOver(ctx: QueryCtx, itemId: Id<"items">) {
+/** Whether the user reversed an answer given on their behalf on this item. */
+export async function behalfReversed(ctx: QueryCtx, itemId: Id<"items">) {
+	const answers = await ctx.db
+		.query("answers")
+		.withIndex("by_item", (q) => q.eq("itemId", itemId))
+		.collect();
+	return answers.some((a) => a.reversedAt !== undefined);
+}
+
+async function takenOver(ctx: QueryCtx, itemId: Id<"items">) {
 	const answers = await ctx.db
 		.query("answers")
 		.withIndex("by_item", (q) => q.eq("itemId", itemId))
@@ -148,13 +156,17 @@ const REDECIDE_PAGE = 25;
 
 /**
  * Re-decides every open posted item of the owner that asked for a default
- * answer, after a rule was saved, switched or deleted: one page now, the
- * rest in scheduled pages (`delegation.redecidePage`), so a full inbox never
- * runs into the transaction read limit. Until a page runs,
- * `answerByDefault` checks the rule and its time again anyway.
+ * answer, after a rule was saved, switched or deleted, in scheduled pages
+ * (`delegation.redecidePage`): the rule change itself reads no items, so a
+ * full inbox never runs it into the transaction read limit. Until a page
+ * runs, `answerByDefault` checks the rule and its time again anyway.
  */
 export async function redecideDefaults(ctx: MutationCtx, owner: string) {
-	await redecidePage(ctx, owner, "mcp", null);
+	await ctx.scheduler.runAfter(0, internal.delegation.redecidePage, {
+		owner,
+		origin: "mcp",
+		cursor: null,
+	});
 }
 
 export async function redecidePage(

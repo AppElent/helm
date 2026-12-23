@@ -24,6 +24,7 @@ import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { verifyDeviceSignature } from "./lib/crypto";
 import {
+	behalfReversed,
 	decideDefault,
 	defaultAt,
 	defaultKindAllowed,
@@ -32,7 +33,6 @@ import {
 	recommendedIndex,
 	redecideDefaults,
 	redecidePage as redecideItems,
-	takenOver,
 } from "./lib/delegation";
 import { appError } from "./lib/errors";
 import {
@@ -375,8 +375,8 @@ export const decide = internalMutation({
 		if (item.status !== "open") return deny("itemClosed");
 		if (item.origin.type === "mcp" && item.origin.clientId === clientId)
 			return deny("delegateOwnItem");
-		// The user reversed or reopened an answer here: only they decide now.
-		if (await takenOver(ctx, item._id)) return deny("delegateNotAllowed");
+		// The user reversed an answer on their behalf here: only they decide.
+		if (await behalfReversed(ctx, item._id)) return deny("delegateNotAllowed");
 		// A pinned commit does not pin the question or the order of its options.
 		if (args.itemVersion !== item.updatedAt) return deny("itemChanged");
 		const reason = args.reason.trim();

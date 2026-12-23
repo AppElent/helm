@@ -69,6 +69,14 @@ async function runJobs(t: T, untilMs: number) {
 	await t.finishInProgressScheduledFunctions();
 }
 
+/** Runs the scheduled re-decide pages after a rule change. */
+async function sweep(t: T) {
+	for (let i = 0; i < 4; i++) {
+		vi.advanceTimersByTime(1);
+		await t.finishInProgressScheduledFunctions();
+	}
+}
+
 async function delegated(fixtureT: Awaited<ReturnType<typeof fixture>>) {
 	const { t, owner, client } = fixtureT;
 	await owner.action(api.delegation.save, agentRule);
@@ -236,6 +244,7 @@ it("lets the user's answer win and makes stale jobs no-ops", async () => {
 		updatedAt: rule.updatedAt,
 		enabled: false,
 	});
+	await sweep(t);
 	expect((await itemDoc(t, second.item.id)).defaultAnswer).toEqual({
 		afterMinutes: 30,
 		ignored: "noRule",
@@ -254,6 +263,7 @@ it("lets the user's answer win and makes stale jobs no-ops", async () => {
 		updatedAt: off.updatedAt,
 		enabled: true,
 	});
+	await sweep(t);
 	const armed = await itemDoc(t, second.item.id);
 	expect(armed.defaultAnswer?.at).toBeDefined();
 	await t.withIdentity(asker).mutation(api.items.update, {
@@ -273,6 +283,7 @@ it("lets the user's answer win and makes stale jobs no-ops", async () => {
 	const third = await postAs(t, asker, { dedupeKey: "s", defaultAfter: 30 });
 	expect(third.item.defaultAnswer?.ruleId).toBe(ruleId);
 	await owner.mutation(api.delegation.remove, { id: ruleId });
+	await sweep(t);
 	expect((await itemDoc(t, third.item.id)).defaultAnswer).toEqual({
 		afterMinutes: 30,
 		ignored: "noRule",
@@ -490,6 +501,14 @@ it("never answers by default after the user took over: later, other rules, reope
 	await owner.mutation(api.items.reopen, { itemId: own.item.id });
 	await runJobs(t, Date.now() + 120 * MIN);
 	expect((await itemDoc(t, own.item.id)).status).toBe("open");
+	// An ordinary reopen is no reversal: the delegate may still answer.
+	const again = await client.action(api.delegation.answerForUser, {
+		itemId: own.item.id,
+		itemVersion: await version(t, own.item.id),
+		choiceIndex: 0,
+		reason: "Fits.",
+	});
+	expect(again.via).toBe("delegate");
 });
 
 it("re-decides a full inbox in pages after a rule change", async () => {
@@ -504,15 +523,11 @@ it("re-decides a full inbox in pages after a rule change", async () => {
 	await owner.mutation(api.delegation.remove, { id: ruleId });
 	const states = async () =>
 		Promise.all(ids.map(async (id) => (await itemDoc(t, id)).defaultAnswer));
-	// The first page (25, one of them the fixture's item without a default)
-	// is decided at once, the rest by the scheduled pages.
+	// The rule change reads no items itself; scheduled pages decide them.
 	expect((await states()).filter((d) => d?.ignored === "noRule")).toHaveLength(
-		24,
+		0,
 	);
-	for (let i = 0; i < 3; i++) {
-		vi.advanceTimersByTime(1);
-		await t.finishInProgressScheduledFunctions();
-	}
+	await sweep(t);
 	for (const id of ids)
 		expect((await itemDoc(t, id)).defaultAnswer?.ignored).toBe("noRule");
 });

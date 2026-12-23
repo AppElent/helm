@@ -39,6 +39,12 @@ import { ackOutcomeValidator } from "./lib/validators";
  * agent can pull what it still has to act on. `mine` keeps the answers to
  * items this connected app posted itself.
  */
+/**
+ * Answers on the user's behalf `listBehalf` returns: each reads its item, so
+ * this stays far below the transaction read limit with large items.
+ */
+const BEHALF_PAGE = 30;
+
 /** At most this many answers are read per call; filters work within it. */
 const MAX_SCAN = 500;
 
@@ -231,7 +237,7 @@ export const listBehalf = query({
 						q.eq("owner", caller.userId).eq("via", via).gte("at", since),
 					)
 					.order("desc")
-					.take(LIMITS.listPage),
+					.take(BEHALF_PAGE),
 			),
 		);
 		const rows = batches
@@ -239,7 +245,7 @@ export const listBehalf = query({
 			// A plain reopen withdrew it without reversing: nothing to show.
 			.filter((a) => a.supersededAt === undefined || a.reversedAt !== undefined)
 			.sort((a, b) => b.at - a.at)
-			.slice(0, LIMITS.listPage);
+			.slice(0, BEHALF_PAGE);
 		const out = [];
 		for (const answer of rows) {
 			const item = await ctx.db.get(answer.itemId);
