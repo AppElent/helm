@@ -1,7 +1,9 @@
 import {
 	CONFIRMATION_MAX_SKEW_MS,
 	DEFAULT_SECTION,
+	ITEM_STATUSES,
 	type ItemKind,
+	type ItemStatus,
 	isAppOnlyKind,
 	isPromptKind,
 	LIMITS,
@@ -895,7 +897,10 @@ export const listAnswered = query({
 			Math.max(1, Math.floor(args.limit ?? 50)),
 			LIMITS.listPage,
 		);
-		const closedByStatus = (status: "answered" | "resolved") => {
+		const closedStatuses = ITEM_STATUSES.filter(
+			(status): status is Exclude<ItemStatus, "open"> => status !== "open",
+		);
+		const closedByStatus = (status: Exclude<ItemStatus, "open">) => {
 			const base = ctx.db
 				.query("items")
 				.withIndex("by_owner_status_updated", (q) =>
@@ -908,12 +913,13 @@ export const listAnswered = query({
 					: base
 			).take(limit);
 		};
-		const [answered, resolved] = await Promise.all([
-			closedByStatus("answered"),
-			closedByStatus("resolved"),
-		]);
-		const rows = [...answered, ...resolved]
-			.sort((a, b) => b.updatedAt - a.updatedAt)
+		const batches = await Promise.all(closedStatuses.map(closedByStatus));
+		const rows = batches
+			.flat()
+			.sort(
+				(a, b) =>
+					b.updatedAt - a.updatedAt || b._creationTime - a._creationTime,
+			)
 			.slice(0, limit);
 		return await Promise.all(
 			rows.map(async (item) => {
