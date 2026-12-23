@@ -452,6 +452,16 @@ it("decides later: reopens without re-arming the reversed default rule", async (
 	// The stats see a reversal.
 	const stored = await t.run((ctx) => ctx.db.get(answer.id));
 	expect(stored?.reversedAt).toBeDefined();
+	// Answered later as usual: Namens jou points at that answer.
+	await owner.mutation(api.items.answer, {
+		itemId: item.id,
+		itemVersion: await version(t, item.id),
+		choiceIndex: 1,
+	});
+	const [row] = await owner.query(api.answers.listBehalf, {});
+	expect(row?.answer.id).toBe(answer.id);
+	expect(row?.replacement).toMatchObject({ via: "app", choiceIndex: 1 });
+	expect(row?.replacement?.reverses).toBeUndefined();
 });
 
 it("never answers by default after the user took over: later, other rules, reopen", async () => {

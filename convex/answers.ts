@@ -7,6 +7,7 @@ import {
 	internalMutation,
 	type MutationCtx,
 	mutation,
+	type QueryCtx,
 	query,
 } from "./_generated/server";
 import {
@@ -21,6 +22,7 @@ import { appError } from "./lib/errors";
 import {
 	actorOf,
 	audit,
+	currentAnswer,
 	isCleanupOperator,
 	publicAnswer,
 	publicAnswerValidator,
@@ -251,11 +253,7 @@ export const listBehalf = query({
 			const item = await ctx.db.get(answer.itemId);
 			if (!item) continue;
 			const replacement = answer.reversedAt
-				? await ctx.db
-						.query("answers")
-						.withIndex("by_item", (q) => q.eq("itemId", item._id))
-						.filter((q) => q.eq(q.field("reverses"), answer._id))
-						.first()
+				? await replacementOf(ctx, answer, item)
 				: null;
 			out.push({
 				answer: await publicAnswer(ctx, answer),
@@ -266,6 +264,26 @@ export const listBehalf = query({
 		return out;
 	},
 });
+
+/**
+ * What replaced a reversed answer: the user's answer with `reverses`, else
+ * (after "Later beslissen") the item's later answer, when it has one.
+ */
+async function replacementOf(
+	ctx: QueryCtx,
+	answer: Doc<"answers">,
+	item: Doc<"items">,
+) {
+	const direct = await ctx.db
+		.query("answers")
+		.withIndex("by_item", (q) => q.eq("itemId", item._id))
+		.filter((q) => q.eq(q.field("reverses"), answer._id))
+		.first();
+	if (direct) return direct;
+	if (item.status !== "answered") return null;
+	const current = await currentAnswer(ctx, item._id);
+	return current && current.at > answer.at ? current : null;
+}
 
 const reverseArgs = {
 	/** Any text: a malformed id is `notFound`, like a missing one. */

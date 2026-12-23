@@ -43,6 +43,7 @@ const MCP_URL = "https://helm.appelent.nl/mcp";
 const REGISTERED_KEY = "helm.deviceKey.registered";
 
 const NO_ARGS = {};
+const BEHALF_ARGS = { behalf: true };
 
 function unavailable(): never {
 	throw Object.assign(new Error("actionUnavailable"), {
@@ -349,6 +350,17 @@ export const convexHelmData: HelmData = {
 	},
 	useAnswers() {
 		const rows = useQuery(api.items.listAnswered, NO_ARGS);
+		const connections = useQuery(api.connections.list, NO_ARGS);
+		return useMemo(
+			() =>
+				rows && connections
+					? toAnswers(rows, connections.connections)
+					: undefined,
+			[rows, connections],
+		);
+	},
+	useBehalfAnswers() {
+		const rows = useQuery(api.items.listAnswered, BEHALF_ARGS);
 		const connections = useQuery(api.connections.list, NO_ARGS);
 		return useMemo(
 			() =>

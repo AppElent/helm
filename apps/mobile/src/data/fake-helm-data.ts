@@ -93,10 +93,25 @@ export function createFakeHelmData(
 						answer,
 						item,
 						replacement:
-							s.answers.find((other) => other.reverses === answer.id) ?? null,
+							s.answers.find((other) => other.reverses === answer.id) ??
+							// After "Later beslissen": the item's later answer, if any.
+							(answer.reversed
+								? (s.answers.find(
+										(other) =>
+											other.itemId === answer.itemId && other.at > answer.at,
+									) ?? null)
+								: null),
 					},
 				];
 			});
+	});
+	const behalfAnswersOf = derived((s) => {
+		const once = new Set(
+			[...s.answers, ...s.reversedAnswers]
+				.filter((answer) => isBehalf(answer.via))
+				.map((answer) => answer.itemId),
+		);
+		return s.answers.filter((answer) => once.has(answer.itemId));
 	});
 	const reversedOf = derived((s) => {
 		const byItem = new Map<string, Answer[]>();
@@ -543,6 +558,7 @@ export function createFakeHelmData(
 		useClosedItems: () => use((s) => s.items),
 		useAnswers: () => use((s) => s.answers),
 		useBehalf: () => use(behalfOf),
+		useBehalfAnswers: () => use(behalfAnswersOf),
 		useReversed: (itemId) => use((s) => reversedOf(s).get(itemId) ?? NONE),
 		useSettings: () => use((s) => s.settings),
 		useDevices: () => use((s) => s.devices),

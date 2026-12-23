@@ -736,8 +736,13 @@ function behalfRows(state: HelmState, now: number): BehalfAnswer[] {
 		.flatMap((answer) => {
 			const item = state.items.find((i) => i.id === answer.itemId);
 			if (!item) return [];
+			// After "Later beslissen": the item's later answer, if any.
 			const replacement = answer.reversed
-				? (state.answers.find((a) => a.reverses === answer.id) ?? null)
+				? (state.answers.find((a) => a.reverses === answer.id) ??
+					state.answers.find(
+						(a) => a.itemId === answer.itemId && a.at > answer.at,
+					) ??
+					null)
 				: null;
 			return [{ answer, item, replacement }];
 		});
