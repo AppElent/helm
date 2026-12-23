@@ -5,7 +5,10 @@
 // - No changes against the default branch, or the same changes that passed
 //   last time: exit 0 at once.
 // - Otherwise: Biome on the changed files, `typecheck` of each changed
-//   workspace package and of the packages that depend on it, then Vitest/Jest related tests. A failure exits 2 with a
+//   workspace package and of the packages that depend on it, then Vitest/Jest related tests.
+//   A deleted file (or a rename's old path) also selects its package for
+//   `typecheck`, since its importers may now break; Biome and tests get only
+//   files that still exist. A failure exits 2 with a
 //   short reason on stderr, which sends Claude back to fix it.
 // - The run has a time budget, and a session is blocked at most a few times in
 //   a row. Past either limit the session may stop, and the hook reports the
@@ -54,6 +57,14 @@ export function changedFiles(root, base) {
   const untracked = git(root, ['ls-files', '--others', '--exclude-standard', '-z']) ?? '';
   const files = new Set([...tracked.split('\0'), ...untracked.split('\0')].filter(Boolean));
   return [...files].filter(file => existsSync(join(root, file))).sort();
+}
+
+// Tracked files removed since `base`, committed or not. A rename counts as
+// deleting its old path: whatever imported that path may now break.
+export function deletedFiles(root, base) {
+  if (!base) return [];
+  const removed = git(root, ['diff', '--name-only', '--no-renames', '--diff-filter=D', '-z', base]) ?? '';
+  return [...new Set(removed.split('\0').filter(Boolean))].filter(file => !existsSync(join(root, file))).sort();
 }
 
 // Identifies the exact state being checked, so a state that passed once is
@@ -121,11 +132,13 @@ function workerArgs({ env, platform }) {
 }
 
 // Turns changed files into the checks to run, in order: lint, types, tests.
+// `files` exist; `deleted` are gone and only select packages for `typecheck`.
 // `read(path)` returns parsed JSON or null; it and `host` are injectable for tests.
-export function planChecks(root, files, read = readJson, host = process) {
+export function planChecks(root, files, read = readJson, host = process, deleted = []) {
   const checks = [];
-  if (!files.length) return checks;
-  if (existsSync(join(root, 'biome.json')) || existsSync(join(root, 'biome.jsonc'))) {
+  if (!files.length && !deleted.length) return checks;
+  // Biome with no paths would check the whole repository.
+  if (files.length && (existsSync(join(root, 'biome.json')) || existsSync(join(root, 'biome.jsonc')))) {
     checks.push({
       name: 'lint',
       cwd: root,
@@ -135,12 +148,13 @@ export function planChecks(root, files, read = readJson, host = process) {
     });
   }
   const code = files.filter(file => CODE.test(file));
-  const typeInputs = files.filter(file => CODE.test(file) || TYPE_INPUT.test(file));
+  const typeInputs = [...files, ...deleted].filter(file => CODE.test(file) || TYPE_INPUT.test(file));
+  const existing = new Set(files);
   const packages = new Map();
   for (const file of typeInputs) {
     const dir = packageOf(root, file);
     if (!packages.has(dir)) packages.set(dir, []);
-    if (CODE.test(file)) packages.get(dir).push(join(root, file));
+    if (CODE.test(file) && existing.has(file)) packages.get(dir).push(join(root, file));
   }
   const rootPkg = read(join(root, 'package.json')) ?? {};
   const rootTypecheck = rootPkg.scripts?.typecheck ?? '';
@@ -237,7 +251,8 @@ export function stopChecks(input, deps = {}) {
   const root = resolve(top);
   const base = baseCommit(root);
   const files = changedFiles(root, base);
-  if (!files.length) return { exitCode: 0 };
+  const deleted = deletedFiles(root, base);
+  if (!files.length && !deleted.length) return { exitCode: 0 };
   const note = message => ({ exitCode: 0, stdout: JSON.stringify({ systemMessage: `Stop checks: ${message}` }) });
   if (!existsSync(join(root, 'node_modules'))) return note('skipped, dependencies are not installed. Run `pnpm install`, then `pnpm verify`.');
 
@@ -254,7 +269,7 @@ export function stopChecks(input, deps = {}) {
 
   const failures = [];
   let stopped = null;
-  for (const check of planChecks(root, files, read)) {
+  for (const check of planChecks(root, files, read, process, deleted)) {
     const left = budget - (now() - start);
     if (left <= 0) { stopped = `the ${budget / 1000}s budget ran out before ${check.name}`; break; }
     const result = run(check, left);

@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when getting an iOS build onto a phone, choosing between internal distribution and TestFlight, building in CI, or publishing an over-the-air update.
-version: 5.1.0
+version: 5.2.0
 applies_to: [mobile]
 ---
 

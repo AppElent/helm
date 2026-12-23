@@ -26,6 +26,15 @@
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/unattended-question-guard.mjs\""
           }
         ]
+      },
+      {
+        "matcher": "mcp__.*__(pull_request_merge|(github_)?merge_pull_request|MergePullRequest)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/irreversible-guard.mjs\""
+          }
+        ]
       }
     ],
     "Stop": [

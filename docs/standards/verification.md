@@ -25,6 +25,7 @@ Completion claims rest on the target's checks and observed runtime evidence, wit
 A Claude Code session in an app cannot end while lint, types or related tests fail on its changes: the Stop hook [`stop-checks.mjs`](verification/stop-checks.mjs) runs on each attempt to finish.
 
 - It checks the files changed since the branch left the default branch, untracked included, so keep tool output (`.wrangler`, `.expo`, `dist`) in `.gitignore`. No changes, or changes that already passed, exit at once.
+- Deletions, and a rename's old path, still select packages for `typecheck`.
 - It runs `biome check` on the changed files, `pnpm run typecheck` in each changed workspace package and its `workspace:` dependents (skipping one the root `typecheck` already filters to), then `vitest related` and `jest --findRelatedTests` (at most 4 workers on a Mac outside CI). A full run takes 20 to 30 seconds, a repeat of a passed state under one.
 - A failure exits 2 with the check, its command and its last output lines. Fix the cause and try again; never weaken or skip a check to get past it.
 - It never blocks on a timeout (180-second budget, `APPELENT_STOP_CHECKS_BUDGET_MS`), a check that cannot start or missing `node_modules`, and after 3 blocked attempts in a row (`APPELENT_STOP_CHECKS_MAX_BLOCKS`) it lets the session end and tells the user the checks still fail. A new user message resets the count.

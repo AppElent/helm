@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing repository, package-manager, formatter, type, test, or CI configuration, or when installing or updating the toolkit.
-version: 3.1.0
+version: 3.2.0
 applies_to: [all]
 ---
 
@@ -57,4 +57,4 @@ Adopt it with [baseline setup](baseline/setup.md), skills included.
 
 ## Migration
 
-From 2.x: sync and fix new `check-project` warnings.
+From 2.x/3.1: sync, fix `check-project` warnings, keep root `typescript`.

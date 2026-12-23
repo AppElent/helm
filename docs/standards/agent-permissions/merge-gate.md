@@ -1,0 +1,24 @@
+---
+type: standard
+kind: capability
+description: Read when a merge is refused with "merge refused", when changing how agents merge pull requests, or when adding a merge tool.
+version: 1.1.1
+applies_to: [web, mobile, backend]
+---
+
+# Merge gate
+
+A pull request merges only when its checks are green (APP-1889). developer-home and helm are private repos on GitHub's free plan, so GitHub has no branch rules there; the agent guard is what stops a red merge.
+
+## Rules
+
+- [`irreversible-guard.mjs`](irreversible-guard.mjs) refuses a merge while a check on the PR head fails, is cancelled or pending, or before any check is reported. Where the repo requires checks, only those count; elsewhere every check does, and CI's `check` job must be among them. `skipping` counts as green.
+- It covers `gh pr merge` (also wrapped, by URL, `--repo` or `GH_REPO`), `gh api -X PUT repos/O/R/pulls/N/merge`, and the MCP tools matching `MERGE_TOOL`: T3 `pull_request_merge` and a GitHub `merge_pull_request` (also Codex's `github_merge_pull_request`). Linear `MergePullRequest`, a GraphQL merge and a T3 `stack` merge are refused, since the guard cannot tell which checks apply.
+- The merge is bound to the head whose checks were read, so a later push cannot ride along: T3 `expectedHeadSha`, `gh pr merge --match-head-commit SHA`, `-f sha=SHA` on the REST merge, or a `sha` argument on a GitHub merge tool must name that head; a GitHub tool without one is refused. The refusal names the head.
+- `--auto` passes only where the repo requires checks and without `--admin`: GitHub then waits for them. Without rules it would merge at once, so it is gated.
+- A check that cannot be read (gh down, no login) refuses: retry later.
+- Claude Code: the `Bash` hook, plus the same command under the matcher `MERGE_MATCHER` (`scripts/lib/project/agent-permissions.mjs`), which `scripts/agent-settings.mjs` registers. Codex and Antigravity run only the `Bash` path.
+
+## Emergency bypass
+
+Eric merges on GitHub or in his own terminal; the hook runs only inside agent sessions. Agents never get an override, flag or allow rule for it.

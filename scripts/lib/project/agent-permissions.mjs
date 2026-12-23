@@ -88,6 +88,8 @@ export const APP_DENY = Object.freeze([
 export const GUARD_FILE = '.claude/hooks/irreversible-guard.mjs';
 export const GUARD_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/irreversible-guard.mjs"';
 export const GUARD_SOURCE = 'docs/standards/agent-permissions/irreversible-guard.mjs';
+// The MCP merge tools the guard checks (MERGE_TOOL in the guard), APP-1889.
+export const MERGE_MATCHER = 'mcp__.*__(pull_request_merge|(github_)?merge_pull_request|MergePullRequest)';
 export const QUESTION_GUARD_FILE = '.claude/hooks/unattended-question-guard.mjs';
 export const QUESTION_GUARD_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/unattended-question-guard.mjs"';
 export const QUESTION_GUARD_SOURCE = 'docs/standards/agent-permissions/unattended-question-guard.mjs';
@@ -125,6 +127,12 @@ export function agentPermissionFindings({ settingsText, guardText, sourceText, q
   findings.push(registered
     ? { level: 'pass', message: `.claude/settings.json: ${GUARD_FILE} runs as a Bash PreToolUse hook` }
     : { level: 'fail', message: `.claude/settings.json: register ${GUARD_COMMAND} as a Bash PreToolUse hook` });
+  // A warning, not a failure, so apps synced before APP-1889 keep passing until agent-settings runs.
+  const gated = entries.some(entry =>
+    entry?.matcher === MERGE_MATCHER && Array.isArray(entry.hooks) && entry.hooks.some(hook => hook?.type === 'command' && hook.command === GUARD_COMMAND));
+  findings.push(gated
+    ? { level: 'pass', message: `.claude/settings.json: ${GUARD_FILE} checks MCP merges` }
+    : { level: 'warn', message: `.claude/settings.json: register ${GUARD_COMMAND} under the matcher ${MERGE_MATCHER}; run node scripts/agent-settings.mjs` });
   if (guardText === null) findings.push({ level: 'fail', message: `${GUARD_FILE}: missing; copy it from ${GUARD_SOURCE}` });
   else if (sourceText !== null && guardText !== sourceText) findings.push({ level: 'warn', message: `${GUARD_FILE}: differs from ${GUARD_SOURCE}; copy the current version` });
   const asks = entries.some(entry =>

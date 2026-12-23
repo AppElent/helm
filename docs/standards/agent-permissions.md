@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when changing a project's `.claude/settings.json` or hooks, adding an allow rule, when an agent command is blocked by the deny list, or before driving a simulator or emulator.
-version: 4.2.0
+version: 4.3.2
 applies_to: [web, mobile, backend]
 ---
 
@@ -16,7 +16,7 @@ applies_to: [web, mobile, backend]
   - recursive deletes of home, root or a parent; force pushes and deletes of `main`/`master`;
   - `convex deploy` and Convex `--prod`; `eas submit`, `--auto-submit`, production `eas build`/`eas update`; `wrangler deploy` without a non-production `--env`;
   - scripts `deploy`, `deploy:prod*`, `ship:production`, `mobile:update:production`.
-- Deny rules match the literal command, so `sh -c '…'` slips past. The `Bash` hook [`irreversible-guard.mjs`](agent-permissions/irreversible-guard.mjs) denies those in other spellings (gaps: `--local` EAS builds, `eas update --auto`, APP-1998), plus what its header lists, and asks when unsure.
+- Deny rules match the literal command, so `sh -c '…'` slips past. The `Bash` hook [`irreversible-guard.mjs`](agent-permissions/irreversible-guard.mjs) denies those in other spellings (gaps: `--local` EAS builds, `eas update --auto`, APP-1998), plus what its header lists, and asks when unsure. Merges: [merge gate](agent-permissions/merge-gate.md).
 - `deploy:preview` and `deploy:staging` stay denied: they `--auto-submit` or deploy shared staging Convex.
 - `rm -r` of a variable target is denied, since unattended prompts go unanswered: keep the `mktemp -d` folder or name the literal path.
 - Turns no person started never ask: questions block the thread. The `AskUserQuestion` hook [`unattended-question-guard.mjs`](agent-permissions/unattended-question-guard.mjs) enforces it, names the way out and fails open without a readable transcript unless `FACTORY_UNATTENDED=1`.
@@ -50,7 +50,7 @@ applies_to: [web, mobile, backend]
 
 ## Implementation
 
-Copy both hooks from `docs/standards/agent-permissions/` to `.claude/hooks/`, register each in `hooks.PreToolUse` as `node "$CLAUDE_PROJECT_DIR/.claude/hooks/<hook>.mjs"` (matcher `Bash` or `AskUserQuestion`).
+`scripts/agent-settings.mjs` copies both hooks from `docs/standards/agent-permissions/` to `.claude/hooks/` and registers them in `hooks.PreToolUse`.
 
 ## Verify
 
