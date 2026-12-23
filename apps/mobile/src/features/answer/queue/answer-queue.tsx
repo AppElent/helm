@@ -93,8 +93,18 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const [queue, setQueue] = useState<QueuedAnswer[]>([]);
 	const [drafts, setDrafts] = useState<Record<string, string>>({});
 	const lastConfirmedAt = useRef<number | null>(null);
+	// The queue's source of truth: every change goes through `mutate`, which
+	// writes it at once, so the tick and AppState never act on a queue React
+	// has not rendered yet (an undo, a drop, a commit). State only renders it.
 	const queueRef = useRef(queue);
-	queueRef.current = queue;
+	const mutate = useCallback(
+		(change: (current: QueuedAnswer[]) => QueuedAnswer[]) => {
+			const next = change(queueRef.current);
+			queueRef.current = next;
+			setQueue(next);
+		},
+		[],
+	);
 	const onlineRef = useRef(online);
 	onlineRef.current = online;
 	/** Keys being sent: the tick and the background commit never send one twice. */
@@ -102,14 +112,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 
 	const update = useCallback(
 		(key: string, patch: (entry: QueuedAnswer) => QueuedAnswer | null) =>
-			setQueue((current) =>
+			mutate((current) =>
 				current.flatMap((entry) => {
 					if (entry.key !== key) return [entry];
 					const next = patch(entry);
 					return next ? [next] : [];
 				}),
 			),
-		[],
+		[mutate],
 	);
 
 	/**
@@ -243,15 +253,13 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		const subscription = AppState.addEventListener("change", (next) => {
 			if (next !== "background") return;
 			const now = Date.now();
-			const committed = commitAll(queueRef.current, now);
-			queueRef.current = committed;
-			setQueue((current) => commitAll(current, now));
-			for (const entry of committed) {
+			mutate((current) => commitAll(current, now));
+			for (const entry of queueRef.current) {
 				if (isDue(entry, now, onlineRef.current)) void send(entry);
 			}
 		});
 		return () => subscription.remove();
-	}, [send]);
+	}, [send, mutate]);
 
 	// Commit what is due: once a second, and right away when back online.
 	useEffect(() => {
@@ -304,19 +312,9 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					confirmation,
 				);
 				// Only the newest toast shows: an earlier answer in its window commits now.
-				// The clock is read at the tap, not when React runs the updater, and
-				// the ref changes now, so the tick cannot send a dropped reversal.
+				// The clock is read at the tap, so a reversal still in its window is dropped.
 				const now = Date.now();
-				queueRef.current = [
-					...commitAll(
-						queueRef.current.filter(
-							(queued) => queued.input.itemId !== item.id,
-						),
-						now,
-					),
-					entry,
-				];
-				setQueue((current) => [
+				mutate((current) => [
 					...commitAll(
 						current.filter((queued) => queued.input.itemId !== item.id),
 						now,
@@ -329,7 +327,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				busy.current.delete(item.id);
 			}
 		},
-		[sign],
+		[sign, mutate],
 	);
 
 	const reverse = useCallback(
@@ -369,16 +367,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				}
 				const queuedEntry = entry;
 				const now = Date.now();
-				queueRef.current = [
-					...commitAll(
-						queueRef.current.filter(
-							(other) => other.input.itemId !== answer.itemId,
-						),
-						now,
-					),
-					queuedEntry,
-				];
-				setQueue((current) => [
+				mutate((current) => [
 					...commitAll(
 						current.filter((other) => other.input.itemId !== answer.itemId),
 						now,
@@ -391,7 +380,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				busy.current.delete(answer.itemId);
 			}
 		},
-		[sign],
+		[sign, mutate],
 	);
 
 	const current = queue.at(-1);
