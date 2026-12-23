@@ -17,7 +17,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { encryptSecret } from "./lib/crypto";
-import { EDIT_WINDOW, editRule, rowHistory } from "./lib/edits";
+import { editRule, rowHistory } from "./lib/edits";
 import schema from "./schema";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
@@ -1167,9 +1167,9 @@ describe("App picker's projects", () => {
 });
 
 describe("sync ordering as rows age (APP-1326)", () => {
-	/** `ctx` whose queries count the documents they return. */
+	/** `ctx` whose audit queries count the documents they return. */
 	function counting(ctx: MutationCtx) {
-		const reads = { docs: 0, collects: 0 };
+		const reads = { docs: 0, queries: 0 };
 		const wrap = (query: object): object =>
 			new Proxy(query, {
 				get(target, key) {
@@ -1177,7 +1177,6 @@ describe("sync ordering as rows age (APP-1326)", () => {
 					if (typeof value !== "function") return value;
 					return (...args: unknown[]) => {
 						const out = value.apply(target, args);
-						if (key === "collect") reads.collects++;
 						if (key === "first" || key === "unique")
 							return out.then((doc: unknown) => {
 								if (doc) reads.docs++;
@@ -1197,14 +1196,57 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		const db = new Proxy(ctx.db, {
 			get(target, key) {
 				if (key === "query")
-					return (table: "audit") => wrap(target.query(table));
+					return (table: "audit") => {
+						reads.queries++;
+						return wrap(target.query(table));
+					};
 				return Reflect.get(target, key);
 			},
 		});
 		return { ctx: { ...ctx, db } as MutationCtx, reads };
 	}
 
-	it("reads a bounded number of audit rows and still finds the newest", async () => {
+	/** Linear takes an edit at `linearAt`; its answer reaches Helm now. */
+	async function answer(
+		t: T,
+		itemId: Id<"items">,
+		field: "app" | "priority" | "risk" | "type",
+		value: string,
+		linearAt: number,
+		fields: Doc<"sources">["fields"] = GROUPS,
+	) {
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		await t.mutation(internal.sources.applyEdit, {
+			owner: ERIC.subject,
+			itemId,
+			field,
+			value,
+			linearAt,
+			rule: editRule(item.origin.sourceId, fields, field),
+		});
+	}
+
+	/** A row from before APP-1326: its order only in audit rows. */
+	async function legacyHistory(
+		t: T,
+		itemId: Id<"items">,
+		rows: { action: string; detail?: object }[],
+	) {
+		await t.run(async (ctx) => {
+			for (const entry of rows)
+				await ctx.db.insert("audit", {
+					owner: ERIC.subject,
+					actor: "helm",
+					action: entry.action,
+					itemId,
+					detail: entry.detail && JSON.stringify(entry.detail),
+					at: NOW,
+				});
+		});
+	}
+
+	it("reads no audit rows once the row keeps its order", async () => {
 		const t = setup();
 		stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
@@ -1213,109 +1255,72 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		const { sourceId } = item.origin;
 		const ruleOf = (field: "app" | "priority" | "risk" | "type") =>
 			editRule(sourceId, GROUPS, field);
-		await t.run(async (ctx) => {
-			const add = (
-				action: string,
-				detail: (Record<string, unknown> & { rule?: string }) | undefined,
-				at: number,
-			) =>
-				ctx.db.insert("audit", {
-					owner: ERIC.subject,
-					actor: "helm",
-					action,
-					itemId,
-					detail: detail && JSON.stringify(detail),
-					rule: detail?.rule,
-					at,
-				});
-			// A long life: deliveries, syncs and edits, oldest first.
-			for (let i = 0; i < 400; i++) {
-				await add("delivered", undefined, NOW + i);
-				await add("synced", { linearAt: NOW + i * 10 }, NOW + i);
-				await add(
-					"edited",
-					{
+		// A long life in the audit history, from before APP-1326.
+		const rows: { action: string; detail?: object }[] = [];
+		for (let i = 0; i < 400; i++)
+			rows.push(
+				{ action: "delivered" },
+				{ action: "synced", detail: { linearAt: NOW + i * 10 } },
+				{
+					action: "edited",
+					detail: {
 						field: "priority",
 						value: i % 2 ? "high" : "low",
 						linearAt: NOW + i * 10 + 5,
 						rule: ruleOf("priority"),
 					},
-					NOW + i,
-				);
-			}
-			await add(
-				"edited",
-				{
-					field: "risk",
-					value: "high",
-					linearAt: NOW + 4_000,
-					rule: ruleOf("risk"),
 				},
-				NOW + 400,
 			);
-			const { ctx: counted, reads } = counting(ctx);
-			const history = await rowHistory(counted, itemId, ruleOf);
-			expect(history.syncedAt).toBe(NOW + 3_990);
-			expect(history.edits.get("priority")).toMatchObject({
-				value: "high",
-				linearAt: NOW + 3_995,
-			});
-			expect(history.edits.get("risk")).toMatchObject({ value: "high" });
-			expect(reads.collects).toBe(0);
-			expect(reads.docs).toBeLessThanOrEqual(4 * EDIT_WINDOW + 1);
-		});
-		// The sync still orders against that history.
+		await legacyHistory(t, itemId, rows);
+		// The first sync reads that history once and writes the row's clock.
 		await sync(t, itemId, "urgent", NOW + 3_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("low");
+		expect((await row(t, itemId)).pullClock).toMatchObject({
+			syncedAt: NOW + 3_990,
+			edits: [{ field: "priority", value: "high", linearAt: NOW + 3_995 }],
+		});
+		await t.run(async (ctx) => {
+			const current = await ctx.db.get(itemId);
+			if (!current) throw new Error("no row");
+			const { ctx: counted, reads } = counting(ctx);
+			const history = await rowHistory(counted, current, ruleOf);
+			expect(history.edits.get("priority")).toMatchObject({ value: "high" });
+			expect(history.syncedAt).toBe(NOW + 3_990);
+			expect(reads).toEqual({ docs: 0, queries: 0 });
+		});
 		await sync(t, itemId, "urgent", NOW + 5_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
 	});
-
-	/** Many newer edits of Priority, after the row's other edits. */
-	async function priorityEdits(t: T, itemId: Id<"items">, from: number) {
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		const rule = editRule(item.origin.sourceId, GROUPS, "priority");
-		await t.run(async (ctx) => {
-			for (let i = 0; i < 2 * EDIT_WINDOW + 5; i++)
-				await ctx.db.insert("audit", {
-					owner: ERIC.subject,
-					actor: "user",
-					action: "edited",
-					itemId,
-					rule,
-					detail: JSON.stringify({
-						field: "priority",
-						value: i % 2 ? "high" : "urgent",
-						linearAt: from + i,
-						rule,
-					}),
-					at: NOW,
-				});
-		});
-	}
 
 	it("keeps each field's newest edit behind many edits of another", async () => {
 		const t = setup();
 		stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
-		// Linear stamps the Risico edit NOW + 1s.
-		await edit(t, itemId, "risk", "high");
-		await priorityEdits(t, itemId, NOW + 2_000);
+		await answer(t, itemId, "risk", "high", NOW + 1_000);
+		for (let i = 0; i < 25; i++)
+			await answer(
+				t,
+				itemId,
+				"priority",
+				i % 2 ? "high" : "urgent",
+				NOW + 2_000 + i,
+			);
 		// A run that read low before the edit lands after all of them.
 		await sync(t, itemId, "low", NOW + 500, { startedAt: NOW - 1 });
 		expect((await row(t, itemId)).tier).toBe("high");
 		// An older Risico answer that arrives late does not win either.
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		await t.mutation(internal.sources.applyEdit, {
-			owner: ERIC.subject,
-			itemId,
-			field: "risk",
-			value: "medium",
-			linearAt: NOW + 900,
-			rule: editRule(item.origin.sourceId, GROUPS, "risk"),
-		});
+		await answer(t, itemId, "risk", "medium", NOW + 900);
+		expect((await row(t, itemId)).tier).toBe("high");
+	});
+
+	it("keeps the newest edit of a field behind many late older answers", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await answer(t, itemId, "risk", "high", NOW + 1_000);
+		for (let i = 0; i < 15; i++)
+			await answer(t, itemId, "risk", "medium", NOW + 100 + i);
+		await sync(t, itemId, "low", NOW + 50, { startedAt: NOW - 1 });
 		expect((await row(t, itemId)).tier).toBe("high");
 	});
 
@@ -1347,30 +1352,45 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect((await row(t, itemId)).app).toBe("Helm app");
 	});
 
-	it("keeps an edit recorded before edits carried their rule", async () => {
+	it("keeps edits recorded before the row kept its order", async () => {
 		const t = setup();
 		stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
 		const item = await row(t, itemId);
 		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		const rule = editRule(item.origin.sourceId, GROUPS, "risk");
-		await t.run(async (ctx) => {
-			await ctx.db.patch(itemId, { tier: "high" });
-			// No `rule` column: written before APP-1326.
-			await ctx.db.insert("audit", {
-				owner: ERIC.subject,
-				actor: "user",
+		const ruleOf = (field: "risk" | "priority") =>
+			editRule(
+				item.origin.type === "pull" ? item.origin.sourceId : "",
+				GROUPS,
+				field,
+			);
+		await t.run((ctx) => ctx.db.patch(itemId, { tier: "high" }));
+		const rows: { action: string; detail?: object }[] = [
+			{
 				action: "edited",
-				itemId,
-				detail: JSON.stringify({
+				detail: {
 					field: "risk",
 					value: "high",
 					linearAt: NOW + 1_000,
-					rule,
-				}),
-				at: NOW,
+					rule: ruleOf("risk"),
+				},
+			},
+		];
+		for (let i = 0; i < 15; i++)
+			rows.push({
+				action: "edited",
+				detail: {
+					field: "priority",
+					value: "urgent",
+					linearAt: NOW + 2_000 + i,
+					rule: ruleOf("priority"),
+				},
 			});
-		});
+		await legacyHistory(t, itemId, rows);
+		// A late older Risico answer, then an older run, after the deploy.
+		await answer(t, itemId, "risk", "medium", NOW + 900);
+		await sync(t, itemId, "low", NOW + 500, { startedAt: NOW - 1 });
+		expect((await row(t, itemId)).tier).toBe("high");
 		await sync(t, itemId, "low", NOW + 1_000, {
 			startedAt: NOW + 1,
 			labelsCut: true,
@@ -1378,10 +1398,12 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect((await row(t, itemId)).tier).toBe("high");
 	});
 
-	it("applies a full run within Convex's transaction limits", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
-		stubLinear();
-		const per = 200;
+	/** Eric's sources, `per` pulled rows each, every row edited once. */
+	async function fullAccount(
+		t: T,
+		per: number,
+		row: Partial<Doc<"items">> = {},
+	) {
 		const sourceIds = await t.run(async (ctx) => {
 			const connectionId = await ctx.db.insert("connections", {
 				owner: ERIC.subject,
@@ -1411,13 +1433,12 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				);
 			return ids;
 		});
-		const issue = (s: number, i: number) => `uuid-${s}-${i}`;
 		for (const [s, sourceId] of sourceIds.entries())
 			await t.run(async (ctx) => {
 				for (let i = 0; i < per; i++) {
 					const itemId = await ctx.db.insert("items", {
 						owner: ERIC.subject,
-						origin: { type: "pull", sourceId, externalId: issue(s, i) },
+						origin: { type: "pull", sourceId, externalId: `uuid-${s}-${i}` },
 						section: "triaged",
 						kind: "triage",
 						title: "Issue",
@@ -1428,20 +1449,20 @@ describe("sync ordering as rows age (APP-1326)", () => {
 						links: [],
 						refs: [],
 						blocksWork: false,
-						dedupeKey: `linear:${issue(s, i)}`,
+						dedupeKey: `linear:uuid-${s}-${i}`,
 						postHash: "pull",
 						status: "open",
 						sourceCreatedAt: NOW,
 						createdAt: NOW,
 						updatedAt: NOW,
+						...row,
 					});
-					// Every row was edited once.
+					// From before APP-1326: the order only in the audit history.
 					await ctx.db.insert("audit", {
 						owner: ERIC.subject,
 						actor: "user",
 						action: "edited",
 						itemId,
-						rule: editRule(sourceId, GROUPS, "priority"),
 						detail: JSON.stringify({
 							field: "priority",
 							value: "high",
@@ -1452,29 +1473,67 @@ describe("sync ordering as rows age (APP-1326)", () => {
 					});
 				}
 			});
-		await t.mutation(internal.sync.apply, {
+		return sourceIds;
+	}
+
+	function fullRun(
+		t: T,
+		sourceIds: Id<"sources">[],
+		per: number,
+		readAt: number,
+		startedAt: number,
+	) {
+		return t.mutation(internal.sync.apply, {
 			owner: ERIC.subject,
-			startedAt: NOW + 1,
+			startedAt,
 			results: sourceIds.map((sourceId, s) => ({
 				sourceId,
 				provider: "linear",
 				sourceVersion: NOW,
 				rows: Array.from({ length: per }, (_, i) => ({
-					externalId: issue(s, i),
+					externalId: `uuid-${s}-${i}`,
 					key: `ENG-${s}-${i}`,
 					url: `https://linear.app/acme/issue/ENG-${s}-${i}`,
-					title: "Issue renamed",
+					title: `Issue at ${readAt}`,
 					tier: "low" as const,
 					issue: { priority: "low" as const, type: "Bug", state: "Todo" },
 					sourceCreatedAt: NOW,
-					providerUpdatedAt: NOW + 2_000,
+					providerUpdatedAt: readAt,
 				})),
 			})),
 		});
+	}
+
+	it("applies full runs within Convex's transaction limits", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const per = 200;
+		const sourceIds = await fullAccount(t, per);
+		// The first run reads each row's history once; later ones none.
+		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
+		await fullRun(t, sourceIds, per, NOW + 3_000, NOW + 2);
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
-		expect(items.every((item) => item.title === "Issue renamed")).toBe(true);
+		expect(
+			items.every((item) => item.title === `Issue at ${NOW + 3_000}`),
+		).toBe(true);
+		expect(items.every((item) => item.pullClock?.edits.length === 1)).toBe(
+			true,
+		);
 	});
 
+	it("reopens a full account's rows within Convex's transaction limits", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const per = 200;
+		const sourceIds = await fullAccount(t, per, {
+			status: "resolved",
+			outcome: { type: "obsolete" },
+			closedAt: NOW,
+		});
+		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(items.every((item) => item.status === "open")).toBe(true);
+	});
 	it("keeps a newer run's errors when an older good run lands after it", async () => {
 		const t = setup();
 		stubLinear();

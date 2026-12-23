@@ -1,49 +1,43 @@
 /**
  * Triaged's field edits (APP-1198) and sync writes, ordered by Linear's
- * clock in the item's audit history, without a field on `items`. An edit
- * Linear took is an "edited" row with the issue's `updatedAt` after it; a
- * sync that changed the row is a "synced" row with the `updatedAt` it read.
- * Per field the row keeps the value with the newest Linear time. At the
- * same time an edit wins over a snapshot read before Helm recorded the edit
- * (it may predate it), and a snapshot read after that holds the edit, so it
- * decides; two edits with different values are settled by reading Linear
- * again. An edit counts only while the row's source still reads the field
- * the way it did then (its rule): after the source changes, the snapshot
- * decides.
+ * clock. An edit Linear took carries the issue's `updatedAt` after it; a
+ * sync carries the `updatedAt` it read. Per field the row keeps the value
+ * with the newest Linear time. At the same time an edit wins over a
+ * snapshot read before Helm recorded the edit (it may predate it), and a
+ * snapshot read after that holds the edit, so it decides; two edits with
+ * different values are settled by reading Linear again. An edit counts
+ * only while the row's source still reads the field the way it did then
+ * (its rule): after the source changes, the snapshot decides.
  *
  * Renames (APP-1326): renaming a project or label in Linear does not move
  * an issue's `updatedAt`. The first run that starts after an edit landed
  * shows the new name, because its snapshot holds the edit; a run without a
- * start time keeps the edit until the issue changes again.
+ * start time keeps the edit until the issue changes again. A snapshot
+ * whose labels may be cut (more than the sync query reads) is not trusted
+ * that way for a field read from labels, since the edit's label may be
+ * past the cut.
  *
- * A snapshot whose labels may be cut (more than the sync query reads) is
- * not trusted that way for a field read from labels, since the edit's
- * label may be past the cut.
- *
- * The sync reads only the newest rows, in two index ranges for most rows:
- * the newest "synced" row (`by_item_action`), whose time only grows
- * ({@link recordSync}), and the item's newest {@link EDIT_WINDOW} edits.
- * Only a row with more edits than that also reads each field's newest
- * edits under its current rule (`by_item_rule`), so many edits of one field
- * never hide another's. An older edit of a field no longer decides: the
- * edits after it took later Linear times, unless that many edits of one
- * field were in flight at once. Edits recorded before APP-1326 carry no
- * `rule` column and are found only among the item's newest edits.
+ * Where (APP-1326): the order lives on the row, `items.pullClock`: the
+ * newest Linear time a sync read and, per rule, the newest edit. The sync
+ * reads it with the row, so it costs no query however long the row lives.
+ * A row from before it has none yet: its order is read once from its
+ * audit history ("edited" and "synced" rows, as APP-1198 wrote them), and
+ * the next sync or edit writes the clock.
  */
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Infer } from "convex/values";
+import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import type { pullClockValidator } from "./validators";
 
 export type EditField = "app" | "priority" | "risk" | "type";
 
 /** The audit action of an edit Linear took; its detail is {@link EditDetail}. */
 export const EDITED = "edited";
-/** The audit action of a sync that changed the row; detail `{ linearAt }`. */
+/** The audit action APP-1198's syncs wrote; detail `{ linearAt }`. */
 export const SYNCED = "synced";
 
-/** How many of a field's newest edits {@link rowHistory} reads. */
-export const EDIT_WINDOW = 10;
-
-const EDIT_FIELDS: readonly EditField[] = ["app", "priority", "risk", "type"];
+/** How many rules' newest edits a row's clock keeps. */
+export const CLOCK_RULES = 16;
 
 /**
  * What an "edited" audit row records: the field, its value, Linear's time,
@@ -55,6 +49,9 @@ export type EditDetail = {
 	linearAt: number;
 	rule: string;
 };
+
+export type PullClock = Infer<typeof pullClockValidator>;
+type ClockEdit = PullClock["edits"][number];
 
 /**
  * How the source reads a field: the source and, for App, Soort and Risico,
@@ -85,11 +82,14 @@ export type RuleOf = (field: EditField) => string;
 export type LatestEdit = EditDetail & { ambiguous: boolean; at: number };
 
 export type RowHistory = {
+	/** Each field's newest edit under its current rule. */
 	edits: Map<EditField, LatestEdit>;
-	/** When Helm recorded the item's newest edit, under any rule. */
+	/** When Helm recorded the row's newest edit, under any rule. */
 	editedAt?: number;
-	/** The newest Linear time a sync wrote to the row. */
+	/** The newest Linear time a sync read. */
 	syncedAt?: number;
+	/** The whole order, to write back on the row. */
+	clock: PullClock;
 };
 
 function parse(
@@ -103,74 +103,94 @@ function parse(
 	}
 }
 
-/**
- * The row's newest edit per field and newest sync, by Linear's clock. Only
- * edits made under the field's current rule count. Reads two index ranges
- * (six for a row with more than {@link EDIT_WINDOW} edits) and at most
- * 1 + 5 × {@link EDIT_WINDOW} rows, however long the history.
- */
-export async function rowHistory(
+/** The clock with this edit in it: per rule the newest by Linear time. */
+export function addEdit(clock: PullClock, edit: ClockEdit): PullClock {
+	const seen = clock.edits.find((e) => e.rule === edit.rule);
+	let edits: ClockEdit[];
+	if (!seen || edit.linearAt > seen.linearAt)
+		edits = [...clock.edits.filter((e) => e !== seen), edit];
+	else if (edit.linearAt === seen.linearAt && edit.value !== seen.value)
+		edits = clock.edits.map((e) =>
+			e === seen
+				? { ...seen, ambiguous: true, at: Math.max(seen.at, edit.at) }
+				: e,
+		);
+	else
+		edits = clock.edits.map((e) =>
+			e === seen ? { ...seen, at: Math.max(seen.at, edit.at) } : e,
+		);
+	// The rules longest without an edit go first; a source rarely returns
+	// to a rule that old.
+	edits.sort((a, b) => a.at - b.at);
+	return { ...clock, edits: edits.slice(-CLOCK_RULES) };
+}
+
+/** A row from before `pullClock`: its order, from its audit history. */
+async function legacyClock(
 	ctx: MutationCtx,
-	itemId: Id<"items">,
-	ruleOf: RuleOf,
-): Promise<RowHistory> {
-	const history: RowHistory = { edits: new Map() };
-	const newestSync = await ctx.db
+	item: Doc<"items">,
+): Promise<PullClock> {
+	let clock: PullClock = { edits: [] };
+	const rows = await ctx.db
 		.query("audit")
-		.withIndex("by_item_action", (q) =>
-			q.eq("itemId", itemId).eq("action", SYNCED),
+		.withIndex("by_item", (q) => q.eq("itemId", item._id))
+		.filter((q) =>
+			q.or(q.eq(q.field("action"), EDITED), q.eq(q.field("action"), SYNCED)),
 		)
-		.order("desc")
-		.first();
-	const synced = parse(newestSync?.detail);
-	if (synced) history.syncedAt = synced.linearAt as number;
-	const newestEdits = await ctx.db
-		.query("audit")
-		.withIndex("by_item_action", (q) =>
-			q.eq("itemId", itemId).eq("action", EDITED),
-		)
-		.order("desc")
-		.take(EDIT_WINDOW);
-	history.editedAt = newestEdits[0]?.at;
-	// Fewer than the window: that is every edit the item has.
-	const perField =
-		newestEdits.length < EDIT_WINDOW
-			? []
-			: await Promise.all(
-					EDIT_FIELDS.map((field) =>
-						ctx.db
-							.query("audit")
-							.withIndex("by_item_rule", (q) =>
-								q.eq("itemId", itemId).eq("rule", ruleOf(field)),
-							)
-							.order("desc")
-							.take(EDIT_WINDOW),
-					),
-				);
-	const seenRows = new Set<string>();
-	for (const row of [...newestEdits, ...perField.flat()]) {
-		if (row.action !== EDITED || seenRows.has(row._id)) continue;
-		seenRows.add(row._id);
+		.collect();
+	for (const row of rows) {
 		const detail = parse(row.detail);
 		if (!detail) continue;
 		const linearAt = detail.linearAt as number;
-		if (typeof detail.field !== "string" || typeof detail.value !== "string")
+		if (row.action === SYNCED) {
+			clock.syncedAt = Math.max(clock.syncedAt ?? linearAt, linearAt);
 			continue;
-		const field = detail.field as EditField;
-		if (detail.rule !== ruleOf(field)) continue;
-		const value = detail.value;
-		const seen = history.edits.get(field);
-		if (!seen || linearAt > seen.linearAt)
-			history.edits.set(field, {
-				field,
-				value,
-				linearAt,
-				rule: detail.rule as string,
-				ambiguous: false,
-				at: row.at,
-			});
-		else if (linearAt === seen.linearAt && value !== seen.value)
-			seen.ambiguous = true;
+		}
+		if (
+			typeof detail.field !== "string" ||
+			typeof detail.value !== "string" ||
+			typeof detail.rule !== "string"
+		)
+			continue;
+		clock = addEdit(clock, {
+			rule: detail.rule,
+			field: detail.field as EditField,
+			value: detail.value,
+			linearAt,
+			at: row.at,
+		});
+	}
+	return clock;
+}
+
+/**
+ * The row's newest edit per field and newest sync, by Linear's clock. Only
+ * edits made under the field's current rule count. Reads nothing but the
+ * row once it has a clock.
+ */
+export async function rowHistory(
+	ctx: MutationCtx,
+	item: Doc<"items">,
+	ruleOf: RuleOf,
+): Promise<RowHistory> {
+	const clock = item.pullClock ?? (await legacyClock(ctx, item));
+	const history: RowHistory = {
+		edits: new Map(),
+		syncedAt: clock.syncedAt,
+		clock,
+	};
+	for (const edit of clock.edits) {
+		history.editedAt = Math.max(history.editedAt ?? edit.at, edit.at);
+		const field = edit.field as EditField;
+		if (edit.rule !== ruleOf(field)) continue;
+		history.edits.set(field, {
+			field,
+			value: edit.value,
+			linearAt: edit.linearAt,
+			rule: edit.rule,
+			ambiguous: edit.ambiguous ?? false,
+			at: edit.at,
+		});
 	}
 	return history;
 }
@@ -178,25 +198,21 @@ export async function rowHistory(
 /**
  * Records a sync's read of the row, with the `updatedAt` it read, also when
  * the row stayed the same: an edit Linear took before that read can no
- * longer change the row. Writes nothing when an earlier read already
+ * longer change the row. Writes nothing when the row's clock already
  * covers it.
  */
 export async function recordSync(
 	ctx: MutationCtx,
-	item: Pick<Doc<"items">, "_id" | "owner">,
+	item: Doc<"items">,
 	linearAt: number | undefined,
 	history: RowHistory,
 ) {
-	if (linearAt === undefined) return;
-	if (history.syncedAt !== undefined && history.syncedAt >= linearAt) return;
-	await ctx.db.insert("audit", {
-		owner: item.owner,
-		actor: "helm",
-		action: SYNCED,
-		itemId: item._id,
-		detail: JSON.stringify({ linearAt }),
-		at: Date.now(),
-	});
+	const syncedAt =
+		linearAt === undefined
+			? history.syncedAt
+			: Math.max(history.syncedAt ?? linearAt, linearAt);
+	if (item.pullClock && syncedAt === item.pullClock.syncedAt) return;
+	await ctx.db.patch(item._id, { pullClock: { ...history.clock, syncedAt } });
 }
 
 /**
@@ -205,13 +221,16 @@ export async function recordSync(
  */
 export async function editedSince(
 	ctx: MutationCtx,
-	itemId: Id<"items">,
+	item: Doc<"items">,
 	since: number,
 ): Promise<boolean> {
+	if (item.pullClock)
+		return item.pullClock.edits.some((edit) => edit.at >= since);
 	const edit = await ctx.db
 		.query("audit")
-		.withIndex("by_item_action", (q) =>
-			q.eq("itemId", itemId).eq("action", EDITED).gte("at", since),
+		.withIndex("by_item", (q) => q.eq("itemId", item._id))
+		.filter((q) =>
+			q.and(q.eq(q.field("action"), EDITED), q.gte(q.field("at"), since)),
 		)
 		.first();
 	return edit !== null;

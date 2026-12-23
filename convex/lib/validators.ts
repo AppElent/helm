@@ -378,3 +378,27 @@ export const ruleRecord = {
 	updatedAt: v.number(),
 	disabledAt: v.optional(v.number()),
 };
+
+/**
+ * A pulled row's order of syncs and Triaged edits (APP-1326, `edits.ts`):
+ * the newest Linear time a sync read, and per rule the newest edit, with
+ * when Helm recorded it.
+ */
+export const pullClockValidator = v.object({
+	syncedAt: v.optional(v.number()),
+	edits: v.array(
+		v.object({
+			rule: v.string(),
+			field: v.union(
+				v.literal("app"),
+				v.literal("priority"),
+				v.literal("risk"),
+				v.literal("type"),
+			),
+			value: v.string(),
+			linearAt: v.number(),
+			at: v.number(),
+			ambiguous: v.optional(v.boolean()),
+		}),
+	),
+});

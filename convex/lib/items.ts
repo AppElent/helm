@@ -137,7 +137,6 @@ export async function audit(
 		action: string;
 		itemId?: Id<"items">;
 		detail?: string;
-		rule?: string;
 	},
 ) {
 	// An account that deleted its Helm data keeps no new audit rows: a

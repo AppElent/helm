@@ -31,7 +31,13 @@ import {
 	linearConfinement,
 	teamAllowed,
 } from "./lib/confine";
-import { EDITED, type EditDetail, editRule, rowHistory } from "./lib/edits";
+import {
+	addEdit,
+	EDITED,
+	type EditDetail,
+	editRule,
+	rowHistory,
+} from "./lib/edits";
 import { appError } from "./lib/errors";
 import { audit, text } from "./lib/items";
 import {
@@ -565,14 +571,24 @@ export const applyEdit = internalMutation({
 		const sourceId = item.origin.sourceId;
 		const source = await ctx.db.get(sourceId);
 		const ruleOf = (f: EditField) => editRule(sourceId, source?.fields, f);
-		const history = await rowHistory(ctx, itemId, ruleOf);
+		const history = await rowHistory(ctx, item, ruleOf);
 		const latest = history.edits.get(field);
+		// Every edit Linear took joins the row's order, also one that does
+		// not change what it shows.
+		await ctx.db.patch(itemId, {
+			pullClock: addEdit(history.clock, {
+				rule,
+				field,
+				value,
+				linearAt,
+				at: Date.now(),
+			}),
+		});
 		await audit(ctx, {
 			owner,
 			actor: "user",
 			action: EDITED,
 			itemId,
-			rule,
 			detail: JSON.stringify({
 				field,
 				value,

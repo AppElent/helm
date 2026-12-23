@@ -525,11 +525,16 @@ export const apply = internalMutation({
 				// source now matches the issue.
 				if (!sameRow(existing, want) && failed.has(existing.origin.sourceId))
 					continue;
-				const history = await rowHistory(ctx, existing._id, (field) =>
+				const history = await rowHistory(ctx, existing, (field) =>
 					editRule(source._id, source.fields, field),
 				);
-				// A snapshot older than one the row already shows changes nothing.
-				if (stale(history, row.providerUpdatedAt)) continue;
+				// A snapshot older than one the row already shows changes nothing,
+				// but a row from before `pullClock` keeps the order it just read.
+				if (stale(history, row.providerUpdatedAt)) {
+					if (!existing.pullClock)
+						await recordSync(ctx, existing, undefined, history);
+					continue;
+				}
 				// A run that started before an edit of the row does not move it
 				// to another source or section: the edit may change which
 				// source matches.
@@ -579,10 +584,12 @@ export const apply = internalMutation({
 				(existing.status === "answered" && moved);
 			// A snapshot read before a newer sync or an edit does not reopen
 			// the row: the edit may be why it stopped matching.
-			if (reopen) {
-				const history = await rowHistory(ctx, existing._id, (field) =>
-					editRule(source._id, source.fields, field),
-				);
+			const history = reopen
+				? await rowHistory(ctx, existing, (field) =>
+						editRule(source._id, source.fields, field),
+					)
+				: undefined;
+			if (history) {
 				const readAt = row.providerUpdatedAt;
 				if (
 					stale(history, readAt) ||
@@ -632,9 +639,8 @@ export const apply = internalMutation({
 					outcome: undefined,
 					updatedAt: nextVersion(existing),
 				});
-				await recordSync(ctx, existing, row.providerUpdatedAt, {
-					edits: new Map(),
-				});
+				if (history)
+					await recordSync(ctx, existing, row.providerUpdatedAt, history);
 				const reopened = await ctx.db.get(existing._id);
 				if (reopened) opened.push(reopened);
 				updated++;
@@ -649,10 +655,7 @@ export const apply = internalMutation({
 			const source = sources.get(item.origin.sourceId);
 			if (source?.enabled && !ran.has(source._id)) continue;
 			// An edit after the run read Linear may have made it match again.
-			if (
-				startedAt !== undefined &&
-				(await editedSince(ctx, item._id, startedAt))
-			)
+			if (startedAt !== undefined && (await editedSince(ctx, item, startedAt)))
 				continue;
 			await closePulled(ctx, item);
 			closed++;
