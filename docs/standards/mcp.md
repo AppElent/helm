@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing an MCP server, its tools, skills, elicitation, tasks, transport, or client authentication.
-version: 5.0.0
+version: 5.1.0
 applies_to: [web, backend]
 ---
 

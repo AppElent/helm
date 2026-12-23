@@ -3,8 +3,8 @@
   "repository": "AppElent/developer-home",
   "scope": "project",
   "ref": "main",
-  "commit": "cb78dcbba68dab26bfc7f1d1073b091170bf6ff6",
-  "manifestHash": "0d363393ef5e02a38eef4c373882c3f0ffb267704a17c0836d0623faf3ddc65d",
+  "commit": "3ad8f95548703b9a427e2bd647bf43bef293f2e9",
+  "manifestHash": "7bb585026be6ec56ef9f78160ec0a0b5138b3fc538e0b93600c516a2eb1174bf",
   "files": {
     "docs/adr/.template.md": {
       "sha256": "f28b286102fb1a00512455a06896e5da3c47d67a14b0ee6c08fa84258af24adf",
@@ -31,8 +31,8 @@
       "version": "2.0.0"
     },
     "docs/standards/agent-permissions.md": {
-      "sha256": "25dbcb3c74c371c236e7cc70ae13a8e9f592ab60b8041397b145d9ece31f0fe3",
-      "version": "4.3.2"
+      "sha256": "c7b29a4b25a6aef48d29b649694e1a112621dceed7d5eaee2fb3709df2688270",
+      "version": "4.4.0"
     },
     "docs/standards/agent-permissions/auto-mode.json": {
       "sha256": "f1228df5081b618258a853d20dda948a6d723d535d584e575a2ab15735d30f0d"
@@ -290,8 +290,8 @@
       "version": "1.0.3"
     },
     "docs/standards/mcp.md": {
-      "sha256": "8de24a6de22f97c3b9adb79a115f08d10de66e23a5218ea39b13a29892320b29",
-      "version": "5.0.0"
+      "sha256": "afda05d01911cdb06c8200b14f97629663b57ee0af6ca6521c61aaad24ccaa6d",
+      "version": "5.1.0"
     },
     "docs/standards/mobile-baseline.md": {
       "sha256": "2db8d0ef89521e6cdfbe98c28a365d2d4f508bfdfcf2c86f296fd497a71b20cd",
@@ -394,7 +394,7 @@
       "sha256": "bf88f3d0caf26650dd0fa56aa59e1f8470e558e3bfca86af89fa9a7f3438847f"
     },
     "docs/standards/sentry-monitoring/examples/convex-sentry.mjs": {
-      "sha256": "f6cd3d75195ae7fad1083eeb1ab6f347f40ced85d189d6232e4c1c1a2c78648f"
+      "sha256": "816346569fe7e81dcb5a60ad22348f70e4db626ce246d6cc2fbbb034e881d883"
     },
     "docs/standards/sentry-monitoring/setup.md": {
       "sha256": "0f6df21763e403c9f28551f2000c29df97c6ff960f204322b8140e3efd182967",
@@ -689,8 +689,8 @@
       "version": "1.0.0"
     },
     "docs/standards/mcp/clerk-cimd.md": {
-      "sha256": "9edafaca03abe92b44e43b150fb57591bb8a2848b24b4788860cb80c90a94c49",
-      "version": "1.0.0"
+      "sha256": "b44f585f4013b2bfa29e4aa34c05f95b0afa49e8adac803ff4ab8f41c5f4ffb6",
+      "version": "1.1.0"
     },
     "docs/standards/mcp/extensions.md": {
       "sha256": "6389f24d5cebd3e5b9a4ce4c77da9539b03e2312f4a9f2c9b95b437c90b8c1f8",
@@ -741,8 +741,8 @@
       "version": "1.0.0"
     },
     "docs/standards/sentry-monitoring/convex.md": {
-      "sha256": "d7ec572680cd352564dcf37cfbe57d3cc2bb8b14d3498320cbe7691bbe4cc305",
-      "version": "1.0.0"
+      "sha256": "5cb940cc02b8841d86a2b49ba351b9124d42cc67a0f1184d8893d36f2b382ed8",
+      "version": "1.1.0"
     },
     "docs/standards/sentry-monitoring/feedback.md": {
       "sha256": "12b41dac2cc5c82f34f48d1d12b7a2154ed8e5c9c2effea9180961113d157f86",
@@ -753,7 +753,7 @@
       "version": "1.0.0"
     },
     "scripts/agent-settings.mjs": {
-      "sha256": "482122e953be65e5c087542ad89ed74a8ba12c3d25c47136cd86e7e58f1d7a36"
+      "sha256": "4d11e80513a2e8233c47b0d8f0fc736bd27d72486027fbfdf2ad2b06fd97ca41"
     },
     "scripts/lib/project/source-rules.mjs": {
       "sha256": "130bb9dff4636ca6422fdd0a1262c0e4e18fd209a14534fee81fb2c32ad9d802"
@@ -764,12 +764,20 @@
     "docs/standards/agent-permissions/merge-gate.md": {
       "sha256": "511f3e206cb396f3a2d4b0485dbe57a23d0da82e25ca7d68b4ed60cfa9d92b29",
       "version": "1.1.1"
+    },
+    "docs/standards/agent-permissions/environment-guards.md": {
+      "sha256": "262df7ebfa55a679a3b44e3854aa8333f630e5b2604773e5c20385b366000395",
+      "version": "1.0.0"
+    },
+    "docs/standards/review.md": {
+      "sha256": "3adfee4e99b068d07fed799670dfb5d7421abffd455fd2af7c7e9d631c2eb82c",
+      "version": "1.0.0"
     }
   },
   "blocks": {
     "AGENTS.md": "5dd11c522805ab3041f27582a641d667534c3594f06ab023a435219f3894dcea",
     "CLAUDE.md": "05ec656f72dec6d13b6d836753684ba24107ef1a96e0ee4e980a4df1ad8141a5",
-    "CODING_STANDARDS.md": "e06690df747fc2fc886e29452bf3ee464812b7d830c5940279a41b005dac5220",
+    "CODING_STANDARDS.md": "1a4e650113dd8f1e79b4d338bcacc4652c33009007038da8ca6ff9bb9647662b",
     "DESIGN_SYSTEM.md": "31dbf9585857225ca1e3e2123036d938f569d1fb429233452a169c870ebf7a09"
   }
 }
