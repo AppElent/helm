@@ -1010,11 +1010,14 @@ function checkGh(rawArgs, context, env, options) {
   if (words[0] === "pr" && words[1] === "merge") {
     let selector;
     let auto = false;
+    let admin = false;
     let match = "";
     for (let j = 2; j < words.length; j++) {
       const word = words[j];
       if (word === "--disable-auto") return;
       if (word === "--auto") auto = true;
+      // `--admin` merges past the repo's requirements, so GitHub would not wait for them.
+      else if (word === "--admin") admin = true;
       else if (word === "--match-head-commit") match = words[++j] ?? "";
       else if (word.startsWith("--match-head-commit=")) match = word.slice(20);
       else if (GH_MERGE_VALUE_FLAGS.has(word)) j++;
@@ -1023,7 +1026,7 @@ function checkGh(rawArgs, context, env, options) {
     const url = selector?.match(PR_URL);
     if (url) [repo, selector] = [url[1], url[2]];
     if (/[$`]/.test(`${repo ?? ""}${selector ?? ""}`)) refuseMerge("could not tell which PR it merges.");
-    return gateMerge({ selector, repo, auto, cwd: context.cwd, bind: { value: match, how: "--match-head-commit SHA" } }, options);
+    return gateMerge({ selector, repo, auto: auto && !admin, cwd: context.cwd, bind: { value: match, how: "--match-head-commit SHA" } }, options);
   }
   if (words[0] === "api") {
     const text = words.join(" ");
