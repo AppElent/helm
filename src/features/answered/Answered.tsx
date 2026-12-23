@@ -247,7 +247,11 @@ function ModeLink({
 const ROW_LINK =
 	"text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0";
 
-/** An item's current answer with its deliveries; undefined while loading. */
+/**
+ * An item's current answer with its deliveries; undefined while loading.
+ * Only the running subscription's result counts: Reopen and Resend find the
+ * answer only while it is watched.
+ */
 function useItemAnswer(itemId: string | undefined) {
 	const api = useHelmApi();
 	const [answer, setAnswer] = useState<{
@@ -256,9 +260,13 @@ function useItemAnswer(itemId: string | undefined) {
 	}>();
 	useEffect(() => {
 		if (!itemId) return;
-		return api.watchItemAnswer(itemId, (next) =>
+		const stop = api.watchItemAnswer(itemId, (next) =>
 			setAnswer({ itemId, answer: next }),
 		);
+		return () => {
+			stop();
+			setAnswer(undefined);
+		};
 	}, [api, itemId]);
 	return answer && answer.itemId === itemId ? answer.answer : undefined;
 }

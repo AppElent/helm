@@ -580,7 +580,8 @@ export function createConvexHelm(
 	// than the unfiltered page, and Reopen and Resend act on them too. Last,
 	// the items an answer detail loads on its own (`watchItemAnswer`).
 	let behalfRows: AnsweredRows = [];
-	const itemRows = new Map<string, AnswerRow>();
+	// Keyed per subscription, so one watch ending keeps another's row.
+	const itemRows = new Map<object, AnswerRow>();
 	const answerRow = (answerId: string) =>
 		loaded().answered.find((row) => row.answer?.id === answerId) ??
 		behalfRows.find((row) => row.answer?.id === answerId) ??
@@ -701,6 +702,7 @@ export function createConvexHelm(
 		},
 		watchItemAnswer(itemId, listener) {
 			const watch = client.watchQuery(api.items.get, { itemId });
+			const key = {};
 			const refresh = () => {
 				try {
 					const result = watch.localQueryResult();
@@ -710,10 +712,10 @@ export function createConvexHelm(
 						answer: result.answer,
 						deliveries: result.deliveries,
 					};
-					itemRows.set(itemId, row);
+					itemRows.set(key, row);
 					listener(toViewAnswer(row, state?.connections.connections ?? []));
 				} catch {
-					itemRows.delete(itemId);
+					itemRows.delete(key);
 					listener(null);
 				}
 			};
@@ -721,7 +723,7 @@ export function createConvexHelm(
 			refresh();
 			return () => {
 				stopWatch();
-				itemRows.delete(itemId);
+				itemRows.delete(key);
 			};
 		},
 		watchReversed(itemId, listener) {

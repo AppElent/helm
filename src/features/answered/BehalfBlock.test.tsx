@@ -103,6 +103,81 @@ async function openReverse() {
 	return screen.getByRole("dialog");
 }
 
+/**
+ * A failed replacement past both 50-row Answered pages: only its Namens jou
+ * row, without deliveries as on the server, still names it.
+ */
+function pastPagesApi(): HelmApi {
+	const now = Date.now();
+	const seeded = behalfScenario(demoState(now), now);
+	const state = {
+		...seeded,
+		answers: seeded.answers.map((answer) =>
+			answer.id === "ans-beh-sort-2"
+				? {
+						...answer,
+						deliveries: [
+							{
+								id: "del-sort-2",
+								action: "callback.notify" as const,
+								provider: "webhook" as const,
+								target: "callback",
+								state: "failed" as const,
+								at: now,
+								lastError: "502",
+							},
+						],
+					}
+				: answer,
+		),
+	};
+	const fake = createFakeHelm(state, { latencyMs: 0, deliveryMs: 0 });
+	// As past both 50-row pages: neither list holds the replacement.
+	const away = (answers: Answer[]) =>
+		answers.filter((answer) => answer.id !== "ans-beh-sort-2");
+	let source: HelmSnapshot | undefined;
+	let paged: HelmSnapshot | undefined;
+	const api: HelmApi = {
+		...fake,
+		getSnapshot: () => {
+			const next = fake.getSnapshot();
+			if (next !== source) {
+				source = next;
+				// `listBehalf` carries no deliveries, as on the server.
+				paged = next && {
+					...next,
+					answers: away(next.answers),
+					behalf: next.behalf.map((row) => ({
+						...row,
+						replacement: row.replacement && {
+							...row.replacement,
+							deliveries: [],
+						},
+					})),
+				};
+			}
+			return paged;
+		},
+		watchBehalfAnswered: (listener) =>
+			fake.watchBehalfAnswered((answers) => listener(answers && away(answers))),
+	};
+	return api;
+}
+
+function AnsweredAt({ api, a }: { api: HelmApi; a?: string }) {
+	return (
+		<LocaleProvider config={i18nConfig} initialLocale="nl">
+			<SessionProvider value={stubSession()}>
+				<HelmDataProvider api={api}>
+					<AnswerQueueProvider>
+						<Answered behalf a={a} />
+					</AnswerQueueProvider>
+				</HelmDataProvider>
+			</SessionProvider>
+		</LocaleProvider>
+	);
+}
+
 describe("reversing an answer given on your behalf", () => {
 	it("says who answered, and keeps the agent's choice out of reach", async () => {
 		setup(<Block itemId="beh-units" />);
@@ -242,72 +317,37 @@ describe("reversing an answer given on your behalf", () => {
 	});
 
 	it("loads a replacement past both answered pages with its failed delivery", async () => {
-		const now = Date.now();
-		const seeded = behalfScenario(demoState(now), now);
-		const state = {
-			...seeded,
-			answers: seeded.answers.map((answer) =>
-				answer.id === "ans-beh-sort-2"
-					? {
-							...answer,
-							deliveries: [
-								{
-									id: "del-sort-2",
-									action: "callback.notify" as const,
-									provider: "webhook" as const,
-									target: "callback",
-									state: "failed" as const,
-									at: now,
-									lastError: "502",
-								},
-							],
-						}
-					: answer,
-			),
-		};
-		const fake = createFakeHelm(state, { latencyMs: 0, deliveryMs: 0 });
-		// As past both 50-row pages: neither list holds the replacement.
-		const away = (answers: Answer[]) =>
-			answers.filter((answer) => answer.id !== "ans-beh-sort-2");
-		let source: HelmSnapshot | undefined;
-		let paged: HelmSnapshot | undefined;
+		render(<AnsweredAt api={pastPagesApi()} a="ans-beh-sort-2" />);
+		expect(
+			await screen.findByRole("button", { name: "Opnieuw versturen" }),
+		).toBeInTheDocument();
+	});
+
+	it("offers no Resend for such a replacement until it loads again", async () => {
+		const base = pastPagesApi();
+		let release = () => {};
+		let watches = 0;
 		const api: HelmApi = {
-			...fake,
-			getSnapshot: () => {
-				const next = fake.getSnapshot();
-				if (next !== source) {
-					source = next;
-					// `listBehalf` carries no deliveries, as on the server.
-					paged = next && {
-						...next,
-						answers: away(next.answers),
-						behalf: next.behalf.map((row) => ({
-							...row,
-							replacement: row.replacement && {
-								...row.replacement,
-								deliveries: [],
-							},
-						})),
-					};
-				}
-				return paged;
+			...base,
+			// The second watch answers late, as a fresh query would.
+			watchItemAnswer: (itemId, listener) => {
+				watches += 1;
+				if (watches === 1) return base.watchItemAnswer(itemId, listener);
+				let stop = () => {};
+				release = () => {
+					stop = base.watchItemAnswer(itemId, listener);
+				};
+				return () => stop();
 			},
-			watchBehalfAnswered: (listener) =>
-				fake.watchBehalfAnswered((answers) =>
-					listener(answers && away(answers)),
-				),
 		};
-		render(
-			<LocaleProvider config={i18nConfig} initialLocale="nl">
-				<SessionProvider value={stubSession()}>
-					<HelmDataProvider api={api}>
-						<AnswerQueueProvider>
-							<Answered behalf a="ans-beh-sort-2" />
-						</AnswerQueueProvider>
-					</HelmDataProvider>
-				</SessionProvider>
-			</LocaleProvider>,
-		);
+		const view = render(<AnsweredAt api={api} a="ans-beh-sort-2" />);
+		await screen.findByRole("button", { name: "Opnieuw versturen" });
+		view.rerender(<AnsweredAt api={api} />);
+		view.rerender(<AnsweredAt api={api} a="ans-beh-sort-2" />);
+		expect(
+			screen.queryByRole("button", { name: "Opnieuw versturen" }),
+		).toBeNull();
+		act(() => release());
 		expect(
 			await screen.findByRole("button", { name: "Opnieuw versturen" }),
 		).toBeInTheDocument();
