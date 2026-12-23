@@ -27,6 +27,7 @@ import {
 	editedSince,
 	editRule,
 	keepNewerEdits,
+	labelFields,
 	recordSync,
 	rowHistory,
 	stale,
@@ -536,7 +537,8 @@ export const apply = internalMutation({
 					(existing.origin.sourceId !== source._id ||
 						existing.section !== source.section) &&
 					startedAt !== undefined &&
-					(await editedSince(ctx, existing._id, startedAt))
+					history.editedAt !== undefined &&
+					history.editedAt >= startedAt
 				)
 					continue;
 				// Also a read that changes nothing outdates an older edit.
@@ -549,7 +551,8 @@ export const apply = internalMutation({
 					fields,
 					history.edits,
 					row.providerUpdatedAt,
-					row.labelsCut ? undefined : startedAt,
+					startedAt,
+					row.labelsCut ? labelFields(source.fields) : undefined,
 				);
 				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
 					(key) =>

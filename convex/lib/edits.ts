@@ -17,15 +17,18 @@
  * start time keeps the edit until the issue changes again.
  *
  * A snapshot whose labels may be cut (more than the sync query reads) is
- * not trusted that way, since the edit's label may be past the cut.
+ * not trusted that way for a field read from labels, since the edit's
+ * label may be past the cut.
  *
- * The sync reads only the newest rows: the newest "synced" row
- * (`by_item_action`), whose time only grows ({@link recordSync}), and per
- * field the newest {@link EDIT_WINDOW} edits under its current rule
- * (`by_item_rule`). An older edit of that field no longer decides: the
+ * The sync reads only the newest rows, in two index ranges for most rows:
+ * the newest "synced" row (`by_item_action`), whose time only grows
+ * ({@link recordSync}), and the item's newest {@link EDIT_WINDOW} edits.
+ * Only a row with more edits than that also reads each field's newest
+ * edits under its current rule (`by_item_rule`), so many edits of one field
+ * never hide another's. An older edit of a field no longer decides: the
  * edits after it took later Linear times, unless that many edits of one
  * field were in flight at once. Edits recorded before APP-1326 carry no
- * rule and are not read; they were outdated by the first sync after it.
+ * `rule` column and are found only among the item's newest edits.
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -83,6 +86,8 @@ export type LatestEdit = EditDetail & { ambiguous: boolean; at: number };
 
 export type RowHistory = {
 	edits: Map<EditField, LatestEdit>;
+	/** When Helm recorded the item's newest edit, under any rule. */
+	editedAt?: number;
 	/** The newest Linear time a sync wrote to the row. */
 	syncedAt?: number;
 };
@@ -100,8 +105,9 @@ function parse(
 
 /**
  * The row's newest edit per field and newest sync, by Linear's clock. Only
- * edits made under the field's current rule count. Reads at most one sync
- * and {@link EDIT_WINDOW} edits per field, however long the history.
+ * edits made under the field's current rule count. Reads two index ranges
+ * (six for a row with more than {@link EDIT_WINDOW} edits) and at most
+ * 1 + 5 × {@link EDIT_WINDOW} rows, however long the history.
  */
 export async function rowHistory(
 	ctx: MutationCtx,
@@ -118,19 +124,33 @@ export async function rowHistory(
 		.first();
 	const synced = parse(newestSync?.detail);
 	if (synced) history.syncedAt = synced.linearAt as number;
-	const edits = await Promise.all(
-		EDIT_FIELDS.map((field) =>
-			ctx.db
-				.query("audit")
-				.withIndex("by_item_rule", (q) =>
-					q.eq("itemId", itemId).eq("rule", ruleOf(field)),
-				)
-				.order("desc")
-				.take(EDIT_WINDOW),
-		),
-	);
-	for (const row of edits.flat()) {
-		if (row.action !== EDITED) continue;
+	const newestEdits = await ctx.db
+		.query("audit")
+		.withIndex("by_item_action", (q) =>
+			q.eq("itemId", itemId).eq("action", EDITED),
+		)
+		.order("desc")
+		.take(EDIT_WINDOW);
+	history.editedAt = newestEdits[0]?.at;
+	// Fewer than the window: that is every edit the item has.
+	const perField =
+		newestEdits.length < EDIT_WINDOW
+			? []
+			: await Promise.all(
+					EDIT_FIELDS.map((field) =>
+						ctx.db
+							.query("audit")
+							.withIndex("by_item_rule", (q) =>
+								q.eq("itemId", itemId).eq("rule", ruleOf(field)),
+							)
+							.order("desc")
+							.take(EDIT_WINDOW),
+					),
+				);
+	const seenRows = new Set<string>();
+	for (const row of [...newestEdits, ...perField.flat()]) {
+		if (row.action !== EDITED || seenRows.has(row._id)) continue;
+		seenRows.add(row._id);
 		const detail = parse(row.detail);
 		if (!detail) continue;
 		const linearAt = detail.linearAt as number;
@@ -221,6 +241,8 @@ export function keepNewerEdits<T extends RowFields>(
 	edits: Map<EditField, LatestEdit>,
 	readAt: number | undefined,
 	startedAt?: number,
+	/** Fields the snapshot may have read wrong: their labels were cut. */
+	cut: ReadonlySet<EditField> = new Set(),
 ): T {
 	if (readAt === undefined) return fields;
 	const newer = (field: EditField) => {
@@ -229,7 +251,10 @@ export function keepNewerEdits<T extends RowFields>(
 		if (edit.linearAt !== readAt) return edit.linearAt > readAt;
 		// Stamped alike: a run that started after the edit landed holds it,
 		// also with a project or label renamed since (no new `updatedAt`).
-		return !edit.ambiguous && (startedAt === undefined || startedAt <= edit.at);
+		return (
+			!edit.ambiguous &&
+			(startedAt === undefined || startedAt <= edit.at || cut.has(field))
+		);
 	};
 	// The edit's own value: the row may show another rule's value by now.
 	const value = (field: EditField) => edits.get(field)?.value as string;
@@ -242,4 +267,13 @@ export function keepNewerEdits<T extends RowFields>(
 	for (const field of ["priority", "type"] as const)
 		if (newer(field)) kept.issue = { ...kept.issue, [field]: value(field) };
 	return kept;
+}
+
+/** The fields a source reads from the issue's labels. */
+export function labelFields(
+	fields: Doc<"sources">["fields"],
+): ReadonlySet<EditField> {
+	const read = new Set<EditField>(["risk", "type"]);
+	if (fields?.app?.from === "labelPrefix") read.add("app");
+	return read;
 }

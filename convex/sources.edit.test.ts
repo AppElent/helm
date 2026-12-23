@@ -1,5 +1,8 @@
 // Triaged's field edits on pulled rows (APP-1198), against a fake Linear API.
+import { SOURCE_MAX_ENABLED } from "@helm/core/sources";
+import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { modules } from "../test/convexModules";
 import {
 	ANNA,
 	agent,
@@ -15,6 +18,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { encryptSecret } from "./lib/crypto";
 import { EDIT_WINDOW, editRule, rowHistory } from "./lib/edits";
+import schema from "./schema";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
 const ISSUE = "uuid-1";
@@ -1327,6 +1331,148 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			labelsCut: true,
 		});
 		expect((await row(t, itemId)).tier).toBe("high");
+	});
+
+	it("keeps a project name past the label cap from a later run", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, { app: { from: "project" }, ...GROUPS });
+		await edit(t, itemId, "app", "Helm");
+		// The issue has many labels, but App comes from its project.
+		await sync(t, itemId, "low", NOW + 1_000, {
+			app: "Helm app",
+			startedAt: NOW + 1,
+			labelsCut: true,
+		});
+		expect((await row(t, itemId)).app).toBe("Helm app");
+	});
+
+	it("keeps an edit recorded before edits carried their rule", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const rule = editRule(item.origin.sourceId, GROUPS, "risk");
+		await t.run(async (ctx) => {
+			await ctx.db.patch(itemId, { tier: "high" });
+			// No `rule` column: written before APP-1326.
+			await ctx.db.insert("audit", {
+				owner: ERIC.subject,
+				actor: "user",
+				action: "edited",
+				itemId,
+				detail: JSON.stringify({
+					field: "risk",
+					value: "high",
+					linearAt: NOW + 1_000,
+					rule,
+				}),
+				at: NOW,
+			});
+		});
+		await sync(t, itemId, "low", NOW + 1_000, {
+			startedAt: NOW + 1,
+			labelsCut: true,
+		});
+		expect((await row(t, itemId)).tier).toBe("high");
+	});
+
+	it("applies a full run within Convex's transaction limits", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const per = 200;
+		const sourceIds = await t.run(async (ctx) => {
+			const connectionId = await ctx.db.insert("connections", {
+				owner: ERIC.subject,
+				kind: "issues",
+				provider: "linear",
+				auth: "oauth",
+				name: "Linear",
+				status: "active",
+				createdAt: NOW,
+				updatedAt: NOW,
+			});
+			const ids: Id<"sources">[] = [];
+			for (let s = 0; s < SOURCE_MAX_ENABLED; s++)
+				ids.push(
+					await ctx.db.insert("sources", {
+						owner: ERIC.subject,
+						connectionId,
+						kind: "issueQuery",
+						name: `Bron ${s}`,
+						enabled: true,
+						section: "triaged",
+						filter: {},
+						fields: GROUPS,
+						createdAt: NOW + s,
+						updatedAt: NOW,
+					}),
+				);
+			return ids;
+		});
+		const issue = (s: number, i: number) => `uuid-${s}-${i}`;
+		for (const [s, sourceId] of sourceIds.entries())
+			await t.run(async (ctx) => {
+				for (let i = 0; i < per; i++) {
+					const itemId = await ctx.db.insert("items", {
+						owner: ERIC.subject,
+						origin: { type: "pull", sourceId, externalId: issue(s, i) },
+						section: "triaged",
+						kind: "triage",
+						title: "Issue",
+						tier: "low",
+						issue: { priority: "low", type: "Bug", state: "Todo" },
+						options: [{ label: "Klopt" }],
+						recommended: 0,
+						links: [],
+						refs: [],
+						blocksWork: false,
+						dedupeKey: `linear:${issue(s, i)}`,
+						postHash: "pull",
+						status: "open",
+						sourceCreatedAt: NOW,
+						createdAt: NOW,
+						updatedAt: NOW,
+					});
+					// Every row was edited once.
+					await ctx.db.insert("audit", {
+						owner: ERIC.subject,
+						actor: "user",
+						action: "edited",
+						itemId,
+						rule: editRule(sourceId, GROUPS, "priority"),
+						detail: JSON.stringify({
+							field: "priority",
+							value: "high",
+							linearAt: NOW + 1_000,
+							rule: editRule(sourceId, GROUPS, "priority"),
+						}),
+						at: NOW,
+					});
+				}
+			});
+		await t.mutation(internal.sync.apply, {
+			owner: ERIC.subject,
+			startedAt: NOW + 1,
+			results: sourceIds.map((sourceId, s) => ({
+				sourceId,
+				provider: "linear",
+				sourceVersion: NOW,
+				rows: Array.from({ length: per }, (_, i) => ({
+					externalId: issue(s, i),
+					key: `ENG-${s}-${i}`,
+					url: `https://linear.app/acme/issue/ENG-${s}-${i}`,
+					title: "Issue renamed",
+					tier: "low" as const,
+					issue: { priority: "low" as const, type: "Bug", state: "Todo" },
+					sourceCreatedAt: NOW,
+					providerUpdatedAt: NOW + 2_000,
+				})),
+			})),
+		});
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(items.every((item) => item.title === "Issue renamed")).toBe(true);
 	});
 
 	it("keeps a newer run's errors when an older good run lands after it", async () => {
