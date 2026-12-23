@@ -16,7 +16,7 @@ import {
 	DefaultRunning,
 	useDefaultRule,
 } from "../item/DefaultAnswer";
-import { BehalfBlock } from "./BehalfAnswer";
+import { BehalfBlock, ReversedAnswer, useReversed } from "./BehalfAnswer";
 
 vi.mock("@tanstack/react-router", () => ({
 	Link: ({ children, to }: { children: ReactNode; to?: string }) => (
@@ -171,6 +171,36 @@ describe("reversing an answer given on your behalf", () => {
 		expect(reverse).toHaveBeenCalledWith(
 			expect.objectContaining({ answerId: "ans-beh-units", later: true }),
 		);
+	});
+
+	it("keeps the reversed answer after Later beslissen and an own answer", async () => {
+		const now = Date.now();
+		const state = behalfScenario(demoState(now), now);
+		const api = createFakeHelm(state, { latencyMs: 0, deliveryMs: 0 });
+		const item = state.items.find((i) => i.id === "beh-units") as Item;
+		await api.reverse({
+			answerId: "ans-beh-units",
+			itemVersion: item.version,
+			later: true,
+		});
+		await api.answer({ itemId: item.id, optionId: item.options[0]?.id ?? "" });
+		function History() {
+			const snapshot = useHelm();
+			const answer = snapshot?.answers.find((a) => a.itemId === item.id);
+			// As the detail views do: the history loads without a `reverses`.
+			const reversed = useReversed(item.id, answer !== undefined);
+			return answer && reversed.length > 0 ? (
+				<ReversedAnswer answer={answer} reversed={reversed} />
+			) : null;
+		}
+		render(
+			<LocaleProvider config={i18nConfig} initialLocale="nl">
+				<HelmDataProvider api={api}>
+					<History />
+				</HelmDataProvider>
+			</LocaleProvider>,
+		);
+		expect(await screen.findByText("teruggedraaid")).toBeInTheDocument();
 	});
 
 	it("says reversing has passed after 24 hours (N6)", async () => {

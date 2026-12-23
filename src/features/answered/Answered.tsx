@@ -442,7 +442,8 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 	const api = useHelmApi();
 	const snapshot = useHelm();
 	const item = itemOf(snapshot, answer);
-	const reversed = useReversed(answer.itemId, answer.reverses !== undefined);
+	// Also after "Later beslissen" and a later answer of the user's own.
+	const reversed = useReversed(answer.itemId, !onBehalf(answer));
 	const queue = useAnswerQueue();
 	const navigate = useNavigate();
 	const [busy, setBusy] = useState(false);
@@ -508,7 +509,7 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 					answer={answer}
 					item={item?.status === "answered" ? item : undefined}
 				/>
-			) : answer.reverses ? (
+			) : answer.reverses || reversed.length > 0 ? (
 				<ReversedAnswer answer={answer} reversed={reversed} />
 			) : (
 				<section className="grid gap-2">

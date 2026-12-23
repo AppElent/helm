@@ -120,9 +120,11 @@ function Detail({
 	const open = item.status === "open";
 	const prompt = isPrompt(item);
 	const answer = snapshot.answers.find((a) => a.itemId === item.id);
+	// The item's reversal history, also after "Later beslissen" and a later
+	// answer of the user's own, which has no `reverses`.
 	const reversed = useReversed(
 		item.id,
-		!open && answer?.reverses !== undefined,
+		!open && answer !== undefined && !onBehalf(answer),
 	);
 	// D1: Helm answers with the recommendation at `at`, unless the user is first.
 	const defaultRule = useDefaultRule(open ? item.defaultAnswer : undefined);
@@ -530,7 +532,7 @@ function Detail({
 					answer={answer}
 					item={item.status === "answered" ? item : undefined}
 				/>
-			) : answer?.reverses ? (
+			) : answer && (answer.reverses || reversed.length > 0) ? (
 				<ReversedAnswer answer={answer} reversed={reversed} />
 			) : answer ? (
 				<p className="m-0 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3 text-sm">
