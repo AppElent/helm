@@ -469,6 +469,15 @@ it("never answers by default after the user took over: later, other rules, reope
 	const after = await itemDoc(t, item.id);
 	expect(after.status).toBe("open");
 	expect(after.defaultAnswer?.ignored).toBe("takenOver");
+	// Nor may the delegate answer it again.
+	await expect(
+		client.action(api.delegation.answerForUser, {
+			itemId: item.id,
+			itemVersion: await version(t, item.id),
+			choiceIndex: 0,
+			reason: "Again.",
+		}),
+	).rejects.toMatchObject(error("delegateNotAllowed"));
 
 	// The user reopens their own answer: the timer stays off too.
 	const own = await postAs(t, asker, { dedupeKey: "own", defaultAfter: 30 });
@@ -481,6 +490,31 @@ it("never answers by default after the user took over: later, other rules, reope
 	await owner.mutation(api.items.reopen, { itemId: own.item.id });
 	await runJobs(t, Date.now() + 120 * MIN);
 	expect((await itemDoc(t, own.item.id)).status).toBe("open");
+});
+
+it("re-decides a full inbox in pages after a rule change", async () => {
+	const { t, owner } = await fixture();
+	const ruleId = await owner.action(api.delegation.save, timerRule(30));
+	const ids: Id<"items">[] = [];
+	for (let i = 0; i < 40; i++)
+		ids.push(
+			(await postAs(t, asker, { dedupeKey: `p${i}`, defaultAfter: 30 })).item
+				.id,
+		);
+	await owner.mutation(api.delegation.remove, { id: ruleId });
+	const states = async () =>
+		Promise.all(ids.map(async (id) => (await itemDoc(t, id)).defaultAnswer));
+	// The first page (25, one of them the fixture's item without a default)
+	// is decided at once, the rest by the scheduled pages.
+	expect((await states()).filter((d) => d?.ignored === "noRule")).toHaveLength(
+		24,
+	);
+	for (let i = 0; i < 3; i++) {
+		vi.advanceTimersByTime(1);
+		await t.finishInProgressScheduledFunctions();
+	}
+	for (const id of ids)
+		expect((await itemDoc(t, id)).defaultAnswer?.ignored).toBe("noRule");
 });
 
 it("decides again when a job's rule wait changed behind its back", async () => {

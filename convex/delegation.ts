@@ -31,6 +31,8 @@ import {
 	matches,
 	recommendedIndex,
 	redecideDefaults,
+	redecidePage as redecideItems,
+	takenOver,
 } from "./lib/delegation";
 import { appError } from "./lib/errors";
 import {
@@ -373,6 +375,8 @@ export const decide = internalMutation({
 		if (item.status !== "open") return deny("itemClosed");
 		if (item.origin.type === "mcp" && item.origin.clientId === clientId)
 			return deny("delegateOwnItem");
+		// The user reversed or reopened an answer here: only they decide now.
+		if (await takenOver(ctx, item._id)) return deny("delegateNotAllowed");
 		// A pinned commit does not pin the question or the order of its options.
 		if (args.itemVersion !== item.updatedAt) return deny("itemChanged");
 		const reason = args.reason.trim();
@@ -405,6 +409,20 @@ export const decide = internalMutation({
 			);
 		}
 		return deny("delegateNotAllowed");
+	},
+});
+
+/** One scheduled page of `redecideDefaults`. */
+export const redecidePage = internalMutation({
+	args: {
+		owner: v.string(),
+		origin: v.union(v.literal("mcp"), v.literal("app")),
+		cursor: v.union(v.string(), v.null()),
+	},
+	returns: v.null(),
+	handler: async (ctx, { owner, origin, cursor }) => {
+		await redecideItems(ctx, owner, origin, cursor);
+		return null;
 	},
 });
 

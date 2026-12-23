@@ -53,9 +53,10 @@ export function recommendedIndex(item: Item): number | undefined {
  * Whether the user took the item over: an earlier answer was reversed or
  * the item reopened. Helm then never answers it by default again, since its
  * wait (counted from creation) has usually passed and the job would fire at
- * once ("Later beslissen" means later, by the user).
+ * once ("Later beslissen" means later, by the user). No delegate answers
+ * it again either.
  */
-async function takenOver(ctx: QueryCtx, itemId: Id<"items">) {
+export async function takenOver(ctx: QueryCtx, itemId: Id<"items">) {
 	const answers = await ctx.db
 		.query("answers")
 		.withIndex("by_item", (q) => q.eq("itemId", itemId))
@@ -142,20 +143,44 @@ export async function decideDefault(ctx: MutationCtx, itemId: Id<"items">) {
 	await ctx.db.patch(item._id, { defaultAnswer: next });
 }
 
+/** Open posted items re-decided per transaction, well within Convex limits. */
+const REDECIDE_PAGE = 25;
+
 /**
- * Re-decides every open item of the owner that asked for a default answer,
- * after a rule was saved, switched or deleted. Only posted items ask for one,
- * and those are capped (`openPosted`), so this reads them all; pulled
- * issues never crowd them out. `answerByDefault` checks the time again too.
+ * Re-decides every open posted item of the owner that asked for a default
+ * answer, after a rule was saved, switched or deleted: one page now, the
+ * rest in scheduled pages (`delegation.redecidePage`), so a full inbox never
+ * runs into the transaction read limit. Until a page runs,
+ * `answerByDefault` checks the rule and its time again anyway.
  */
 export async function redecideDefaults(ctx: MutationCtx, owner: string) {
-	for (const type of ["mcp", "app"] as const) {
-		const open = ctx.db
-			.query("items")
-			.withIndex("by_owner_status_origin_created", (q) =>
-				q.eq("owner", owner).eq("status", "open").eq("origin.type", type),
-			);
-		for await (const item of open)
-			if (item.defaultAnswer) await decideDefault(ctx, item._id);
-	}
+	await redecidePage(ctx, owner, "mcp", null);
+}
+
+export async function redecidePage(
+	ctx: MutationCtx,
+	owner: string,
+	origin: "mcp" | "app",
+	cursor: string | null,
+) {
+	const page = await ctx.db
+		.query("items")
+		.withIndex("by_owner_status_origin_created", (q) =>
+			q.eq("owner", owner).eq("status", "open").eq("origin.type", origin),
+		)
+		.paginate({ numItems: REDECIDE_PAGE, cursor });
+	for (const item of page.page)
+		if (item.defaultAnswer) await decideDefault(ctx, item._id);
+	if (!page.isDone)
+		await ctx.scheduler.runAfter(0, internal.delegation.redecidePage, {
+			owner,
+			origin,
+			cursor: page.continueCursor,
+		});
+	else if (origin === "mcp")
+		await ctx.scheduler.runAfter(0, internal.delegation.redecidePage, {
+			owner,
+			origin: "app",
+			cursor: null,
+		});
 }
