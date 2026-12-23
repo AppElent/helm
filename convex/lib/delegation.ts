@@ -49,12 +49,6 @@ export function recommendedIndex(item: Item): number | undefined {
 	return index !== undefined && item.options[index] ? index : undefined;
 }
 
-/**
- * Whether the user took the item over: an earlier answer was reversed or
- * the item reopened. Helm then never answers it by default again, since its
- * wait (counted from creation) has usually passed and the job would fire at
- * once ("Later beslissen" means later, by the user).
- */
 /** Whether the user reversed an answer given on their behalf on this item. */
 export async function behalfReversed(ctx: QueryCtx, itemId: Id<"items">) {
 	const answers = await ctx.db
@@ -64,6 +58,12 @@ export async function behalfReversed(ctx: QueryCtx, itemId: Id<"items">) {
 	return answers.some((a) => a.reversedAt !== undefined);
 }
 
+/**
+ * Whether the user took the item over: an earlier answer was reversed or
+ * the item reopened. Helm then never answers it by default again, since its
+ * wait (counted from creation) has usually passed and the job would fire at
+ * once ("Later beslissen" means later, by the user).
+ */
 async function takenOver(ctx: QueryCtx, itemId: Id<"items">) {
 	const answers = await ctx.db
 		.query("answers")

@@ -34,12 +34,6 @@ import { requireRecentSignIn } from "./lib/recentSignIn";
 import { ackOutcomeValidator } from "./lib/validators";
 
 /**
- * The caller's answers, oldest first, each with its item (MCP
- * `list_answers`). By default only answers no agent acknowledged yet, so an
- * agent can pull what it still has to act on. `mine` keeps the answers to
- * items this connected app posted itself.
- */
-/**
  * Answers on the user's behalf `listBehalf` returns: each reads its item, so
  * this stays far below the transaction read limit with large items.
  */
@@ -48,6 +42,12 @@ const BEHALF_PAGE = 50;
 /** At most this many answers are read per call; filters work within it. */
 const MAX_SCAN = 500;
 
+/**
+ * The caller's answers, oldest first, each with its item (MCP
+ * `list_answers`). By default only answers no agent acknowledged yet, so an
+ * agent can pull what it still has to act on. `mine` keeps the answers to
+ * items this connected app posted itself.
+ */
 export const list = query({
 	args: {
 		state: v.optional(v.union(v.literal("unacknowledged"), v.literal("all"))),

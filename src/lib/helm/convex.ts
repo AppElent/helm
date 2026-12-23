@@ -574,8 +574,12 @@ export function createConvexHelm(
 	const openItem = (itemId: string) =>
 		loaded().open.find((item) => item.id === itemId);
 
+	// The rows the Namens jou filter last showed: its answers can be older
+	// than the unfiltered page, and Reopen and Resend act on them too.
+	let behalfRows: AnsweredRows = [];
 	const answerRow = (answerId: string) =>
-		loaded().answered.find((row) => row.answer?.id === answerId);
+		loaded().answered.find((row) => row.answer?.id === answerId) ??
+		behalfRows.find((row) => row.answer?.id === answerId);
 
 	const saveSectionActions = async (
 		section: SectionKey,
@@ -675,6 +679,7 @@ export function createConvexHelm(
 				try {
 					const rows = watch.localQueryResult();
 					if (!rows) return;
+					behalfRows = rows;
 					const connections = state?.connections.connections ?? [];
 					listener(
 						rows
