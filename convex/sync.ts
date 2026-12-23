@@ -370,10 +370,13 @@ export const apply = internalMutation({
 			sources.set(source._id, source);
 		// Runs can overlap. One that started before the last run applied, or
 		// read a rule a source has changed since, would show older state: the
-		// newer run (or the one the change started) stands.
+		// newer run (or the one the change started) stands, also when all its
+		// sources failed: its errors stay (APP-1326).
 		const lastRun = Math.max(
 			0,
-			...[...sources.values()].map((source) => source.lastSyncAt ?? 0),
+			...[...sources.values()].map(
+				(source) => source.lastRunAt ?? source.lastSyncAt ?? 0,
+			),
 		);
 		const superseded =
 			(startedAt !== undefined && startedAt < lastRun) ||
@@ -416,13 +419,18 @@ export const apply = internalMutation({
 					!result.closeRows
 				)
 					newFailures.push(error);
-				await ctx.db.patch(source._id, { lastError: error });
+				await ctx.db.patch(source._id, {
+					lastError: error,
+					// The good sync stays the last good one; the run still counts.
+					lastRunAt: startedAt ?? now,
+				});
 				continue;
 			}
 			const unsure = result.rows.filter((row) => row.uncertainty).length;
 			await ctx.db.patch(source._id, {
 				// The run's start orders it against overlapping runs.
 				lastSyncAt: startedAt ?? now,
+				lastRunAt: startedAt ?? now,
 				lastError: undefined,
 				lastCount: result.total ?? result.rows.length,
 				lastUnsureCount: source.section === "triaged" ? unsure : 0,
@@ -538,6 +546,7 @@ export const apply = internalMutation({
 					fields,
 					history.edits,
 					row.providerUpdatedAt,
+					startedAt,
 				);
 				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
 					(key) =>

@@ -4,11 +4,23 @@
  * Linear took is an "edited" row with the issue's `updatedAt` after it; a
  * sync that changed the row is a "synced" row with the `updatedAt` it read.
  * Per field the row keeps the value with the newest Linear time. At the
- * same time an edit wins over a snapshot (a snapshot stamped like the edit
- * either holds it or was read before it), and two edits with different
- * values are settled by reading Linear again. An edit counts only while
- * the row's source still reads the field the way it did then (its rule):
- * after the source changes, the snapshot decides.
+ * same time an edit wins over a snapshot read before Helm recorded the edit
+ * (it may predate it), and a snapshot read after that holds the edit, so it
+ * decides; two edits with different values are settled by reading Linear
+ * again. An edit counts only while the row's source still reads the field
+ * the way it did then (its rule): after the source changes, the snapshot
+ * decides.
+ *
+ * Renames (APP-1326): renaming a project or label in Linear does not move
+ * an issue's `updatedAt`. The first run that starts after an edit landed
+ * shows the new name, because its snapshot holds the edit; a run without a
+ * start time keeps the edit until the issue changes again.
+ *
+ * The sync reads only the newest rows (`by_item_action`): the newest
+ * "synced" row, whose time only grows ({@link recordSync}), and the newest
+ * {@link EDIT_WINDOW} "edited" rows. An older edit no longer decides: the
+ * edits after it took later Linear times, and any sync since then read
+ * one of those.
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -19,6 +31,9 @@ export type EditField = "app" | "priority" | "risk" | "type";
 export const EDITED = "edited";
 /** The audit action of a sync that changed the row; detail `{ linearAt }`. */
 export const SYNCED = "synced";
+
+/** How many of an item's newest edits {@link rowHistory} reads. */
+export const EDIT_WINDOW = 20;
 
 /**
  * What an "edited" audit row records: the field, its value, Linear's time,
@@ -53,8 +68,11 @@ export function editRule(
 /** Each field's current rule, for {@link rowHistory}. */
 export type RuleOf = (field: EditField) => string;
 
-/** The newest edit of a field; `ambiguous` when two differ at that time. */
-export type LatestEdit = EditDetail & { ambiguous: boolean };
+/**
+ * The newest edit of a field; `ambiguous` when two differ at that time.
+ * `at` is when Helm recorded it, after Linear took it.
+ */
+export type LatestEdit = EditDetail & { ambiguous: boolean; at: number };
 
 export type RowHistory = {
 	edits: Map<EditField, LatestEdit>;
@@ -75,29 +93,28 @@ function parse(
 
 /**
  * The row's newest edit per field and newest sync, by Linear's clock. Only
- * edits made under the field's current rule count.
+ * edits made under the field's current rule count. Reads at most
+ * {@link EDIT_WINDOW} + 1 audit rows, however long the history.
  */
 export async function rowHistory(
 	ctx: MutationCtx,
 	itemId: Id<"items">,
 	ruleOf: RuleOf,
 ): Promise<RowHistory> {
-	const rows = await ctx.db
-		.query("audit")
-		.withIndex("by_item", (q) => q.eq("itemId", itemId))
-		.filter((q) =>
-			q.or(q.eq(q.field("action"), EDITED), q.eq(q.field("action"), SYNCED)),
-		)
-		.collect();
+	const newest = (action: string) =>
+		ctx.db
+			.query("audit")
+			.withIndex("by_item_action", (q) =>
+				q.eq("itemId", itemId).eq("action", action),
+			)
+			.order("desc");
 	const history: RowHistory = { edits: new Map() };
-	for (const row of rows) {
+	const synced = parse((await newest(SYNCED).first())?.detail);
+	if (synced) history.syncedAt = synced.linearAt as number;
+	for (const row of await newest(EDITED).take(EDIT_WINDOW)) {
 		const detail = parse(row.detail);
 		if (!detail) continue;
 		const linearAt = detail.linearAt as number;
-		if (row.action === SYNCED) {
-			history.syncedAt = Math.max(history.syncedAt ?? linearAt, linearAt);
-			continue;
-		}
 		if (typeof detail.field !== "string" || typeof detail.value !== "string")
 			continue;
 		const field = detail.field as EditField;
@@ -111,6 +128,7 @@ export async function rowHistory(
 				linearAt,
 				rule: detail.rule as string,
 				ambiguous: false,
+				at: row.at,
 			});
 		else if (linearAt === seen.linearAt && value !== seen.value)
 			seen.ambiguous = true;
@@ -153,9 +171,8 @@ export async function editedSince(
 ): Promise<boolean> {
 	const edit = await ctx.db
 		.query("audit")
-		.withIndex("by_item", (q) => q.eq("itemId", itemId))
-		.filter((q) =>
-			q.and(q.eq(q.field("action"), EDITED), q.gte(q.field("at"), since)),
+		.withIndex("by_item_action", (q) =>
+			q.eq("itemId", itemId).eq("action", EDITED).gte("at", since),
 		)
 		.first();
 	return edit !== null;
@@ -174,22 +191,26 @@ type RowFields = Pick<Doc<"items">, "app" | "appKey" | "tier" | "issue">;
 
 /**
  * A sync's fields for an open row, keeping each value a Triaged edit set
- * at or after the snapshot's time (`readAt`, the issue's `updatedAt` then):
- * an in-flight sync never undoes an edit Linear took. Two edits Linear
- * stamped alike with different values leave the field to the snapshot.
+ * after the snapshot's time (`readAt`, the issue's `updatedAt` then), or at
+ * it when the run may have read Linear before the edit (`startedAt` not
+ * after the edit's `at`, or unknown): an in-flight sync never undoes an
+ * edit Linear took. Two edits Linear stamped alike with different values
+ * leave the field to the snapshot.
  */
 export function keepNewerEdits<T extends RowFields>(
 	fields: T,
 	edits: Map<EditField, LatestEdit>,
 	readAt: number | undefined,
+	startedAt?: number,
 ): T {
 	if (readAt === undefined) return fields;
 	const newer = (field: EditField) => {
 		const edit = edits.get(field);
-		return (
-			edit !== undefined &&
-			(edit.linearAt > readAt || (edit.linearAt === readAt && !edit.ambiguous))
-		);
+		if (edit === undefined) return false;
+		if (edit.linearAt !== readAt) return edit.linearAt > readAt;
+		// Stamped alike: a run that started after the edit landed holds it,
+		// also with a project or label renamed since (no new `updatedAt`).
+		return !edit.ambiguous && (startedAt === undefined || startedAt <= edit.at);
 	};
 	// The edit's own value: the row may show another rule's value by now.
 	const value = (field: EditField) => edits.get(field)?.value as string;

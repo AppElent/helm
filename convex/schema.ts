@@ -123,7 +123,13 @@ export default defineSchema({
 		/** How the row's App, Soort and Risico are read. */
 		fields: v.optional(sourceFieldsValidator),
 		cursor: v.optional(v.string()),
+		/** The start of the last good sync; the apps show it. */
 		lastSyncAt: v.optional(v.number()),
+		/**
+		 * The start of the last run applied to this source, good or failed:
+		 * an older run that lands later changes nothing (APP-1326). Internal.
+		 */
+		lastRunAt: v.optional(v.number()),
 		/** A code from `SOURCE_ERRORS`; cleared by the next good sync. */
 		lastError: v.optional(v.string()),
 		/** Issues that matched at the last good sync, before the 200 cap. */
@@ -474,7 +480,10 @@ export default defineSchema({
 		at: v.number(),
 	})
 		.index("by_owner_at", ["owner", "at"])
-		.index("by_item", ["itemId"]),
+		.index("by_item", ["itemId"])
+		// The sync reads an item's newest "edited" and "synced" rows without
+		// the rest of its history (APP-1326, `lib/edits.ts`).
+		.index("by_item_action", ["itemId", "action", "at"]),
 
 	// Bookkeeping of `jobFailures.ts`, which reports failed crons and scheduled
 	// jobs to Sentry (APP-1082, approved by Eric on 1 Dec 2026). No user data
