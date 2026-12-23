@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when changing a project's `.claude/settings.json` or hooks, adding an allow rule, when an agent command is blocked by the deny list, or before driving a simulator or emulator.
-version: 4.3.2
+version: 4.4.0
 applies_to: [web, mobile, backend]
 ---
 
@@ -50,7 +50,9 @@ applies_to: [web, mobile, backend]
 
 ## Implementation
 
-`scripts/agent-settings.mjs` copies both hooks from `docs/standards/agent-permissions/` to `.claude/hooks/` and registers them in `hooks.PreToolUse`.
+`node scripts/agent-settings.mjs` installs the guards.
+
+From 4.3: opt into [environment and local Convex guards](agent-permissions/environment-guards.md).
 
 ## Verify
 
