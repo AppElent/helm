@@ -2399,4 +2399,219 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		const result = await run(NOW + 120000);
 		expect(result.updated).toBe(1000);
 	}, 120000);
+
+	it("migrates a replaced full account of wide rows within the byte limit", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const ids = await fullAccount(t, 200, {
+			status: "resolved",
+			outcome: { type: "obsolete" },
+			closedAt: NOW,
+			title: "文".repeat(200),
+			app: "集".repeat(60),
+			appKey: "集".repeat(60),
+			issue: {
+				priority: "high",
+				type: "事".repeat(120),
+				state: "程".repeat(60),
+			},
+			uncertainty: "label:" + "例".repeat(120),
+			refs: [
+				{
+					kind: "issue",
+					provider: "linear",
+					externalId: "ENG-1000",
+					url: "https://linear.app/acme/issue/ENG-1000/" + "a".repeat(80),
+				},
+			],
+		});
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		const values = (offset: number) =>
+			Array.from(
+				{ length: 50 },
+				(_, i) =>
+					"52bc3ddc-9d18-4703-9256-" + String(offset + i).padStart(12, "0"),
+			);
+		await t.run(async (ctx) => {
+			for (const id of ids)
+				await ctx.db.patch(id, {
+					filter: {
+						labels: values(0),
+						excludeLabels: values(100),
+						states: values(200),
+					},
+					unsure: { labels: values(300) },
+				});
+		});
+		for (let b = 0; b < 10; b++)
+			await t.run(async (ctx) => {
+				for (const {
+					_id,
+					_creationTime,
+					outcome,
+					closedAt,
+					...rest
+				} of items.slice(b * 100, b * 100 + 100)) {
+					if (rest.origin.type !== "pull") throw new Error("expected pull");
+					const itemId = await ctx.db.insert("items", {
+						...rest,
+						status: "open",
+						origin: {
+							...rest.origin,
+							externalId: "other-" + rest.origin.externalId,
+						},
+						dedupeKey: "linear:other-" + rest.origin.externalId,
+					});
+					await ctx.db.insert("audit", {
+						owner: ERIC.subject,
+						actor: "helm",
+						action: "posted",
+						itemId,
+						at: NOW,
+					});
+				}
+			});
+		await legacyHistory(
+			t,
+			items[0]?._id ??
+				(() => {
+					throw new Error("no item");
+				})(),
+			Array.from({ length: 4000 }, (_, i) => ({
+				action: "synced",
+				detail: { linearAt: NOW - 5000 + i },
+			})),
+		);
+		await fullRun(t, ids, 200, NOW + 2000, NOW + 1);
+		const jobs = await scheduledMigrations(t);
+		expect(jobs[0]?.args[0].itemIds).toHaveLength(2000);
+		await migrate(t);
+	}, 120000);
+	it.each([200, 36])(
+		"migrates a full account whose sources hold wide filters (%i-character ids) within the byte limit",
+		async (len) => {
+			const t = convexTest({ schema, modules, transactionLimits: true });
+			stubLinear();
+			const ids = await fullAccount(t, 200);
+			const items = await t.run((ctx) => ctx.db.query("items").collect());
+			const values = (offset: number) =>
+				Array.from({ length: 50 }, (_, i) =>
+					(
+						"52bc3ddc-9d18-4703-9256-" + String(offset + i).padStart(12, "0")
+					).padEnd(len, "x"),
+				);
+			await t.run(async (ctx) => {
+				for (const id of ids)
+					await ctx.db.patch(id, {
+						filter: {
+							labels: values(0),
+							excludeLabels: values(100),
+							states: values(200),
+						},
+						unsure: { labels: values(300) },
+					});
+			});
+			await legacyHistory(
+				t,
+				items[0]?._id ??
+					(() => {
+						throw new Error("no item");
+					})(),
+				Array.from({ length: 4000 }, (_, i) => ({
+					action: "synced",
+					detail: { linearAt: NOW - 5000 + i },
+				})),
+			);
+			await fullRun(t, ids, 200, NOW + 2000, NOW + 1);
+			const jobs = await scheduledMigrations(t);
+			expect(jobs[0]?.args[0].itemIds).toHaveLength(1000);
+			await migrate(t);
+		},
+		120000,
+	);
+	it.each([true, false])(
+		"keeps the row's own rule when a sync's move is refused (other source: %s)",
+		async (otherSource) => {
+			const t = setup();
+			stubLinear();
+			const itemId = await pulledRow(t, GROUPS, { tier: "high" });
+			const item = await row(t, itemId);
+			if (item.origin.type !== "pull") throw Error();
+			const sourceId = item.origin.sourceId;
+			const other = await t.run(async (ctx) => {
+				const source = await ctx.db.get(sourceId);
+				if (!source) throw new Error("no source");
+				const { _id, _creationTime, ...rest } = source;
+				return ctx.db.insert("sources", {
+					...rest,
+					name: "Nieuw",
+					section: "new",
+				});
+			});
+			await legacyHistory(t, itemId, [
+				{
+					action: "edited",
+					detail: {
+						field: "risk",
+						value: "high",
+						rule: editRule(sourceId, GROUPS, "risk"),
+						linearAt: NOW + 1000,
+					},
+				},
+				{
+					action: "edited",
+					detail: {
+						field: "risk",
+						value: "low",
+						rule: editRule(
+							sourceId,
+							{ risk: { labelGroup: "old-risk" } },
+							"risk",
+						),
+						linearAt: NOW + 1100,
+					},
+				},
+				...Array.from({ length: 15 }, (_, i) => ({
+					action: "edited",
+					detail: {
+						field: "type",
+						value: "Feature",
+						rule: editRule(
+							sourceId,
+							{ type: { labelGroup: "type-" + i } },
+							"type",
+						),
+						linearAt: NOW + 1200 + i,
+					},
+				})),
+			]);
+			await sync(t, itemId, "low", NOW, {
+				sourceId: otherSource ? other : sourceId,
+				startedAt: NOW - 1,
+			});
+			expect(await row(t, itemId)).toMatchObject({
+				tier: "high",
+				origin: { sourceId },
+			});
+			await answer(t, itemId, "risk", "med", NOW + 900);
+			expect((await row(t, itemId)).tier).toBe("high");
+		},
+	);
+	it("keeps at most the cap of rules, also when they are stamped alike", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw Error();
+		const { sourceId } = item.origin;
+		for (let i = 0; i < 17; i++) {
+			const fields = { ...GROUPS, type: { labelGroup: "type-" + i } };
+			await t.run((ctx) => ctx.db.patch(sourceId, { fields }));
+			vi.setSystemTime(NOW + 100 + i);
+			await answer(t, itemId, "type", "Feature", NOW + 1, fields);
+		}
+		expect((await clockOf(t, itemId))?.edits.length).toBeLessThanOrEqual(
+			CLOCK_RULES,
+		);
+	});
 });

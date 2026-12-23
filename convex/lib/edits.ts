@@ -169,11 +169,19 @@ export function addEdit(
 			(e) => current.has(e.rule) || e.linearAt === newest.get(e.field),
 		),
 	]);
-	while (edits.length > CLOCK_RULES) {
-		const drop = edits.findIndex((e) => !kept.has(e));
-		if (drop < 0) break;
-		edits.splice(drop, 1);
-	}
+	// Still past the cap (many rules stamped alike): ties go too, oldest
+	// first. The current rules and each field's newest by `at` are at most
+	// eight, so the cap always holds.
+	const strong = new Set([
+		...new Map(edits.map((e) => [e.field, e])).values(),
+		...edits.filter((e) => current.has(e.rule)),
+	]);
+	for (const keep of [kept, strong])
+		while (edits.length > CLOCK_RULES) {
+			const drop = edits.findIndex((e) => !keep.has(e));
+			if (drop < 0) break;
+			edits.splice(drop, 1);
+		}
 	return { ...clock, editedAt, edits };
 }
 
@@ -349,8 +357,16 @@ export async function rowHistory(
 	startedAt?: number,
 	/** Fields the snapshot may have read wrong: their labels were cut. */
 	cut: ReadonlySet<EditField> = new Set(),
+	/** More rules whose edits stay: the row's own source's, say. */
+	keep: ReadonlySet<string> = new Set(),
 ): Promise<RowHistory | undefined> {
-	const row = await settleClock(ctx, item, budget, false, currentRules(ruleOf));
+	const row = await settleClock(
+		ctx,
+		item,
+		budget,
+		false,
+		new Set([...currentRules(ruleOf), ...keep]),
+	);
 	if (!row) return undefined;
 	const newest = row.newestEditAt;
 	// An edit stamped like the snapshot counts only while the run may have

@@ -548,6 +548,8 @@ export const apply = internalMutation({
 					row.providerUpdatedAt,
 					startedAt,
 					row.labelsCut ? labelFields(source.fields) : undefined,
+					// A move the sync may refuse: the row's own rules stay too.
+					sourceRules(sources.get(existing.origin.sourceId)),
 				);
 				// A row whose order from before APP-1326 is still being read stays
 				// as it shows until the background migration is done.
@@ -628,6 +630,8 @@ export const apply = internalMutation({
 				row.providerUpdatedAt,
 				startedAt,
 				row.labelsCut ? labelFields(source.fields) : undefined,
+				// A move the sync may refuse: the row's own rules stay too.
+				sourceRules(sources.get(existing.origin.sourceId)),
 			);
 			// Its order from before APP-1326 is still being read: it stays closed.
 			if (!history) continue;
@@ -715,14 +719,7 @@ export const apply = internalMutation({
 			// An edit after the run read Linear may have made it match again.
 			if (
 				startedAt !== undefined &&
-				(await editedSince(
-					ctx,
-					item,
-					startedAt,
-					legacy,
-					source &&
-						currentRules((field) => editRule(source._id, source.fields, field)),
-				))
+				(await editedSince(ctx, item, startedAt, legacy, sourceRules(source)))
 			)
 				continue;
 			await closePulled(ctx, item);
@@ -746,12 +743,21 @@ export const apply = internalMutation({
  * goes on with the rest in a next call (APP-1326). Only those rows: the
  * sync leaves them as they show until then, so it asks for a run once done.
  */
+/** A source's current edit rules, also for a source that is gone. */
+function sourceRules(source: Doc<"sources"> | null | undefined) {
+	return source
+		? currentRules((field) => editRule(source._id, source.fields, field))
+		: new Set<string>();
+}
+
 export const migratePullClocks = internalMutation({
 	args: { owner: v.string(), itemIds: v.array(v.id("items")) },
 	returns: v.null(),
 	handler: async (ctx, { owner, itemIds }) => {
 		const budget = legacyBudget();
 		let read = false;
+		// Each source read once: many rows share one.
+		const seen = new Map<Id<"sources">, Doc<"sources"> | null>();
 		for (const [i, itemId] of itemIds.entries()) {
 			const item = await ctx.db.get(itemId);
 			budget.left--;
@@ -759,12 +765,12 @@ export const migratePullClocks = internalMutation({
 			read = true;
 			const sourceId =
 				item.origin.type === "pull" ? item.origin.sourceId : undefined;
-			const source = sourceId && (await ctx.db.get(sourceId));
-			budget.left--;
-			const current = source
-				? currentRules((field) => editRule(source._id, source.fields, field))
-				: undefined;
-			if (!(await settleClock(ctx, item, budget, true, current))) {
+			if (sourceId && !seen.has(sourceId)) {
+				seen.set(sourceId, await ctx.db.get(sourceId));
+				budget.left--;
+			}
+			const source = sourceId ? seen.get(sourceId) : undefined;
+			if (!(await settleClock(ctx, item, budget, true, sourceRules(source)))) {
 				await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
 					owner,
 					itemIds: itemIds.slice(i),
