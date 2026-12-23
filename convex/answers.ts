@@ -43,7 +43,7 @@ import { ackOutcomeValidator } from "./lib/validators";
  * Answers on the user's behalf `listBehalf` returns: each reads its item, so
  * this stays far below the transaction read limit with large items.
  */
-const BEHALF_PAGE = 30;
+const BEHALF_PAGE = 50;
 
 /** At most this many answers are read per call; filters work within it. */
 const MAX_SCAN = 500;
