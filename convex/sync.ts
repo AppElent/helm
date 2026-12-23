@@ -27,7 +27,6 @@ import {
 	editedSince,
 	editRule,
 	keepNewerEdits,
-	LEGACY_ROWS_PER_RUN,
 	labelFields,
 	recordSync,
 	rowHistory,
@@ -460,7 +459,6 @@ export const apply = internalMutation({
 		let closed = 0;
 		// New and reopened rows a notification may be due for (APP-2016).
 		const opened: Doc<"items">[] = [];
-		let legacyLeft = LEGACY_ROWS_PER_RUN;
 
 		for (const [dedupeKey, want] of wanted) {
 			const { source, row, provider } = want;
@@ -530,19 +528,11 @@ export const apply = internalMutation({
 				// source now matches the issue.
 				if (!sameRow(existing, want) && failed.has(existing.origin.sourceId))
 					continue;
-				// A row from before `pullClock` waits once its run read enough
-				// histories.
-				if (!existing.pullClock && legacyLeft-- <= 0) continue;
 				const history = await rowHistory(ctx, existing, (field) =>
 					editRule(source._id, source.fields, field),
 				);
-				// A snapshot older than one the row already shows changes nothing,
-				// but a row from before `pullClock` keeps the order it just read.
-				if (stale(history, row.providerUpdatedAt)) {
-					if (!existing.pullClock)
-						await recordSync(ctx, existing, undefined, history);
-					continue;
-				}
+				// A snapshot older than one the row already shows changes nothing.
+				if (stale(history, row.providerUpdatedAt)) continue;
 				// A run that started before an edit of the row does not move it
 				// to another source or section: the edit may change which
 				// source matches.
@@ -592,7 +582,6 @@ export const apply = internalMutation({
 				(existing.status === "answered" && moved);
 			// A snapshot read before a newer sync or an edit does not reopen
 			// the row: the edit may be why it stopped matching.
-			if (reopen && !existing.pullClock && legacyLeft-- <= 0) continue;
 			const history = reopen
 				? await rowHistory(ctx, existing, (field) =>
 						editRule(source._id, source.fields, field),
@@ -604,12 +593,8 @@ export const apply = internalMutation({
 					stale(history, readAt) ||
 					(readAt !== undefined &&
 						[...history.edits.values()].some((e) => e.linearAt > readAt))
-				) {
-					// A row from before `pullClock` keeps the order it just read.
-					if (!existing.pullClock)
-						await recordSync(ctx, existing, undefined, history);
+				)
 					continue;
-				}
 			}
 			if (reopen) {
 				const answers = await ctx.db

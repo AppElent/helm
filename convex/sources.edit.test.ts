@@ -20,7 +20,7 @@ import { encryptSecret } from "./lib/crypto";
 import {
 	CLOCK_RULES,
 	editRule,
-	LEGACY_ROWS_PER_RUN,
+	LEGACY_AUDIT_ROWS,
 	rowHistory,
 } from "./lib/edits";
 import schema from "./schema";
@@ -1277,7 +1277,8 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				},
 			);
 		await legacyHistory(t, itemId, rows);
-		// The first sync reads that history once and writes the row's clock.
+		// The first sync reads the newest LEGACY_AUDIT_ROWS of that history
+		// once and writes the row's clock.
 		await sync(t, itemId, "urgent", NOW + 3_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("low");
 		expect((await row(t, itemId)).pullClock).toMatchObject({
@@ -1463,55 +1464,58 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				);
 			return ids;
 		});
+		// In batches, so the seeding stays within the transaction limits too.
+		const batch = 20;
 		for (const [s, sourceId] of sourceIds.entries())
-			await t.run(async (ctx) => {
-				for (let i = 0; i < per; i++) {
-					const itemId = await ctx.db.insert("items", {
-						owner: ERIC.subject,
-						origin: { type: "pull", sourceId, externalId: `uuid-${s}-${i}` },
-						section: "triaged",
-						kind: "triage",
-						title: "Issue",
-						tier: "low",
-						issue: { priority: "low", type: "Bug", state: "Todo" },
-						options: [{ label: "Klopt" }],
-						recommended: 0,
-						links: [],
-						refs: [],
-						blocksWork: false,
-						dedupeKey: `linear:uuid-${s}-${i}`,
-						postHash: "pull",
-						status: "open",
-						sourceCreatedAt: NOW,
-						createdAt: NOW,
-						updatedAt: NOW,
-						...row,
-					});
-					// From before APP-1326: the order only in the audit history.
-					for (let k = 0; k < synced; k++)
+			for (let from = 0; from < per; from += batch)
+				await t.run(async (ctx) => {
+					for (let i = from; i < Math.min(per, from + batch); i++) {
+						const itemId = await ctx.db.insert("items", {
+							owner: ERIC.subject,
+							origin: { type: "pull", sourceId, externalId: `uuid-${s}-${i}` },
+							section: "triaged",
+							kind: "triage",
+							title: "Issue",
+							tier: "low",
+							issue: { priority: "low", type: "Bug", state: "Todo" },
+							options: [{ label: "Klopt" }],
+							recommended: 0,
+							links: [],
+							refs: [],
+							blocksWork: false,
+							dedupeKey: `linear:uuid-${s}-${i}`,
+							postHash: "pull",
+							status: "open",
+							sourceCreatedAt: NOW,
+							createdAt: NOW,
+							updatedAt: NOW,
+							...row,
+						});
+						// From before APP-1326: the order only in the audit history.
+						for (let k = 0; k < synced; k++)
+							await ctx.db.insert("audit", {
+								owner: ERIC.subject,
+								actor: "helm",
+								action: "synced",
+								itemId,
+								detail: JSON.stringify({ linearAt: NOW + k }),
+								at: NOW,
+							});
 						await ctx.db.insert("audit", {
 							owner: ERIC.subject,
-							actor: "helm",
-							action: "synced",
+							actor: "user",
+							action: "edited",
 							itemId,
-							detail: JSON.stringify({ linearAt: NOW + k }),
+							detail: JSON.stringify({
+								field: "priority",
+								value: "high",
+								linearAt: NOW + 1_000,
+								rule: editRule(sourceId, GROUPS, "priority"),
+							}),
 							at: NOW,
 						});
-					await ctx.db.insert("audit", {
-						owner: ERIC.subject,
-						actor: "user",
-						action: "edited",
-						itemId,
-						detail: JSON.stringify({
-							field: "priority",
-							value: "high",
-							linearAt: NOW + 1_000,
-							rule: editRule(sourceId, GROUPS, "priority"),
-						}),
-						at: NOW,
-					});
-				}
-			});
+					}
+				});
 		return sourceIds;
 	}
 
@@ -1548,40 +1552,44 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		stubLinear();
 		const per = 200;
 		// Long-lived rows: many syncs and an edit each, before APP-1326.
-		const sourceIds = await fullAccount(t, per, {}, 27);
-		const rows = SOURCE_MAX_ENABLED * per;
-		const runs = Math.ceil(rows / LEGACY_ROWS_PER_RUN);
-		// Each run reads at most LEGACY_ROWS_PER_RUN histories; the rest wait.
+		const sourceIds = await fullAccount(t, per, {}, LEGACY_AUDIT_ROWS * 4);
+		// The first run reads each row's newest audit rows and shows them all.
 		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
 		const first = await t.run((ctx) => ctx.db.query("items").collect());
-		expect(first.filter((item) => item.pullClock).length).toBe(
-			LEGACY_ROWS_PER_RUN,
-		);
-		for (let run = 1; run <= runs; run++)
-			await fullRun(t, sourceIds, per, NOW + 2_000 + run, NOW + 1 + run);
-		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(
-			items.every((item) => item.title === `Issue at ${NOW + 2_000 + runs}`),
+			first.every((item) => item.title === `Issue at ${NOW + 2_000}`),
 		).toBe(true);
-		expect(items.every((item) => item.pullClock?.edits.length === 1)).toBe(
+		expect(first.every((item) => item.pullClock?.edits.length === 1)).toBe(
 			true,
 		);
+		// The next run reads nothing but the rows.
+		await fullRun(t, sourceIds, per, NOW + 3_000, NOW + 2);
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(
+			items.every((item) => item.title === `Issue at ${NOW + 3_000}`),
+		).toBe(true);
 	}, 120_000);
 
 	it("reopens a full account's rows within Convex's transaction limits", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		stubLinear();
 		const per = 200;
-		const sourceIds = await fullAccount(t, per, {
-			status: "resolved",
-			outcome: { type: "obsolete" },
-			closedAt: NOW,
-		});
-		const runs = Math.ceil((SOURCE_MAX_ENABLED * per) / LEGACY_ROWS_PER_RUN);
-		for (let run = 0; run < runs; run++)
-			await fullRun(t, sourceIds, per, NOW + 2_000 + run, NOW + 1 + run);
+		const sourceIds = await fullAccount(
+			t,
+			per,
+			{
+				status: "resolved",
+				outcome: { type: "obsolete" },
+				closedAt: NOW,
+			},
+			LEGACY_AUDIT_ROWS * 4,
+		);
+		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(items.every((item) => item.status === "open")).toBe(true);
+		expect(items.every((item) => item.pullClock?.edits.length === 1)).toBe(
+			true,
+		);
 	}, 120_000);
 
 	it("reopens a row with a same-time edit its labels may have cut", async () => {

@@ -21,8 +21,9 @@
  * newest Linear time a sync read and, per rule, the newest edit. The sync
  * reads it with the row, so it costs no query however long the row lives.
  * A row from before it has none yet: its order is read once from its
- * audit history ("edited" and "synced" rows, as APP-1198 wrote them), and
- * the next sync or edit writes the clock.
+ * newest {@link LEGACY_AUDIT_ROWS} audit rows ("edited" and "synced" rows,
+ * as APP-1198 wrote them), and that sync or edit writes the clock. An older
+ * edit no longer decides: the syncs since read a later Linear time.
  */
 import type { Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
@@ -134,11 +135,20 @@ export function addEdit(clock: PullClock, edit: ClockEdit): PullClock {
 }
 
 /**
- * How many rows from before `pullClock` one sync run reads the history of:
- * the rest wait for the next runs, so the first runs after the deploy stay
- * within Convex's read limits (APP-1326).
+ * How many of a row's newest audit rows its order is read from once, when
+ * it has no `pullClock` yet: a full run of rows from before APP-1326 stays
+ * within Convex's read limits.
  */
-export const LEGACY_ROWS_PER_RUN = 100;
+export const LEGACY_AUDIT_ROWS = 20;
+
+/** A row from before `pullClock`: its newest audit rows. */
+function legacyAudit(ctx: MutationCtx, item: Doc<"items">) {
+	return ctx.db
+		.query("audit")
+		.withIndex("by_item", (q) => q.eq("itemId", item._id))
+		.order("desc")
+		.take(LEGACY_AUDIT_ROWS);
+}
 
 /** A row from before `pullClock`: its order, from its audit history. */
 async function legacyClock(
@@ -146,14 +156,8 @@ async function legacyClock(
 	item: Doc<"items">,
 ): Promise<PullClock> {
 	let clock: PullClock = { edits: [] };
-	const rows = await ctx.db
-		.query("audit")
-		.withIndex("by_item", (q) => q.eq("itemId", item._id))
-		.filter((q) =>
-			q.or(q.eq(q.field("action"), EDITED), q.eq(q.field("action"), SYNCED)),
-		)
-		.collect();
-	for (const row of rows) {
+	for (const row of (await legacyAudit(ctx, item)).reverse()) {
+		if (row.action !== EDITED && row.action !== SYNCED) continue;
 		const detail = parse(row.detail);
 		if (!detail) continue;
 		const linearAt = detail.linearAt as number;
@@ -181,14 +185,18 @@ async function legacyClock(
 /**
  * The row's newest edit per field and newest sync, by Linear's clock. Only
  * edits made under the field's current rule count. Reads nothing but the
- * row once it has a clock.
+ * row once it has a clock; a row without one gets it written here.
  */
 export async function rowHistory(
 	ctx: MutationCtx,
 	item: Doc<"items">,
 	ruleOf: RuleOf,
 ): Promise<RowHistory> {
-	const clock = item.pullClock ?? (await legacyClock(ctx, item));
+	let clock = item.pullClock;
+	if (!clock) {
+		clock = await legacyClock(ctx, item);
+		await ctx.db.patch(item._id, { pullClock: clock });
+	}
 	const history: RowHistory = {
 		edits: new Map(),
 		editedAt: clock.editedAt,
@@ -226,7 +234,7 @@ export async function recordSync(
 		linearAt === undefined
 			? history.syncedAt
 			: Math.max(history.syncedAt ?? linearAt, linearAt);
-	if (item.pullClock && syncedAt === item.pullClock.syncedAt) return;
+	if (syncedAt === history.clock.syncedAt) return;
 	await ctx.db.patch(item._id, { pullClock: { ...history.clock, syncedAt } });
 }
 
@@ -241,14 +249,9 @@ export async function editedSince(
 ): Promise<boolean> {
 	if (item.pullClock)
 		return (item.pullClock.editedAt ?? Number.NEGATIVE_INFINITY) >= since;
-	const edit = await ctx.db
-		.query("audit")
-		.withIndex("by_item", (q) => q.eq("itemId", item._id))
-		.filter((q) =>
-			q.and(q.eq(q.field("action"), EDITED), q.gte(q.field("at"), since)),
-		)
-		.first();
-	return edit !== null;
+	return (await legacyAudit(ctx, item)).some(
+		(row) => row.action === EDITED && row.at >= since,
+	);
 }
 
 /** A snapshot read before the newest one the row already shows. */
