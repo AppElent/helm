@@ -139,6 +139,11 @@ export const ACCOUNT_TABLES = {
 			db.query("openPosts").withIndex("by_owner", (q) => q.eq("owner", owner)),
 		clean: without(),
 	},
+	pullEdits: {
+		owned: (db, owner) =>
+			db.query("pullEdits").withIndex("by_owner", (q) => q.eq("owner", owner)),
+		clean: without(),
+	},
 	items: {
 		owned: (db, owner) =>
 			db

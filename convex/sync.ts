@@ -514,7 +514,10 @@ export const apply = internalMutation({
 					status: "open",
 					// The first read is in the row's order: an older one changes
 					// nothing (APP-1326).
-					pullClock: { syncedAt: row.providerUpdatedAt, edits: [] },
+					pullClock:
+						row.providerUpdatedAt === undefined
+							? {}
+							: { syncedAt: row.providerUpdatedAt },
 					createdAt: now,
 					updatedAt: now,
 				});
@@ -541,6 +544,7 @@ export const apply = internalMutation({
 					existing,
 					(field) => editRule(source._id, source.fields, field),
 					legacy,
+					row.providerUpdatedAt,
 				);
 				// A row whose order from before APP-1326 is still being read stays
 				// as it shows until the background migration is done.
@@ -618,6 +622,7 @@ export const apply = internalMutation({
 				existing,
 				(field) => editRule(source._id, source.fields, field),
 				legacy,
+				row.providerUpdatedAt,
 			);
 			// Its order from before APP-1326 is still being read: it stays closed.
 			if (!history) continue;

@@ -22,6 +22,8 @@ import {
 	editRule,
 	LEGACY_READS,
 	legacyBudget,
+	readClock,
+	recordEdit,
 	rowHistory,
 } from "./lib/edits";
 import schema from "./schema";
@@ -1284,7 +1286,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		// clock.
 		await sync(t, itemId, "urgent", NOW + 3_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("low");
-		expect((await row(t, itemId)).pullClock).toMatchObject({
+		expect(await clockOf(t, itemId)).toMatchObject({
 			syncedAt: NOW + 3_990,
 			edits: [{ field: "priority", value: "high", linearAt: NOW + 3_995 }],
 		});
@@ -1297,6 +1299,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				current,
 				ruleOf,
 				legacyBudget(),
+				"all",
 			);
 			expect(history?.edits.get("priority")).toMatchObject({ value: "high" });
 			expect(history?.syncedAt).toBe(NOW + 3_990);
@@ -1572,6 +1575,43 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		}
 	}
 
+	/** A full clock of wide Triaged edits on the row, one per rule. */
+	async function recordEditsFor(
+		ctx: MutationCtx,
+		item: Doc<"items">,
+		value: string,
+	) {
+		for (let rule = 0; rule < CLOCK_RULES; rule++) {
+			const current = await ctx.db.get(item._id);
+			if (!current) throw new Error("no row");
+			await recordEdit(ctx, current, undefined, {
+				rule: `rule-${rule}`,
+				field: "type",
+				value,
+				linearAt: NOW + rule,
+				at: NOW + rule,
+			});
+		}
+	}
+
+	/** A row's whole order, its edits included. */
+	const clockOf = (t: T, itemId: Id<"items">) =>
+		t.run(async (ctx) => {
+			const item = await ctx.db.get(itemId);
+			return item ? readClock(ctx, item) : undefined;
+		});
+
+	/** Every pulled row's whole order. */
+	const clocks = (t: T) =>
+		t.run(async (ctx) => {
+			const items = await ctx.db.query("items").collect();
+			return Promise.all(
+				items
+					.filter((item) => item.origin.type === "pull")
+					.map((item) => readClock(ctx, item)),
+			);
+		});
+
 	const scheduledMigrations = (t: T) =>
 		t.run(async (ctx) =>
 			(await ctx.db.system.query("_scheduled_functions").collect()).filter(
@@ -1596,12 +1636,9 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect(shown.length).toBeLessThan(first.length);
 		expect(await scheduledMigrations(t)).toHaveLength(1);
 		expect(await migrate(t)).toBeGreaterThan(1);
-		const migrated = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(
-			migrated.every(
-				(item) =>
-					item.pullClock?.edits.length === 1 &&
-					item.pullClock.legacyAfter === undefined,
+			(await clocks(t)).every(
+				(clock) => clock?.edits.length === 1 && clock.legacyAfter === undefined,
 			),
 		).toBe(true);
 		// The next run reads nothing but the rows, and shows them all.
@@ -1631,7 +1668,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		await fullRun(t, sourceIds, per, NOW + 3_000, NOW + 2);
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(items.every((item) => item.status === "open")).toBe(true);
-		expect(items.every((item) => item.pullClock?.edits.length === 1)).toBe(
+		expect((await clocks(t)).every((clock) => clock?.edits.length === 1)).toBe(
 			true,
 		);
 	}, 120_000);
@@ -1692,7 +1729,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		await answer(t, itemId, "risk", "high", NOW);
 		expect(await scheduledMigrations(t)).toHaveLength(1);
 		await migrate(t);
-		expect((await row(t, itemId)).pullClock?.edits[0]?.value).toBe("high");
+		expect((await clockOf(t, itemId))?.edits[0]?.value).toBe("high");
 		// Linear's snapshot, its label cut, otherwise as the row shows.
 		for (let i = 1; i <= 2; i++)
 			await sync(t, itemId, "low", NOW, {
@@ -1727,7 +1764,10 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		// A run that started after the first answer holds a rename since.
 		await sync(t, itemId, "low", NOW, { startedAt: NOW + 5, app: "Renamed" });
 		const result = await row(t, itemId);
-		expect({ name: result.app, at: result.pullClock?.edits[0]?.at }).toEqual({
+		expect({
+			name: result.app,
+			at: (await clockOf(t, itemId))?.edits[0]?.at,
+		}).toEqual({
 			name: "Renamed",
 			at: NOW,
 		});
@@ -1864,7 +1904,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		await answer(t, itemId, "priority", "high", NOW + 600);
 		expect((await row(t, itemId)).issue?.priority).toBe("low");
 		expect(await migrate(t)).toBeGreaterThan(0);
-		expect((await row(t, itemId)).pullClock).toMatchObject({
+		expect(await clockOf(t, itemId)).toMatchObject({
 			edits: expect.arrayContaining([
 				expect.objectContaining({ field: "risk", value: "high" }),
 				expect.objectContaining({ field: "priority", value: "high" }),
@@ -1950,7 +1990,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			});
 		await answer(t, itemId, "risk", "low", NOW + 900);
 		expect((await row(t, itemId)).tier).toBe("high");
-		expect((await row(t, itemId)).pullClock?.edits.length).toBe(CLOCK_RULES);
+		expect((await clockOf(t, itemId))?.edits.length).toBe(CLOCK_RULES);
 	});
 
 	it("keeps an edit Linear took on a row that closed meanwhile", async () => {
@@ -2080,12 +2120,9 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			await fullRun(t, ids, 40, NOW + 2000 + i, NOW + 1 + i);
 		expect(await scheduledMigrations(t)).toHaveLength(2);
 		await migrate(t);
-		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(
-			items.every(
-				(item) =>
-					item.pullClock?.edits.length === 1 &&
-					item.pullClock.legacyAfter === undefined,
+			(await clocks(t)).every(
+				(clock) => clock?.edits.length === 1 && clock.legacyAfter === undefined,
 			),
 		).toBe(true);
 	}, 60000);
@@ -2162,6 +2199,77 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			});
 		expect((await run(NOW + 2)).updated).toBe(1000);
 	}, 120000);
+
+	it("keeps the newest Linear edit of a field past the cap", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await answer(t, itemId, "risk", "high", NOW + 1_000);
+		// An older rule's answer, recorded later.
+		vi.setSystemTime(NOW + 100);
+		await answer(t, itemId, "risk", "low", NOW + 800, {
+			...GROUPS,
+			risk: { labelGroup: "old-risk" },
+		});
+		for (let i = 0; i < CLOCK_RULES - 1; i++) {
+			vi.setSystemTime(NOW + 200 + i * 50);
+			const fields = { ...GROUPS, type: { labelGroup: `type-${i}` } };
+			await t.run((ctx) => ctx.db.patch(sourceId, { fields }));
+			await answer(t, itemId, "type", "Feature", NOW + 2_000 + i, fields);
+		}
+		expect((await row(t, itemId)).tier).toBe("high");
+		vi.setSystemTime(NOW + 1_100);
+		await answer(t, itemId, "risk", "med", NOW + 900);
+		expect((await row(t, itemId)).tier).toBe("high");
+	});
+
+	it("syncs a full account of wide rows with many edit rules within the byte limit", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const ids = await fullAccount(t, 0);
+		const wide = {
+			title: "文".repeat(200),
+			app: "集".repeat(60),
+			issue: {
+				priority: "high" as const,
+				type: "事".repeat(120),
+				state: "程".repeat(60),
+			},
+			uncertainty: `label:${"例".repeat(120)}`,
+		};
+		const run = (at: number) =>
+			t.mutation(internal.sync.apply, {
+				owner: ERIC.subject,
+				startedAt: at,
+				results: ids.map((sourceId, s) => ({
+					sourceId,
+					provider: "linear",
+					sourceVersion: NOW,
+					rows: Array.from({ length: 200 }, (_, i) => ({
+						externalId: `52bc3ddc-9d18-4703-9256-${String(200 * s + i).padStart(12, "0")}`,
+						key: `ENG-${200 * s + i}`,
+						url: `https://linear.app/acme/issue/ENG-${200 * s + i}/${"a".repeat(80)}`,
+						...wide,
+						tier: "high" as const,
+						sourceCreatedAt: NOW,
+						providerUpdatedAt: at,
+					})),
+				})),
+			});
+		expect((await run(NOW)).inserted).toBe(1000);
+		// Each row edited under the full clock's worth of rules.
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		for (let b = 0; b < 50; b++)
+			await t.run(async (ctx) => {
+				for (const item of items.slice(20 * b, 20 * b + 20))
+					await recordEditsFor(ctx, item, wide.issue.type);
+			});
+		vi.setSystemTime(NOW + 60_000);
+		expect((await run(NOW + 60_000)).updated).toBe(0);
+	}, 120_000);
 
 	it("reopens a full account of wide edited rows within the byte limit", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });

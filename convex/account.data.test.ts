@@ -249,7 +249,7 @@ async function exportAll(t: T, identity: typeof ERIC) {
 
 describe("account data registry", () => {
 	it("covers every owned table, profiles last", () => {
-		expect(OWNED_TABLES).toHaveLength(16);
+		expect(OWNED_TABLES).toHaveLength(17);
 		expect(OWNED_TABLES.at(-1)).toBe("profiles");
 		expect(OWNED_TABLES.slice(0, 2)).toEqual(["sources", "connections"]);
 	});

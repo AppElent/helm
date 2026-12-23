@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import {
 	ackOutcomeValidator,
 	answerViaValidator,
+	clockEditValidator,
 	connectionAuthValidator,
 	connectionKindValidator,
 	connectionPurposeValidator,
@@ -188,6 +189,16 @@ export default defineSchema({
 		.index("by_item", ["itemId"])
 		.index("by_owner_rule_week", ["owner", "ruleId", "week"])
 		.index("by_owner", ["owner"]),
+	/**
+	 * A pulled row's Triaged edits, per rule the newest (APP-1326,
+	 * `lib/edits.ts`), at most `CLOCK_RULES`. Internal: the row's
+	 * `pullClock.edits` points here.
+	 */
+	pullEdits: defineTable({
+		owner: v.string(),
+		itemId: v.id("items"),
+		edits: v.array(clockEditValidator),
+	}).index("by_owner", ["owner"]),
 	items: defineTable({
 		defaultAnswer: v.optional(defaultAnswerValidator),
 		owner: v.string(),

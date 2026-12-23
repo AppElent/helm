@@ -32,11 +32,11 @@ import {
 	teamAllowed,
 } from "./lib/confine";
 import {
-	addEdit,
 	EDITED,
 	type EditDetail,
 	editRule,
 	legacyBudget,
+	recordEdit,
 	rowHistory,
 } from "./lib/edits";
 import { appError } from "./lib/errors";
@@ -573,21 +573,17 @@ export const applyEdit = internalMutation({
 		const source = await ctx.db.get(sourceId);
 		const ruleOf = (f: EditField) => editRule(sourceId, source?.fields, f);
 		const legacy = legacyBudget();
-		const history = await rowHistory(ctx, item, ruleOf, legacy);
+		const history = await rowHistory(ctx, item, ruleOf, legacy, "all");
 		const latest = history?.edits.get(field);
 		// Every edit Linear took joins the row's order, also one that does
 		// not change what it shows. A row whose order from before APP-1326
 		// is still being read keeps what it read so far.
-		const clock = history?.clock ??
-			(await ctx.db.get(itemId))?.pullClock ?? { edits: [], legacyAfter: 0 };
-		await ctx.db.patch(itemId, {
-			pullClock: addEdit(clock, {
-				rule,
-				field,
-				value,
-				linearAt,
-				at: Date.now(),
-			}),
+		await recordEdit(ctx, item, history, {
+			rule,
+			field,
+			value,
+			linearAt,
+			at: Date.now(),
 		});
 		await audit(ctx, {
 			owner,
