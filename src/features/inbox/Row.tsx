@@ -20,7 +20,7 @@ import {
 	unsureText,
 } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
-import { ChevronDown, ExternalLink } from "lucide-react";
+import { ChevronDown, ExternalLink, Timer } from "lucide-react";
 import { useId, useState } from "react";
 import {
 	AppDot,
@@ -36,6 +36,7 @@ import { formatWait } from "../../lib/format";
 import type { HelmSnapshot } from "../../lib/helm";
 import { useI18n, useMessages } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
+import { durationText } from "../answered/behalf";
 import { type Choice, useAnswerQueue } from "../answering/answer-queue";
 import type { ListSource } from "./rows";
 
@@ -174,9 +175,14 @@ export function ItemRow({
 	now: number;
 	selected: boolean;
 }) {
-	const { row, issueRefs } = useMessages();
+	const { row, issueRefs, behalf } = useMessages();
 	const queue = useAnswerQueue();
 	const taps = oneTapOptions(item, snapshot.prStatus[item.id]);
+	// A running default answer (N1): "auto 47 min" until Helm answers.
+	const autoAt =
+		item.defaultAnswer?.ruleId && item.defaultAnswer.at
+			? item.defaultAnswer.at
+			: undefined;
 	const issues = rowIssues(item.refs);
 	const issuesId = useId();
 	// Prompts look alike by title: show the command or plan (APP-1838).
@@ -240,6 +246,12 @@ export function ItemRow({
 					now={now}
 				>
 					<SetupMeta proposal={snapshot.setup[item.id]} />
+					{autoAt && autoAt > now ? (
+						<Chip>
+							<Icon icon={Timer} size={12} />
+							{fmt(behalf.auto, { time: durationText(autoAt - now, row) })}
+						</Chip>
+					) : null}
 					{item.blocksWork ? <Chip tone="accent">{row.blocksWork}</Chip> : null}
 					{item.estimateMinutes ? (
 						<span>{fmt(row.minutes, { minutes: item.estimateMinutes })}</span>

@@ -4,7 +4,8 @@ import { useEffect } from "react";
 /**
  * Keyboard (designs/helm_final.md "Keyboard"): J and K move through the
  * list, Enter opens, 1–4 answer, T opens T3, N writes a note, / searches,
- * F opens the filters (APP-1943), Esc goes back.
+ * F opens the filters (APP-1943), R reverses an answer given on your
+ * behalf (APP-1623), Esc goes back.
  * Screens mark their parts with data attributes; this hook only finds them.
  */
 export function useShortcuts() {
@@ -53,6 +54,15 @@ export function useShortcuts() {
 				if (option) {
 					event.preventDefault();
 					option.click();
+				}
+			} else if (key === "r") {
+				// "Terugdraaien" on an answer given on your behalf (APP-1623).
+				const reverse = document.querySelector<HTMLButtonElement>(
+					"[data-reverse-key]:not([disabled])",
+				);
+				if (reverse && isShown(reverse)) {
+					event.preventDefault();
+					reverse.click();
 				}
 			} else if (key === "t" && onItem) {
 				// "Samen afmaken in T3": the card's link (APP-1208).

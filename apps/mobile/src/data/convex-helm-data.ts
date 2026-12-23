@@ -14,7 +14,9 @@ import {
 import {
 	type ServerItem,
 	settingsUpdates,
+	toAnswer,
 	toAnswers,
+	toBehalf,
 	toConnections,
 	toDevices,
 	toItem,
@@ -94,6 +96,7 @@ function useActions(): HelmActions {
 	const enableRule = useAction(api.delegation.setEnabled);
 	const removeRule = useMutation(api.delegation.remove);
 	const answer = useMutation(api.items.answer);
+	const reverse = useMutation(api.answers.reverse);
 	const reopen = useMutation(api.items.reopen);
 	const retry = useMutation(api.deliveries.retry);
 	const updateSettings = useMutation(api.settings.update);
@@ -209,6 +212,17 @@ function useActions(): HelmActions {
 					device: input.confirmation,
 				});
 			},
+			async reverse(input) {
+				await reverse({
+					answerId: input.answerId,
+					itemVersion: input.itemVersion,
+					...(input.later
+						? { later: true }
+						: { choiceIndex: input.choiceIndex, headSha: input.headSha }),
+					note: input.note,
+					device: input.confirmation,
+				});
+			},
 			async reopen(answerId) {
 				const row = await answerRow(answerId);
 				await reopen({ itemId: row.item.id });
@@ -298,6 +312,7 @@ function useActions(): HelmActions {
 		getToken,
 		userId,
 		answer,
+		reverse,
 		reopen,
 		retry,
 		updateSettings,
@@ -341,6 +356,21 @@ export const convexHelmData: HelmData = {
 					? toAnswers(rows, connections.connections)
 					: undefined,
 			[rows, connections],
+		);
+	},
+	useBehalf() {
+		const rows = useQuery(api.answers.listBehalf, NO_ARGS);
+		return useMemo(() => rows && toBehalf(rows), [rows]);
+	},
+	useReversed(itemId) {
+		const detail = useQuery(api.items.get, itemId ? { itemId } : "skip");
+		return useMemo(
+			() =>
+				detail &&
+				(detail.reversed ?? []).map((answer) =>
+					toAnswer(answer, detail.item, [], () => ""),
+				),
+			[detail],
 		);
 	},
 	useSettings() {

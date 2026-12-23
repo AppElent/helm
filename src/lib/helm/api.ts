@@ -67,7 +67,34 @@ export type HelmSnapshot = {
 	 * once ("Webhook toegevoegd"). Held only in this tab's memory.
 	 */
 	setupSecrets: SetupSecret[];
+	/**
+	 * Answers given on the user's behalf in the last 24 hours
+	 * (`answers.listBehalf`), newest first: the quiet row in Nu and the
+	 * "Teruggedraaid" group. The screens hide rows whose window passed by
+	 * their own clock.
+	 */
+	behalf: BehalfAnswer[];
 };
+
+/** One answer on the user's behalf, its item, and the answer that reversed it. */
+export type BehalfAnswer = {
+	answer: Answer;
+	item: Item;
+	/** The user's own answer that replaced it; null when not reversed or sent back to Nu. */
+	replacement: Answer | null;
+};
+
+/** "Terugdraaien" (APP-1623): a new choice, or "Later beslissen". */
+export type ReverseArgs = {
+	answerId: string;
+	/** The item's `version` when the user chose; Convex refuses a newer item. */
+	itemVersion?: number;
+	note?: string;
+	/** On a merge item: the PR head the user saw. */
+	headSha?: string;
+	/** A fresh Clerk session token: merge and release need a recent sign-in. */
+	sessionToken?: string;
+} & ({ optionId: string; later?: never } | { later: true; optionId?: never });
 
 export type Rule = Pick<
 	Doc<"delegationRules">,
@@ -167,6 +194,26 @@ export type HelmApi = {
 
 	/** The user copied or closed a setup secret's sheet; it is gone for good. */
 	dismissSetupSecret(connectionId: string): void;
+
+	/**
+	 * Beantwoord's "Namens jou" filter (`items.listAnswered` with `behalf`):
+	 * every closed item once answered on the user's behalf, with its current
+	 * answer. Subscribed only while Beantwoord shows; null on a failed read.
+	 */
+	watchBehalfAnswered(listener: (answers: Answer[] | null) => void): () => void;
+	/**
+	 * The answers the user reversed on one item (`items.get`), oldest first,
+	 * for the struck-through history above "Jouw antwoord".
+	 */
+	watchReversed(
+		itemId: string,
+		listener: (answers: Answer[]) => void,
+	): () => void;
+	/**
+	 * Reverses an answer given on the user's behalf, after the screen's 5 s
+	 * undo. A new choice on a merge or release needs `sessionToken`.
+	 */
+	reverse(args: ReverseArgs): Promise<void>;
 
 	reopen(answerId: string): Promise<void>;
 	resend(answerId: string): Promise<void>;

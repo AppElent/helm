@@ -60,8 +60,6 @@ const en = {
 		chooseAgent: "Choose an agent",
 		wait: "Wait in minutes (30–10,080)",
 		waitLabel: "Recommendation after {n} min",
-		defaultNote:
-			"You can set the wait now. Automatic answers will be available later.",
 		confirm:
 			"This rule includes {sections}. It will be saved as soon as you confirm.",
 		confirmEnable: "Once you confirm, “{name}” will turn on immediately.",
@@ -132,8 +130,6 @@ const en = {
 		minutes: "{n} min",
 		waitLabel: "Wait in minutes",
 		waitBounds: "Choose 30 to 10,080 minutes.",
-		later:
-			"You can save the rule now. Helm will start applying recommendations in a future version.",
 		noAgent:
 			"No connected agents yet. Have an agent post a question via MCP first.",
 		sensitive: "Confirm with Face ID on a registered device.",
@@ -192,6 +188,11 @@ const en = {
 		a11yMark:
 			"Answered on your behalf by {agent}, {answer}, you can reverse until {when}.",
 		a11yMarkFinal: "Answered on your behalf by {agent}, {answer}.",
+		ackDone: "marked it done",
+		youChose: "you: {answer}",
+		backInNow: "back in Now",
+		metaNoRule: "{when} · rule deleted",
+		afterWaitNoRule: "{when}, after {wait} without an answer · rule deleted",
 	},
 	app: {
 		name: "Helm",
@@ -432,8 +433,6 @@ const nl = {
 		chooseAgent: "Kies een agent",
 		wait: "Wachttijd in minuten (30–10.080)",
 		waitLabel: "Advies na {n} min",
-		defaultNote:
-			"De wachttijd kun je alvast instellen. Automatisch antwoorden komt later.",
 		confirm:
 			"Deze regel bevat {sections}. Na bevestiging wordt hij meteen bewaard.",
 		confirmEnable: "Na bevestiging gaat de regel “{name}” meteen aan.",
@@ -505,8 +504,6 @@ const nl = {
 		minutes: "{n} min",
 		waitLabel: "Wachttijd in minuten",
 		waitBounds: "Kies 30 tot 10.080 minuten.",
-		later:
-			"Je kunt de regel al bewaren. Helm kiest het advies pas in een volgende versie.",
 		noAgent:
 			"Nog geen agent verbonden. Laat eerst een agent een vraag stellen via MCP.",
 		sensitive: "Bevestig met Face ID op een geregistreerd toestel.",
@@ -565,6 +562,11 @@ const nl = {
 		a11yMark:
 			"Namens jou beantwoord door {agent}, {answer}, terugdraaien kan tot {when}.",
 		a11yMarkFinal: "Namens jou beantwoord door {agent}, {answer}.",
+		ackDone: "afgerond",
+		youChose: "jij: {answer}",
+		backInNow: "terug in Nu",
+		metaNoRule: "{when} · regel verwijderd",
+		afterWaitNoRule: "{when}, na {wait} zonder antwoord · regel verwijderd",
 	},
 	app: {
 		name: "Helm",

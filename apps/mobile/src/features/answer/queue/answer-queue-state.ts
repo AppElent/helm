@@ -2,9 +2,10 @@ import {
 	CONFIRMATION_MAX_SKEW_MS,
 	isConfirmationRecent,
 } from "@helm/core/devices";
-import type { AnswerInput, Item } from "@helm/core/items";
+import type { Answer, AnswerInput, Item } from "@helm/core/items";
 import { askedHeadSha } from "@helm/core/phone-inbox";
 import { needsConfirmationSection } from "@helm/core/sections";
+import type { ReverseInput } from "../../../data/helm-data";
 
 /** The undo window of the answering flow (helm_final.md, step 4). */
 export const UNDO_MS = 5_000;
@@ -23,7 +24,67 @@ export type QueuedAnswer = {
 	/** Paused while the note prompt is open. */
 	paused: boolean;
 	phase: "undo" | "sending" | "failed";
+	/**
+	 * Set when this reverses an answer on the user's behalf (APP-1623, N5):
+	 * the answer it replaces, who gets the new one, and "Later beslissen".
+	 */
+	reverse?: { answerId: string; agent: string; later: boolean };
 };
+
+/** "Later beslissen" in the reverse sheet, next to the option indexes. */
+export type ReversePick = number | "later";
+
+/**
+ * Queues a reversal with the same 5-second undo as an answer. Only after
+ * that does `answers.reverse` run; a merge or release choice is signed first.
+ */
+export function queueReverse(
+	answer: Pick<Answer, "id" | "itemId" | "item">,
+	pick: ReversePick,
+	note: string | undefined,
+	agent: string,
+	now: number,
+	key: string,
+	confirmation?: AnswerInput["confirmation"],
+): QueuedAnswer {
+	const later = pick === "later";
+	const option = later ? undefined : answer.item.options?.[pick];
+	if (!later && !option)
+		throw new Error(`Item ${answer.itemId} has no option ${pick}.`);
+	return {
+		key,
+		input: {
+			itemId: answer.itemId,
+			choiceIndex: later ? -1 : pick,
+			itemVersion: answer.item.version ?? 0,
+			note: note?.trim() ? note.trim() : undefined,
+			headSha: later
+				? undefined
+				: answer.item.refs.find((ref) => ref.kind === "pr" && ref.headSha)
+						?.headSha,
+			confirmation,
+		},
+		choice: option?.label ?? answer.item.title,
+		subject: { title: answer.item.title, refs: answer.item.refs },
+		confirms: !later && needsConfirmationSection(answer.item.section),
+		deadline: now + UNDO_MS,
+		paused: false,
+		phase: "undo",
+		reverse: { answerId: answer.id, agent, later },
+	};
+}
+
+/** What `reverse` sends for a queued reversal. */
+export function reverseInput(
+	entry: QueuedAnswer & { reverse: NonNullable<QueuedAnswer["reverse"]> },
+): ReverseInput {
+	const { itemId, itemVersion, note, headSha, confirmation, choiceIndex } =
+		entry.input;
+	const base = { answerId: entry.reverse.answerId, itemId, itemVersion, note };
+	return entry.reverse.later
+		? { ...base, later: true }
+		: { ...base, choiceIndex, headSha, confirmation };
+}
 
 export function queueAnswer(
 	item: Item,

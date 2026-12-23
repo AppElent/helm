@@ -44,7 +44,31 @@ export type Choice =
 			/** The issue's key. */
 			name: string;
 			section: SectionKey;
+	  }
+	| {
+			/** "Terugdraaien" (APP-1623): replaces an answer given on the user's behalf. */
+			kind: "reverse";
+			itemId: string;
+			answerId: string;
+			/** The user's own answer; absent for "Later beslissen". */
+			optionId?: string;
+			/** The new answer's label, or the item's name for "Later beslissen". */
+			label: string;
+			name: string;
+			/** Who gets the new answer, for "Gaat over 5 s naar {agent}". */
+			agent: string;
+			note?: string;
+			section: SectionKey;
+			version?: number;
+			headSha?: string;
 	  };
+
+/** Whether a choice needs a sign-in from the last 5 minutes before it is sent. */
+export function choiceNeedsSignIn(choice: Choice): boolean {
+	if (choice.kind === "issue") return false;
+	if (choice.kind === "reverse" && choice.optionId === undefined) return false;
+	return needsRecentSignIn(choice.section);
+}
 
 /** In its undo window; `paused` while the note is being written ("+ notitie"). */
 type Pending = Choice & { deadline: number; paused: boolean };
@@ -132,7 +156,28 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			setSending((ids) => [...ids, choice.itemId]);
 			setFailures((all) => all.filter((f) => f.itemId !== choice.itemId));
 			try {
-				if (choice.kind === "item") {
+				if (choice.kind === "reverse") {
+					const recentSignInAt = session.recentSignInAt();
+					const sessionToken =
+						recentSignInAt && choiceNeedsSignIn(choice)
+							? await session.sessionToken()
+							: undefined;
+					const common = {
+						answerId: choice.answerId,
+						itemVersion: choice.version,
+						note: choice.note,
+						sessionToken,
+					};
+					await api.reverse(
+						choice.optionId === undefined
+							? { ...common, later: true }
+							: {
+									...common,
+									optionId: choice.optionId,
+									headSha: choice.headSha,
+								},
+					);
+				} else if (choice.kind === "item") {
 					const recentSignInAt = session.recentSignInAt();
 					await api.answer({
 						itemId: choice.itemId,
@@ -233,11 +278,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					pendingRef.current = null;
 					setPending(null);
 				}
-				if (
-					choice.kind === "item" &&
-					needsRecentSignIn(choice.section) &&
-					!session.recentSignInAt()
-				) {
+				if (choiceNeedsSignIn(choice) && !session.recentSignInAt()) {
 					askConfirm(choice);
 					return;
 				}

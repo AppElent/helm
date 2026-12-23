@@ -24,6 +24,7 @@ import type * as lib_auth from "../lib/auth.js";
 import type * as lib_callbackUrl from "../lib/callbackUrl.js";
 import type * as lib_confine from "../lib/confine.js";
 import type * as lib_crypto from "../lib/crypto.js";
+import type * as lib_delegation from "../lib/delegation.js";
 import type * as lib_deliveries from "../lib/deliveries.js";
 import type * as lib_edits from "../lib/edits.js";
 import type * as lib_errors from "../lib/errors.js";
@@ -75,6 +76,7 @@ declare const fullApi: ApiFromModules<{
   "lib/callbackUrl": typeof lib_callbackUrl;
   "lib/confine": typeof lib_confine;
   "lib/crypto": typeof lib_crypto;
+  "lib/delegation": typeof lib_delegation;
   "lib/deliveries": typeof lib_deliveries;
   "lib/edits": typeof lib_edits;
   "lib/errors": typeof lib_errors;

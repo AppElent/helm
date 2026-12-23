@@ -20,6 +20,7 @@ import type {
 import { type SourceView, sourceErrorOf } from "@helm/core/sources";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/api";
+import type { BehalfEntry } from "./helm-data";
 
 /**
  * Pure mapping between the Convex functions (APP-1048) and the phone's model
@@ -31,6 +32,11 @@ export type ServerItem = FunctionReturnType<typeof api.items.listOpen>[number];
 export type AnsweredRow = FunctionReturnType<
 	typeof api.items.listAnswered
 >[number];
+export type BehalfRow = FunctionReturnType<
+	typeof api.answers.listBehalf
+>[number];
+export type ServerAnswer = NonNullable<AnsweredRow["answer"]>;
+export type ServerDelivery = AnsweredRow["deliveries"][number];
 export type ServerSettings = FunctionReturnType<typeof api.settings.get>;
 export type ServerDevice = FunctionReturnType<typeof api.devices.list>[number];
 export type ServerConnections = FunctionReturnType<typeof api.connections.list>;
@@ -119,6 +125,8 @@ export function toItem(item: ServerItem): Item {
 		version: item.updatedAt,
 		origin: origin(item),
 		triage: triage(item),
+		// Additive (APP-1623): an older server sends none.
+		defaultAnswer: item.defaultAnswer,
 	};
 }
 
@@ -131,47 +139,84 @@ function deliveryTarget(
 	return connection?.name ?? row.item.callback?.host ?? "callback";
 }
 
+/**
+ * One answer with a snapshot of its item. The fields of answers on your
+ * behalf (APP-1623) are only read when present: an older server sends none.
+ */
+export function toAnswer(
+	answer: ServerAnswer,
+	serverItem: ServerItem,
+	deliveries: readonly ServerDelivery[],
+	target: (connectionId: string | undefined) => string,
+): Answer {
+	const item = toItem(serverItem);
+	return {
+		id: answer.id,
+		itemId: item.id,
+		item: {
+			title: item.title,
+			displayId: item.displayId,
+			refs: item.refs,
+			section: item.section,
+			kind: item.kind,
+			app: item.app,
+			options: item.options,
+			recommended: item.recommended,
+			version: item.version,
+			createdAt: serverItem.createdAt,
+		},
+		choice: answer.choice,
+		choiceIndex: answer.choiceIndex,
+		via: answer.via,
+		delegate: answer.delegate,
+		rule: answer.rule,
+		reversed: answer.reversed || undefined,
+		reverses: answer.reverses,
+		ack: answer.ack,
+		note: answer.comment,
+		headSha: answer.headSha,
+		at: answer.at,
+		deliveries: deliveries.map(
+			(delivery): Delivery => ({
+				id: delivery.id,
+				action: delivery.action,
+				target: target(delivery.connectionId),
+				state: delivery.state,
+				at: delivery.updatedAt,
+				result: delivery.result,
+				lastError: delivery.lastError,
+			}),
+		),
+		pulledViaMcpAt: answer.fetchedAt,
+	};
+}
+
 /** Beantwoord: rows with a current answer. Closed items without one drop out. */
 export function toAnswers(
 	rows: readonly AnsweredRow[],
 	connections: readonly ServerConnection[],
 ): Answer[] {
-	return rows.flatMap((row): Answer[] => {
-		if (!row.answer) return [];
-		const item = toItem(row.item);
-		return [
-			{
-				id: row.answer.id,
-				itemId: item.id,
-				item: {
-					title: item.title,
-					displayId: item.displayId,
-					refs: item.refs,
-					section: item.section,
-					kind: item.kind,
-					app: item.app,
-				},
-				choice: row.answer.choice,
-				delegate: row.answer.delegate,
-				rule: row.answer.rule,
-				note: row.answer.comment,
-				headSha: row.answer.headSha,
-				at: row.answer.at,
-				deliveries: row.deliveries.map(
-					(delivery): Delivery => ({
-						id: delivery.id,
-						action: delivery.action,
-						target: deliveryTarget(row, delivery.connectionId, connections),
-						state: delivery.state,
-						at: delivery.updatedAt,
-						result: delivery.result,
-						lastError: delivery.lastError,
-					}),
-				),
-				pulledViaMcpAt: row.answer.fetchedAt,
-			},
-		];
-	});
+	return rows.flatMap((row): Answer[] =>
+		row.answer
+			? [
+					toAnswer(row.answer, row.item, row.deliveries, (id) =>
+						deliveryTarget(row, id, connections),
+					),
+				]
+			: [],
+	);
+}
+
+/** "Namens jou" (N2): answers on your behalf, without their deliveries. */
+export function toBehalf(rows: readonly BehalfRow[]): BehalfEntry[] {
+	const none = () => "";
+	return rows.map((row) => ({
+		answer: toAnswer(row.answer, row.item, [], none),
+		item: toItem(row.item),
+		replacement: row.replacement
+			? toAnswer(row.replacement, row.item, [], none)
+			: null,
+	}));
 }
 
 export function toSettings(settings: ServerSettings): NotificationSettings {

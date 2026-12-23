@@ -95,13 +95,14 @@ it("validates defaultAfter and keeps the post hash of posts without it", async (
 	const first = await postAs(t, asker, { dedupeKey: "plain" });
 	const doc = await itemDoc(t, first.item.id);
 	expect(doc.defaultAnswer).toBeUndefined();
-	expect(
-		(await postAs(t, asker, { dedupeKey: "plain" })).created,
-	).toBeFalsy();
+	expect((await postAs(t, asker, { dedupeKey: "plain" })).created).toBeFalsy();
 	await expect(
 		postAs(t, asker, { dedupeKey: "plain", defaultAfter: 60 }),
 	).rejects.toMatchObject(error("dedupeKeyConflict"));
-	const timed = await postAs(t, asker, { dedupeKey: "timed", defaultAfter: 60 });
+	const timed = await postAs(t, asker, {
+		dedupeKey: "timed",
+		defaultAfter: 60,
+	});
 	expect(
 		(await postAs(t, asker, { dedupeKey: "timed", defaultAfter: 60 })).created,
 	).toBe(false);
@@ -162,12 +163,10 @@ it("uses the shortest matching rule and the longer wait, measured from creation"
 	expect(long.item.defaultAnswer?.at).toBe(long.item.createdAt + 120 * MIN);
 	// update_item recomputes from creation, not from the update.
 	vi.setSystemTime(START + 10 * MIN);
-	const updated = await t
-		.withIdentity(asker)
-		.mutation(api.items.update, {
-			itemId: item.id,
-			patch: { defaultAfter: 180 },
-		});
+	const updated = await t.withIdentity(asker).mutation(api.items.update, {
+		itemId: item.id,
+		patch: { defaultAfter: 180 },
+	});
 	expect(updated.defaultAnswer?.at).toBe(item.createdAt + 180 * MIN);
 	// Exactly one pending job per item.
 	const jobs = await t.run((ctx) =>
@@ -321,7 +320,11 @@ it("reverses only the owner's current delegate answer within 24 hours, inclusive
 	expect(got.item.status).toBe("answered");
 	expect(got.answer?.id).toBe(result.answer?.id);
 	expect(got.reversed).toEqual([
-		expect.objectContaining({ id: answer.id, reversed: true, superseded: true }),
+		expect.objectContaining({
+			id: answer.id,
+			reversed: true,
+			superseded: true,
+		}),
 	]);
 	// The replacement goes to the asker: its own unacknowledged answer.
 	const mine = await t
@@ -386,15 +389,13 @@ it("cancels the old answer's deliveries and sends the replacement with reverses"
 			.filter((q) => q.eq(q.field("itemId"), item.id))
 			.collect(),
 	);
-	expect(
-		deliveries.find((d) => d.answerId === answer.id),
-	).toMatchObject({
+	expect(deliveries.find((d) => d.answerId === answer.id)).toMatchObject({
 		state: "failed",
 		lastError: "Cancelled: the answer was reversed.",
 	});
-	expect(
-		deliveries.find((d) => d.answerId === result.answer?.id)?.state,
-	).toBe("pending");
+	expect(deliveries.find((d) => d.answerId === result.answer?.id)?.state).toBe(
+		"pending",
+	);
 	const sent: string[] = [];
 	vi.stubGlobal(
 		"fetch",

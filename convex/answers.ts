@@ -1,8 +1,4 @@
-import {
-	LIMITS,
-	needsRecentSignIn,
-	REVERSE_WINDOW_MS,
-} from "@helm/core/model";
+import { LIMITS, needsRecentSignIn, REVERSE_WINDOW_MS } from "@helm/core/model";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
@@ -355,7 +351,7 @@ async function reverseAnswer(
 	const now = Date.now();
 	if (!reversible(answer, now)) throw appError("reverseClosed");
 	const item = await ctx.db.get(answer.itemId);
-	if (!item || item.status !== "answered") throw appError("reverseClosed");
+	if (item?.status !== "answered") throw appError("reverseClosed");
 	const later = args.later === true;
 	if (later === (args.choiceIndex !== undefined))
 		throw appError("invalidInput");

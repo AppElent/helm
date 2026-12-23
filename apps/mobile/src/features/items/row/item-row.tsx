@@ -29,6 +29,7 @@ import { SectionTile } from "../../../ui/section-tile";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import { DefaultChip } from "../../behalf/default/default-chip";
 import { setLater } from "./later-store";
 import { RowIssues } from "./row-issues";
 import { priorityName, unsureChip } from "./triage-meta";
@@ -208,6 +209,11 @@ export function ItemRow({
 									{item.blocksWork ? (
 										<View style={styles.fixed}>
 											<Chip label={t.inbox.blocksWork} tone="accent" />
+										</View>
+									) : null}
+									{item.defaultAnswer?.at && item.defaultAnswer.at > now ? (
+										<View style={styles.fixed}>
+											<DefaultChip at={item.defaultAnswer.at} now={now} />
 										</View>
 									) : null}
 									{unsure ? (

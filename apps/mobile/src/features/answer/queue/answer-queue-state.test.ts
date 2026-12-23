@@ -5,7 +5,9 @@ import {
 	confirmationStale,
 	isDue,
 	queueAnswer,
+	queueReverse,
 	resume,
+	reverseInput,
 	secondsLeft,
 	UNDO_MS,
 	withNote,
@@ -145,5 +147,57 @@ describe("answer queue", () => {
 
 	it("rejects an option the item does not have", () => {
 		expect(() => queueAnswer(item, 5, undefined, 0, "k")).toThrow();
+	});
+});
+
+function reversal(entry: ReturnType<typeof queueReverse>) {
+	const { reverse } = entry;
+	if (!reverse) throw new Error("Not a reversal");
+	return { ...entry, reverse };
+}
+
+describe("queueReverse (APP-1623)", () => {
+	const answer = {
+		id: "an_1",
+		itemId: item.id,
+		item: { ...item, version: 7 },
+	};
+
+	it("queues a choice with the head and asks for Face ID on a merge", () => {
+		const entry = queueReverse(answer, 1, " toch niet ", "Claude", 1_000, "q1");
+		expect(entry).toMatchObject({
+			choice: "Niet nu",
+			confirms: true,
+			deadline: 1_000 + UNDO_MS,
+			reverse: { answerId: "an_1", agent: "Claude", later: false },
+		});
+		expect(reverseInput(reversal(entry))).toEqual({
+			answerId: "an_1",
+			itemId: item.id,
+			itemVersion: 7,
+			note: "toch niet",
+			choiceIndex: 1,
+			headSha: "abc1234",
+			confirmation: undefined,
+		});
+	});
+
+	it("sends later without a choice, head or Face ID", () => {
+		const entry = queueReverse(answer, "later", "", "Claude", 0, "q2");
+		expect(entry.confirms).toBe(false);
+		expect(entry.choice).toBe(item.title);
+		expect(reverseInput(reversal(entry))).toEqual({
+			answerId: "an_1",
+			itemId: item.id,
+			itemVersion: 7,
+			note: undefined,
+			later: true,
+		});
+	});
+
+	it("refuses an option the item does not have", () => {
+		expect(() =>
+			queueReverse(answer, 5, undefined, "Claude", 0, "q3"),
+		).toThrow();
 	});
 });

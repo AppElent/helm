@@ -61,6 +61,16 @@ export default function AppLayout() {
 							}}
 						/>
 						<Stack.Screen
+							name="terugdraaien/[id]"
+							options={{
+								presentation: "formSheet",
+								headerShown: false,
+								sheetAllowedDetents: [0.75, 1],
+								sheetGrabberVisible: true,
+								contentStyle: { backgroundColor: colors.bg },
+							}}
+						/>
+						<Stack.Screen
 							name="instellingen"
 							options={{ headerShown: false, presentation: "modal" }}
 						/>

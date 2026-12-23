@@ -28,7 +28,7 @@ import type {
 import { prHead } from "@helm/core/view";
 import type { FunctionReference, FunctionReturnType } from "convex/server";
 import { api } from "../../../convex/_generated/api";
-import type { HelmApi, HelmSnapshot } from "./api";
+import type { BehalfAnswer, HelmApi, HelmSnapshot } from "./api";
 
 /**
  * The web app's data over Convex (APP-1048 functions), behind the same
@@ -74,6 +74,8 @@ type ServerRoutes = FunctionReturnType<typeof api.routes.list>;
 type ServerRoute = ServerRoutes[number];
 type ServerSources = FunctionReturnType<typeof api.sources.list>;
 type ServerSetup = FunctionReturnType<typeof api.setupProposals.list>;
+type ServerBehalf = FunctionReturnType<typeof api.answers.listBehalf>;
+type ServerAnswer = ServerBehalf[number]["answer"];
 
 /** The raw query results the snapshot is built from. */
 export type ServerState = {
@@ -85,6 +87,7 @@ export type ServerState = {
 	routes: ServerRoutes;
 	sources: ServerSources;
 	setup: ServerSetup;
+	behalf: ServerBehalf;
 };
 
 /** A failure shaped like a ConvexError, so the UI handles both the same way. */
@@ -170,6 +173,48 @@ export function toViewItem(item: ServerItem): Item {
 		outcome: item.outcome?.type,
 		createdAt: item.waitingSince,
 		version: item.updatedAt,
+		defaultAnswer: item.defaultAnswer,
+	};
+}
+
+/** A stored answer as the screens read it; `deliveries` only for Beantwoord's rows. */
+export function toViewAnswerOf(
+	answer: ServerAnswer,
+	item: Item,
+	deliveries: Delivery[] = [],
+): Answer {
+	return {
+		id: answer.id,
+		itemId: item.id,
+		item: {
+			title: item.title,
+			section: item.section,
+			app: item.app,
+			refs: item.refs,
+			options: item.options,
+		},
+		choice: answer.choice,
+		choiceIndex: answer.choiceIndex,
+		note: answer.comment,
+		via: answer.via,
+		delegate: answer.delegate,
+		rule: answer.rule,
+		reversed: answer.reversed || undefined,
+		reverses: answer.reverses,
+		ack: answer.ack,
+		headSha: answer.headSha,
+		at: answer.at,
+		deliveries,
+		pulledViaMcpAt: answer.fetchedAt,
+	};
+}
+
+export function toBehalfAnswer(row: ServerBehalf[number]): BehalfAnswer {
+	const item = toViewItem(row.item);
+	return {
+		answer: toViewAnswerOf(row.answer, item),
+		item,
+		replacement: row.replacement ? toViewAnswerOf(row.replacement, item) : null,
 	};
 }
 
@@ -192,26 +237,7 @@ function toViewAnswer(
 			lastError: delivery.lastError,
 		};
 	});
-	return {
-		id: row.answer.id,
-		itemId: item.id,
-		item: {
-			title: item.title,
-			section: item.section,
-			app: item.app,
-			refs: item.refs,
-			options: item.options,
-		},
-		choice: row.answer.choice,
-		choiceIndex: row.answer.choiceIndex,
-		note: row.answer.comment,
-		delegate: row.answer.delegate,
-		rule: row.answer.rule,
-		headSha: row.answer.headSha,
-		at: row.answer.at,
-		deliveries,
-		pulledViaMcpAt: row.answer.fetchedAt,
-	};
+	return toViewAnswerOf(row.answer, item, deliveries);
 }
 
 function toViewSettings(settings: ServerSettings): Settings {
@@ -436,6 +462,7 @@ export function toSnapshot(
 			state.setup.map((proposal) => [proposal.itemId, proposal]),
 		),
 		setupSecrets,
+		behalf: state.behalf.map(toBehalfAnswer),
 	};
 }
 
@@ -473,6 +500,7 @@ export function createConvexHelm(
 		routes: client.watchQuery(api.routes.list, {}),
 		sources: client.watchQuery(api.sources.list, {}),
 		setup: client.watchQuery(api.setupProposals.list, {}),
+		behalf: client.watchQuery(api.answers.listBehalf, {}),
 	};
 
 	const read = <T>(watch: { localQueryResult(): T | undefined }) => {
@@ -495,6 +523,7 @@ export function createConvexHelm(
 			routes: read(watches.routes),
 			sources: read(watches.sources),
 			setup: read(watches.setup),
+			behalf: read(watches.behalf),
 		};
 		state = Object.values(next).every((value) => value !== undefined)
 			? (next as ServerState)
@@ -638,6 +667,86 @@ export function createConvexHelm(
 		setOffline(value) {
 			offline = value;
 		},
+
+		watchBehalfAnswered(listener) {
+			const watch = client.watchQuery(api.items.listAnswered, { behalf: true });
+			const refresh = () => {
+				try {
+					const rows = watch.localQueryResult();
+					if (!rows) return;
+					const connections = state?.connections.connections ?? [];
+					listener(
+						rows
+							.map((row) => toViewAnswer(row, connections))
+							.filter((answer): answer is Answer => answer !== null),
+					);
+				} catch {
+					listener(null);
+				}
+			};
+			const stopWatch = watch.onUpdate(refresh);
+			refresh();
+			return stopWatch;
+		},
+		watchReversed(itemId, listener) {
+			const watch = client.watchQuery(api.items.get, { itemId });
+			const refresh = () => {
+				try {
+					const result = watch.localQueryResult();
+					if (!result) return;
+					const item = toViewItem(result.item);
+					listener(
+						(result.reversed ?? []).map((answer) =>
+							toViewAnswerOf(answer, item),
+						),
+					);
+				} catch {
+					// A failed read keeps the history out; the answer itself still shows.
+					listener([]);
+				}
+			};
+			const stopWatch = watch.onUpdate(refresh);
+			refresh();
+			return stopWatch;
+		},
+		reverse: ({
+			answerId,
+			itemVersion,
+			optionId,
+			later,
+			note,
+			headSha,
+			sessionToken,
+		}) =>
+			call(async () => {
+				const row = loaded().behalf.find((r) => r.answer.id === answerId);
+				const item = row?.item;
+				const args = {
+					answerId,
+					// The version the user saw; the server refuses a changed item.
+					itemVersion: itemVersion ?? item?.updatedAt ?? fail("itemChanged"),
+					note: note?.trim() || undefined,
+					...(later
+						? { later: true }
+						: {
+								choiceIndex: optionIndex(optionId),
+								headSha:
+									headSha ??
+									(item?.kind === "merge"
+										? prHead(toViewItem(item))
+										: undefined),
+							}),
+				};
+				const signIn =
+					!later &&
+					(item?.kind === "merge" || item?.kind === "release" || sessionToken);
+				if (signIn)
+					await client.action(api.answers.reverseSignedIn, {
+						...args,
+						sessionToken: sessionToken ?? fail("recentSignInRequired"),
+					});
+				else await client.mutation(api.answers.reverse, args);
+			}),
 
 		answer: ({ itemId, optionId, note, sessionToken, itemVersion, headSha }) =>
 			call(async () => {

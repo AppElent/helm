@@ -183,10 +183,7 @@ export function DelegationTab() {
 						</table>
 					</div>
 					<p className="m-0 text-[12.5px] leading-5 text-ink-3">
-						{copy.agentsFoot} {copy.lockFootWeb}{" "}
-						{data.rules.some((rule) => rule.answerer.type === "default")
-							? copy.defaultNote
-							: null}
+						{copy.agentsFoot} {copy.lockFootWeb}
 					</p>
 				</>
 			)}

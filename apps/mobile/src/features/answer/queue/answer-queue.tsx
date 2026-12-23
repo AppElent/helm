@@ -2,7 +2,7 @@ import { isConfirmationRecent } from "@helm/core/devices";
 import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import { itemName } from "@helm/core/issue-refs";
-import type { Item } from "@helm/core/items";
+import type { Answer, Item } from "@helm/core/items";
 import { askedHeadSha } from "@helm/core/phone-inbox";
 import { needsConfirmationSection } from "@helm/core/sections";
 import * as Haptics from "expo-haptics";
@@ -30,7 +30,11 @@ import {
 	isDue,
 	type QueuedAnswer,
 	queueAnswer,
+	queueReverse,
+	type ReversePick,
 	resume,
+	reverseInput,
+	UNDO_MS,
 	withNote,
 } from "./answer-queue-state";
 import { AnswerToast } from "./answer-toast";
@@ -38,6 +42,17 @@ import { AnswerToast } from "./answer-toast";
 type AnswerQueue = {
 	/** Starts the answering flow. Resolves false when Face ID was cancelled. */
 	submit(item: Item, optionIndex: number, note?: string): Promise<boolean>;
+	/**
+	 * Reverses an answer on the user's behalf (N4/N5): Face ID first for a
+	 * merge or release choice, then the 5 s undo toast, then `reverse`.
+	 * Resolves false when Face ID was cancelled.
+	 */
+	reverse(
+		answer: Answer,
+		pick: ReversePick,
+		note: string | undefined,
+		agent: string,
+	): Promise<boolean>;
 	/** The queued answer for an item (its row dims), if any. */
 	pendingFor(itemId: string): QueuedAnswer | undefined;
 	/** A note draft kept after a failed send. */
@@ -54,6 +69,15 @@ export function useAnswerQueue(): AnswerQueue {
 }
 
 let sequence = 0;
+
+/** Refusals a retry cannot fix: the reversal is dropped and the reason shown. */
+const FINAL_REVERSE_ERRORS = new Set([
+	"reverseClosed",
+	"itemChanged",
+	"invalidOption",
+	"headMoved",
+	"notFound",
+]);
 
 /**
  * The answering flow (helm_final.md "Answering flow"): Face ID first for merge
@@ -139,12 +163,20 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			let entry = first;
 			for (let attempt = 0; ; attempt++) {
 				try {
-					await actions.answer(entry.input);
+					const { reverse } = entry;
+					if (reverse)
+						await actions.reverse(reverseInput({ ...entry, reverse }));
+					else await actions.answer(entry.input);
 					break;
 				} catch (error) {
 					// The server's window ran out (or it never saw this phone's
 					// signature): sign again with Face ID and send once more.
 					const code = serverErrorCode(error);
+					if (entry.reverse && code && FINAL_REVERSE_ERRORS.has(code)) {
+						update(entry.key, () => null);
+						Alert.alert(t.serverErrors[code as keyof typeof t.serverErrors]);
+						return;
+					}
 					if (
 						attempt > 0 ||
 						!entry.confirms ||
@@ -285,6 +317,57 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		[sign],
 	);
 
+	const reverse = useCallback(
+		async (
+			answer: Answer,
+			pick: ReversePick,
+			note: string | undefined,
+			agent: string,
+		) => {
+			const option = pick === "later" ? undefined : answer.item.options?.[pick];
+			if (pick !== "later" && !option) return false;
+			const queued = queueRef.current.some(
+				(entry) =>
+					entry.input.itemId === answer.itemId && entry.phase !== "failed",
+			);
+			if (queued || busy.current.has(answer.itemId)) return false;
+			busy.current.add(answer.itemId);
+			try {
+				sequence += 1;
+				let entry = queueReverse(
+					answer,
+					pick,
+					note,
+					agent,
+					Date.now(),
+					`q${sequence}`,
+				);
+				if (entry.confirms) {
+					const signed = await sign(entry);
+					if (!signed) return false;
+					entry = {
+						...entry,
+						input: { ...entry.input, confirmation: signed },
+						// The undo window starts after Face ID.
+						deadline: Date.now() + UNDO_MS,
+					};
+				}
+				const queuedEntry = entry;
+				setQueue((current) => [
+					...commitAll(
+						current.filter((other) => other.input.itemId !== answer.itemId),
+					),
+					queuedEntry,
+				]);
+				void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+				return true;
+			} finally {
+				busy.current.delete(answer.itemId);
+			}
+		},
+		[sign],
+	);
+
 	const current = queue.at(-1);
 
 	const undo = useCallback(() => {
@@ -353,13 +436,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const value = useMemo<AnswerQueue>(
 		() => ({
 			submit,
+			reverse,
 			pendingFor: (itemId) =>
 				queue.find(
 					(entry) => entry.input.itemId === itemId && entry.phase !== "failed",
 				),
 			draftFor: (itemId) => drafts[itemId],
 		}),
-		[submit, queue, drafts],
+		[submit, reverse, queue, drafts],
 	);
 
 	return (
