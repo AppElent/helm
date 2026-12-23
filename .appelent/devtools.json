@@ -3,8 +3,8 @@
   "repository": "AppElent/developer-home",
   "scope": "project",
   "ref": "main",
-  "commit": "d6d43ec874797024f7583eb9a053727069aa42a7",
-  "manifestHash": "de145d458ca9ec8e5e19755c443613b3a49c712319b6e9853ae282e10ed1bb66",
+  "commit": "c637abaf05d96f66e8804c105e62e30a1604d0ed",
+  "manifestHash": "8b5f7bad0fdb1fc9fe229056535d2b6ea9eb8c3813f7ff58e41b3e71dd12ebab",
   "files": {
     "docs/adr/.template.md": {
       "sha256": "f28b286102fb1a00512455a06896e5da3c47d67a14b0ee6c08fa84258af24adf",
@@ -31,14 +31,14 @@
       "version": "2.0.0"
     },
     "docs/standards/agent-permissions.md": {
-      "sha256": "2453bb869a8245a96bb0e9d175f9a7f0ab3145c343d075dc95d8f23637a4b7c1",
-      "version": "4.3.0"
+      "sha256": "32768b796a1c5602becac242223c62aed8d4c136b61b5dfd30910b2d0389bd59",
+      "version": "4.3.1"
     },
     "docs/standards/agent-permissions/auto-mode.json": {
       "sha256": "f1228df5081b618258a853d20dda948a6d723d535d584e575a2ab15735d30f0d"
     },
     "docs/standards/agent-permissions/irreversible-guard.mjs": {
-      "sha256": "e067102320cdced2744146da44a9c8e7e008267972839f3b224eb5921ad4846a"
+      "sha256": "671b6ba2e60a5ac0773d91e734685bfe972785e77ccb5c31d4adcc3b70c86606"
     },
     "docs/standards/android-design.md": {
       "sha256": "c61c74c0b2c296382b7fedbf70d6d7bfa643d130c1576226be0f08c9fb718928",
@@ -762,8 +762,8 @@
       "sha256": "aead651ab678dbd1c860223e16baf37f1447b682bd3f34b0a2a155b4b9ae79a1"
     },
     "docs/standards/agent-permissions/merge-gate.md": {
-      "sha256": "c2c638599d88418f2f2e4e4818712196fcd03a511d7fe523ab990d803aa59fa2",
-      "version": "1.0.0"
+      "sha256": "bb56bf6a90d1db8cc7788e77ebfdb69a8cd0db8d0633972636e6b0ccfd0925a3",
+      "version": "1.1.0"
     }
   },
   "blocks": {

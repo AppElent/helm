@@ -1066,7 +1066,10 @@ export function evaluateMergeTool(name, input, options) {
       const number = args.pullNumber ?? args.pull_number ?? args.pr_number;
       const repo = typeof args.repository_full_name === "string" ? args.repository_full_name : typeof args.owner === "string" && typeof args.repo === "string" ? `${args.owner}/${args.repo}` : undefined;
       if (!repo || number === undefined) refuseMerge("could not tell which PR it merges.");
-      gateMerge({ selector: number, repo, auto: false, cwd: options.cwd }, options);
+      // A merge that cannot name its head could take a push made after the check read.
+      const sha = [args.sha, args.expected_head_sha, args.expectedHeadSha, args.head_sha].find((value) => typeof value === "string" && value) ?? "";
+      if (!sha) refuseMerge("this tool cannot bind the merge to the head whose checks were read; use pull_request_merge with expectedHeadSha, or gh pr merge --match-head-commit.");
+      gateMerge({ selector: number, repo, auto: false, cwd: options.cwd, bind: { value: sha, how: "sha SHA" } }, options);
     }
     return null;
   } catch (error) {
