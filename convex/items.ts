@@ -895,19 +895,26 @@ export const listAnswered = query({
 			Math.max(1, Math.floor(args.limit ?? 50)),
 			LIMITS.listPage,
 		);
-		const rows = await ctx.db
-			.query("items")
-			.withIndex("by_owner_updated", (q) => q.eq("owner", caller.userId))
-			.order("desc")
-			.filter((q) =>
+		const closedByStatus = (status: "answered" | "resolved") => {
+			const base = ctx.db
+				.query("items")
+				.withIndex("by_owner_status_updated", (q) =>
+					q.eq("owner", caller.userId).eq("status", status),
+				)
+				.order("desc");
+			return (
 				args.section
-					? q.and(
-							q.neq(q.field("status"), "open"),
-							q.eq(q.field("section"), args.section),
-						)
-					: q.neq(q.field("status"), "open"),
-			)
-			.take(limit);
+					? base.filter((q) => q.eq(q.field("section"), args.section))
+					: base
+			).take(limit);
+		};
+		const [answered, resolved] = await Promise.all([
+			closedByStatus("answered"),
+			closedByStatus("resolved"),
+		]);
+		const rows = [...answered, ...resolved]
+			.sort((a, b) => b.updatedAt - a.updatedAt)
+			.slice(0, limit);
 		return await Promise.all(
 			rows.map(async (item) => {
 				const current = await currentAnswer(ctx, item._id);

@@ -91,12 +91,22 @@ export const list = query({
 			.query("connections")
 			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
 			.collect();
-		const open = await ctx.db
-			.query("items")
-			.withIndex("by_owner_status_created", (q) =>
-				q.eq("owner", caller.userId).eq("status", "open"),
-			)
-			.collect();
+		// Only posted items (`mcp` or `app`) can carry a per-item callback;
+		// skipping `pull` avoids reading pulled issue rows and re-running on
+		// every source sync.
+		const openPosted = (type: "mcp" | "app") =>
+			ctx.db
+				.query("items")
+				.withIndex("by_owner_status_origin_created", (q) =>
+					q
+						.eq("owner", caller.userId)
+						.eq("status", "open")
+						.eq("origin.type", type),
+				)
+				.collect();
+		const open = (
+			await Promise.all([openPosted("mcp"), openPosted("app")])
+		).flat();
 		return {
 			connections: rows.map(publicConnection),
 			openItemCallbacks: open.filter((item) => item.callback?.urlCipher).length,

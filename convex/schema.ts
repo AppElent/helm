@@ -249,6 +249,7 @@ export default defineSchema({
 		])
 		.index("by_owner_section_status", ["owner", "section", "status"])
 		.index("by_owner_appKey_status", ["owner", "appKey", "status"])
+		.index("by_owner_status_updated", ["owner", "status", "updatedAt"])
 		.index("by_owner_updated", ["owner", "updatedAt"])
 		/** Across owners: the sweep of stale Claude Code prompts (APP-1898). */
 		.index("by_status_kind_created", ["status", "kind", "createdAt"]),
