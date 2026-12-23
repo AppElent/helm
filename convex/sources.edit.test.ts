@@ -298,6 +298,8 @@ async function sync(
 		gone?: boolean;
 		/** The read reached the label cap. */
 		labelsCut?: boolean;
+		/** The Risico the snapshot reads; null for none. */
+		tier?: "low" | "med" | "high" | null;
 	} = {},
 ) {
 	const item = await row(t, itemId);
@@ -318,7 +320,7 @@ async function sync(
 								url: "https://linear.app/acme/issue/ENG-1",
 								title: item.title,
 								app: more.app ?? "Gather",
-								tier: "low",
+								tier: more.tier === null ? undefined : (more.tier ?? "low"),
 								issue: { priority, type: "Bug", state: "Todo" },
 								sourceCreatedAt: NOW - 60_000,
 								providerUpdatedAt: readAt,
@@ -1553,24 +1555,21 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		});
 	}
 
-	/** Runs the background migration until every pulled row has its order. */
+	/** Runs the scheduled background migration calls until none is left. */
 	async function migrate(t: T) {
-		let calls = 0;
-		const unsettled = () =>
-			t.run(async (ctx) =>
-				(await ctx.db.query("items").collect()).some(
-					(item) =>
-						item.origin.type === "pull" &&
-						(!item.pullClock || item.pullClock.legacyAfter !== undefined),
-				),
+		const done = new Set<string>();
+		for (;;) {
+			const next = (await scheduledMigrations(t)).find(
+				(job) => !done.has(job._id),
 			);
-		while (await unsettled()) {
-			await t.mutation(internal.sync.migratePullClocks, {
-				owner: ERIC.subject,
-			});
-			if (++calls > 100) throw new Error("migration does not end");
+			if (!next) return done.size;
+			done.add(next._id);
+			await t.mutation(
+				internal.sync.migratePullClocks,
+				next.args[0] as { owner: string; itemIds: Id<"items">[] },
+			);
+			if (done.size > 100) throw new Error("migration does not end");
 		}
-		return calls;
 	}
 
 	const scheduledMigrations = (t: T) =>
@@ -1637,24 +1636,124 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		);
 	}, 120_000);
 
-	it("goes on in a next call when an account's rows fill the budget", async () => {
-		const t = setup();
+	it("reads only the rows it was given, however many items the account has", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
 		stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
-		const { _id, _creationTime, ...item } = await row(t, itemId);
-		// Many rows Helm posted, after the pulled one in key order: none needs
-		// reading, but reading them still counts.
-		await t.run(async (ctx) => {
-			for (let i = 0; i < LEGACY_READS + 10; i++)
-				await ctx.db.insert("items", {
-					...item,
-					dedupeKey: `zz:${String(i).padStart(6, "0")}`,
-					origin: { type: "helm" },
-				});
-		});
-		await t.mutation(internal.sync.migratePullClocks, { owner: ERIC.subject });
+		await legacyHistory(
+			t,
+			itemId,
+			Array.from({ length: LEGACY_READS + 1 }, (_, i) => ({
+				action: "synced",
+				detail: { linearAt: NOW - 5_000 + i },
+			})),
+		);
+		await sync(t, itemId, "high", NOW, { startedAt: NOW + 1 });
 		expect(await scheduledMigrations(t)).toHaveLength(1);
-	});
+		// Large closed posts, more than one transaction could read.
+		for (let b = 0; b < 9; b++)
+			await t.run(async (ctx) => {
+				for (let i = 0; i < 100; i++)
+					await ctx.db.insert("items", {
+						owner: ERIC.subject,
+						origin: { type: "mcp", clientId: "c" },
+						section: "choice",
+						kind: "choice",
+						title: "Request",
+						details: "a".repeat(20_000),
+						options: [{ label: "Ok" }],
+						links: [],
+						refs: [],
+						blocksWork: false,
+						dedupeKey: `a-${b}-${i}`,
+						postHash: "posted",
+						status: "resolved",
+						outcome: { type: "obsolete" },
+						createdAt: NOW,
+						updatedAt: NOW,
+					});
+			});
+		expect(await migrate(t)).toBe(1);
+		expect((await row(t, itemId)).pullClock?.legacyAfter).toBeUndefined();
+	}, 60_000);
+
+	it("shows an edit recorded while the row's order was read, once read", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS, { tier: undefined });
+		await legacyHistory(
+			t,
+			itemId,
+			Array.from({ length: LEGACY_READS }, (_, i) => ({
+				action: "synced",
+				detail: { linearAt: NOW - 5_000 + i },
+			})),
+		);
+		await answer(t, itemId, "risk", "high", NOW);
+		expect(await scheduledMigrations(t)).toHaveLength(1);
+		await migrate(t);
+		expect((await row(t, itemId)).pullClock?.edits[0]?.value).toBe("high");
+		// Linear's snapshot, its label cut, otherwise as the row shows.
+		for (let i = 1; i <= 2; i++)
+			await sync(t, itemId, "low", NOW, {
+				startedAt: NOW + i,
+				labelsCut: true,
+				tier: null,
+			});
+		expect((await row(t, itemId)).tier).toBe("high");
+	}, 60_000);
+
+	it("keeps when an answer was first recorded when it comes again", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const fields = { app: { from: "project" as const } };
+		const itemId = await pulledRow(t, fields, { app: "Helm", appKey: "helm" });
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const rule = editRule(item.origin.sourceId, fields, "app");
+		await legacyHistory(t, itemId, [
+			...Array.from({ length: LEGACY_READS }, (_, i) => ({
+				action: "synced",
+				detail: { linearAt: NOW - 5_000 + i },
+			})),
+			{
+				action: "edited",
+				detail: { field: "app", value: "Helm", linearAt: NOW, rule },
+			},
+		]);
+		vi.setSystemTime(NOW + 10);
+		await answer(t, itemId, "app", "Helm", NOW, fields);
+		await migrate(t);
+		// A run that started after the first answer holds a rename since.
+		await sync(t, itemId, "low", NOW, { startedAt: NOW + 5, app: "Renamed" });
+		const result = await row(t, itemId);
+		expect({ name: result.app, at: result.pullClock?.edits[0]?.at }).toEqual({
+			name: "Renamed",
+			at: NOW,
+		});
+	}, 60_000);
+
+	it("goes on reading a closed row's order after an edit answer", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS, {
+			status: "resolved",
+			outcome: { type: "obsolete" },
+			closedAt: NOW,
+		});
+		await legacyHistory(
+			t,
+			itemId,
+			Array.from({ length: LEGACY_READS + 1 }, (_, i) => ({
+				action: "synced",
+				detail: { linearAt: NOW - 5_000 + i },
+			})),
+		);
+		await answer(t, itemId, "risk", "high", NOW);
+		expect(await scheduledMigrations(t)).toHaveLength(1);
+		await migrate(t);
+		expect((await row(t, itemId)).pullClock?.legacyAfter).toBeUndefined();
+	}, 60_000);
 
 	it("keeps a legacy edit behind many later audit rows", async () => {
 		const t = setup();

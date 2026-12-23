@@ -28,7 +28,7 @@
  * reopen or close) and an edit answer is only recorded.
  */
 import type { Infer } from "convex/values";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { pullClockValidator } from "./validators";
 
@@ -108,8 +108,8 @@ function parse(
 
 /**
  * The clock with this edit in it: per rule the newest by Linear time, with
- * when Helm first recorded it. An older or repeated answer changes only
- * `editedAt`.
+ * when Helm first recorded it. An older answer changes only `editedAt`;
+ * the same answer again keeps the earliest time it was recorded.
  */
 export function addEdit(clock: PullClock, edit: ClockEdit): PullClock {
 	const seen = clock.edits.find((e) => e.rule === edit.rule);
@@ -117,9 +117,17 @@ export function addEdit(clock: PullClock, edit: ClockEdit): PullClock {
 	let edits: ClockEdit[];
 	if (!seen || edit.linearAt > seen.linearAt)
 		edits = [...clock.edits.filter((e) => e !== seen), edit];
-	else if (edit.linearAt === seen.linearAt && edit.value !== seen.value)
+	else if (edit.linearAt === seen.linearAt)
+		// The same time again: two values make it ambiguous, and Helm first
+		// recorded it at the earliest of the two, whichever was read first.
 		edits = clock.edits.map((e) =>
-			e === seen ? { ...seen, ambiguous: true } : e,
+			e === seen
+				? {
+						...seen,
+						at: Math.min(seen.at, edit.at),
+						...(edit.value !== seen.value ? { ambiguous: true } : {}),
+					}
+				: e,
 		);
 	else edits = clock.edits;
 	// Past the cap the rules longest without an edit go, a source rarely
@@ -146,12 +154,12 @@ export const LEGACY_READS = 4_000;
 /** What one transaction may still read of legacy audit histories. */
 export type LegacyBudget = {
 	left: number;
-	/** A row's history was left for the background migration. */
-	deferred: boolean;
+	/** Rows whose history is left for the background migration. */
+	deferred: Id<"items">[];
 };
 
 export function legacyBudget(left = LEGACY_READS): LegacyBudget {
-	return { left, deferred: false };
+	return { left, deferred: [] };
 }
 
 /** The clock with these audit rows of a row from before it folded in. */
@@ -188,7 +196,7 @@ function foldLegacy(clock: PullClock, rows: Doc<"audit">[]): PullClock {
  * The row's whole order once its audit history from before `pullClock` is
  * read: reads within `budget`, oldest first, and writes what it read on the
  * row, so the next reader goes on from there. `undefined` while some is
- * left; then `budget.deferred` is set.
+ * left; then the row joins `budget.deferred`.
  */
 export async function settleClock(
 	ctx: MutationCtx,
@@ -216,7 +224,7 @@ export async function settleClock(
 		}
 	}
 	if (clock !== start) await ctx.db.patch(item._id, { pullClock: clock });
-	budget.deferred = true;
+	budget.deferred.push(item._id);
 	return undefined;
 }
 

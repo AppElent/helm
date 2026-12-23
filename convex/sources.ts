@@ -601,17 +601,19 @@ export const applyEdit = internalMutation({
 				rule,
 			} satisfies EditDetail),
 		});
-		// A row closed meanwhile stays closed; the edit still joins its order,
-		// so an older read does not reopen it (APP-1326).
-		if (item.status !== "open") return null;
 		// The rest of the row's order is read in the background; the sync
-		// after it shows this edit if it still counts.
+		// after it shows this edit if it still counts. Also for a closed row,
+		// so its order does not stay half read.
 		if (!history) {
 			await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
 				owner,
+				itemIds: legacy.deferred,
 			});
 			return null;
 		}
+		// A row closed meanwhile stays closed; the edit still joins its order,
+		// so an older read does not reopen it (APP-1326).
+		if (item.status !== "open") return null;
 		// The source reads the field another way now: the next sync shows
 		// what the issue means under the new rule.
 		if (rule !== ruleOf(field)) return null;

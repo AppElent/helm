@@ -329,6 +329,9 @@ type Wanted = {
 	row: Result["rows"][number];
 };
 
+/** The row fields a Triaged edit sets. */
+const EDITABLE = ["app", "appKey", "tier", "issue"] as const;
+
 function sameRow(item: Doc<"items">, wanted: Wanted): boolean {
 	const ref = item.refs[0];
 	return (
@@ -556,10 +559,10 @@ export const apply = internalMutation({
 					continue;
 				// Also a read that changes nothing outdates an older edit.
 				await recordSync(ctx, existing, row.providerUpdatedAt, history);
-				if (sameRow(existing, want)) continue;
 				// An edit Linear took after this snapshot keeps its value; one
 				// stamped alike only while the snapshot may predate it or miss
-				// its label.
+				// its label. Compared after that: the row may not show an edit
+				// recorded while its order was still being read.
 				const kept = keepNewerEdits(
 					fields,
 					history.edits,
@@ -567,6 +570,15 @@ export const apply = internalMutation({
 					startedAt,
 					row.labelsCut ? labelFields(source.fields) : undefined,
 				);
+				if (
+					sameRow(existing, want) &&
+					EDITABLE.every(
+						(key) =>
+							JSON.stringify(kept[key] ?? null) ===
+							JSON.stringify(fields[key] ?? null),
+					)
+				)
+					continue;
 				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
 					(key) =>
 						JSON.stringify(kept[key] ?? null) ===
@@ -680,63 +692,38 @@ export const apply = internalMutation({
 		}
 		// Rows whose order from before APP-1326 this run could not read in
 		// full: the background migration reads the rest.
-		if (legacy.deferred)
+		if (legacy.deferred.length)
 			await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
 				owner,
+				itemIds: legacy.deferred,
 			});
 		await queuePushes(ctx, opened);
 		return { inserted, updated, closed, newFailures };
 	},
 });
 
-/** How many of an owner's rows one migration call looks at. */
-const MIGRATE_ROWS = 200;
-
 /**
- * Reads the order of the owner's rows from before `items.pullClock` from
- * their whole audit history, within {@link legacyBudget} per call, and goes
- * on in a next call while some is left (APP-1326). The sync leaves such
- * rows as they show until then, so the migration asks for a run once it
- * read one.
+ * Reads the order of rows from before `items.pullClock` that a sync run or
+ * edit could not read in its own budget ({@link legacyBudget} per call), and
+ * goes on with the rest in a next call (APP-1326). Only those rows: the
+ * sync leaves them as they show until then, so it asks for a run once done.
  */
 export const migratePullClocks = internalMutation({
-	args: { owner: v.string(), after: v.optional(v.string()) },
+	args: { owner: v.string(), itemIds: v.array(v.id("items")) },
 	returns: v.null(),
-	handler: async (ctx, { owner, after }) => {
+	handler: async (ctx, { owner, itemIds }) => {
 		const budget = legacyBudget();
-		let cursor = after;
-		const goOn = () =>
-			ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
-				owner,
-				after: cursor,
-			});
-		for (;;) {
-			// Row reads count too: a long account goes on in a next call.
-			if (budget.left <= 0) {
-				await goOn();
+		for (const [i, itemId] of itemIds.entries()) {
+			const item = await ctx.db.get(itemId);
+			budget.left--;
+			if (!item || item.owner !== owner) continue;
+			if (!(await settleClock(ctx, item, budget))) {
+				await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+					owner,
+					itemIds: itemIds.slice(i),
+				});
 				return null;
 			}
-			const from = cursor;
-			const rows = await ctx.db
-				.query("items")
-				.withIndex("by_owner_dedupeKey", (q) =>
-					from === undefined
-						? q.eq("owner", owner)
-						: q.eq("owner", owner).gt("dedupeKey", from),
-				)
-				.take(MIGRATE_ROWS);
-			budget.left -= rows.length;
-			for (const item of rows) {
-				if (
-					item.origin.type === "pull" &&
-					!(await settleClock(ctx, item, budget))
-				) {
-					await goOn();
-					return null;
-				}
-				cursor = item.dedupeKey;
-			}
-			if (rows.length < MIGRATE_ROWS) break;
 		}
 		await requestSync(ctx, owner);
 		return null;
