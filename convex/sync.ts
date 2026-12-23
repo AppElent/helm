@@ -21,7 +21,7 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
-import { refuseIfDeleted } from "./lib/accountDeletion";
+import { isDeleted, refuseIfDeleted } from "./lib/accountDeletion";
 import { linearConfinement, teamAllowed } from "./lib/confine";
 import {
 	editedSince,
@@ -29,10 +29,11 @@ import {
 	keepNewerEdits,
 	labelFields,
 	legacyBudget,
-	recordSync,
 	rowHistory,
+	saveClock,
 	settleClock,
 	stale,
+	syncedClock,
 } from "./lib/edits";
 import { audit } from "./lib/items";
 import { beginSyncRun, finishSyncRun, requestSync } from "./lib/limits";
@@ -545,7 +546,10 @@ export const apply = internalMutation({
 				// as it shows until the background migration is done.
 				if (!history) continue;
 				// A snapshot older than one the row already shows changes nothing.
-				if (stale(history, row.providerUpdatedAt)) continue;
+				if (stale(history, row.providerUpdatedAt)) {
+					await saveClock(ctx, existing, history);
+					continue;
+				}
 				// A run that started before an edit of the row does not move it
 				// to another source or section: the edit may change which
 				// source matches.
@@ -555,10 +559,14 @@ export const apply = internalMutation({
 					startedAt !== undefined &&
 					history.editedAt !== undefined &&
 					history.editedAt >= startedAt
-				)
+				) {
+					await saveClock(ctx, existing, history);
 					continue;
-				// Also a read that changes nothing outdates an older edit.
-				await recordSync(ctx, existing, row.providerUpdatedAt, history);
+				}
+				// Also a read that changes nothing outdates an older edit; the
+				// clock goes in the row's one write.
+				const pullClock = syncedClock(history, row.providerUpdatedAt);
+				const withClock = pullClock ? { pullClock } : {};
 				// An edit Linear took after this snapshot keeps its value; one
 				// stamped alike only while the snapshot may predate it or miss
 				// its label. Compared after that: the row may not show an edit
@@ -570,23 +578,25 @@ export const apply = internalMutation({
 					startedAt,
 					row.labelsCut ? labelFields(source.fields) : undefined,
 				);
-				if (
-					sameRow(existing, want) &&
-					EDITABLE.every(
+				const unchanged =
+					(sameRow(existing, want) &&
+						EDITABLE.every(
+							(key) =>
+								JSON.stringify(kept[key] ?? null) ===
+								JSON.stringify(fields[key] ?? null),
+						)) ||
+					(Object.keys(kept) as (keyof typeof kept)[]).every(
 						(key) =>
 							JSON.stringify(kept[key] ?? null) ===
-							JSON.stringify(fields[key] ?? null),
-					)
-				)
+							JSON.stringify(existing[key] ?? null),
+					);
+				if (unchanged) {
+					if (pullClock) await ctx.db.patch(existing._id, withClock);
 					continue;
-				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
-					(key) =>
-						JSON.stringify(kept[key] ?? null) ===
-						JSON.stringify(existing[key] ?? null),
-				);
-				if (unchanged) continue;
+				}
 				await ctx.db.patch(existing._id, {
 					...kept,
+					...withClock,
 					updatedAt: nextVersion(existing),
 				});
 				updated++;
@@ -618,8 +628,10 @@ export const apply = internalMutation({
 				stale(history, readAt) ||
 				(readAt !== undefined &&
 					[...history.edits.values()].some((e) => e.linearAt > readAt))
-			)
+			) {
+				await saveClock(ctx, existing, history);
 				continue;
+			}
 			const answers = await ctx.db
 				.query("answers")
 				.withIndex("by_item", (q) => q.eq("itemId", existing._id))
@@ -627,7 +639,10 @@ export const apply = internalMutation({
 			// Each answer can send deliveries: a row answered
 			// `answersPerItem` times stays closed (APP-1961), as a manual
 			// reopen would be refused.
-			if (answers.length >= USER_LIMITS.answersPerItem) continue;
+			if (answers.length >= USER_LIMITS.answersPerItem) {
+				await saveClock(ctx, existing, history);
+				continue;
+			}
 			const current = answers.filter((a) => a.supersededAt === undefined);
 			// An answer still on its way to Linear (or that did not arrive)
 			// keeps its row until its deliveries settle: "Opnieuw versturen"
@@ -639,7 +654,10 @@ export const apply = internalMutation({
 					.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
 					.collect())
 					if (delivery.state !== "done") unsettled = true;
-			if (unsettled) continue;
+			if (unsettled) {
+				await saveClock(ctx, existing, history);
+				continue;
+			}
 			for (const answer of current)
 				await ctx.db.patch(answer._id, {
 					supersededAt: now,
@@ -652,7 +670,8 @@ export const apply = internalMutation({
 					action: "reopened",
 					itemId: existing._id,
 				});
-			await ctx.db.patch(existing._id, {
+			const pullClock = syncedClock(history, readAt);
+			const reopened = {
 				// An edit stamped like this read keeps its value, as on an
 				// open row.
 				...keepNewerEdits(
@@ -662,15 +681,17 @@ export const apply = internalMutation({
 					startedAt,
 					row.labelsCut ? labelFields(source.fields) : undefined,
 				),
-				status: "open",
+				status: "open" as const,
 				answeredAt: undefined,
 				closedAt: undefined,
 				outcome: undefined,
+				...(pullClock ? { pullClock } : {}),
 				updatedAt: nextVersion(existing),
-			});
-			await recordSync(ctx, existing, row.providerUpdatedAt, history);
-			const reopened = await ctx.db.get(existing._id);
-			if (reopened) opened.push(reopened);
+			};
+			// One write per row: a full account's reopen stays within
+			// Convex's read limits.
+			await ctx.db.patch(existing._id, reopened);
+			opened.push({ ...existing, ...reopened });
 			updated++;
 		}
 
@@ -713,10 +734,12 @@ export const migratePullClocks = internalMutation({
 	returns: v.null(),
 	handler: async (ctx, { owner, itemIds }) => {
 		const budget = legacyBudget();
+		let read = false;
 		for (const [i, itemId] of itemIds.entries()) {
 			const item = await ctx.db.get(itemId);
 			budget.left--;
 			if (!item || item.owner !== owner) continue;
+			read = true;
 			if (!(await settleClock(ctx, item, budget))) {
 				await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
 					owner,
@@ -725,7 +748,8 @@ export const migratePullClocks = internalMutation({
 				return null;
 			}
 		}
-		await requestSync(ctx, owner);
+		// Rows gone (the account deleted its data, say) need no run.
+		if (read && !(await isDeleted(ctx, owner))) await requestSync(ctx, owner);
 		return null;
 	},
 });

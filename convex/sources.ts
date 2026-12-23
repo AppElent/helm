@@ -622,6 +622,10 @@ export const applyEdit = internalMutation({
 		if (history.syncedAt !== undefined && history.syncedAt > linearAt)
 			return null;
 		if (latest && latest.linearAt > linearAt) return null;
+		// The same answer again (a retried write): the row showed it, and a
+		// sync since may have shown a rename it holds.
+		if (latest && latest.linearAt === linearAt && latest.value === value)
+			return null;
 		// Two edits Linear stamped alike: which came last is unknown, so
 		// Helm reads the issue again instead of guessing.
 		if (latest && latest.linearAt === linearAt && latest.value !== value) {

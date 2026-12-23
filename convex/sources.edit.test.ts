@@ -2024,4 +2024,215 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		});
 		expect((await row(t, itemId)).app).toBe("Helm app");
 	});
+	it("keeps a rename a sync showed when the same answer comes again", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const id = await pulledRow(t, { app: { from: "project" } });
+		linear.hold = true;
+		linear.step = 0;
+		const first = edit(t, id, "app", "Helm");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(1));
+		const second = edit(t, id, "app", "Helm");
+		await vi.waitFor(() => expect(linear.held).toHaveLength(2));
+		linear.held[0]?.();
+		await first;
+		const at = Date.now();
+		vi.setSystemTime(at + 10);
+		await sync(t, id, "low", NOW, { startedAt: at + 5, app: "Renamed" });
+		expect((await row(t, id)).app).toBe("Renamed");
+		vi.setSystemTime(at + 20);
+		linear.held[1]?.();
+		await second;
+		expect((await row(t, id)).app).toBe("Renamed");
+	});
+	it("asks for no run when the account deleted its data meanwhile", async () => {
+		const t = setup();
+		stubLinear();
+		const id = await pulledRow(t, GROUPS);
+		await legacyHistory(
+			t,
+			id,
+			Array.from({ length: 4000 }, (_, i) => ({
+				action: "synced",
+				detail: { linearAt: NOW - i },
+			})),
+		);
+		await sync(t, id, "low", NOW, { startedAt: NOW + 1 });
+		const [job] = await scheduledMigrations(t);
+		const me = t.withIdentity(ERIC);
+		for (let i = 0; i < 100; i++)
+			if (
+				(
+					await me.mutation(internal.account.deleteBatch, {
+						expectedSubject: ERIC.subject,
+					})
+				).done
+			)
+				break;
+		expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
+		await t.mutation(internal.sync.migratePullClocks, job.args[0]);
+	}, 60000);
+	it("finishes two migrations of the same rows", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const ids = await fullAccount(t, 40, {}, 60);
+		for (let i = 0; i < 2; i++)
+			await fullRun(t, ids, 40, NOW + 2000 + i, NOW + 1 + i);
+		expect(await scheduledMigrations(t)).toHaveLength(2);
+		await migrate(t);
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(
+			items.every(
+				(item) =>
+					item.pullClock?.edits.length === 1 &&
+					item.pullClock.legacyAfter === undefined,
+			),
+		).toBe(true);
+	}, 60000);
+	it("reopens a full account of wide legacy rows within the byte limit", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const ids = await fullAccount(t, 0);
+		const wide = {
+			title: "文".repeat(200),
+			app: "集".repeat(60),
+			issue: {
+				priority: "high" as const,
+				type: "事".repeat(100),
+				state: "程".repeat(50),
+			},
+			uncertainty: `label:${"例".repeat(100)}`,
+		};
+		const run = (at: number, missing = false) =>
+			t.mutation(internal.sync.apply, {
+				owner: ERIC.subject,
+				startedAt: at,
+				results: ids.map((sourceId, s) => ({
+					sourceId,
+					provider: "linear",
+					sourceVersion: NOW,
+					rows: missing
+						? []
+						: Array.from({ length: 200 }, (_, i) => ({
+								externalId:
+									"52bc3ddc-9d18-4703-9256-" +
+									String(200 * s + i).padStart(12, "0"),
+								key: `ENG-${200 * s + i}`,
+								url:
+									"https://linear.app/acme/issue/ENG-" +
+									(200 * s + i) +
+									"/" +
+									"a".repeat(80),
+								...wide,
+								tier: "low" as const,
+								sourceCreatedAt: NOW,
+								providerUpdatedAt: at,
+							})),
+				})),
+			});
+		expect((await run(NOW)).inserted).toBe(1000);
+		// Simulate deployment after APP-1198 had inserted and closed the rows.
+		expect((await run(NOW + 1, true)).closed).toBe(1000);
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		for (let b = 0; b < 10; b++)
+			await t.run(async (ctx) => {
+				for (const item of items.slice(100 * b, 100 * b + 100)) {
+					if (item.origin.type !== "pull")
+						throw new Error("pulled row expected");
+					if (item.pullClock)
+						await ctx.db.patch(item._id, { pullClock: undefined });
+					for (const [field, value] of [
+						["priority", "high"],
+						["type", wide.issue.type],
+					] as const)
+						await ctx.db.insert("audit", {
+							owner: ERIC.subject,
+							actor: "user",
+							action: "edited",
+							itemId: item._id,
+							at: NOW,
+							detail: JSON.stringify({
+								field,
+								value,
+								linearAt: NOW,
+								rule: editRule(item.origin.sourceId, GROUPS, field),
+							}),
+						});
+				}
+			});
+		expect((await run(NOW + 2)).updated).toBe(1000);
+	}, 120000);
+
+	it("reopens a full account of wide edited rows within the byte limit", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const ids = await fullAccount(t, 0);
+		const wide = {
+			title: "文".repeat(200),
+			app: "集".repeat(60),
+			issue: {
+				priority: "high" as const,
+				type: "事".repeat(120),
+				state: "程".repeat(60),
+			},
+			uncertainty: `label:${"例".repeat(120)}`,
+		};
+		const run = (at: number, missing = false) =>
+			t.mutation(internal.sync.apply, {
+				owner: ERIC.subject,
+				startedAt: at,
+				results: ids.map((sourceId, s) => ({
+					sourceId,
+					provider: "linear",
+					sourceVersion: NOW,
+					rows: missing
+						? []
+						: Array.from({ length: 200 }, (_, i) => ({
+								externalId:
+									"52bc3ddc-9d18-4703-9256-" +
+									String(200 * s + i).padStart(12, "0"),
+								key: `ENG-${200 * s + i}`,
+								url:
+									"https://linear.app/acme/issue/ENG-" +
+									(200 * s + i) +
+									"/" +
+									"a".repeat(80),
+								...wide,
+								tier: "high" as const,
+								sourceCreatedAt: NOW,
+								providerUpdatedAt: at,
+							})),
+				})),
+			});
+		expect((await run(NOW)).inserted).toBe(1000);
+
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		for (const item of items) {
+			for (const [field, value] of [
+				["priority", "high"],
+				["type", wide.issue.type],
+				["risk", "high"],
+				["app", wide.app],
+			] as const) {
+				await t.mutation(internal.sources.applyEdit, {
+					owner: ERIC.subject,
+					itemId: item._id,
+					field,
+					value,
+					linearAt:
+						NOW + ["priority", "type", "risk", "app"].indexOf(field) + 1,
+					rule: editRule(
+						item.origin.type === "pull" ? item.origin.sourceId : "",
+						GROUPS,
+						field,
+					),
+				});
+			}
+		}
+		vi.setSystemTime(NOW + 60000);
+		expect((await run(NOW + 60000, true)).closed).toBe(1000);
+		vi.setSystemTime(NOW + 120000);
+		const result = await run(NOW + 120000);
+		expect(result.updated).toBe(1000);
+	}, 120000);
 });

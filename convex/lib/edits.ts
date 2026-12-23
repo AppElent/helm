@@ -93,6 +93,8 @@ export type RowHistory = {
 	syncedAt?: number;
 	/** The whole order, to write back on the row. */
 	clock: PullClock;
+	/** The row does not hold `clock` yet: its history was just read. */
+	changed: boolean;
 };
 
 function parse(
@@ -194,14 +196,16 @@ function foldLegacy(clock: PullClock, rows: Doc<"audit">[]): PullClock {
 
 /**
  * The row's whole order once its audit history from before `pullClock` is
- * read: reads within `budget`, oldest first, and writes what it read on the
- * row, so the next reader goes on from there. `undefined` while some is
- * left; then the row joins `budget.deferred`.
+ * read: reads within `budget`, oldest first. While some is left it writes
+ * what it read on the row, so the next reader goes on from there, returns
+ * `undefined` and adds the row to `budget.deferred`. A finished clock it
+ * writes only with `write`: a sync writes it with the rest of the row.
  */
 export async function settleClock(
 	ctx: MutationCtx,
 	item: Doc<"items">,
 	budget: LegacyBudget,
+	write = true,
 ): Promise<PullClock | undefined> {
 	const start = item.pullClock ?? { edits: [], legacyAfter: 0 };
 	if (start.legacyAfter === undefined) return start;
@@ -219,7 +223,7 @@ export async function settleClock(
 		clock = foldLegacy(clock, rows);
 		if (rows.length < want) {
 			const { legacyAfter: _read, ...settled } = clock;
-			await ctx.db.patch(item._id, { pullClock: settled });
+			if (write) await ctx.db.patch(item._id, { pullClock: settled });
 			return settled;
 		}
 	}
@@ -240,13 +244,14 @@ export async function rowHistory(
 	ruleOf: RuleOf,
 	budget: LegacyBudget,
 ): Promise<RowHistory | undefined> {
-	const clock = await settleClock(ctx, item, budget);
+	const clock = await settleClock(ctx, item, budget, false);
 	if (!clock) return undefined;
 	const history: RowHistory = {
 		edits: new Map(),
 		editedAt: clock.editedAt,
 		syncedAt: clock.syncedAt,
 		clock,
+		changed: clock !== item.pullClock,
 	};
 	for (const edit of clock.edits) {
 		const field = edit.field as EditField;
@@ -264,23 +269,31 @@ export async function rowHistory(
 }
 
 /**
- * Records a sync's read of the row, with the `updatedAt` it read, also when
- * the row stayed the same: an edit Linear took before that read can no
- * longer change the row. Writes nothing when the row's clock already
- * covers it.
+ * The row's clock with a sync's read of it, with the `updatedAt` it read,
+ * also when the row stayed the same: an edit Linear took before that read
+ * can no longer change the row. `undefined` when the row already holds it;
+ * the sync writes it in the same patch as the row.
  */
-export async function recordSync(
-	ctx: MutationCtx,
-	item: Doc<"items">,
-	linearAt: number | undefined,
+export function syncedClock(
 	history: RowHistory,
-) {
+	linearAt: number | undefined,
+): PullClock | undefined {
 	const syncedAt =
 		linearAt === undefined
 			? history.syncedAt
 			: Math.max(history.syncedAt ?? linearAt, linearAt);
-	if (syncedAt === history.clock.syncedAt) return;
-	await ctx.db.patch(item._id, { pullClock: { ...history.clock, syncedAt } });
+	if (syncedAt === history.clock.syncedAt && !history.changed) return undefined;
+	return { ...history.clock, syncedAt };
+}
+
+/** Writes a clock just read from the row's history, when the row lacks it. */
+export async function saveClock(
+	ctx: MutationCtx,
+	item: Doc<"items">,
+	history: RowHistory,
+) {
+	if (history.changed)
+		await ctx.db.patch(item._id, { pullClock: history.clock });
 }
 
 /**
