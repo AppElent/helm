@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSafeProjectPath } from './lib/env/files.mjs';
 import {
-  APP_DENY, BASELINE_DENY, GUARD_COMMAND, GUARD_FILE, GUARD_SOURCE,
+  APP_DENY, BASELINE_DENY, GUARD_COMMAND, GUARD_FILE, GUARD_SOURCE, MERGE_MATCHER,
   QUESTION_GUARD_COMMAND, QUESTION_GUARD_FILE, QUESTION_GUARD_SOURCE,
 } from './lib/project/agent-permissions.mjs';
 import { STOP_COMMAND, STOP_FILE, STOP_SOURCE } from './lib/project/stop-checks.mjs';
@@ -42,6 +42,7 @@ export function applySettings(settings) {
   const deny = next.permissions.deny = Array.isArray(next.permissions.deny) ? next.permissions.deny : [];
   for (const rule of [...BASELINE_DENY, ...APP_DENY]) if (!deny.includes(rule)) { deny.push(rule); changes.push(`deny ${rule}`); }
   if (register(next, 'PreToolUse', 'Bash', { type: 'command', command: GUARD_COMMAND })) changes.push(`hook ${GUARD_FILE}`);
+  if (register(next, 'PreToolUse', MERGE_MATCHER, { type: 'command', command: GUARD_COMMAND })) changes.push(`hook ${GUARD_FILE} for merges`);
   if (register(next, 'PreToolUse', 'AskUserQuestion', { type: 'command', command: QUESTION_GUARD_COMMAND })) changes.push(`hook ${QUESTION_GUARD_FILE}`);
   if (register(next, 'Stop', undefined, { type: 'command', command: STOP_COMMAND, timeout: 240 })) changes.push(`hook ${STOP_FILE}`);
   return { settings: next, changes };

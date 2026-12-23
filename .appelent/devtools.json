@@ -3,8 +3,8 @@
   "repository": "AppElent/developer-home",
   "scope": "project",
   "ref": "main",
-  "commit": "1d004891a5552d77d20276b9415f9c8055d94205",
-  "manifestHash": "5d5084ea015a3f31c4ba7f051f581c8d12282d52070e44f6935d002a35724d29",
+  "commit": "d6d43ec874797024f7583eb9a053727069aa42a7",
+  "manifestHash": "de145d458ca9ec8e5e19755c443613b3a49c712319b6e9853ae282e10ed1bb66",
   "files": {
     "docs/adr/.template.md": {
       "sha256": "f28b286102fb1a00512455a06896e5da3c47d67a14b0ee6c08fa84258af24adf",
@@ -31,14 +31,14 @@
       "version": "2.0.0"
     },
     "docs/standards/agent-permissions.md": {
-      "sha256": "922236d714ffdd400672871d74beb5de07ce5e7bf771e7abbf2c229534e41773",
-      "version": "4.2.0"
+      "sha256": "2453bb869a8245a96bb0e9d175f9a7f0ab3145c343d075dc95d8f23637a4b7c1",
+      "version": "4.3.0"
     },
     "docs/standards/agent-permissions/auto-mode.json": {
       "sha256": "f1228df5081b618258a853d20dda948a6d723d535d584e575a2ab15735d30f0d"
     },
     "docs/standards/agent-permissions/irreversible-guard.mjs": {
-      "sha256": "8a4e3f146334dde101c4e3dc4bb1db831249948dae32525556dfbdbb49f604b6"
+      "sha256": "e067102320cdced2744146da44a9c8e7e008267972839f3b224eb5921ad4846a"
     },
     "docs/standards/android-design.md": {
       "sha256": "c61c74c0b2c296382b7fedbf70d6d7bfa643d130c1576226be0f08c9fb718928",
@@ -165,8 +165,8 @@
       "sha256": "2b5fc7ca3a68216d3c63124808e073c093899f5020312349ee9be43246a75b35"
     },
     "docs/standards/baseline.md": {
-      "sha256": "22fb4b34f95824cacd46ebfc1fd20c0b63611cf8d7a976df134de40044b13c37",
-      "version": "3.1.0"
+      "sha256": "741325eeffe9d786cef9f8527206b02a7652883b3cc1d265785adb23f6755430",
+      "version": "3.2.0"
     },
     "docs/standards/baseline/templates/biome.fragment.json": {
       "sha256": "b9dd169a93273be50cad537983871ab1a066698002887ce803b94b165c096951"
@@ -327,8 +327,8 @@
       "version": "1.1.2"
     },
     "docs/standards/mobile-distribution.md": {
-      "sha256": "d2b7ae2a28a68d04bb98d04b97a2212b3ccc53b51789e09aa3943be561f4ce44",
-      "version": "5.1.0"
+      "sha256": "017f945fa42df2ef4b94deece1734cc5046d077a35ae8255becdc80bf90c71e3",
+      "version": "5.2.0"
     },
     "docs/standards/mobile-run.md": {
       "sha256": "8c87a9e3e71c76dee820d5442c129a1727f64bc16112e71ae78b77a43af4ab68",
@@ -405,11 +405,11 @@
       "version": "2.1.0"
     },
     "docs/standards/verification.md": {
-      "sha256": "195eec17ec57733ec38db53a2df13d1ced81b5e8a23b36964cfa03832ace6b1c",
+      "sha256": "5158d45f24c1df3769a36a6cc92a586b85f85890fd9b51fc482cccb1580b7b44",
       "version": "3.0.0"
     },
     "docs/standards/verification/stop-checks.mjs": {
-      "sha256": "1fb27fe00abf18c54ab495bed8a34b6496ea752f0a73d8125915f15048ed46a3"
+      "sha256": "56def58da7131f7645829a48a5c09d644fd3204b1bee6862bf1962797e80d5fc"
     },
     "docs/standards/web-baseline.md": {
       "sha256": "562aa3396a09dd73f5a69f870d6dda8da3a24d189120609e0cc01ddaf6892b74",
@@ -454,7 +454,7 @@
       "sha256": "c333e3050d5e859a80da04a673ef1f9493e2157af15fb820e9eb5ee49bf33147"
     },
     "scripts/check-project.mjs": {
-      "sha256": "7d66b45d4d194ba3b102f35bb0698968eefb31d3e20c506a598c8549c63cf3a3"
+      "sha256": "1e110c869a94df3864303aebdd1a0ede936a34d86ed39cf6f03790d36f5ab60a"
     },
     "scripts/env.mjs": {
       "sha256": "9347b3602296c5d9d31b7fab503e2ef696886f2f3de4c9899d44b459e8add087"
@@ -499,7 +499,7 @@
       "sha256": "5ec3c8d3f6e9841213e4b1dc37dc5345b30b96ccb495adaf49bc03fb8d5e102c"
     },
     "scripts/lib/project/agent-permissions.mjs": {
-      "sha256": "834f102c96374dbc3fcff1731fc880ef44d7357be2c05d35e34c1995d4592df9"
+      "sha256": "418dbd5c1e2520c08659f63b8971feec57f5f4d80abe14e8629504efb8b831d9"
     },
     "scripts/lib/project/manifest.mjs": {
       "sha256": "0c5c51c64eafb7ae4acff5ce80ead115c136cbc22bdae7fdb48341eb8352d45d"
@@ -709,8 +709,8 @@
       "version": "1.0.0"
     },
     "docs/standards/mobile-distribution/builds-tool.md": {
-      "sha256": "676987a85fcee7b069612af1c81176db53646386e6b36cf942cdfb7931ae1c68",
-      "version": "1.0.0"
+      "sha256": "ab161a905e3fb961dde9fd4274999070759fdfdb20726e8e3644ba77ecb9b9bd",
+      "version": "1.1.0"
     },
     "docs/standards/mobile-distribution/ci.md": {
       "sha256": "0d437a0277bb7100162dbeb97346f771ca662f8654d230e8a525c8106e3870c6",
@@ -753,13 +753,17 @@
       "version": "1.0.0"
     },
     "scripts/agent-settings.mjs": {
-      "sha256": "4b815272b29ec859f28fb5f8f626c4155648c18cb0dcbe4ef4bd9c7e3449ca1a"
+      "sha256": "482122e953be65e5c087542ad89ed74a8ba12c3d25c47136cd86e7e58f1d7a36"
     },
     "scripts/lib/project/source-rules.mjs": {
       "sha256": "130bb9dff4636ca6422fdd0a1262c0e4e18fd209a14534fee81fb2c32ad9d802"
     },
     "scripts/weakened-checks.mjs": {
       "sha256": "aead651ab678dbd1c860223e16baf37f1447b682bd3f34b0a2a155b4b9ae79a1"
+    },
+    "docs/standards/agent-permissions/merge-gate.md": {
+      "sha256": "c2c638599d88418f2f2e4e4818712196fcd03a511d7fe523ab990d803aa59fa2",
+      "version": "1.0.0"
     }
   },
   "blocks": {

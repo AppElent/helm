@@ -1,7 +1,7 @@
 ---
 type: standard
 kind: capability
-version: 1.0.0
+version: 1.1.0
 applies_to: [mobile]
 description: How the owner's Mac builds, records, caps and automatically refreshes local app builds with developer-home's builds tool.
 ---
@@ -37,7 +37,7 @@ The hourly operator posts one Helm round per finished build with new test lines;
 **Default:** a launchd job runs `pnpm builds auto` every 6 hours (`pnpm builds agent install`).
 
 - It compares each app's `origin/main`, in its own checkout (`~/Developer/.worktrees/<app>/builds-auto`), with the newest iOS builds, and rebuilds `preview-internal` and `development` when there is no build or the fingerprint changed. It seeds the `preview` channel, also when `main` moved during the build.
-- It never builds production or Android and never submits. A profile without its own `APP_VARIANT` is skipped.
+- It never builds production or Android and never submits. It asks the owner once, as for a failed build, when `main` outgrows the iOS production build. A profile without its own `APP_VARIANT` is skipped.
 - A failed build is not retried at the same fingerprint: it goes into `~/Developer/.builds/auto/attention.json` and the [operator](https://github.com/AppElent/developer-home/blob/main/RUNBOOK.md#operator) asks the owner. A missing capability or entitlement counts as a signing failure: the request names the bundle ID and capability and gives the Apple login command. When the entry goes (success or a newer failure), the operator withdraws the request.
 - Every step has a time limit (a build 3 hours, then failed), so a hung call cannot hold up later runs. An app unchecked three runs in a row goes into the same file, and the operator files a bug.
 - `pnpm builds auto --dry-run` changes nothing; `pnpm builds auto <app> --profile <profile> --retry` retries a failed build.

@@ -174,13 +174,38 @@ async function checkCi(read, add) {
 
 // Source rules (lib/project/source-rules.mjs): one warning a finding, at most
 // ten a rule, and one pass line naming the rules every scanned file meets. They
-// parse with the project's own TypeScript and are skipped without it. The walk
-// prunes skipped folders and never follows a symlink, the top folders included.
+// parse with the project's own TypeScript: the root's copy, else the first
+// workspace package (apps/*, packages/*) that resolves one. With TypeScript
+// sources and no copy the skip is a warning, so --strict fails instead of
+// passing unscanned. The walk prunes skipped folders and never follows a
+// symlink, the top folders included.
+const TS_SOURCE = /\.(c|m)?tsx?$/;
+
+async function resolveTypescript(root) {
+  const from = dir => { try { return createRequire(resolve(root, dir, 'package.json'))('typescript'); } catch { return null; } };
+  const ts = from('.');
+  if (ts) return { ts };
+  for (const top of ['apps', 'packages']) {
+    let entries;
+    try {
+      if ((await lstat(resolve(root, top))).isSymbolicLink()) continue;
+      entries = await readdir(resolve(root, top), { withFileTypes: true });
+    } catch { continue; }
+    for (const entry of entries.filter(x => x.isDirectory() && !SKIP_DIRS.has(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+      // Only a workspace package's own copy, loaded by path: resolving by name
+      // would walk up to an ancestor's node_modules and misname the owner.
+      const dir = `${top}/${entry.name}`;
+      if (!(await lstat(resolve(root, dir, 'package.json')).then(() => true, () => false))) continue;
+      let workspace = null;
+      try { workspace = createRequire(resolve(root, 'package.json'))(resolve(root, dir, 'node_modules/typescript')); } catch {}
+      if (workspace?.createSourceFile) return { ts: workspace, from: dir };
+    }
+  }
+  return {};
+}
+
 async function checkSource(root, read, add) {
-  let ts;
-  try { ts = createRequire(resolve(root, 'package.json'))('typescript'); }
-  catch { add('info', 'Source rules skipped: the project has no typescript package to parse with'); return; }
-  const found = new Map();
+  const paths = [];
   let incomplete = 0;
   const walk = async dir => {
     let entries;
@@ -191,20 +216,31 @@ async function checkSource(root, read, add) {
       if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') { incomplete++; add('warn', `${dir}/: could not be listed (${error.code ?? error.message})`); }
       return;
     }
-    for (const entry of entries) {
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const path = `${dir}/${entry.name}`;
       if (entry.isDirectory() && !SKIP_DIRS.has(entry.name)) await walk(path);
-      if (!entry.isFile() || !scansPath(path)) continue;
-      let text;
-      try { text = await read(path); }
-      catch (error) { incomplete++; add('warn', `${path}: could not be read (${error.code ?? error.message})`); continue; }
-      for (const problem of sourceProblems(ts, path, text ?? '')) {
-        if (!found.has(problem.id)) found.set(problem.id, []);
-        found.get(problem.id).push(`${path}:${problem.line}`);
-      }
+      if (entry.isFile() && scansPath(path)) paths.push(path);
     }
   };
   for (const top of SOURCE_ROOTS) await walk(top);
+  const { ts, from } = await resolveTypescript(root);
+  if (!ts) {
+    const typed = paths.filter(path => TS_SOURCE.test(path));
+    if (typed.length) add('warn', `Source rules did not run: ${typed.length} TypeScript file(s), such as ${typed[0]}, but typescript resolves neither from the project root nor from a workspace package (apps/*, packages/*); add typescript to the root devDependencies and install`);
+    else add('info', 'Source rules skipped: the project has no typescript package to parse with');
+    return;
+  }
+  if (from) add('info', `Source rules parse with the typescript package of ${from}; the project root has none`);
+  const found = new Map();
+  for (const path of paths) {
+    let text;
+    try { text = await read(path); }
+    catch (error) { incomplete++; add('warn', `${path}: could not be read (${error.code ?? error.message})`); continue; }
+    for (const problem of sourceProblems(ts, path, text ?? '')) {
+      if (!found.has(problem.id)) found.set(problem.id, []);
+      found.get(problem.id).push(`${path}:${problem.line}`);
+    }
+  }
   for (const rule of SOURCE_RULES) {
     const where = found.get(rule.id) ?? [];
     for (const place of where.slice(0, 10)) add('warn', `${place}: ${rule.message} (${rule.standard})`);
