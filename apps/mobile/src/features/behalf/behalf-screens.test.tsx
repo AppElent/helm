@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactNode } from "react";
+import { Text } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { createFakeHelmData } from "../../data/fake-helm-data";
 import {
 	type HelmActions,
 	type HelmData,
 	HelmDataProvider,
+	useAnswer,
+	useBehalf,
 } from "../../data/helm-data";
 import { i18nConfig, LocaleProvider } from "../../i18n";
 import { AnswerQueueProvider } from "../answer/queue/answer-queue";
@@ -264,5 +267,34 @@ describe("default answers on an open item (D1, D2)", () => {
 		expect(mockRouter.push).toHaveBeenCalledWith(
 			"/instellingen/namens-jou/regel",
 		);
+	});
+});
+
+/** The first answer in Namens jou, as useAnswer gives it. */
+function FirstBehalf() {
+	const id = useBehalf()?.find((entry) => !entry.answer.reversed)?.answer.id;
+	const answer = useAnswer(id ?? "");
+	return (
+		<Text>
+			{answer ? `${answer.id} · ${answer.deliveries.length}` : String(answer)}
+		</Text>
+	);
+}
+
+describe("an answer Beantwoord's page no longer holds", () => {
+	it("comes with its deliveries, from its item", async () => {
+		const { data } = source();
+		// The summary has no deliveries; the item's answer has its failed one.
+		const failed = { state: "failed" } as never;
+		const helm: HelmData = {
+			...data,
+			useAnswers: () => [],
+			useItemAnswer(itemId) {
+				const answer = data.useItemAnswer(itemId);
+				return answer && { ...answer, deliveries: [failed] };
+			},
+		};
+		await show(helm, <FirstBehalf />);
+		expect(screen.getByText(/ · 1$/)).toBeTruthy();
 	});
 });

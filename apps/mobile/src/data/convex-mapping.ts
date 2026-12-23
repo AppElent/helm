@@ -32,6 +32,7 @@ export type ServerItem = FunctionReturnType<typeof api.items.listOpen>[number];
 export type AnsweredRow = FunctionReturnType<
 	typeof api.items.listAnswered
 >[number];
+export type ItemDetail = FunctionReturnType<typeof api.items.get>;
 export type BehalfRow = FunctionReturnType<
 	typeof api.answers.listBehalf
 >[number];
@@ -131,7 +132,7 @@ export function toItem(item: ServerItem): Item {
 }
 
 function deliveryTarget(
-	row: AnsweredRow,
+	row: Pick<AnsweredRow, "item">,
 	connectionId: string | undefined,
 	connections: readonly ServerConnection[],
 ): string {
@@ -205,6 +206,18 @@ export function toAnswers(
 				]
 			: [],
 	);
+}
+
+/** An item's current answer with its deliveries, from `items.get`. */
+export function toItemAnswer(
+	detail: ItemDetail,
+	connections: readonly ServerConnection[],
+): Answer | null {
+	return detail.answer
+		? toAnswer(detail.answer, detail.item, detail.deliveries, (id) =>
+				deliveryTarget(detail, id, connections),
+			)
+		: null;
 }
 
 /** "Namens jou" (N2): answers on your behalf, without their deliveries. */

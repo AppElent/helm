@@ -20,6 +20,7 @@ import {
 	toConnections,
 	toDevices,
 	toItem,
+	toItemAnswer,
 	toRoutes,
 	toSettings,
 	toSources,
@@ -43,7 +44,6 @@ const MCP_URL = "https://helm.appelent.nl/mcp";
 const REGISTERED_KEY = "helm.deviceKey.registered";
 
 const NO_ARGS = {};
-const BEHALF_ARGS = { behalf: true };
 
 function unavailable(): never {
 	throw Object.assign(new Error("actionUnavailable"), {
@@ -123,13 +123,21 @@ function useActions(): HelmActions {
 	latest.current = { devices, settings, open };
 
 	return useMemo<HelmActions>(() => {
-		// Beantwoord's page, else the items answered on the user's behalf: the
+		// Beantwoord's page, else the item of an answer in Namens jou: the
 		// answer detail shows those too (useAnswer), also when they are older.
 		const answerRow = async (answerId: string) => {
-			for (const args of [NO_ARGS, BEHALF_ARGS]) {
-				const rows = await convex.query(api.items.listAnswered, args);
-				const row = rows.find((r) => r.answer?.id === answerId);
-				if (row) return row;
+			const rows = await convex.query(api.items.listAnswered, NO_ARGS);
+			const row = rows.find((r) => r.answer?.id === answerId);
+			if (row) return row;
+			const behalf = await convex.query(api.answers.listBehalf, NO_ARGS);
+			const entry = behalf.find(
+				(e) => e.answer.id === answerId || e.replacement?.id === answerId,
+			);
+			if (entry) {
+				const detail = await convex.query(api.items.get, {
+					itemId: entry.item.id,
+				});
+				if (detail.answer?.id === answerId) return detail;
 			}
 			throw new Error(`No answer ${answerId}.`);
 		};
@@ -363,15 +371,15 @@ export const convexHelmData: HelmData = {
 			[rows, connections],
 		);
 	},
-	useBehalfAnswers() {
-		const rows = useQuery(api.items.listAnswered, BEHALF_ARGS);
+	useItemAnswer(itemId) {
+		const detail = useQuery(api.items.get, itemId ? { itemId } : "skip");
 		const connections = useQuery(api.connections.list, NO_ARGS);
 		return useMemo(
 			() =>
-				rows && connections
-					? toAnswers(rows, connections.connections)
+				detail && connections
+					? toItemAnswer(detail, connections.connections)
 					: undefined,
-			[rows, connections],
+			[detail, connections],
 		);
 	},
 	useBehalf() {

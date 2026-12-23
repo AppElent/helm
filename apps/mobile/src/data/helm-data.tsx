@@ -161,10 +161,10 @@ export type HelmData = {
 	/** Answers on the user's behalf from the last 24 hours, newest first. */
 	useBehalf(): BehalfEntry[] | undefined;
 	/**
-	 * The current answers, with deliveries, of items answered on the user's
-	 * behalf: their detail even when Beantwoord's page no longer holds them.
+	 * An item's current answer with its deliveries (skipped without an id):
+	 * the detail of an answer Beantwoord's page no longer holds.
 	 */
-	useBehalfAnswers(): Answer[] | undefined;
+	useItemAnswer(itemId: string | undefined): Answer | null | undefined;
 	/** The answers the user reversed on one item, oldest first. */
 	useReversed(itemId: string): Answer[] | undefined;
 	useSettings(): NotificationSettings | undefined;
@@ -270,30 +270,26 @@ export function useAnswers() {
 }
 
 /**
- * One answer by id: from Beantwoord, else from the items answered on the
- * user's behalf, with their deliveries (an older page of Beantwoord may not
- * hold a recent one), else from Namens jou's summary (a reversed answer).
+ * One answer by id: from Beantwoord, else one in Namens jou (an older page
+ * of Beantwoord may not hold a recent one). Its item's current answer comes
+ * with deliveries; a reversed one only as Namens jou's summary.
  */
 export function useAnswer(id: string): Answer | null | undefined {
 	const data = useHelmData();
 	const answers = data.useAnswers();
-	const behalfAnswers = data.useBehalfAnswers();
 	const behalf = data.useBehalf();
-	const found =
-		answers?.find((answer) => answer.id === id) ??
-		behalfAnswers?.find((answer) => answer.id === id);
+	const found = answers?.find((answer) => answer.id === id);
+	const summary = found
+		? undefined
+		: behalf
+				?.flatMap((entry) => [entry.answer, entry.replacement ?? []].flat())
+				.find((answer) => answer.id === id);
+	const full = data.useItemAnswer(summary?.itemId);
 	if (found) return found;
-	if (
-		answers === undefined ||
-		behalfAnswers === undefined ||
-		behalf === undefined
-	)
-		return undefined;
-	for (const entry of behalf) {
-		if (entry.answer.id === id) return entry.answer;
-		if (entry.replacement?.id === id) return entry.replacement;
-	}
-	return null;
+	if (answers === undefined || behalf === undefined) return undefined;
+	if (!summary) return null;
+	if (full === undefined) return undefined;
+	return full?.id === id ? full : summary;
 }
 
 export function useBehalf() {
