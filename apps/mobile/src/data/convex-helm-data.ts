@@ -123,11 +123,15 @@ function useActions(): HelmActions {
 	latest.current = { devices, settings, open };
 
 	return useMemo<HelmActions>(() => {
+		// Beantwoord's page, else the items answered on the user's behalf: the
+		// answer detail shows those too (useAnswer), also when they are older.
 		const answerRow = async (answerId: string) => {
-			const rows = await convex.query(api.items.listAnswered, NO_ARGS);
-			const row = rows.find((r) => r.answer?.id === answerId);
-			if (!row) throw new Error(`No answer ${answerId}.`);
-			return row;
+			for (const args of [NO_ARGS, BEHALF_ARGS]) {
+				const rows = await convex.query(api.items.listAnswered, args);
+				const row = rows.find((r) => r.answer?.id === answerId);
+				if (row) return row;
+			}
+			throw new Error(`No answer ${answerId}.`);
 		};
 
 		/**

@@ -290,6 +290,27 @@ it("lets the user's answer win and makes stale jobs no-ops", async () => {
 	});
 });
 
+it("points Namens jou at the item's current answer after a reopen", async () => {
+	const f = await fixture();
+	const { t, owner } = f;
+	const { item, answer } = await delegated(f);
+	const reversal = await owner.mutation(api.answers.reverse, {
+		answerId: answer.id,
+		itemVersion: await version(t, item.id),
+		choiceIndex: 1,
+	});
+	await owner.mutation(api.items.reopen, { itemId: item.id });
+	const later = await owner.mutation(api.items.answer, {
+		itemId: item.id,
+		itemVersion: await version(t, item.id),
+		choiceIndex: 0,
+	});
+	const [row] = await owner.query(api.answers.listBehalf, {});
+	expect(row?.answer.id).toBe(answer.id);
+	expect(row?.replacement?.id).toBe(later.id);
+	expect(row?.replacement?.id).not.toBe(reversal.answer?.id);
+});
+
 it("reverses only the owner's current delegate answer within 24 hours, inclusive", async () => {
 	const f = await fixture();
 	const { t, owner, client } = f;

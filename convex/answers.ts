@@ -279,10 +279,13 @@ async function replacementOf(
 		.withIndex("by_item", (q) => q.eq("itemId", item._id))
 		.filter((q) => q.eq(q.field("reverses"), answer._id))
 		.first();
-	if (direct) return direct;
+	// Reopened since: the item's later answer, if any, replaced it.
+	if (direct && direct.supersededAt === undefined) return direct;
 	if (item.status !== "answered") return null;
 	const current = await currentAnswer(ctx, item._id);
-	return current && current.at > answer.at ? current : null;
+	return current && current._creationTime > answer._creationTime
+		? current
+		: null;
 }
 
 const reverseArgs = {
