@@ -2614,4 +2614,76 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			CLOCK_RULES,
 		);
 	});
+
+	it("closes a full account of wide legacy rows and reopens others within the byte limit", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const ids = await fullAccount(t, 0);
+		const type = "事".repeat(120);
+		const run = (at: number, set: "a" | "b" | "empty") =>
+			t.mutation(internal.sync.apply, {
+				owner: ERIC.subject,
+				startedAt: at,
+				results: ids.map((sourceId, s) => ({
+					sourceId,
+					provider: "linear",
+					sourceVersion: NOW,
+					rows: Array.from(
+						{ length: set === "a" ? 154 : set === "b" ? 200 : 0 },
+						(_, i) => ({
+							externalId:
+								"52bc3ddc-9d18-4703-9256-" +
+								String((set === "a" ? 1000 : 0) + 200 * s + i).padStart(
+									12,
+									"0",
+								),
+							key: `ENG-${200 * s + i}`,
+							url: `https://linear.app/acme/issue/ENG-${200 * s + i}/${encodeURIComponent("文".repeat(25))}`,
+							title: "文".repeat(200),
+							app: "集".repeat(60),
+							issue: {
+								priority: "high" as const,
+								type,
+								state: "程".repeat(120),
+							},
+							uncertainty: "label:" + "例".repeat(120),
+							tier: "low" as const,
+							sourceCreatedAt: NOW - 10000,
+							providerUpdatedAt: at,
+						}),
+					),
+				})),
+			});
+		expect((await run(NOW - 2, "a")).inserted).toBe(770);
+		expect((await run(NOW - 1, "empty")).closed).toBe(770);
+		expect((await run(NOW, "b")).inserted).toBe(1000);
+		// Before APP-1326 each row has a posted event and one type edit.
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		for (let b = 0; b < items.length; b += 100)
+			await t.run(async (ctx) => {
+				for (const item of items.slice(b, b + 100)) {
+					if (item.origin.type !== "pull") throw new Error("expected pull");
+					if (item.pullClock)
+						await ctx.db.patch(item._id, { pullClock: undefined });
+					const at = item.status === "open" ? NOW + 1 : NOW - 2;
+					await ctx.db.insert("audit", {
+						owner: ERIC.subject,
+						actor: "user",
+						action: "edited",
+						itemId: item._id,
+						at,
+						detail: JSON.stringify({
+							field: "type",
+							value: type,
+							linearAt: at,
+							rule: editRule(item.origin.sourceId, GROUPS, "type"),
+						}),
+					});
+				}
+			});
+		expect(await run(NOW + 2, "a")).toMatchObject({
+			updated: 770,
+			closed: 1000,
+		});
+	}, 120000);
 });

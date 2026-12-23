@@ -468,7 +468,8 @@ export async function saveClock(
 /**
  * Whether the row was edited after `since` (Helm's clock): a run that
  * started before the edit cannot say the issue stopped matching. A row
- * whose history is still being read counts as edited.
+ * whose history is still being read counts as edited. `pullClock` is a
+ * clock just read from that history, for the caller's one write of the row.
  */
 export async function editedSince(
 	ctx: MutationCtx,
@@ -476,10 +477,13 @@ export async function editedSince(
 	since: number,
 	budget: LegacyBudget,
 	current?: ReadonlySet<string>,
-): Promise<boolean> {
-	const row = await settleClock(ctx, item, budget, true, current);
-	if (!row) return true;
-	return (row.editedAt ?? Number.NEGATIVE_INFINITY) >= since;
+): Promise<{ edited: boolean; pullClock?: RowClock }> {
+	const row = await settleClock(ctx, item, budget, false, current);
+	if (!row) return { edited: true };
+	return {
+		edited: (row.editedAt ?? Number.NEGATIVE_INFINITY) >= since,
+		...(row !== item.pullClock ? { pullClock: row } : {}),
+	};
 }
 
 /** A snapshot read before the newest one the row already shows. */

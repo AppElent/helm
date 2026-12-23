@@ -717,12 +717,23 @@ export const apply = internalMutation({
 			const source = sources.get(item.origin.sourceId);
 			if (source?.enabled && !ran.has(source._id)) continue;
 			// An edit after the run read Linear may have made it match again.
-			if (
-				startedAt !== undefined &&
-				(await editedSince(ctx, item, startedAt, legacy, sourceRules(source)))
-			)
+			// A clock just read from its history goes in the row's one write.
+			const since =
+				startedAt === undefined
+					? { edited: false }
+					: await editedSince(
+							ctx,
+							item,
+							startedAt,
+							legacy,
+							sourceRules(source),
+						);
+			const extra = since.pullClock ? { pullClock: since.pullClock } : {};
+			if (since.edited) {
+				if (since.pullClock) await ctx.db.patch(item._id, extra);
 				continue;
-			await closePulled(ctx, item);
+			}
+			await closePulled(ctx, item, extra);
 			closed++;
 		}
 		// Rows whose order from before APP-1326 this run could not read in
