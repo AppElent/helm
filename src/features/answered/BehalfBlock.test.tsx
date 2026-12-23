@@ -16,6 +16,7 @@ import {
 	DefaultRunning,
 	useDefaultRule,
 } from "../item/DefaultAnswer";
+import { ReversedGroup } from "./Answered";
 import { BehalfBlock, ReversedAnswer, useReversed } from "./BehalfAnswer";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -46,6 +47,12 @@ function Block({ itemId }: { itemId: string }) {
 	);
 	if (!item || !answer) return null;
 	return <BehalfBlock answer={answer} item={item} />;
+}
+
+/** Beantwoord's "Teruggedraaid" group, from the snapshot's Namens jou rows. */
+function Reversed() {
+	const rows = useHelm()?.behalf.filter((row) => row.answer.reversed);
+	return rows ? <ReversedGroup rows={rows} /> : null;
 }
 
 /** As the detail views do: the history loads without a `reverses`. */
@@ -202,6 +209,35 @@ describe("reversing an answer given on your behalf", () => {
 			</LocaleProvider>,
 		);
 		expect(await screen.findByText("teruggedraaid")).toBeInTheDocument();
+	});
+
+	it("opens what replaced a reversal as an answer, a Later one as the item", async () => {
+		const now = Date.now();
+		const state = behalfScenario(demoState(now), now);
+		const api = createFakeHelm(state, { latencyMs: 0, deliveryMs: 0 });
+		const item = state.items.find((i) => i.id === "beh-units") as Item;
+		await api.reverse({
+			answerId: "ans-beh-units",
+			itemVersion: item.version,
+			later: true,
+		});
+		render(
+			<LocaleProvider config={i18nConfig} initialLocale="nl">
+				<HelmDataProvider api={api}>
+					<Reversed />
+				</HelmDataProvider>
+			</LocaleProvider>,
+		);
+		const group = await screen.findByRole("region", { name: "Teruggedraaid" });
+		const later = await within(group).findByRole("link", { name: item.title });
+		expect(later).toHaveAttribute("href", "/i/$itemId");
+		const replaced = within(group)
+			.getAllByRole("link")
+			.filter((link) => link !== later);
+		expect(replaced.length).toBeGreaterThan(0);
+		for (const link of replaced) {
+			expect(link).toHaveAttribute("href", "/beantwoord");
+		}
 	});
 
 	it("says reversing has passed after 24 hours (N6)", async () => {

@@ -85,9 +85,13 @@ export function Answered({
 					(row) => row.answer.reversed && inSection(row.answer),
 				)
 			: [];
+	// Last, Namens jou's own rows: a replacement past both pages still opens.
 	const selected = [
 		...(snapshot?.answers ?? []),
 		...(behalfAnswers ?? []),
+		...(snapshot?.behalf ?? []).flatMap((row) =>
+			row.replacement ? [row.replacement] : [],
+		),
 	].find((answer) => answer.id === a);
 	const loading =
 		!snapshot || (mode === "behalf" && behalfAnswers === undefined);
@@ -236,7 +240,10 @@ function ModeLink({
 }
 
 /** "Teruggedraaid": the old choice struck through, and what replaced it. */
-function ReversedGroup({ rows }: { rows: BehalfAnswer[] }) {
+const ROW_LINK =
+	"text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0";
+
+export function ReversedGroup({ rows }: { rows: BehalfAnswer[] }) {
 	const { messages, locale } = useI18n();
 	const copy = messages.behalf;
 	return (
@@ -255,15 +262,28 @@ function ReversedGroup({ rows }: { rows: BehalfAnswer[] }) {
 					>
 						<SectionTile icon={SECTION_ICONS[item.section]} />
 						<div className="grid min-w-0 flex-1 gap-1">
-							<Link
-								to="/i/$itemId"
-								params={{ itemId: item.id }}
-								search={{ from: item.section }}
-								data-row-link
-								className="text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0"
-							>
-								{item.title}
-							</Link>
+							{/* What replaced it opens as an answer (its item may be past
+							    Beantwoord's page); one back in Nu opens the open item. */}
+							{replacement ? (
+								<Link
+									to="/beantwoord"
+									search={(prev) => ({ ...prev, a: replacement.id })}
+									data-row-link
+									className={ROW_LINK}
+								>
+									{item.title}
+								</Link>
+							) : (
+								<Link
+									to="/i/$itemId"
+									params={{ itemId: item.id }}
+									search={{ from: item.section }}
+									data-row-link
+									className={ROW_LINK}
+								>
+									{item.title}
+								</Link>
+							)}
 							<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-ink-3">
 								<s>{answer.choice}</s>
 								<span aria-hidden="true">·</span>
