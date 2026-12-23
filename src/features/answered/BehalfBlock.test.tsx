@@ -48,6 +48,16 @@ function Block({ itemId }: { itemId: string }) {
 	return <BehalfBlock answer={answer} item={item} />;
 }
 
+/** As the detail views do: the history loads without a `reverses`. */
+function History({ itemId }: { itemId: string }) {
+	const snapshot = useHelm();
+	const answer = snapshot?.answers.find((a) => a.itemId === itemId);
+	const reversed = useReversed(itemId, answer !== undefined);
+	return answer && reversed.length > 0 ? (
+		<ReversedAnswer answer={answer} reversed={reversed} />
+	) : null;
+}
+
 function Running({ item }: { item: Item }) {
 	const rule = useDefaultRule(item.defaultAnswer);
 	return rule ? <DefaultRunning item={item} rule={rule} /> : null;
@@ -184,19 +194,10 @@ describe("reversing an answer given on your behalf", () => {
 			later: true,
 		});
 		await api.answer({ itemId: item.id, optionId: item.options[0]?.id ?? "" });
-		function History() {
-			const snapshot = useHelm();
-			const answer = snapshot?.answers.find((a) => a.itemId === item.id);
-			// As the detail views do: the history loads without a `reverses`.
-			const reversed = useReversed(item.id, answer !== undefined);
-			return answer && reversed.length > 0 ? (
-				<ReversedAnswer answer={answer} reversed={reversed} />
-			) : null;
-		}
 		render(
 			<LocaleProvider config={i18nConfig} initialLocale="nl">
 				<HelmDataProvider api={api}>
-					<History />
+					<History itemId={item.id} />
 				</HelmDataProvider>
 			</LocaleProvider>,
 		);
