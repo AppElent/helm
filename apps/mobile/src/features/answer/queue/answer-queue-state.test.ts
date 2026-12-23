@@ -118,7 +118,7 @@ describe("answer queue", () => {
 			...queueAnswer(item, 0, undefined, 0, "d"),
 			phase: "failed" as const,
 		};
-		const committed = commitAll([waiting, noting, sending, failed]);
+		const committed = commitAll([waiting, noting, sending, failed], 1_000);
 		expect(
 			committed.slice(0, 2).map((entry) => isDue(entry, 1_001, true)),
 		).toEqual([true, true]);
@@ -205,9 +205,26 @@ describe("queueReverse (APP-1623)", () => {
 			"q4",
 		);
 		const waiting = queueAnswer(item, 0, undefined, 0, "q5");
-		const committed = commitAll([reversing, waiting]);
+		const committed = commitAll([reversing, waiting], UNDO_MS - 1);
 		expect(committed.map((entry) => entry.key)).toEqual(["q5"]);
 		expect(isDue(committed[0] as typeof waiting, 1, true)).toBe(true);
+		// Paused for a note: its window has not run out either.
+		expect(commitAll([{ ...reversing, paused: true }], UNDO_MS)).toEqual([]);
+	});
+
+	it("keeps a reversal whose window ended while offline, due", () => {
+		const reversing = queueReverse(
+			answer,
+			"later",
+			undefined,
+			"Claude",
+			0,
+			"q6",
+		);
+		const [kept] = commitAll([reversing], UNDO_MS + 1);
+		expect(kept?.key).toBe("q6");
+		expect(isDue(kept as typeof reversing, UNDO_MS + 1, false)).toBe(false);
+		expect(isDue(kept as typeof reversing, UNDO_MS + 1, true)).toBe(true);
 	});
 
 	it("refuses an option the item does not have", () => {

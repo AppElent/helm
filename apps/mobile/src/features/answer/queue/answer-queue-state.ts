@@ -128,17 +128,16 @@ export function isDue(
 /**
  * Makes every answer in its undo window due now, including one paused by the
  * note prompt: the app is leaving the foreground, where iOS pauses timers.
- * A reversal is never sent before its 5 s pass: it is dropped instead, and
- * the answer given on the user's behalf stays (APP-1623).
+ * A reversal is never sent before its 5 s pass: one still in its window is
+ * dropped instead, and the answer given on the user's behalf stays
+ * (APP-1623). One whose window ended (waiting to go online) stays due.
  */
-export function commitAll(queue: QueuedAnswer[]): QueuedAnswer[] {
-	return queue.flatMap((entry) =>
-		entry.phase !== "undo"
-			? [entry]
-			: entry.reverse
-				? []
-				: [{ ...entry, deadline: 0, paused: false }],
-	);
+export function commitAll(queue: QueuedAnswer[], now: number): QueuedAnswer[] {
+	return queue.flatMap((entry) => {
+		if (entry.phase !== "undo") return [entry];
+		if (entry.reverse && (entry.paused || now < entry.deadline)) return [];
+		return [{ ...entry, deadline: 0, paused: false }];
+	});
 }
 
 /** Seconds left on the toast's countdown, rounded up. */

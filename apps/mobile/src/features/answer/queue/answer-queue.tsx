@@ -160,7 +160,9 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				return;
 			}
 			update(first.key, (current) => ({ ...current, phase: "sending" }));
-			let entry = first;
+			// Stays "sending" through a Face ID retry, so leaving the app meanwhile
+			// neither commits nor drops it.
+			let entry: QueuedAnswer = { ...first, phase: "sending" };
 			for (let attempt = 0; ; attempt++) {
 				try {
 					const { reverse } = entry;
@@ -240,10 +242,10 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		const subscription = AppState.addEventListener("change", (next) => {
 			if (next !== "background") return;
-			const committed = commitAll(queueRef.current);
-			queueRef.current = committed;
-			setQueue(commitAll);
 			const now = Date.now();
+			const committed = commitAll(queueRef.current, now);
+			queueRef.current = committed;
+			setQueue((current) => commitAll(current, now));
 			for (const entry of committed) {
 				if (isDue(entry, now, onlineRef.current)) void send(entry);
 			}
@@ -305,6 +307,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				setQueue((current) => [
 					...commitAll(
 						current.filter((queued) => queued.input.itemId !== item.id),
+						Date.now(),
 					),
 					entry,
 				]);
@@ -356,6 +359,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				setQueue((current) => [
 					...commitAll(
 						current.filter((other) => other.input.itemId !== answer.itemId),
+						Date.now(),
 					),
 					queuedEntry,
 				]);
