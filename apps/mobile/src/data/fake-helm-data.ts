@@ -39,6 +39,8 @@ function matchesEverything(filter: SourceView["filter"]): boolean {
 
 export type FakeHelmData = HelmData & {
 	getState(): FakeState;
+	/** Namens jou as `useBehalf` gives it, for use outside React. */
+	getBehalf(): BehalfEntry[];
 	/** The same actions `useActions` returns, for use outside React. */
 	actions: HelmActions;
 	/** Dev: swap the sample data (Instellingen › Voorbeelddata). */
@@ -92,15 +94,13 @@ export function createFakeHelmData(
 					{
 						answer,
 						item,
+						// As the server: the item's current answer, once it replaced this
+						// one; none while the item is open again.
 						replacement:
-							s.answers.find((other) => other.reverses === answer.id) ??
-							// After "Later beslissen": the item's later answer, if any.
-							(answer.reversed && item.status !== "open"
-								? (s.answers.find(
-										(other) =>
-											other.itemId === answer.itemId && other.at > answer.at,
-									) ?? null)
-								: null),
+							answer.reversed && item.status !== "open"
+								? (s.answers.find((other) => other.itemId === answer.itemId) ??
+									null)
+								: null,
 					},
 				];
 			});
@@ -338,10 +338,22 @@ export function createFakeHelmData(
 			if (!answer) throw new Error(`No answer ${answerId}.`);
 			if (!state.items.some((item) => item.id === answer.itemId))
 				throw new Error(`No item ${answer.itemId}.`);
-			updateItem(answer.itemId, (item) => ({
-				...item,
-				status: "open",
-				createdAt: clock(),
+			// As the server: reopening withdraws the answer. One on the user's
+			// behalf whose delivery failed counts as reversed.
+			const reversed =
+				isBehalf(answer.via) &&
+				answer.deliveries.some((delivery) => delivery.state === "failed");
+			set((s) => ({
+				...s,
+				items: s.items.map((item) =>
+					item.id === answer.itemId
+						? { ...item, status: "open", createdAt: clock() }
+						: item,
+				),
+				answers: s.answers.filter((other) => other.id !== answer.id),
+				reversedAnswers: reversed
+					? [...s.reversedAnswers, { ...answer, reversed: true }]
+					: s.reversedAnswers,
 			}));
 		},
 		async resend(answerId) {
@@ -543,6 +555,7 @@ export function createFakeHelmData(
 
 	return {
 		getState: () => state,
+		getBehalf: () => behalfOf(state),
 		actions,
 		setScenario: (next) => set(() => fakeState(clock(), next)),
 		useItems: () => use((s) => s.items),

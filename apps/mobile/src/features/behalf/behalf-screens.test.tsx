@@ -298,3 +298,43 @@ describe("an answer Beantwoord's page no longer holds", () => {
 		expect(screen.getByText(/ · 1$/)).toBeTruthy();
 	});
 });
+
+describe("the fake's Namens jou after a reopen", () => {
+	it("drops a reopened replacement, then points at the new answer", async () => {
+		const { data } = source();
+		const picked = data
+			.getBehalf()
+			.find(
+				(entry) =>
+					!entry.answer.reversed &&
+					entry.item.status === "answered" &&
+					entry.item.section !== "merge" &&
+					entry.item.section !== "release",
+			);
+		if (!picked) throw new Error("fixture has no reversible answer");
+		const { answer: original, item } = picked;
+		const choiceIndex = original.choiceIndex ?? 0;
+		const entryOf = () =>
+			data.getBehalf().find((entry) => entry.answer.id === original.id);
+		const other = item.options.findIndex((_, index) => index !== choiceIndex);
+		await data.actions.reverse({
+			answerId: original.id,
+			itemId: item.id,
+			itemVersion: item.version,
+			choiceIndex: other,
+		});
+		const replacement = entryOf()?.replacement;
+		expect(replacement).toBeTruthy();
+		await data.actions.reopen(replacement?.id ?? "");
+		expect(entryOf()?.replacement).toBeNull();
+		const reopened = data.getState().items.find((i) => i.id === item.id);
+		await data.actions.answer({
+			itemId: item.id,
+			choiceIndex,
+			itemVersion: reopened?.version ?? 0,
+		});
+		const now = entryOf()?.replacement;
+		expect(now?.id).toBeTruthy();
+		expect(now?.id).not.toBe(replacement?.id);
+	});
+});
