@@ -97,6 +97,7 @@ export const claim = internalMutation({
 				at: answer.at,
 				choice: answer.choice,
 				comment: answer.comment,
+				reverses: answer.reverses,
 			},
 			item: {
 				id: item._id,
@@ -289,6 +290,8 @@ export const run = internalAction({
 			itemId: item.id,
 			answerId: answer.id,
 			answeredAt: new Date(answer.at).toISOString(),
+			// The user replaced an answer given on their behalf: act again.
+			...(answer.reverses ? { reverses: answer.reverses } : {}),
 		});
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",

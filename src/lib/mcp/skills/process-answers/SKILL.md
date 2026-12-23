@@ -2,7 +2,7 @@
 name: process-answers
 description: Use when Helm woke you with a callback, or to check which of the user's answers you still have to act on. Covers reading answers, acting on them and reporting back with ack_answer.
 metadata:
-  version: "3"
+  version: "4"
   access: read
 ---
 
@@ -17,6 +17,11 @@ metadata:
    Read the `comment` first. For `via: "delegate"`, it explains the choice
    made by `delegate` under the user's rule. Check any separate requirement
    for personal approval before acting.
+   `via: "default"` means Helm took your recommendation after the wait.
+   An answer with `reverses` replaces one the user reversed: act on the new
+   choice, even when you already acted on the old one (`get_item` lists the
+   old one under `reversed`). After a reversal with "decide later", the item
+   is open again and you get a new answer when the user gives one.
 3. Report back with `ack_answer`: `done` with a short `result` ("Merged as
    abc123"), or `failed` with why. The user sees it in Helm. Each answer is
    acknowledged once. A read-only connection cannot acknowledge; tell the
@@ -29,5 +34,6 @@ metadata:
   its assigned callback. First verify that the effect really happened, then
   send `done` with the evidence in `result`, one answer at a time. Never carry
   out the answer again, and never acknowledge one that was only handed over.
-- An answer marked `superseded` was taken back in Helm; do not act on it.
+- An answer marked `superseded` or `reversed` was taken back in Helm; do not
+  act on it.
 - When acting fails, acknowledge `failed` and say what the user can do.

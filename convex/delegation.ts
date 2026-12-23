@@ -5,10 +5,7 @@ import {
 	DEFAULT_MIN_MINUTES,
 	deviceRuleMessage,
 	ITEM_STATUSES,
-	isPromptKind,
 	LIMITS,
-	needsRecentSignIn,
-	TIERS,
 } from "@helm/core/model";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -26,6 +23,13 @@ import { itemHeadSha, storeAnswer } from "./items";
 import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { verifyDeviceSignature } from "./lib/crypto";
+import {
+	defaultKindAllowed,
+	defaultRuleFor,
+	matches,
+	recommendedIndex,
+	redecideDefaults,
+} from "./lib/delegation";
 import { appError } from "./lib/errors";
 import {
 	actorOf,
@@ -292,6 +296,7 @@ export const applyChange = internalMutation({
 			}
 		}
 		await audit(ctx, { owner, actor: "user", action, detail: ruleId });
+		await redecideDefaults(ctx, owner);
 		return ruleId;
 	},
 });
@@ -309,6 +314,7 @@ export const remove = mutation({
 			action: "ruleDeleted",
 			detail: id,
 		});
+		await redecideDefaults(ctx, owner);
 		return null;
 	},
 });
@@ -335,29 +341,6 @@ export const answerForUser = action({
 		return result;
 	},
 });
-
-function matches(rule: Rule, item: Doc<"items">) {
-	const { match } = rule;
-	if (
-		!rule.enabled ||
-		item.origin.type !== "mcp" ||
-		item.kind === "setup" ||
-		item.kind === "ruleReview" ||
-		// A Claude Code prompt is answered by its owner only (APP-1170).
-		isPromptKind(item.kind)
-	)
-		return false;
-	// A poster can override the section. A choice rule must never authorize a merge.
-	if (needsRecentSignIn(item.kind) && item.section !== item.kind) return false;
-	const tier = item.tier ?? "high";
-	return (
-		match.sections.includes(item.section) &&
-		TIERS.indexOf(tier) <= TIERS.indexOf(match.maxTier) &&
-		(!match.apps || (!!item.appKey && match.apps.includes(item.appKey))) &&
-		(!match.askers || match.askers.includes(item.origin.clientId)) &&
-		(item.kind !== "merge" || tier !== "high" || rule.allowHighMerge)
-	);
-}
 
 async function refuse(
 	ctx: MutationCtx,
@@ -420,5 +403,41 @@ export const decide = internalMutation({
 			);
 		}
 		return deny("delegateNotAllowed");
+	},
+});
+
+/**
+ * Answers an item with its recommendation once its wait passed
+ * (`decideDefault` scheduled it). Checks everything again: a later decision,
+ * a rule change or the user's own answer makes this job a no-op. Convex
+ * mutations are serializable, so exactly one answer wins.
+ */
+export const answerByDefault = internalMutation({
+	args: { itemId: v.id("items"), ruleId: id, at: v.number() },
+	returns: v.null(),
+	handler: async (ctx, { itemId, ruleId, at }) => {
+		const item = await ctx.db.get(itemId);
+		const planned = item?.defaultAnswer;
+		if (
+			!item ||
+			item.status !== "open" ||
+			planned?.at !== at ||
+			planned.ruleId !== ruleId ||
+			!defaultKindAllowed(item.kind)
+		)
+			return null;
+		const choiceIndex = recommendedIndex(item);
+		const rule = await defaultRuleFor(ctx, item);
+		// The shortest matching rule decided the time; any other is stale.
+		if (choiceIndex === undefined || rule?._id !== ruleId) return null;
+		await storeAnswer(
+			ctx,
+			{ userId: item.owner },
+			item,
+			{ choiceIndex },
+			"default",
+			{ ruleId },
+		);
+		return null;
 	},
 });

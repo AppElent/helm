@@ -1,0 +1,150 @@
+import { isPromptKind, needsRecentSignIn, TIERS } from "@helm/core/model";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+
+type Rule = Doc<"delegationRules">;
+type Item = Doc<"items">;
+
+/**
+ * Whether an enabled rule covers an item (APP-1376 data model, "Matching").
+ * Only agent posts match; setup, rule reviews and Claude Code prompts never do.
+ */
+export function matches(rule: Rule, item: Item) {
+	const { match } = rule;
+	if (
+		!rule.enabled ||
+		item.origin.type !== "mcp" ||
+		item.kind === "setup" ||
+		item.kind === "ruleReview" ||
+		// A Claude Code prompt is answered by its owner only (APP-1170).
+		isPromptKind(item.kind)
+	)
+		return false;
+	// A poster can override the section. A choice rule must never authorize a merge.
+	if (needsRecentSignIn(item.kind) && item.section !== item.kind) return false;
+	const tier = item.tier ?? "high";
+	return (
+		match.sections.includes(item.section) &&
+		TIERS.indexOf(tier) <= TIERS.indexOf(match.maxTier) &&
+		(!match.apps || (!!item.appKey && match.apps.includes(item.appKey))) &&
+		(!match.askers || match.askers.includes(item.origin.clientId)) &&
+		(item.kind !== "merge" || tier !== "high" || rule.allowHighMerge)
+	);
+}
+
+/** Kinds Helm never answers by default: they need Face ID, or change Helm itself. */
+export function defaultKindAllowed(kind: Item["kind"]) {
+	return (
+		!needsRecentSignIn(kind) &&
+		kind !== "setup" &&
+		kind !== "ruleReview" &&
+		!isPromptKind(kind)
+	);
+}
+
+/** The recommended option, when the item has a valid one. */
+export function recommendedIndex(item: Item): number | undefined {
+	const index = item.recommended;
+	return index !== undefined && item.options[index] ? index : undefined;
+}
+
+/**
+ * Rules whose default answer the user reversed on this item. Such a rule
+ * never answers the item again, so "Later beslissen" and a failed-delivery
+ * reopen do not re-arm it.
+ */
+async function reversedRules(ctx: QueryCtx, itemId: Id<"items">) {
+	const answers = await ctx.db
+		.query("answers")
+		.withIndex("by_item", (q) => q.eq("itemId", itemId))
+		.collect();
+	return new Set(
+		answers
+			.filter((a) => a.via === "default" && a.reversedAt !== undefined)
+			.map((a) => a.ruleId),
+	);
+}
+
+/**
+ * The enabled default rule that may answer this item: it matches, was not
+ * reversed on it, and has the shortest wait. Undefined when none does.
+ */
+export async function defaultRuleFor(ctx: QueryCtx, item: Item) {
+	const reversed = await reversedRules(ctx, item._id);
+	let best: (Rule & { answerer: { type: "default" } }) | undefined;
+	const rules = ctx.db
+		.query("delegationRules")
+		.withIndex("by_owner", (q) => q.eq("owner", item.owner));
+	for await (const rule of rules) {
+		const { answerer } = rule;
+		if (answerer.type !== "default" || reversed.has(rule._id)) continue;
+		if (!matches(rule, item)) continue;
+		if (!best || answerer.afterMinutes < best.answerer.afterMinutes)
+			best = rule as typeof best;
+	}
+	return best;
+}
+
+/** Cancels the item's scheduled default answer when it has not started yet. */
+export async function cancelDefaultJob(
+	ctx: MutationCtx,
+	jobId: Id<"_scheduled_functions"> | undefined,
+) {
+	if (!jobId) return;
+	const job = await ctx.db.system.get(jobId);
+	if (job?.state.kind === "pending") await ctx.scheduler.cancel(jobId);
+}
+
+/**
+ * Decides whether and when Helm answers an item with its recommendation
+ * (`decideDefault`, choice 5A). Runs on post and update with `defaultAfter`,
+ * on every rule change, and when an item reopens. Cancels the previous job
+ * and schedules a new one; `answerByDefault` checks again when it runs.
+ */
+export async function decideDefault(ctx: MutationCtx, itemId: Id<"items">) {
+	const item = await ctx.db.get(itemId);
+	const asked = item?.defaultAnswer;
+	if (!item || !asked) return;
+	await cancelDefaultJob(ctx, asked.jobId);
+	const base = { afterMinutes: asked.afterMinutes };
+	if (item.status !== "open") {
+		await ctx.db.patch(item._id, { defaultAnswer: base });
+		return;
+	}
+	let next: Doc<"items">["defaultAnswer"];
+	const rule = defaultKindAllowed(item.kind)
+		? await defaultRuleFor(ctx, item)
+		: undefined;
+	if (!defaultKindAllowed(item.kind))
+		next = { ...base, ignored: "kindNotAllowed" };
+	else if (recommendedIndex(item) === undefined)
+		next = { ...base, ignored: "noRecommendation" };
+	else if (!rule) next = { ...base, ignored: "noRule" };
+	else {
+		const minutes = Math.max(asked.afterMinutes, rule.answerer.afterMinutes);
+		const at = item.createdAt + minutes * 60_000;
+		const jobId = await ctx.scheduler.runAt(
+			at,
+			internal.delegation.answerByDefault,
+			{ itemId: item._id, ruleId: rule._id, at },
+		);
+		next = { ...base, at, ruleId: rule._id, jobId };
+	}
+	await ctx.db.patch(item._id, { defaultAnswer: next });
+}
+
+/**
+ * Re-decides every open item of the owner that asked for a default answer,
+ * after a rule was saved, switched or deleted. Bounded like the inbox.
+ */
+export async function redecideDefaults(ctx: MutationCtx, owner: string) {
+	const open = await ctx.db
+		.query("items")
+		.withIndex("by_owner_status_created", (q) =>
+			q.eq("owner", owner).eq("status", "open"),
+		)
+		.take(500);
+	for (const item of open)
+		if (item.defaultAnswer) await decideDefault(ctx, item._id);
+}
