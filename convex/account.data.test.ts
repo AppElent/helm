@@ -250,6 +250,11 @@ async function exportAll(t: T, identity: typeof ERIC) {
 describe("account data registry", () => {
 	it("covers every owned table, profiles last", () => {
 		expect(OWNED_TABLES).toHaveLength(17);
+		// A row goes before its edits: an edit in flight never finds a row
+		// whose edits are gone (APP-1326).
+		expect(OWNED_TABLES.indexOf("pullEdits")).toBeGreaterThan(
+			OWNED_TABLES.indexOf("items"),
+		);
 		expect(OWNED_TABLES.at(-1)).toBe("profiles");
 		expect(OWNED_TABLES.slice(0, 2)).toEqual(["sources", "connections"]);
 	});

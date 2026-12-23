@@ -32,6 +32,7 @@ import {
 	teamAllowed,
 } from "./lib/confine";
 import {
+	currentRules,
 	EDITED,
 	type EditDetail,
 	editRule,
@@ -578,13 +579,13 @@ export const applyEdit = internalMutation({
 		// Every edit Linear took joins the row's order, also one that does
 		// not change what it shows. A row whose order from before APP-1326
 		// is still being read keeps what it read so far.
-		await recordEdit(ctx, item, history, {
-			rule,
-			field,
-			value,
-			linearAt,
-			at: Date.now(),
-		});
+		await recordEdit(
+			ctx,
+			item,
+			history,
+			{ rule, field, value, linearAt, at: Date.now() },
+			currentRules(ruleOf),
+		);
 		await audit(ctx, {
 			owner,
 			actor: "user",

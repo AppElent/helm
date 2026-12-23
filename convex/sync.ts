@@ -24,6 +24,7 @@ import {
 import { isDeleted, refuseIfDeleted } from "./lib/accountDeletion";
 import { linearConfinement, teamAllowed } from "./lib/confine";
 import {
+	currentRules,
 	editedSince,
 	editRule,
 	keepNewerEdits,
@@ -545,6 +546,8 @@ export const apply = internalMutation({
 					(field) => editRule(source._id, source.fields, field),
 					legacy,
 					row.providerUpdatedAt,
+					startedAt,
+					row.labelsCut ? labelFields(source.fields) : undefined,
 				);
 				// A row whose order from before APP-1326 is still being read stays
 				// as it shows until the background migration is done.
@@ -623,6 +626,8 @@ export const apply = internalMutation({
 				(field) => editRule(source._id, source.fields, field),
 				legacy,
 				row.providerUpdatedAt,
+				startedAt,
+				row.labelsCut ? labelFields(source.fields) : undefined,
 			);
 			// Its order from before APP-1326 is still being read: it stays closed.
 			if (!history) continue;
@@ -710,7 +715,14 @@ export const apply = internalMutation({
 			// An edit after the run read Linear may have made it match again.
 			if (
 				startedAt !== undefined &&
-				(await editedSince(ctx, item, startedAt, legacy))
+				(await editedSince(
+					ctx,
+					item,
+					startedAt,
+					legacy,
+					source &&
+						currentRules((field) => editRule(source._id, source.fields, field)),
+				))
 			)
 				continue;
 			await closePulled(ctx, item);
@@ -745,7 +757,14 @@ export const migratePullClocks = internalMutation({
 			budget.left--;
 			if (!item || item.owner !== owner) continue;
 			read = true;
-			if (!(await settleClock(ctx, item, budget))) {
+			const sourceId =
+				item.origin.type === "pull" ? item.origin.sourceId : undefined;
+			const source = sourceId && (await ctx.db.get(sourceId));
+			budget.left--;
+			const current = source
+				? currentRules((field) => editRule(source._id, source.fields, field))
+				: undefined;
+			if (!(await settleClock(ctx, item, budget, true, current))) {
 				await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
 					owner,
 					itemIds: itemIds.slice(i),

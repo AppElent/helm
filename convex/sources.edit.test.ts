@@ -2200,76 +2200,132 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect((await run(NOW + 2)).updated).toBe(1000);
 	}, 120000);
 
-	it("keeps the newest Linear edit of a field past the cap", async () => {
+	// Also an older rule's answer stamped like the current rule's: both may
+	// be the current one, so neither goes (recheck 9).
+	it.each([
+		["older", NOW + 800],
+		["the same", NOW + 1_000],
+	])(
+		"keeps the newest Linear edit of a field past the cap, the other rule's at %s Linear time",
+		async (_, oldAt) => {
+			const t = setup();
+			stubLinear();
+			const itemId = await pulledRow(t, GROUPS);
+			const item = await row(t, itemId);
+			if (item.origin.type !== "pull") throw new Error("pulled row expected");
+			const { sourceId } = item.origin;
+			await answer(t, itemId, "risk", "high", NOW + 1_000);
+			// An older rule's answer, recorded later.
+			vi.setSystemTime(NOW + 100);
+			await answer(t, itemId, "risk", "low", oldAt, {
+				...GROUPS,
+				risk: { labelGroup: "old-risk" },
+			});
+			for (let i = 0; i < CLOCK_RULES - 1; i++) {
+				vi.setSystemTime(NOW + 200 + i * 50);
+				const fields = { ...GROUPS, type: { labelGroup: `type-${i}` } };
+				await t.run((ctx) => ctx.db.patch(sourceId, { fields }));
+				await answer(t, itemId, "type", "Feature", NOW + 2_000 + i, fields);
+			}
+			expect((await row(t, itemId)).tier).toBe("high");
+			vi.setSystemTime(NOW + 1_100);
+			await answer(t, itemId, "risk", "med", NOW + 900);
+			expect((await row(t, itemId)).tier).toBe("high");
+		},
+	);
+
+	// A snapshot stamped like the newest edit, read by a run that started
+	// after Helm recorded it, reads no edits either (recheck 9).
+	it.each([
+		["newer than", NOW + 60_000],
+		["stamped like", NOW + CLOCK_RULES - 1],
+	])(
+		"syncs a full account of wide rows with many edit rules within the byte limit, the snapshot %s the edits",
+		async (_, readAt) => {
+			const t = convexTest({ schema, modules, transactionLimits: true });
+			stubLinear();
+			const ids = await fullAccount(t, 0);
+			const wide = {
+				title: "文".repeat(200),
+				app: "集".repeat(60),
+				issue: {
+					priority: "high" as const,
+					type: "事".repeat(120),
+					state: "程".repeat(60),
+				},
+				uncertainty: `label:${"例".repeat(120)}`,
+			};
+			const run = (at: number, updatedAt = at) =>
+				t.mutation(internal.sync.apply, {
+					owner: ERIC.subject,
+					startedAt: at,
+					results: ids.map((sourceId, s) => ({
+						sourceId,
+						provider: "linear",
+						sourceVersion: NOW,
+						rows: Array.from({ length: 200 }, (_, i) => ({
+							externalId: `52bc3ddc-9d18-4703-9256-${String(200 * s + i).padStart(12, "0")}`,
+							key: `ENG-${200 * s + i}`,
+							url: `https://linear.app/acme/issue/ENG-${200 * s + i}/${"a".repeat(80)}`,
+							...wide,
+							tier: "high" as const,
+							sourceCreatedAt: NOW,
+							providerUpdatedAt: updatedAt,
+						})),
+					})),
+				});
+			expect((await run(NOW - 1)).inserted).toBe(1000);
+			// Each row edited under the full clock's worth of rules.
+			const items = await t.run((ctx) => ctx.db.query("items").collect());
+			for (let b = 0; b < 50; b++)
+				await t.run(async (ctx) => {
+					for (const item of items.slice(20 * b, 20 * b + 20))
+						await recordEditsFor(ctx, item, wide.issue.type);
+				});
+			vi.setSystemTime(NOW + 60_000);
+			expect((await run(NOW + 60_000, readAt)).updated).toBe(0);
+		},
+		120_000,
+	);
+
+	it("keeps every row's edits while an account deletion is part way", async () => {
 		const t = setup();
 		stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		const { sourceId } = item.origin;
-		await answer(t, itemId, "risk", "high", NOW + 1_000);
-		// An older rule's answer, recorded later.
-		vi.setSystemTime(NOW + 100);
-		await answer(t, itemId, "risk", "low", NOW + 800, {
-			...GROUPS,
-			risk: { labelGroup: "old-risk" },
+		await answer(t, itemId, "priority", "high", NOW + 1_000);
+		const { _id, _creationTime, pullClock, ...other } = await row(t, itemId);
+		await t.run(async (ctx) => {
+			for (let i = 0; i < 200; i++) {
+				const other_ = await ctx.db.insert("items", {
+					...other,
+					dedupeKey: `other-${i}`,
+				});
+				const fresh = await ctx.db.get(other_);
+				if (!fresh) throw new Error("no row");
+				await recordEdit(ctx, fresh, undefined, {
+					rule: "rule",
+					field: "priority",
+					value: "high",
+					linearAt: NOW + 1_000,
+					at: NOW,
+				});
+			}
 		});
-		for (let i = 0; i < CLOCK_RULES - 1; i++) {
-			vi.setSystemTime(NOW + 200 + i * 50);
-			const fields = { ...GROUPS, type: { labelGroup: `type-${i}` } };
-			await t.run((ctx) => ctx.db.patch(sourceId, { fields }));
-			await answer(t, itemId, "type", "Feature", NOW + 2_000 + i, fields);
-		}
-		expect((await row(t, itemId)).tier).toBe("high");
-		vi.setSystemTime(NOW + 1_100);
-		await answer(t, itemId, "risk", "med", NOW + 900);
-		expect((await row(t, itemId)).tier).toBe("high");
+		expect(
+			await t.withIdentity(ERIC).mutation(internal.account.deleteBatch, {
+				expectedSubject: ERIC.subject,
+			}),
+		).toEqual({ done: false });
+		// A row left has its edits: an answer in flight can still add to them.
+		const dangling = await t.run(async (ctx) => {
+			let missing = 0;
+			for (const item of await ctx.db.query("items").collect())
+				if (item.pullClock?.edits && !(await ctx.db.get(item.pullClock.edits)))
+					missing++;
+			return missing;
+		});
+		expect(dangling).toBe(0);
 	});
-
-	it("syncs a full account of wide rows with many edit rules within the byte limit", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
-		stubLinear();
-		const ids = await fullAccount(t, 0);
-		const wide = {
-			title: "文".repeat(200),
-			app: "集".repeat(60),
-			issue: {
-				priority: "high" as const,
-				type: "事".repeat(120),
-				state: "程".repeat(60),
-			},
-			uncertainty: `label:${"例".repeat(120)}`,
-		};
-		const run = (at: number) =>
-			t.mutation(internal.sync.apply, {
-				owner: ERIC.subject,
-				startedAt: at,
-				results: ids.map((sourceId, s) => ({
-					sourceId,
-					provider: "linear",
-					sourceVersion: NOW,
-					rows: Array.from({ length: 200 }, (_, i) => ({
-						externalId: `52bc3ddc-9d18-4703-9256-${String(200 * s + i).padStart(12, "0")}`,
-						key: `ENG-${200 * s + i}`,
-						url: `https://linear.app/acme/issue/ENG-${200 * s + i}/${"a".repeat(80)}`,
-						...wide,
-						tier: "high" as const,
-						sourceCreatedAt: NOW,
-						providerUpdatedAt: at,
-					})),
-				})),
-			});
-		expect((await run(NOW)).inserted).toBe(1000);
-		// Each row edited under the full clock's worth of rules.
-		const items = await t.run((ctx) => ctx.db.query("items").collect());
-		for (let b = 0; b < 50; b++)
-			await t.run(async (ctx) => {
-				for (const item of items.slice(20 * b, 20 * b + 20))
-					await recordEditsFor(ctx, item, wide.issue.type);
-			});
-		vi.setSystemTime(NOW + 60_000);
-		expect((await run(NOW + 60_000)).updated).toBe(0);
-	}, 120_000);
 
 	it("reopens a full account of wide edited rows within the byte limit", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });

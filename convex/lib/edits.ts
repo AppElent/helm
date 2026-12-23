@@ -85,6 +85,13 @@ export function editRule(
 /** Each field's current rule, for {@link rowHistory}. */
 export type RuleOf = (field: EditField) => string;
 
+const EDIT_FIELDS: EditField[] = ["app", "priority", "risk", "type"];
+
+/** Each field's current rule: an edit under it is never dropped. */
+export function currentRules(ruleOf: RuleOf): ReadonlySet<string> {
+	return new Set(EDIT_FIELDS.map(ruleOf));
+}
+
 /**
  * The newest edit of a field; `ambiguous` when two differ at that time.
  * `at` is when Helm recorded it, after Linear took it.
@@ -120,7 +127,12 @@ function parse(
  * when Helm first recorded it. An older answer changes only `editedAt`;
  * the same answer again keeps the earliest time it was recorded.
  */
-export function addEdit(clock: PullClock, edit: ClockEdit): PullClock {
+export function addEdit(
+	clock: PullClock,
+	edit: ClockEdit,
+	/** The fields' current rules, when known: their edits always stay. */
+	current: ReadonlySet<string> = new Set(),
+): PullClock {
 	const seen = clock.edits.find((e) => e.rule === edit.rule);
 	const editedAt = Math.max(clock.editedAt ?? edit.at, edit.at);
 	let edits: ClockEdit[];
@@ -140,16 +152,22 @@ export function addEdit(clock: PullClock, edit: ClockEdit): PullClock {
 		);
 	else edits = clock.edits;
 	// Past the cap the rules longest without an edit go, a source rarely
-	// returns to a rule that old. Each field's newest edit stays, by when
-	// Helm recorded it and by Linear's time: either may be its current rule.
-	const byLinear = [...edits].sort(
-		(a, b) => a.linearAt - b.linearAt || a.at - b.at,
-	);
+	// returns to a rule that old. What stays: the current rules' edits, and
+	// per field its newest by when Helm recorded it and every edit at its
+	// newest Linear time: where the current rule is not known, each may be.
 	edits = [...edits].sort((a, b) => a.at - b.at || a.linearAt - b.linearAt);
+	const newest = new Map<string, number>();
+	for (const e of edits)
+		newest.set(
+			e.field,
+			Math.max(newest.get(e.field) ?? e.linearAt, e.linearAt),
+		);
 	// Sorted oldest first: the last entry of each field is its newest.
 	const kept = new Set([
 		...new Map(edits.map((e) => [e.field, e])).values(),
-		...new Map(byLinear.map((e) => [e.field, e])).values(),
+		...edits.filter(
+			(e) => current.has(e.rule) || e.linearAt === newest.get(e.field),
+		),
 	]);
 	while (edits.length > CLOCK_RULES) {
 		const drop = edits.findIndex((e) => !kept.has(e));
@@ -178,7 +196,11 @@ export function legacyBudget(left = LEGACY_READS): LegacyBudget {
 }
 
 /** The clock with these audit rows of a row from before it folded in. */
-function foldLegacy(clock: PullClock, rows: Doc<"audit">[]): PullClock {
+function foldLegacy(
+	clock: PullClock,
+	rows: Doc<"audit">[],
+	current: ReadonlySet<string> | undefined,
+): PullClock {
 	clock = { ...clock };
 	for (const row of rows) {
 		if (row.action !== EDITED && row.action !== SYNCED) continue;
@@ -195,13 +217,17 @@ function foldLegacy(clock: PullClock, rows: Doc<"audit">[]): PullClock {
 			typeof detail.rule !== "string"
 		)
 			continue;
-		clock = addEdit(clock, {
-			rule: detail.rule,
-			field: detail.field as EditField,
-			value: detail.value,
-			linearAt,
-			at: row.at,
-		});
+		clock = addEdit(
+			clock,
+			{
+				rule: detail.rule,
+				field: detail.field as EditField,
+				value: detail.value,
+				linearAt,
+				at: row.at,
+			},
+			current,
+		);
 	}
 	const last = rows.at(-1);
 	return last ? { ...clock, legacyAfter: last._creationTime } : clock;
@@ -262,13 +288,14 @@ async function storeClock(
  * left it writes what it read, so the next reader goes on from there,
  * returns `undefined` and adds the row to `budget.deferred`. A finished
  * clock goes on the row only with `write`: a sync writes it with the rest
- * of the row.
+ * of the row. `current` are the fields' current rules, when known.
  */
 export async function settleClock(
 	ctx: MutationCtx,
 	item: Doc<"items">,
 	budget: LegacyBudget,
 	write = true,
+	current?: ReadonlySet<string>,
 ): Promise<RowClock | undefined> {
 	const stored = item.pullClock;
 	if (stored && stored.legacyAfter === undefined) return stored;
@@ -289,7 +316,7 @@ export async function settleClock(
 			.take(want);
 		budget.left -= rows.length;
 		read += rows.length;
-		clock = foldLegacy(clock, rows);
+		clock = foldLegacy(clock, rows, current);
 		if (rows.length < want) {
 			const { legacyAfter: _read, ...settled } = clock;
 			const row = await storeClock(ctx, item, stored, settled, before);
@@ -308,9 +335,10 @@ export async function settleClock(
 /**
  * The row's newest edit per field and newest sync, by Linear's clock. Only
  * edits made under the field's current rule count. Reads the row's edits
- * only when one can outweigh a snapshot read at `readAt` (or always, with
- * `readAt` "all"); `undefined` while its history from before the clock is
- * still being read ({@link settleClock}).
+ * only when one can outweigh a snapshot read at `readAt` by a run that
+ * started at `startedAt`, as {@link keepNewerEdits} weighs them (or always,
+ * with `readAt` "all"); `undefined` while its history from before the
+ * clock is still being read ({@link settleClock}).
  */
 export async function rowHistory(
 	ctx: MutationCtx,
@@ -318,14 +346,24 @@ export async function rowHistory(
 	ruleOf: RuleOf,
 	budget: LegacyBudget,
 	readAt: number | undefined | "all",
+	startedAt?: number,
+	/** Fields the snapshot may have read wrong: their labels were cut. */
+	cut: ReadonlySet<EditField> = new Set(),
 ): Promise<RowHistory | undefined> {
-	const row = await settleClock(ctx, item, budget, false);
+	const row = await settleClock(ctx, item, budget, false, currentRules(ruleOf));
 	if (!row) return undefined;
+	const newest = row.newestEditAt;
+	// An edit stamped like the snapshot counts only while the run may have
+	// read Linear before Helm recorded it, or missed its label.
 	const needed =
 		readAt === "all" ||
 		(readAt !== undefined &&
-			row.newestEditAt !== undefined &&
-			row.newestEditAt >= readAt);
+			newest !== undefined &&
+			(newest > readAt ||
+				(newest === readAt &&
+					(startedAt === undefined ||
+						cut.size > 0 ||
+						startedAt <= (row.editedAt ?? Number.NEGATIVE_INFINITY)))));
 	const history: RowHistory = {
 		edits: new Map(),
 		editedAt: row.editedAt,
@@ -357,6 +395,7 @@ export async function recordEdit(
 	item: Doc<"items">,
 	history: RowHistory | undefined,
 	edit: ClockEdit,
+	current: ReadonlySet<string> = new Set([edit.rule]),
 ) {
 	const row = history?.row ?? (await ctx.db.get(item._id))?.pullClock;
 	const stored = await readEdits(ctx, row);
@@ -364,7 +403,13 @@ export async function recordEdit(
 		? whole(row, stored)
 		: { ...whole(row, stored), legacyAfter: row?.legacyAfter ?? 0 };
 	await ctx.db.patch(item._id, {
-		pullClock: await storeClock(ctx, item, row, addEdit(clock, edit), stored),
+		pullClock: await storeClock(
+			ctx,
+			item,
+			row,
+			addEdit(clock, edit, current),
+			stored,
+		),
 	});
 }
 
@@ -414,8 +459,9 @@ export async function editedSince(
 	item: Doc<"items">,
 	since: number,
 	budget: LegacyBudget,
+	current?: ReadonlySet<string>,
 ): Promise<boolean> {
-	const row = await settleClock(ctx, item, budget);
+	const row = await settleClock(ctx, item, budget, true, current);
 	if (!row) return true;
 	return (row.editedAt ?? Number.NEGATIVE_INFINITY) >= since;
 }

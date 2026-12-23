@@ -139,11 +139,6 @@ export const ACCOUNT_TABLES = {
 			db.query("openPosts").withIndex("by_owner", (q) => q.eq("owner", owner)),
 		clean: without(),
 	},
-	pullEdits: {
-		owned: (db, owner) =>
-			db.query("pullEdits").withIndex("by_owner", (q) => q.eq("owner", owner)),
-		clean: without(),
-	},
 	items: {
 		owned: (db, owner) =>
 			db
@@ -163,7 +158,14 @@ export const ACCOUNT_TABLES = {
 					}
 				: rest;
 		},
+	}, // After items: an edit answer in flight finds its row gone, never a
+	// row whose edits document is.
+	pullEdits: {
+		owned: (db, owner) =>
+			db.query("pullEdits").withIndex("by_owner", (q) => q.eq("owner", owner)),
+		clean: without(),
 	},
+
 	usage: {
 		owned: (db, owner) =>
 			db.query("usage").withIndex("by_owner", (q) => q.eq("owner", owner)),
