@@ -1,7 +1,7 @@
 ---
 type: standard
 kind: capability
-version: 1.0.0
+version: 1.1.0
 applies_to: [web, backend]
 description: Keep CIMD client scopes complete on a shared Clerk instance, and trace a failed Claude.ai MCP sign-in.
 ---
@@ -16,6 +16,7 @@ Steps for the [MCP standard](../mcp.md).
 - The same snapshot explains `403 insufficient_scope` on a connected client: the `401` challenge always sends `scope`, so `default_scopes` never apply.
 - Claude.ai uses one CIMD client for every app on a shared instance, so connecting Foundry first leaves it without Gather's scopes.
 - Clerk enables CIMD by itself only for the first MCP server on an instance.
+- Several products can share one metadata document, so Clerk's client name may not be the product's: Grok signs in with Cursor's (`https://cursor.com/oauth/mcp-client.json`). Find a product's client by its redirect URIs.
 
 ## Scopes
 
