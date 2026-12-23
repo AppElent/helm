@@ -705,7 +705,17 @@ export const migratePullClocks = internalMutation({
 	handler: async (ctx, { owner, after }) => {
 		const budget = legacyBudget();
 		let cursor = after;
+		const goOn = () =>
+			ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+				owner,
+				after: cursor,
+			});
 		for (;;) {
+			// Row reads count too: a long account goes on in a next call.
+			if (budget.left <= 0) {
+				await goOn();
+				return null;
+			}
 			const from = cursor;
 			const rows = await ctx.db
 				.query("items")
@@ -721,10 +731,7 @@ export const migratePullClocks = internalMutation({
 					item.origin.type === "pull" &&
 					!(await settleClock(ctx, item, budget))
 				) {
-					await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
-						owner,
-						after: cursor,
-					});
+					await goOn();
 					return null;
 				}
 				cursor = item.dedupeKey;

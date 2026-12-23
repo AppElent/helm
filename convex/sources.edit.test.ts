@@ -1637,6 +1637,25 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		);
 	}, 120_000);
 
+	it("goes on in a next call when an account's rows fill the budget", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const { _id, _creationTime, ...item } = await row(t, itemId);
+		// Many rows Helm posted, after the pulled one in key order: none needs
+		// reading, but reading them still counts.
+		await t.run(async (ctx) => {
+			for (let i = 0; i < LEGACY_READS + 10; i++)
+				await ctx.db.insert("items", {
+					...item,
+					dedupeKey: `zz:${String(i).padStart(6, "0")}`,
+					origin: { type: "helm" },
+				});
+		});
+		await t.mutation(internal.sync.migratePullClocks, { owner: ERIC.subject });
+		expect(await scheduledMigrations(t)).toHaveLength(1);
+	});
+
 	it("keeps a legacy edit behind many later audit rows", async () => {
 		const t = setup();
 		stubLinear();
