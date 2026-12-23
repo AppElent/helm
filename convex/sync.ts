@@ -169,6 +169,7 @@ const pulledRowValidator = v.object({
 	issue: itemIssueValidator,
 	sourceCreatedAt: v.number(),
 	providerUpdatedAt: v.optional(v.number()),
+	labelsCut: v.optional(v.boolean()),
 });
 
 const resultValidator = v.object({
@@ -541,12 +542,14 @@ export const apply = internalMutation({
 				// Also a read that changes nothing outdates an older edit.
 				await recordSync(ctx, existing, row.providerUpdatedAt, history);
 				if (sameRow(existing, want)) continue;
-				// An edit Linear took after this snapshot keeps its value.
+				// An edit Linear took after this snapshot keeps its value; one
+				// stamped alike only while the snapshot may predate it or miss
+				// its label.
 				const kept = keepNewerEdits(
 					fields,
 					history.edits,
 					row.providerUpdatedAt,
-					startedAt,
+					row.labelsCut ? undefined : startedAt,
 				);
 				const unchanged = (Object.keys(kept) as (keyof typeof kept)[]).every(
 					(key) =>

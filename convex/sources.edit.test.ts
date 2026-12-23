@@ -286,6 +286,8 @@ async function sync(
 		sourceId?: Id<"sources">;
 		/** The run no longer found the issue. */
 		gone?: boolean;
+		/** The read reached the label cap. */
+		labelsCut?: boolean;
 	} = {},
 ) {
 	const item = await row(t, itemId);
@@ -310,6 +312,7 @@ async function sync(
 								issue: { priority, type: "Bug", state: "Todo" },
 								sourceCreatedAt: NOW - 60_000,
 								providerUpdatedAt: readAt,
+								labelsCut: more.labelsCut,
 							},
 						],
 				sourceVersion: more.sourceVersion,
@@ -1207,13 +1210,18 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		const ruleOf = (field: "app" | "priority" | "risk" | "type") =>
 			editRule(sourceId, GROUPS, field);
 		await t.run(async (ctx) => {
-			const add = (action: string, detail: object | undefined, at: number) =>
+			const add = (
+				action: string,
+				detail: (Record<string, unknown> & { rule?: string }) | undefined,
+				at: number,
+			) =>
 				ctx.db.insert("audit", {
 					owner: ERIC.subject,
 					actor: "helm",
 					action,
 					itemId,
 					detail: detail && JSON.stringify(detail),
+					rule: detail?.rule,
 					at,
 				});
 			// A long life: deliveries, syncs and edits, oldest first.
@@ -1250,13 +1258,75 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			});
 			expect(history.edits.get("risk")).toMatchObject({ value: "high" });
 			expect(reads.collects).toBe(0);
-			expect(reads.docs).toBeLessThanOrEqual(EDIT_WINDOW + 1);
+			expect(reads.docs).toBeLessThanOrEqual(4 * EDIT_WINDOW + 1);
 		});
 		// The sync still orders against that history.
 		await sync(t, itemId, "urgent", NOW + 3_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("low");
 		await sync(t, itemId, "urgent", NOW + 5_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
+	});
+
+	/** Many newer edits of Priority, after the row's other edits. */
+	async function priorityEdits(t: T, itemId: Id<"items">, from: number) {
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const rule = editRule(item.origin.sourceId, GROUPS, "priority");
+		await t.run(async (ctx) => {
+			for (let i = 0; i < 2 * EDIT_WINDOW + 5; i++)
+				await ctx.db.insert("audit", {
+					owner: ERIC.subject,
+					actor: "user",
+					action: "edited",
+					itemId,
+					rule,
+					detail: JSON.stringify({
+						field: "priority",
+						value: i % 2 ? "high" : "urgent",
+						linearAt: from + i,
+						rule,
+					}),
+					at: NOW,
+				});
+		});
+	}
+
+	it("keeps each field's newest edit behind many edits of another", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		// Linear stamps the Risico edit NOW + 1s.
+		await edit(t, itemId, "risk", "high");
+		await priorityEdits(t, itemId, NOW + 2_000);
+		// A run that read low before the edit lands after all of them.
+		await sync(t, itemId, "low", NOW + 500, { startedAt: NOW - 1 });
+		expect((await row(t, itemId)).tier).toBe("high");
+		// An older Risico answer that arrives late does not win either.
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		await t.mutation(internal.sources.applyEdit, {
+			owner: ERIC.subject,
+			itemId,
+			field: "risk",
+			value: "medium",
+			linearAt: NOW + 900,
+			rule: editRule(item.origin.sourceId, GROUPS, "risk"),
+		});
+		expect((await row(t, itemId)).tier).toBe("high");
+	});
+
+	it("keeps an edit a same-time snapshot may have cut a label from", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "risk", "high");
+		// Read after the edit landed, but past the label cap: the Risico
+		// label may be one it did not read.
+		await sync(t, itemId, "low", NOW + 1_000, {
+			startedAt: NOW + 1,
+			labelsCut: true,
+		});
+		expect((await row(t, itemId)).tier).toBe("high");
 	});
 
 	it("keeps a newer run's errors when an older good run lands after it", async () => {

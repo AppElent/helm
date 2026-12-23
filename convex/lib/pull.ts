@@ -14,7 +14,7 @@ import {
 	type UnsureReason,
 	unsureCode,
 } from "@helm/core/sources";
-import type { LinearIssue } from "./linear";
+import { type LinearIssue, QUERY_LIMITS } from "./linear";
 
 /** What a sync writes for one issue; the mutation adds owner and bookkeeping. */
 export type PulledRow = {
@@ -34,6 +34,8 @@ export type PulledRow = {
 	 * Linear took after it keeps its value on the row (`lib/edits.ts`).
 	 */
 	providerUpdatedAt?: number;
+	/** The read reached the label cap: the issue may have more labels. */
+	labelsCut?: boolean;
 };
 
 const PRIORITIES: Record<number, IssuePriority> = {
@@ -127,5 +129,7 @@ export function pulledRow(
 		issue: issueFields,
 		sourceCreatedAt: Date.parse(issue.createdAt),
 		providerUpdatedAt: Date.parse(issue.updatedAt) || undefined,
+		labelsCut:
+			issue.labels.nodes.length >= QUERY_LIMITS.ISSUE_LABELS || undefined,
 	};
 }

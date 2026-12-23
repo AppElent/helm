@@ -572,6 +572,7 @@ export const applyEdit = internalMutation({
 			actor: "user",
 			action: EDITED,
 			itemId,
+			rule,
 			detail: JSON.stringify({
 				field,
 				value,

@@ -16,11 +16,16 @@
  * shows the new name, because its snapshot holds the edit; a run without a
  * start time keeps the edit until the issue changes again.
  *
- * The sync reads only the newest rows (`by_item_action`): the newest
- * "synced" row, whose time only grows ({@link recordSync}), and the newest
- * {@link EDIT_WINDOW} "edited" rows. An older edit no longer decides: the
- * edits after it took later Linear times, and any sync since then read
- * one of those.
+ * A snapshot whose labels may be cut (more than the sync query reads) is
+ * not trusted that way, since the edit's label may be past the cut.
+ *
+ * The sync reads only the newest rows: the newest "synced" row
+ * (`by_item_action`), whose time only grows ({@link recordSync}), and per
+ * field the newest {@link EDIT_WINDOW} edits under its current rule
+ * (`by_item_rule`). An older edit of that field no longer decides: the
+ * edits after it took later Linear times, unless that many edits of one
+ * field were in flight at once. Edits recorded before APP-1326 carry no
+ * rule and are not read; they were outdated by the first sync after it.
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
@@ -32,8 +37,10 @@ export const EDITED = "edited";
 /** The audit action of a sync that changed the row; detail `{ linearAt }`. */
 export const SYNCED = "synced";
 
-/** How many of an item's newest edits {@link rowHistory} reads. */
-export const EDIT_WINDOW = 20;
+/** How many of a field's newest edits {@link rowHistory} reads. */
+export const EDIT_WINDOW = 10;
+
+const EDIT_FIELDS: readonly EditField[] = ["app", "priority", "risk", "type"];
 
 /**
  * What an "edited" audit row records: the field, its value, Linear's time,
@@ -93,25 +100,37 @@ function parse(
 
 /**
  * The row's newest edit per field and newest sync, by Linear's clock. Only
- * edits made under the field's current rule count. Reads at most
- * {@link EDIT_WINDOW} + 1 audit rows, however long the history.
+ * edits made under the field's current rule count. Reads at most one sync
+ * and {@link EDIT_WINDOW} edits per field, however long the history.
  */
 export async function rowHistory(
 	ctx: MutationCtx,
 	itemId: Id<"items">,
 	ruleOf: RuleOf,
 ): Promise<RowHistory> {
-	const newest = (action: string) =>
-		ctx.db
-			.query("audit")
-			.withIndex("by_item_action", (q) =>
-				q.eq("itemId", itemId).eq("action", action),
-			)
-			.order("desc");
 	const history: RowHistory = { edits: new Map() };
-	const synced = parse((await newest(SYNCED).first())?.detail);
+	const newestSync = await ctx.db
+		.query("audit")
+		.withIndex("by_item_action", (q) =>
+			q.eq("itemId", itemId).eq("action", SYNCED),
+		)
+		.order("desc")
+		.first();
+	const synced = parse(newestSync?.detail);
 	if (synced) history.syncedAt = synced.linearAt as number;
-	for (const row of await newest(EDITED).take(EDIT_WINDOW)) {
+	const edits = await Promise.all(
+		EDIT_FIELDS.map((field) =>
+			ctx.db
+				.query("audit")
+				.withIndex("by_item_rule", (q) =>
+					q.eq("itemId", itemId).eq("rule", ruleOf(field)),
+				)
+				.order("desc")
+				.take(EDIT_WINDOW),
+		),
+	);
+	for (const row of edits.flat()) {
+		if (row.action !== EDITED) continue;
 		const detail = parse(row.detail);
 		if (!detail) continue;
 		const linearAt = detail.linearAt as number;

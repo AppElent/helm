@@ -477,13 +477,19 @@ export default defineSchema({
 		action: v.string(),
 		itemId: v.optional(v.id("items")),
 		detail: v.optional(v.string()),
+		/**
+		 * "edited" rows only: the rule the edit followed (`lib/edits.ts`), so
+		 * the sync reads each field's newest edits by index (APP-1326).
+		 */
+		rule: v.optional(v.string()),
 		at: v.number(),
 	})
 		.index("by_owner_at", ["owner", "at"])
 		.index("by_item", ["itemId"])
-		// The sync reads an item's newest "edited" and "synced" rows without
-		// the rest of its history (APP-1326, `lib/edits.ts`).
-		.index("by_item_action", ["itemId", "action", "at"]),
+		// The sync reads an item's newest "synced" row and each field's
+		// newest edits without the rest of its history (APP-1326).
+		.index("by_item_action", ["itemId", "action", "at"])
+		.index("by_item_rule", ["itemId", "rule", "at"]),
 
 	// Bookkeeping of `jobFailures.ts`, which reports failed crons and scheduled
 	// jobs to Sentry (APP-1082, approved by Eric on 1 Dec 2026). No user data
