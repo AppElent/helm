@@ -304,10 +304,22 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					confirmation,
 				);
 				// Only the newest toast shows: an earlier answer in its window commits now.
+				// The clock is read at the tap, not when React runs the updater, and
+				// the ref changes now, so the tick cannot send a dropped reversal.
+				const now = Date.now();
+				queueRef.current = [
+					...commitAll(
+						queueRef.current.filter(
+							(queued) => queued.input.itemId !== item.id,
+						),
+						now,
+					),
+					entry,
+				];
 				setQueue((current) => [
 					...commitAll(
 						current.filter((queued) => queued.input.itemId !== item.id),
-						Date.now(),
+						now,
 					),
 					entry,
 				]);
@@ -356,10 +368,20 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					};
 				}
 				const queuedEntry = entry;
+				const now = Date.now();
+				queueRef.current = [
+					...commitAll(
+						queueRef.current.filter(
+							(other) => other.input.itemId !== answer.itemId,
+						),
+						now,
+					),
+					queuedEntry,
+				];
 				setQueue((current) => [
 					...commitAll(
 						current.filter((other) => other.input.itemId !== answer.itemId),
-						Date.now(),
+						now,
 					),
 					queuedEntry,
 				]);
