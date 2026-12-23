@@ -179,6 +179,8 @@ const en = {
 		theAgent: "the agent",
 		helm: "Helm",
 		offline: "You are offline. Reversing works again once you are back online.",
+		reverseCancelled:
+			"Reversal not sent: you chose something else within 5 s. The answer on your behalf stays.",
 		defaultRunning:
 			"Helm picks “{answer}” at {time} unless you answer first (in {left}). Rule: {rule}.",
 		defaultAuto: "Recommendation · automatic at {time}",
@@ -553,6 +555,8 @@ const nl = {
 		theAgent: "de agent",
 		helm: "Helm",
 		offline: "Je bent offline. Terugdraaien kan weer zodra je online bent.",
+		reverseCancelled:
+			"Terugdraaien niet verstuurd: je koos binnen 5 s iets anders. Het antwoord namens jou blijft staan.",
 		defaultRunning:
 			"Helm kiest “{answer}” om {time} als jij niet eerder antwoordt (over {left}). Regel: {rule}.",
 		defaultAuto: "Advies · automatisch om {time}",

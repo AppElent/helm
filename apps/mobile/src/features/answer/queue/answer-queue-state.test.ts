@@ -195,6 +195,21 @@ describe("queueReverse (APP-1623)", () => {
 		});
 	});
 
+	it("drops a reversal in its undo window instead of sending it early", () => {
+		const reversing = queueReverse(
+			answer,
+			"later",
+			undefined,
+			"Claude",
+			0,
+			"q4",
+		);
+		const waiting = queueAnswer(item, 0, undefined, 0, "q5");
+		const committed = commitAll([reversing, waiting]);
+		expect(committed.map((entry) => entry.key)).toEqual(["q5"]);
+		expect(isDue(committed[0] as typeof waiting, 1, true)).toBe(true);
+	});
+
 	it("refuses an option the item does not have", () => {
 		expect(() =>
 			queueReverse(answer, 5, undefined, "Claude", 0, "q3"),

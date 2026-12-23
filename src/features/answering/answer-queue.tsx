@@ -234,10 +234,20 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		(choice: Choice) => {
 			// Another answer to the same item replaces the waiting one, unsent
 			// (also after "+ notitie"). An answer to another item commits the
-			// earlier one now; only the newest toast shows.
-			if (pendingRef.current?.itemId === choice.itemId) {
+			// earlier one now; only the newest toast shows. A reversal is never
+			// sent before its 5 s pass: it is cancelled instead, and the answer
+			// given on the user's behalf stays (APP-1623).
+			const earlier = pendingRef.current;
+			if (earlier?.itemId === choice.itemId) {
 				clearTimeout(timer.current);
 				pendingRef.current = null;
+			} else if (earlier?.kind === "reverse") {
+				clearTimeout(timer.current);
+				pendingRef.current = null;
+				setNotice({
+					id: Date.now(),
+					message: messages.behalf.reverseCancelled,
+				});
 			} else {
 				commitPending();
 			}
@@ -246,7 +256,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			setPending(next);
 			timer.current = setTimeout(commitPending, UNDO_MS);
 		},
-		[commitPending],
+		[commitPending, messages],
 	);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
