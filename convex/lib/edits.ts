@@ -20,10 +20,12 @@
  * Where (APP-1326): the order lives on the row, `items.pullClock`: the
  * newest Linear time a sync read and, per rule, the newest edit. The sync
  * reads it with the row, so it costs no query however long the row lives.
- * A row from before it has none yet: its order is read once from its
- * newest {@link LEGACY_AUDIT_ROWS} audit rows ("edited" and "synced" rows,
- * as APP-1198 wrote them), and that sync or edit writes the clock. An older
- * edit no longer decides: the syncs since read a later Linear time.
+ * A row from before it has none yet: its order is read once from its whole
+ * audit history ("edited" and "synced" rows, as APP-1198 wrote them), in
+ * bounded parts ({@link settleClock}). A sync or edit reads within its own
+ * budget; what is left `sync.migratePullClocks` reads in the background.
+ * Until a row's history is read the sync leaves it as it shows (no update,
+ * reopen or close) and an edit answer is only recorded.
  */
 import type { Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
@@ -135,28 +137,27 @@ export function addEdit(clock: PullClock, edit: ClockEdit): PullClock {
 }
 
 /**
- * How many of a row's newest audit rows its order is read from once, when
- * it has no `pullClock` yet: a full run of rows from before APP-1326 stays
- * within Convex's read limits.
+ * How many audit rows of rows from before `pullClock` one sync run or edit
+ * reads, and one background migration call: each stays well within
+ * Convex's 32,000 documents per transaction (APP-1326).
  */
-export const LEGACY_AUDIT_ROWS = 20;
+export const LEGACY_READS = 4_000;
 
-/** A row from before `pullClock`: its newest audit rows. */
-function legacyAudit(ctx: MutationCtx, item: Doc<"items">) {
-	return ctx.db
-		.query("audit")
-		.withIndex("by_item", (q) => q.eq("itemId", item._id))
-		.order("desc")
-		.take(LEGACY_AUDIT_ROWS);
+/** What one transaction may still read of legacy audit histories. */
+export type LegacyBudget = {
+	left: number;
+	/** A row's history was left for the background migration. */
+	deferred: boolean;
+};
+
+export function legacyBudget(left = LEGACY_READS): LegacyBudget {
+	return { left, deferred: false };
 }
 
-/** A row from before `pullClock`: its order, from its audit history. */
-async function legacyClock(
-	ctx: MutationCtx,
-	item: Doc<"items">,
-): Promise<PullClock> {
-	let clock: PullClock = { edits: [] };
-	for (const row of (await legacyAudit(ctx, item)).reverse()) {
+/** The clock with these audit rows of a row from before it folded in. */
+function foldLegacy(clock: PullClock, rows: Doc<"audit">[]): PullClock {
+	clock = { ...clock };
+	for (const row of rows) {
 		if (row.action !== EDITED && row.action !== SYNCED) continue;
 		const detail = parse(row.detail);
 		if (!detail) continue;
@@ -179,24 +180,60 @@ async function legacyClock(
 			at: row.at,
 		});
 	}
-	return clock;
+	const last = rows.at(-1);
+	return last ? { ...clock, legacyAfter: last._creationTime } : clock;
+}
+
+/**
+ * The row's whole order once its audit history from before `pullClock` is
+ * read: reads within `budget`, oldest first, and writes what it read on the
+ * row, so the next reader goes on from there. `undefined` while some is
+ * left; then `budget.deferred` is set.
+ */
+export async function settleClock(
+	ctx: MutationCtx,
+	item: Doc<"items">,
+	budget: LegacyBudget,
+): Promise<PullClock | undefined> {
+	const start = item.pullClock ?? { edits: [], legacyAfter: 0 };
+	if (start.legacyAfter === undefined) return start;
+	let clock = start;
+	while (budget.left > 0) {
+		const want = budget.left;
+		const after = clock.legacyAfter ?? 0;
+		const rows = await ctx.db
+			.query("audit")
+			.withIndex("by_item", (q) =>
+				q.eq("itemId", item._id).gt("_creationTime", after),
+			)
+			.take(want);
+		budget.left -= rows.length;
+		clock = foldLegacy(clock, rows);
+		if (rows.length < want) {
+			const { legacyAfter: _read, ...settled } = clock;
+			await ctx.db.patch(item._id, { pullClock: settled });
+			return settled;
+		}
+	}
+	if (clock !== start) await ctx.db.patch(item._id, { pullClock: clock });
+	budget.deferred = true;
+	return undefined;
 }
 
 /**
  * The row's newest edit per field and newest sync, by Linear's clock. Only
  * edits made under the field's current rule count. Reads nothing but the
- * row once it has a clock; a row without one gets it written here.
+ * row once it has a clock; `undefined` while its history from before the
+ * clock is still being read ({@link settleClock}).
  */
 export async function rowHistory(
 	ctx: MutationCtx,
 	item: Doc<"items">,
 	ruleOf: RuleOf,
-): Promise<RowHistory> {
-	let clock = item.pullClock;
-	if (!clock) {
-		clock = await legacyClock(ctx, item);
-		await ctx.db.patch(item._id, { pullClock: clock });
-	}
+	budget: LegacyBudget,
+): Promise<RowHistory | undefined> {
+	const clock = await settleClock(ctx, item, budget);
+	if (!clock) return undefined;
 	const history: RowHistory = {
 		edits: new Map(),
 		editedAt: clock.editedAt,
@@ -240,18 +277,18 @@ export async function recordSync(
 
 /**
  * Whether the row was edited after `since` (Helm's clock): a run that
- * started before the edit cannot say the issue stopped matching.
+ * started before the edit cannot say the issue stopped matching. A row
+ * whose history is still being read counts as edited.
  */
 export async function editedSince(
 	ctx: MutationCtx,
 	item: Doc<"items">,
 	since: number,
+	budget: LegacyBudget,
 ): Promise<boolean> {
-	if (item.pullClock)
-		return (item.pullClock.editedAt ?? Number.NEGATIVE_INFINITY) >= since;
-	return (await legacyAudit(ctx, item)).some(
-		(row) => row.action === EDITED && row.at >= since,
-	);
+	const clock = await settleClock(ctx, item, budget);
+	if (!clock) return true;
+	return (clock.editedAt ?? Number.NEGATIVE_INFINITY) >= since;
 }
 
 /** A snapshot read before the newest one the row already shows. */

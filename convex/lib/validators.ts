@@ -403,4 +403,9 @@ export const pullClockValidator = v.object({
 			ambiguous: v.optional(v.boolean()),
 		}),
 	),
+	/**
+	 * A row from before the clock whose audit history is still being read:
+	 * the creation time of the last audit row read. Gone once all are read.
+	 */
+	legacyAfter: v.optional(v.number()),
 });

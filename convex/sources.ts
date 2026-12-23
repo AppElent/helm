@@ -36,6 +36,7 @@ import {
 	EDITED,
 	type EditDetail,
 	editRule,
+	legacyBudget,
 	rowHistory,
 } from "./lib/edits";
 import { appError } from "./lib/errors";
@@ -571,12 +572,16 @@ export const applyEdit = internalMutation({
 		const sourceId = item.origin.sourceId;
 		const source = await ctx.db.get(sourceId);
 		const ruleOf = (f: EditField) => editRule(sourceId, source?.fields, f);
-		const history = await rowHistory(ctx, item, ruleOf);
-		const latest = history.edits.get(field);
+		const legacy = legacyBudget();
+		const history = await rowHistory(ctx, item, ruleOf, legacy);
+		const latest = history?.edits.get(field);
 		// Every edit Linear took joins the row's order, also one that does
-		// not change what it shows.
+		// not change what it shows. A row whose order from before APP-1326
+		// is still being read keeps what it read so far.
+		const clock = history?.clock ??
+			(await ctx.db.get(itemId))?.pullClock ?? { edits: [], legacyAfter: 0 };
 		await ctx.db.patch(itemId, {
-			pullClock: addEdit(history.clock, {
+			pullClock: addEdit(clock, {
 				rule,
 				field,
 				value,
@@ -599,6 +604,14 @@ export const applyEdit = internalMutation({
 		// A row closed meanwhile stays closed; the edit still joins its order,
 		// so an older read does not reopen it (APP-1326).
 		if (item.status !== "open") return null;
+		// The rest of the row's order is read in the background; the sync
+		// after it shows this edit if it still counts.
+		if (!history) {
+			await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+				owner,
+			});
+			return null;
+		}
 		// The source reads the field another way now: the next sync shows
 		// what the issue means under the new rule.
 		if (rule !== ruleOf(field)) return null;

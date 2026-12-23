@@ -28,8 +28,10 @@ import {
 	editRule,
 	keepNewerEdits,
 	labelFields,
+	legacyBudget,
 	recordSync,
 	rowHistory,
+	settleClock,
 	stale,
 } from "./lib/edits";
 import { audit } from "./lib/items";
@@ -459,6 +461,8 @@ export const apply = internalMutation({
 		let closed = 0;
 		// New and reopened rows a notification may be due for (APP-2016).
 		const opened: Doc<"items">[] = [];
+		// What this run may read of audit histories from before APP-1326.
+		const legacy = legacyBudget();
 
 		for (const [dedupeKey, want] of wanted) {
 			const { source, row, provider } = want;
@@ -528,9 +532,15 @@ export const apply = internalMutation({
 				// source now matches the issue.
 				if (!sameRow(existing, want) && failed.has(existing.origin.sourceId))
 					continue;
-				const history = await rowHistory(ctx, existing, (field) =>
-					editRule(source._id, source.fields, field),
+				const history = await rowHistory(
+					ctx,
+					existing,
+					(field) => editRule(source._id, source.fields, field),
+					legacy,
 				);
+				// A row whose order from before APP-1326 is still being read stays
+				// as it shows until the background migration is done.
+				if (!history) continue;
 				// A snapshot older than one the row already shows changes nothing.
 				if (stale(history, row.providerUpdatedAt)) continue;
 				// A run that started before an edit of the row does not move it
@@ -580,79 +590,76 @@ export const apply = internalMutation({
 				(existing.status === "resolved" &&
 					(existing.outcome?.type === "obsolete" || moved)) ||
 				(existing.status === "answered" && moved);
+			if (!reopen) continue;
+			const history = await rowHistory(
+				ctx,
+				existing,
+				(field) => editRule(source._id, source.fields, field),
+				legacy,
+			);
+			// Its order from before APP-1326 is still being read: it stays closed.
+			if (!history) continue;
 			// A snapshot read before a newer sync or an edit does not reopen
 			// the row: the edit may be why it stopped matching.
-			const history = reopen
-				? await rowHistory(ctx, existing, (field) =>
-						editRule(source._id, source.fields, field),
-					)
-				: undefined;
-			if (history) {
-				const readAt = row.providerUpdatedAt;
-				if (
-					stale(history, readAt) ||
-					(readAt !== undefined &&
-						[...history.edits.values()].some((e) => e.linearAt > readAt))
-				)
-					continue;
-			}
-			if (reopen) {
-				const answers = await ctx.db
-					.query("answers")
-					.withIndex("by_item", (q) => q.eq("itemId", existing._id))
-					.collect();
-				// Each answer can send deliveries: a row answered
-				// `answersPerItem` times stays closed (APP-1961), as a manual
-				// reopen would be refused.
-				if (answers.length >= USER_LIMITS.answersPerItem) continue;
-				const current = answers.filter((a) => a.supersededAt === undefined);
-				// An answer still on its way to Linear (or that did not arrive)
-				// keeps its row until its deliveries settle: "Opnieuw versturen"
-				// or "Item heropenen" gets it moving (designs/sources).
-				let unsettled = false;
-				for (const answer of current)
-					for (const delivery of await ctx.db
-						.query("deliveries")
-						.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
-						.collect())
-						if (delivery.state !== "done") unsettled = true;
-				if (unsettled) continue;
-				for (const answer of current)
-					await ctx.db.patch(answer._id, {
-						supersededAt: now,
-						waiting: false,
-					});
-				if (current.length)
-					await audit(ctx, {
-						owner,
-						actor: "helm",
-						action: "reopened",
-						itemId: existing._id,
-					});
-				await ctx.db.patch(existing._id, {
-					// An edit stamped like this read keeps its value, as on an
-					// open row.
-					...(history
-						? keepNewerEdits(
-								fields,
-								history.edits,
-								row.providerUpdatedAt,
-								startedAt,
-								row.labelsCut ? labelFields(source.fields) : undefined,
-							)
-						: fields),
-					status: "open",
-					answeredAt: undefined,
-					closedAt: undefined,
-					outcome: undefined,
-					updatedAt: nextVersion(existing),
+			const readAt = row.providerUpdatedAt;
+			if (
+				stale(history, readAt) ||
+				(readAt !== undefined &&
+					[...history.edits.values()].some((e) => e.linearAt > readAt))
+			)
+				continue;
+			const answers = await ctx.db
+				.query("answers")
+				.withIndex("by_item", (q) => q.eq("itemId", existing._id))
+				.collect();
+			// Each answer can send deliveries: a row answered
+			// `answersPerItem` times stays closed (APP-1961), as a manual
+			// reopen would be refused.
+			if (answers.length >= USER_LIMITS.answersPerItem) continue;
+			const current = answers.filter((a) => a.supersededAt === undefined);
+			// An answer still on its way to Linear (or that did not arrive)
+			// keeps its row until its deliveries settle: "Opnieuw versturen"
+			// or "Item heropenen" gets it moving (designs/sources).
+			let unsettled = false;
+			for (const answer of current)
+				for (const delivery of await ctx.db
+					.query("deliveries")
+					.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
+					.collect())
+					if (delivery.state !== "done") unsettled = true;
+			if (unsettled) continue;
+			for (const answer of current)
+				await ctx.db.patch(answer._id, {
+					supersededAt: now,
+					waiting: false,
 				});
-				if (history)
-					await recordSync(ctx, existing, row.providerUpdatedAt, history);
-				const reopened = await ctx.db.get(existing._id);
-				if (reopened) opened.push(reopened);
-				updated++;
-			}
+			if (current.length)
+				await audit(ctx, {
+					owner,
+					actor: "helm",
+					action: "reopened",
+					itemId: existing._id,
+				});
+			await ctx.db.patch(existing._id, {
+				// An edit stamped like this read keeps its value, as on an
+				// open row.
+				...keepNewerEdits(
+					fields,
+					history.edits,
+					row.providerUpdatedAt,
+					startedAt,
+					row.labelsCut ? labelFields(source.fields) : undefined,
+				),
+				status: "open",
+				answeredAt: undefined,
+				closedAt: undefined,
+				outcome: undefined,
+				updatedAt: nextVersion(existing),
+			});
+			await recordSync(ctx, existing, row.providerUpdatedAt, history);
+			const reopened = await ctx.db.get(existing._id);
+			if (reopened) opened.push(reopened);
+			updated++;
 		}
 
 		for (const item of await openPulledItems(ctx, owner)) {
@@ -663,12 +670,68 @@ export const apply = internalMutation({
 			const source = sources.get(item.origin.sourceId);
 			if (source?.enabled && !ran.has(source._id)) continue;
 			// An edit after the run read Linear may have made it match again.
-			if (startedAt !== undefined && (await editedSince(ctx, item, startedAt)))
+			if (
+				startedAt !== undefined &&
+				(await editedSince(ctx, item, startedAt, legacy))
+			)
 				continue;
 			await closePulled(ctx, item);
 			closed++;
 		}
+		// Rows whose order from before APP-1326 this run could not read in
+		// full: the background migration reads the rest.
+		if (legacy.deferred)
+			await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+				owner,
+			});
 		await queuePushes(ctx, opened);
 		return { inserted, updated, closed, newFailures };
+	},
+});
+
+/** How many of an owner's rows one migration call looks at. */
+const MIGRATE_ROWS = 200;
+
+/**
+ * Reads the order of the owner's rows from before `items.pullClock` from
+ * their whole audit history, within {@link legacyBudget} per call, and goes
+ * on in a next call while some is left (APP-1326). The sync leaves such
+ * rows as they show until then, so the migration asks for a run once it
+ * read one.
+ */
+export const migratePullClocks = internalMutation({
+	args: { owner: v.string(), after: v.optional(v.string()) },
+	returns: v.null(),
+	handler: async (ctx, { owner, after }) => {
+		const budget = legacyBudget();
+		let cursor = after;
+		for (;;) {
+			const from = cursor;
+			const rows = await ctx.db
+				.query("items")
+				.withIndex("by_owner_dedupeKey", (q) =>
+					from === undefined
+						? q.eq("owner", owner)
+						: q.eq("owner", owner).gt("dedupeKey", from),
+				)
+				.take(MIGRATE_ROWS);
+			budget.left -= rows.length;
+			for (const item of rows) {
+				if (
+					item.origin.type === "pull" &&
+					!(await settleClock(ctx, item, budget))
+				) {
+					await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+						owner,
+						after: cursor,
+					});
+					return null;
+				}
+				cursor = item.dedupeKey;
+			}
+			if (rows.length < MIGRATE_ROWS) break;
+		}
+		await requestSync(ctx, owner);
+		return null;
 	},
 });

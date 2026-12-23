@@ -20,7 +20,8 @@ import { encryptSecret } from "./lib/crypto";
 import {
 	CLOCK_RULES,
 	editRule,
-	LEGACY_AUDIT_ROWS,
+	LEGACY_READS,
+	legacyBudget,
 	rowHistory,
 } from "./lib/edits";
 import schema from "./schema";
@@ -1277,8 +1278,8 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				},
 			);
 		await legacyHistory(t, itemId, rows);
-		// The first sync reads the newest LEGACY_AUDIT_ROWS of that history
-		// once and writes the row's clock.
+		// The first sync reads that whole history once and writes the row's
+		// clock.
 		await sync(t, itemId, "urgent", NOW + 3_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("low");
 		expect((await row(t, itemId)).pullClock).toMatchObject({
@@ -1289,9 +1290,14 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			const current = await ctx.db.get(itemId);
 			if (!current) throw new Error("no row");
 			const { ctx: counted, reads } = counting(ctx);
-			const history = await rowHistory(counted, current, ruleOf);
-			expect(history.edits.get("priority")).toMatchObject({ value: "high" });
-			expect(history.syncedAt).toBe(NOW + 3_990);
+			const history = await rowHistory(
+				counted,
+				current,
+				ruleOf,
+				legacyBudget(),
+			);
+			expect(history?.edits.get("priority")).toMatchObject({ value: "high" });
+			expect(history?.syncedAt).toBe(NOW + 3_990);
 			expect(reads).toEqual({ docs: 0, queries: 0 });
 		});
 		await sync(t, itemId, "urgent", NOW + 5_000);
@@ -1547,22 +1553,59 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		});
 	}
 
+	/** Runs the background migration until every pulled row has its order. */
+	async function migrate(t: T) {
+		let calls = 0;
+		const unsettled = () =>
+			t.run(async (ctx) =>
+				(await ctx.db.query("items").collect()).some(
+					(item) =>
+						item.origin.type === "pull" &&
+						(!item.pullClock || item.pullClock.legacyAfter !== undefined),
+				),
+			);
+		while (await unsettled()) {
+			await t.mutation(internal.sync.migratePullClocks, {
+				owner: ERIC.subject,
+			});
+			if (++calls > 100) throw new Error("migration does not end");
+		}
+		return calls;
+	}
+
+	const scheduledMigrations = (t: T) =>
+		t.run(async (ctx) =>
+			(await ctx.db.system.query("_scheduled_functions").collect()).filter(
+				(job) => job.name.includes("migratePullClocks"),
+			),
+		);
+
 	it("applies full runs within Convex's transaction limits", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		stubLinear();
 		const per = 200;
 		// Long-lived rows: many syncs and an edit each, before APP-1326.
-		const sourceIds = await fullAccount(t, per, {}, LEGACY_AUDIT_ROWS * 4);
-		// The first run reads each row's newest audit rows and shows them all.
+		const sourceIds = await fullAccount(t, per, {}, 80);
+		// The first run reads what its budget allows; the rest of the rows stay
+		// as they show and the background migration reads their histories.
 		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
 		const first = await t.run((ctx) => ctx.db.query("items").collect());
-		expect(
-			first.every((item) => item.title === `Issue at ${NOW + 2_000}`),
-		).toBe(true);
-		expect(first.every((item) => item.pullClock?.edits.length === 1)).toBe(
-			true,
+		const shown = first.filter(
+			(item) => item.title === `Issue at ${NOW + 2_000}`,
 		);
-		// The next run reads nothing but the rows.
+		expect(shown.length).toBeGreaterThan(0);
+		expect(shown.length).toBeLessThan(first.length);
+		expect(await scheduledMigrations(t)).toHaveLength(1);
+		expect(await migrate(t)).toBeGreaterThan(1);
+		const migrated = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(
+			migrated.every(
+				(item) =>
+					item.pullClock?.edits.length === 1 &&
+					item.pullClock.legacyAfter === undefined,
+			),
+		).toBe(true);
+		// The next run reads nothing but the rows, and shows them all.
 		await fullRun(t, sourceIds, per, NOW + 3_000, NOW + 2);
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(
@@ -1582,15 +1625,139 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				outcome: { type: "obsolete" },
 				closedAt: NOW,
 			},
-			LEGACY_AUDIT_ROWS * 4,
+			80,
 		);
 		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
+		await migrate(t);
+		await fullRun(t, sourceIds, per, NOW + 3_000, NOW + 2);
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(items.every((item) => item.status === "open")).toBe(true);
 		expect(items.every((item) => item.pullClock?.edits.length === 1)).toBe(
 			true,
 		);
 	}, 120_000);
+
+	it("keeps a legacy edit behind many later audit rows", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const rule = editRule(item.origin.sourceId, GROUPS, "risk");
+		await t.run((ctx) => ctx.db.patch(itemId, { tier: "high" }));
+		await legacyHistory(t, itemId, [
+			{
+				action: "edited",
+				detail: { field: "risk", value: "high", linearAt: NOW + 1_000, rule },
+			},
+			...Array.from({ length: 30 }, () => ({ action: "delivered" })),
+		]);
+		await sync(t, itemId, "low", NOW + 1_000, {
+			startedAt: NOW + 1,
+			labelsCut: true,
+		});
+		expect((await row(t, itemId)).tier).toBe("high");
+	});
+
+	it("keeps a legacy row a run that started before its edit no longer found", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		await legacyHistory(t, itemId, [
+			{
+				action: "edited",
+				detail: {
+					field: "risk",
+					value: "high",
+					linearAt: NOW + 1_000,
+					rule: editRule(item.origin.sourceId, GROUPS, "risk"),
+				},
+			},
+			...Array.from({ length: 30 }, () => ({ action: "delivered" })),
+		]);
+		await sync(t, itemId, "low", NOW + 1_000, { startedAt: NOW, gone: true });
+		expect((await row(t, itemId)).status).toBe("open");
+	});
+
+	it("keeps a field's legacy edit behind many edits of another", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) => ctx.db.patch(itemId, { tier: "high" }));
+		await legacyHistory(t, itemId, [
+			{
+				action: "edited",
+				detail: {
+					field: "risk",
+					value: "high",
+					linearAt: NOW + 1_000,
+					rule: editRule(sourceId, GROUPS, "risk"),
+				},
+			},
+			...Array.from({ length: 25 }, (_, i) => ({
+				action: "edited",
+				detail: {
+					field: "priority",
+					value: "urgent",
+					linearAt: NOW + 2_000 + i,
+					rule: editRule(sourceId, GROUPS, "priority"),
+				},
+			})),
+		]);
+		await answer(t, itemId, "risk", "low", NOW + 900);
+		expect((await row(t, itemId)).tier).toBe("high");
+	});
+
+	it("reads a history past one budget in the background, losing nothing", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		await t.run((ctx) => ctx.db.patch(itemId, { tier: "high" }));
+		await legacyHistory(t, itemId, [
+			{
+				action: "edited",
+				detail: {
+					field: "risk",
+					value: "high",
+					linearAt: NOW + 1_000,
+					rule: editRule(item.origin.sourceId, GROUPS, "risk"),
+				},
+			},
+			...Array.from({ length: LEGACY_READS * 2 }, () => ({
+				action: "delivered",
+			})),
+		]);
+		// The sync reads one budget and leaves the row as it shows.
+		await sync(t, itemId, "urgent", NOW + 500);
+		expect(await row(t, itemId)).toMatchObject({
+			tier: "high",
+			issue: { priority: "low" },
+			pullClock: { legacyAfter: expect.any(Number) },
+		});
+		expect(await scheduledMigrations(t)).toHaveLength(1);
+		// An answer meanwhile is recorded, and shown by a sync once it counts.
+		await answer(t, itemId, "priority", "high", NOW + 600);
+		expect((await row(t, itemId)).issue?.priority).toBe("low");
+		expect(await migrate(t)).toBeGreaterThan(0);
+		expect((await row(t, itemId)).pullClock).toMatchObject({
+			edits: expect.arrayContaining([
+				expect.objectContaining({ field: "risk", value: "high" }),
+				expect.objectContaining({ field: "priority", value: "high" }),
+			]),
+		});
+		await sync(t, itemId, "urgent", NOW + 500);
+		expect(await row(t, itemId)).toMatchObject({
+			tier: "high",
+			issue: { priority: "high" },
+		});
+	});
 
 	it("reopens a row with a same-time edit its labels may have cut", async () => {
 		const t = setup();
