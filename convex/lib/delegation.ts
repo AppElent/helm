@@ -50,35 +50,31 @@ export function recommendedIndex(item: Item): number | undefined {
 }
 
 /**
- * Rules whose default answer the user reversed on this item. Such a rule
- * never answers the item again, so "Later beslissen" and a failed-delivery
- * reopen do not re-arm it.
+ * Whether the user took the item over: an earlier answer was reversed or
+ * the item reopened. Helm then never answers it by default again, since its
+ * wait (counted from creation) has usually passed and the job would fire at
+ * once ("Later beslissen" means later, by the user).
  */
-async function reversedRules(ctx: QueryCtx, itemId: Id<"items">) {
+async function takenOver(ctx: QueryCtx, itemId: Id<"items">) {
 	const answers = await ctx.db
 		.query("answers")
 		.withIndex("by_item", (q) => q.eq("itemId", itemId))
 		.collect();
-	return new Set(
-		answers
-			.filter((a) => a.via === "default" && a.reversedAt !== undefined)
-			.map((a) => a.ruleId),
-	);
+	return answers.some((a) => a.supersededAt !== undefined);
 }
 
 /**
- * The enabled default rule that may answer this item: it matches, was not
- * reversed on it, and has the shortest wait. Undefined when none does.
+ * The enabled default rule that may answer this item: it matches and has
+ * the shortest wait. Undefined when none does.
  */
 export async function defaultRuleFor(ctx: QueryCtx, item: Item) {
-	const reversed = await reversedRules(ctx, item._id);
 	let best: (Rule & { answerer: { type: "default" } }) | undefined;
 	const rules = ctx.db
 		.query("delegationRules")
 		.withIndex("by_owner", (q) => q.eq("owner", item.owner));
 	for await (const rule of rules) {
 		const { answerer } = rule;
-		if (answerer.type !== "default" || reversed.has(rule._id)) continue;
+		if (answerer.type !== "default") continue;
 		if (!matches(rule, item)) continue;
 		if (!best || answerer.afterMinutes < best.answerer.afterMinutes)
 			best = rule as typeof best;
@@ -94,6 +90,17 @@ export async function cancelDefaultJob(
 	if (!jobId) return;
 	const job = await ctx.db.system.get(jobId);
 	if (job?.state.kind === "pending") await ctx.scheduler.cancel(jobId);
+}
+
+/** When the rule lets Helm answer: the longer wait, counted from creation. */
+export function defaultAt(
+	item: Item,
+	afterMinutes: number,
+	rule: { answerer: { afterMinutes: number } },
+) {
+	return (
+		item.createdAt + Math.max(afterMinutes, rule.answerer.afterMinutes) * 60_000
+	);
 }
 
 /**
@@ -118,12 +125,13 @@ export async function decideDefault(ctx: MutationCtx, itemId: Id<"items">) {
 		: undefined;
 	if (!defaultKindAllowed(item.kind))
 		next = { ...base, ignored: "kindNotAllowed" };
+	else if (await takenOver(ctx, item._id))
+		next = { ...base, ignored: "takenOver" };
 	else if (recommendedIndex(item) === undefined)
 		next = { ...base, ignored: "noRecommendation" };
 	else if (!rule) next = { ...base, ignored: "noRule" };
 	else {
-		const minutes = Math.max(asked.afterMinutes, rule.answerer.afterMinutes);
-		const at = item.createdAt + minutes * 60_000;
+		const at = defaultAt(item, asked.afterMinutes, rule);
 		const jobId = await ctx.scheduler.runAt(
 			at,
 			internal.delegation.answerByDefault,
@@ -136,15 +144,18 @@ export async function decideDefault(ctx: MutationCtx, itemId: Id<"items">) {
 
 /**
  * Re-decides every open item of the owner that asked for a default answer,
- * after a rule was saved, switched or deleted. Bounded like the inbox.
+ * after a rule was saved, switched or deleted. Only posted items ask for one,
+ * and those are capped (`openPosted`), so this reads them all; pulled
+ * issues never crowd them out. `answerByDefault` checks the time again too.
  */
 export async function redecideDefaults(ctx: MutationCtx, owner: string) {
-	const open = await ctx.db
-		.query("items")
-		.withIndex("by_owner_status_created", (q) =>
-			q.eq("owner", owner).eq("status", "open"),
-		)
-		.take(500);
-	for (const item of open)
-		if (item.defaultAnswer) await decideDefault(ctx, item._id);
+	for (const type of ["mcp", "app"] as const) {
+		const open = ctx.db
+			.query("items")
+			.withIndex("by_owner_status_origin_created", (q) =>
+				q.eq("owner", owner).eq("status", "open").eq("origin.type", type),
+			);
+		for await (const item of open)
+			if (item.defaultAnswer) await decideDefault(ctx, item._id);
+	}
 }

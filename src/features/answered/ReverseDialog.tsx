@@ -17,10 +17,13 @@ export function ReverseDialog({
 	open,
 	answer,
 	item,
+	offline = false,
 	onClose,
 	onChoose,
 }: {
 	open: boolean;
+	/** Connectivity dropped: nothing can be chosen until it is back (N7). */
+	offline?: boolean;
 	answer: Answer;
 	item: Item;
 	onClose: () => void;
@@ -40,7 +43,7 @@ export function ReverseDialog({
 	}, [open]);
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open || offline) return;
 		const onKey = (event: KeyboardEvent) => {
 			if (event.metaKey || event.ctrlKey || event.altKey) return;
 			const target = event.target;
@@ -57,7 +60,7 @@ export function ReverseDialog({
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [open, others, note, onChoose]);
+	}, [open, offline, others, note, onChoose]);
 
 	const acted = answer.ack?.outcome === "done" ? answer.ack : undefined;
 	const row =
@@ -93,6 +96,11 @@ export function ReverseDialog({
 					})}
 				</p>
 			</div>
+			{offline ? (
+				<p role="status" className="m-0 text-[13px] leading-5 text-ink-2">
+					{copy.offline}
+				</p>
+			) : null}
 			<ul className="m-0 grid list-none gap-2 p-0">
 				{chosen ? (
 					<li aria-disabled="true" className={`${row} bg-surface-2 text-ink-2`}>
@@ -135,6 +143,7 @@ export function ReverseDialog({
 							variant="primary"
 							aria-keyshortcuts={String(i + 1)}
 							aria-describedby={`${titleId}-option-${i}`}
+							disabled={offline}
 							onClick={() => onChoose(option.id, note)}
 						>
 							{copy.choose}
@@ -150,7 +159,11 @@ export function ReverseDialog({
 							{copy.laterHint}
 						</span>
 					</span>
-					<Button size="sm" onClick={() => onChoose(undefined, note)}>
+					<Button
+						size="sm"
+						disabled={offline}
+						onClick={() => onChoose(undefined, note)}
+					>
 						{copy.decideLater}
 					</Button>
 				</li>

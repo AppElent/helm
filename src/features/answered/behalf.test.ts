@@ -69,9 +69,13 @@ describe("words", () => {
 		expect(behalfAgent(row("ans-beh-copy").answer, nl)).toBe("Helm");
 	});
 
-	it("sends the new answer to the delegate, else the asking agent", () => {
+	it("sends the new answer to the asking agent, not the delegate", () => {
 		const units = row("ans-beh-units");
-		expect(receivingAgent(units.answer, units.item, nl)).toBe("Claude HoE");
+		expect(receivingAgent(units.answer, units.item, nl)).toBe(
+			units.item.origin.type === "mcp"
+				? units.item.origin.client
+				: nl.behalf.theAgent,
+		);
 		const copy = row("ans-beh-copy");
 		const expected =
 			copy.item.origin.type === "mcp"

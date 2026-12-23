@@ -27,15 +27,15 @@ export function answererName(
 }
 
 /**
- * Who gets the reversal: the delegate, else the agent that asked (for a
- * default answer), else "de agent".
+ * Who gets the reversal: the agent that asked, whoever answered on the
+ * user's behalf, else "de agent".
  */
 export function recipientName(
-	answer: Pick<Answer, "delegate">,
+	_answer: Pick<Answer, "delegate">,
 	asker: string | undefined,
 	t: Pick<Messages, "behalf">,
 ): string {
-	return answer.delegate?.name ?? asker ?? t.behalf.theAgent;
+	return asker ?? t.behalf.theAgent;
 }
 
 /** How long the item waited before Helm answered with the recommendation. */

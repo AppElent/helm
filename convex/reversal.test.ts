@@ -434,7 +434,7 @@ it("decides later: reopens without re-arming the reversed default rule", async (
 	expect(result.item.status).toBe("open");
 	expect(result.item.defaultAnswer).toEqual({
 		afterMinutes: 30,
-		ignored: "noRule",
+		ignored: "takenOver",
 	});
 	await runJobs(t, START + 600 * MIN);
 	expect((await itemDoc(t, item.id)).status).toBe("open");
@@ -443,14 +443,161 @@ it("decides later: reopens without re-arming the reversed default rule", async (
 	expect(stored?.reversedAt).toBeDefined();
 });
 
+it("never answers by default after the user took over: later, other rules, reopen", async () => {
+	const f = await fixture();
+	const { t, owner, client } = f;
+	await owner.action(api.delegation.save, agentRule);
+	await owner.action(api.delegation.save, timerRule(30));
+	await owner.action(api.delegation.save, timerRule(60));
+	// A delegate answers at 10 minutes; "Later" at 2 hours must not let the
+	// 30-minute timer answer at once.
+	const { item } = await postAs(t, asker, { dedupeKey: "q", defaultAfter: 30 });
+	vi.advanceTimersByTime(10 * MIN);
+	const answer = await client.action(api.delegation.answerForUser, {
+		itemId: item.id,
+		itemVersion: await version(t, item.id),
+		choiceIndex: 0,
+		reason: "Fits.",
+	});
+	vi.advanceTimersByTime(110 * MIN);
+	await owner.mutation(api.answers.reverse, {
+		answerId: answer.id,
+		itemVersion: await version(t, item.id),
+		later: true,
+	});
+	await runJobs(t, START + 600 * MIN);
+	const after = await itemDoc(t, item.id);
+	expect(after.status).toBe("open");
+	expect(after.defaultAnswer?.ignored).toBe("takenOver");
+
+	// The user reopens their own answer: the timer stays off too.
+	const own = await postAs(t, asker, { dedupeKey: "own", defaultAfter: 30 });
+	await owner.mutation(api.items.answer, {
+		itemId: own.item.id,
+		itemVersion: own.item.updatedAt,
+		choiceIndex: 1,
+	});
+	vi.advanceTimersByTime(120 * MIN);
+	await owner.mutation(api.items.reopen, { itemId: own.item.id });
+	await runJobs(t, Date.now() + 120 * MIN);
+	expect((await itemDoc(t, own.item.id)).status).toBe("open");
+});
+
+it("decides again when a job's rule wait changed behind its back", async () => {
+	const { t, owner } = await fixture();
+	const ruleId = await owner.action(api.delegation.save, timerRule(30));
+	const { item } = await postAs(t, asker, { dedupeKey: "q", defaultAfter: 30 });
+	const at = item.defaultAnswer?.at ?? 0;
+	// A rule change the sweep did not reach: the old job must not answer.
+	await t.run(async (ctx) => {
+		const rule = await ctx.db.get(ruleId);
+		if (rule?.answerer.type !== "default") throw new Error("no rule");
+		await ctx.db.patch(ruleId, {
+			answerer: { ...rule.answerer, afterMinutes: 240 },
+		});
+	});
+	vi.advanceTimersByTime(31 * MIN);
+	await t.mutation(internal.delegation.answerByDefault, {
+		itemId: item.id,
+		ruleId,
+		at,
+	});
+	const doc = await itemDoc(t, item.id);
+	expect(doc.status).toBe("open");
+	expect(doc.defaultAnswer?.at).toBe(doc.createdAt + 240 * MIN);
+	await runJobs(t, START + 241 * MIN);
+	expect((await itemDoc(t, item.id)).status).toBe("answered");
+});
+
+it("lets an attempt that is out finish honestly, without retries, after a reversal", async () => {
+	const { t, owner, client } = await fixture();
+	await owner.action(api.delegation.save, agentRule);
+	const { item } = await postAs(t, asker, {
+		dedupeKey: "cb",
+		callback: { url: "https://hooks.example.com/helm" },
+	});
+	const answer = await client.action(api.delegation.answerForUser, {
+		itemId: item.id,
+		itemVersion: item.updatedAt,
+		choiceIndex: 0,
+		reason: "Fits.",
+	});
+	const [delivery] = await t.run((ctx) =>
+		ctx.db
+			.query("deliveries")
+			.withIndex("by_answer", (q) => q.eq("answerId", answer.id))
+			.collect(),
+	);
+	const claimed = await t.mutation(internal.deliveries.claim, {
+		deliveryId: delivery._id,
+		attempt: 0,
+	});
+	if (!claimed) throw new Error("not claimed");
+	await owner.mutation(api.answers.reverse, {
+		answerId: answer.id,
+		itemVersion: await version(t, item.id),
+		later: true,
+	});
+	expect((await t.run((ctx) => ctx.db.get(delivery._id)))?.state).toBe(
+		"pending",
+	);
+	await t.mutation(internal.deliveries.record, {
+		deliveryId: delivery._id,
+		attempt: 0,
+		claimId: claimed.claimId,
+		ok: false,
+		error: "HTTP 503",
+	});
+	expect(await t.run((ctx) => ctx.db.get(delivery._id))).toMatchObject({
+		state: "failed",
+		lastError: "Cancelled: the answer was withdrawn.",
+	});
+	// `list_answers` with state "all" still shows the reversed answer.
+	const all = await t
+		.withIdentity(asker)
+		.query(api.answers.list, { state: "all" });
+	expect(all.find((row) => row.answer.id === answer.id)?.answer).toMatchObject({
+		reversed: true,
+	});
+	const waiting = await t.withIdentity(asker).query(api.answers.list, {});
+	expect(waiting.find((row) => row.answer.id === answer.id)).toBeUndefined();
+});
+
 it("counts a failed-delivery reopen of a delegate answer as reversed", async () => {
 	const f = await fixture();
 	const { t, owner } = f;
 	const { item, answer } = await delegated(f);
+	// Without a failed delivery a reopen is only a reopen.
 	await owner.mutation(api.items.reopen, { itemId: item.id });
-	const stored = await t.run((ctx) => ctx.db.get(answer.id));
+	expect((await t.run((ctx) => ctx.db.get(answer.id)))?.reversedAt).toBe(
+		undefined,
+	);
+	const { client } = f;
+	const cb = await postAs(t, asker, {
+		dedupeKey: "cb",
+		callback: { url: "https://hooks.example.com/helm" },
+	});
+	const failed = await client.action(api.delegation.answerForUser, {
+		itemId: cb.item.id,
+		itemVersion: cb.item.updatedAt,
+		choiceIndex: 0,
+		reason: "Fits.",
+	});
+	await t.run(async (ctx) => {
+		const rows = await ctx.db
+			.query("deliveries")
+			.withIndex("by_answer", (q) => q.eq("answerId", failed.id))
+			.collect();
+		for (const row of rows) await ctx.db.patch(row._id, { state: "failed" });
+	});
+	await owner.mutation(api.items.reopen, { itemId: cb.item.id });
+	const stored = await t.run((ctx) => ctx.db.get(failed.id));
 	expect(stored).toMatchObject({ supersededAt: expect.any(Number) });
 	expect(stored?.reversedAt).toBeDefined();
+	const audit = await t.run((ctx) => ctx.db.query("audit").collect());
+	expect(audit).toContainEqual(
+		expect.objectContaining({ action: "answerReversed", detail: failed.id }),
+	);
 	// A user's own answer reopened is not a reversal.
 	const own = await postAs(t, asker, { dedupeKey: "own" });
 	const mine = await owner.mutation(api.items.answer, {

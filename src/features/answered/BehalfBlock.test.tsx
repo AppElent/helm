@@ -127,7 +127,7 @@ describe("reversing an answer given on your behalf", () => {
 		});
 		expect(screen.getByText("Teruggedraaid · Ponden")).toBeInTheDocument();
 		expect(
-			screen.getByText("Gaat over 5 s naar Claude HoE"),
+			screen.getByText("Gaat over 5 s naar OpenBot · Head of Engineering"),
 		).toBeInTheDocument();
 		await act(async () => vi.advanceTimersByTime(UNDO_MS - 1));
 		expect(reverse).not.toHaveBeenCalled();

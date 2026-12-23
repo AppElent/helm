@@ -776,33 +776,44 @@ function signatureRecent(
 
 /**
  * Stops an answer from counting: superseded, no longer waiting for an ack,
- * and its pending deliveries cancelled. An answer given on the user's
- * behalf also counts as reversed in its rule's stats.
+ * and its pending deliveries cancelled. `reversed` marks an answer given
+ * on the user's behalf as reversed (rule stats, history, `reverses`).
  */
 export async function withdrawAnswer(
 	ctx: MutationCtx,
 	answer: Doc<"answers">,
 	now: number,
 	reason: string,
+	reversed: boolean,
 ) {
-	const behalf = answer.via === "delegate" || answer.via === "default";
 	await ctx.db.patch(answer._id, {
 		supersededAt: now,
 		waiting: false,
-		...(behalf ? { reversedAt: now } : {}),
+		...(reversed ? { reversedAt: now } : {}),
 	});
 	const deliveries = await ctx.db
 		.query("deliveries")
 		.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
 		.collect();
+	// An attempt that is out keeps its claim, so its real outcome is
+	// recorded; `deliveries.record` then stops any retry.
 	for (const delivery of deliveries)
-		if (delivery.state === "pending")
+		if (delivery.state === "pending" && (delivery.claimedUntil ?? 0) <= now)
 			await ctx.db.patch(delivery._id, {
 				state: "failed",
 				lastError: reason,
 				nextAttemptAt: undefined,
 				updatedAt: now,
 			});
+}
+
+/** Whether any delivery of the answer failed for good. */
+async function deliveryFailed(ctx: QueryCtx, answerId: Id<"answers">) {
+	const deliveries = await ctx.db
+		.query("deliveries")
+		.withIndex("by_answer", (q) => q.eq("answerId", answerId))
+		.collect();
+	return deliveries.some((delivery) => delivery.state === "failed");
 }
 
 /** Puts an answered item back in the inbox, and decides its default again. */
@@ -839,13 +850,28 @@ export const reopen = mutation({
 		await assertCanReopen(ctx, caller.userId, item._id, isPosted(item));
 		const now = Date.now();
 		const previous = await currentAnswer(ctx, item._id);
+		// Reopening a behalf answer after its delivery failed is the recovery
+		// path, and counts as reversing it; any other reopen does not.
+		const reversed =
+			previous !== null &&
+			(previous.via === "delegate" || previous.via === "default") &&
+			(await deliveryFailed(ctx, previous._id));
 		if (previous)
 			await withdrawAnswer(
 				ctx,
 				previous,
 				now,
 				"Cancelled: the item was reopened.",
+				reversed,
 			);
+		if (previous && reversed)
+			await audit(ctx, {
+				owner: caller.userId,
+				actor: "user",
+				action: "answerReversed",
+				itemId: item._id,
+				detail: previous._id,
+			});
 		await reopenItem(ctx, item);
 		await audit(ctx, {
 			owner: caller.userId,

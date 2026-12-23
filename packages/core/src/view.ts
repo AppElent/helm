@@ -126,7 +126,7 @@ export type DefaultAnswer = {
 	afterMinutes: number;
 	at?: number;
 	ruleId?: string;
-	ignored?: "noRule" | "noRecommendation" | "kindNotAllowed";
+	ignored?: "noRule" | "noRecommendation" | "kindNotAllowed" | "takenOver";
 };
 
 /** How an answer came: the user (app, Face ID, a view) or on their behalf. */

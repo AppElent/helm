@@ -44,15 +44,14 @@ export function behalfAgent(
 }
 
 /**
- * Who gets the user's new answer: the delegate for its own answer, else the
- * agent that asked ("de agent" when Helm cannot name it).
+ * Who gets the user's new answer: the agent that asked, whoever answered on
+ * the user's behalf ("de agent" when Helm cannot name it).
  */
 export function receivingAgent(
-	answer: Pick<Answer, "delegate">,
+	_answer: Pick<Answer, "delegate">,
 	item: Pick<Item, "origin">,
 	messages: Pick<Messages, "behalf">,
 ): string {
-	if (answer.delegate) return answer.delegate.name;
 	return item.origin.type === "mcp"
 		? item.origin.client
 		: messages.behalf.theAgent;

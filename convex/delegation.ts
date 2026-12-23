@@ -24,6 +24,8 @@ import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { verifyDeviceSignature } from "./lib/crypto";
 import {
+	decideDefault,
+	defaultAt,
 	defaultKindAllowed,
 	defaultRuleFor,
 	matches,
@@ -426,14 +428,26 @@ export const answerByDefault = internalMutation({
 			!defaultKindAllowed(item.kind)
 		)
 			return null;
+		// This job runs now: drop it from the plan first, so nothing below tries
+		// to cancel the running job (Convex refuses a job cancelling itself).
+		const current = { ...planned, jobId: undefined };
+		await ctx.db.patch(item._id, { defaultAnswer: current });
 		const choiceIndex = recommendedIndex(item);
 		const rule = await defaultRuleFor(ctx, item);
-		// The shortest matching rule decided the time; any other is stale.
-		if (choiceIndex === undefined || rule?._id !== ruleId) return null;
+		// The shortest matching rule with its current wait decides the time; a
+		// rule change the sweep missed makes this job stale, so decide again.
+		if (
+			choiceIndex === undefined ||
+			rule?._id !== ruleId ||
+			defaultAt(item, planned.afterMinutes, rule) !== at
+		) {
+			await decideDefault(ctx, item._id);
+			return null;
+		}
 		await storeAnswer(
 			ctx,
 			{ userId: item.owner },
-			item,
+			{ ...item, defaultAnswer: current },
 			{ choiceIndex },
 			"default",
 			{ ruleId },

@@ -2,7 +2,7 @@
 name: process-answers
 description: Use when Helm woke you with a callback, or to check which of the user's answers you still have to act on. Covers reading answers, acting on them and reporting back with ack_answer.
 metadata:
-  version: "4"
+  version: "5"
   access: read
 ---
 
@@ -35,5 +35,6 @@ metadata:
   send `done` with the evidence in `result`, one answer at a time. Never carry
   out the answer again, and never acknowledge one that was only handed over.
 - An answer marked `superseded` or `reversed` was taken back in Helm; do not
-  act on it.
+  act on it. `list_answers` with `state: "all"` keeps reversed answers, so
+  you can see one was taken back.
 - When acting fails, acknowledge `failed` and say what the user can do.

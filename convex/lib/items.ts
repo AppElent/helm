@@ -207,6 +207,7 @@ export const publicItemValidator = v.object({
 					v.literal("noRule"),
 					v.literal("noRecommendation"),
 					v.literal("kindNotAllowed"),
+					v.literal("takenOver"),
 				),
 			),
 		}),

@@ -94,7 +94,13 @@ export const list = query({
 		let scanned = 0;
 		for await (const answer of rows) {
 			if (++scanned > MAX_SCAN) break;
-			if (answer.supersededAt !== undefined) continue;
+			// `all` keeps reversed answers (flagged `reversed`), so a polling
+			// agent sees its answer was taken back; other withdrawn ones go.
+			if (
+				answer.supersededAt !== undefined &&
+				(unacknowledged || answer.reversedAt === undefined)
+			)
+				continue;
 			const item = await ctx.db.get(answer.itemId);
 			if (!item) continue;
 			out.push({
@@ -371,7 +377,13 @@ async function reverseAnswer(
 		if (needsRecentSignIn(item.kind)) via = await confirm(item, choiceIndex);
 	}
 	await assertCanReopen(ctx, caller.userId, item._id, later && isPosted(item));
-	await withdrawAnswer(ctx, answer, now, "Cancelled: the answer was reversed.");
+	await withdrawAnswer(
+		ctx,
+		answer,
+		now,
+		"Cancelled: the answer was reversed.",
+		true,
+	);
 	await audit(ctx, {
 		owner: caller.userId,
 		actor: "user",

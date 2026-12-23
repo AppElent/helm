@@ -174,7 +174,7 @@ export function BehalfBlock({ answer, item }: { answer: Answer; item?: Item }) {
 	const sending = queue.isSending(answer.itemId);
 
 	const choose = (optionId: string | undefined, note: string) => {
-		if (!item) return;
+		if (!item || !online) return;
 		setReversing(false);
 		const option = item.options.find((o) => o.id === optionId);
 		queue.choose({
@@ -241,6 +241,7 @@ export function BehalfBlock({ answer, item }: { answer: Answer; item?: Item }) {
 					open={reversing}
 					answer={answer}
 					item={item}
+					offline={!online}
 					onClose={() => setReversing(false)}
 					onChoose={choose}
 				/>

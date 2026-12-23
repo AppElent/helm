@@ -62,8 +62,8 @@ describe("the mark and names", () => {
 		).toBe("recommendation after 5h");
 	});
 
-	it("sends a reversal to the delegate, else the asker, else the agent", () => {
-		expect(recipientName(answer(), "Codex", en)).toBe("Claude HoE");
+	it("sends a reversal to the asker, never the delegate, else the agent", () => {
+		expect(recipientName(answer(), "Codex", en)).toBe("Codex");
 		expect(recipientName({ delegate: undefined }, "Codex", en)).toBe("Codex");
 		expect(recipientName({ delegate: undefined }, undefined, en)).toBe(
 			"the agent",
