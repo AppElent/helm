@@ -236,6 +236,8 @@ export const listBehalf = query({
 		);
 		const rows = batches
 			.flat()
+			// A plain reopen withdrew it without reversing: nothing to show.
+			.filter((a) => a.supersededAt === undefined || a.reversedAt !== undefined)
 			.sort((a, b) => b.at - a.at)
 			.slice(0, LIMITS.listPage);
 		const out = [];

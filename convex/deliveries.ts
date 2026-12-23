@@ -191,8 +191,10 @@ export const record = internalMutation({
 		}
 		const withdrawn =
 			(await ctx.db.get(delivery.answerId))?.supersededAt !== undefined;
+		const failure = args.error ?? "Delivery failed";
+		// Keep the real error too: a timeout may still have reached the receiver.
 		const error = (
-			withdrawn ? WITHDRAWN : (args.error ?? "Delivery failed")
+			withdrawn ? `${WITHDRAWN} Last attempt: ${failure}` : failure
 		).slice(0, LIMITS.result);
 		const delay = RETRY_DELAYS_MS[attempts - 1];
 		if (

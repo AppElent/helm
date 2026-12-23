@@ -48,7 +48,6 @@ export function behalfAgent(
  * the user's behalf ("de agent" when Helm cannot name it).
  */
 export function receivingAgent(
-	_answer: Pick<Answer, "delegate">,
 	item: Pick<Item, "origin">,
 	messages: Pick<Messages, "behalf">,
 ): string {

@@ -63,11 +63,8 @@ describe("the mark and names", () => {
 	});
 
 	it("sends a reversal to the asker, never the delegate, else the agent", () => {
-		expect(recipientName(answer(), "Codex", en)).toBe("Codex");
-		expect(recipientName({ delegate: undefined }, "Codex", en)).toBe("Codex");
-		expect(recipientName({ delegate: undefined }, undefined, en)).toBe(
-			"the agent",
-		);
+		expect(recipientName("Codex", en)).toBe("Codex");
+		expect(recipientName(undefined, en)).toBe("the agent");
 	});
 
 	it("treats an answer with a delegate and no via as a delegate answer", () => {

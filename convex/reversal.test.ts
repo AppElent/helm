@@ -550,7 +550,7 @@ it("lets an attempt that is out finish honestly, without retries, after a revers
 	});
 	expect(await t.run((ctx) => ctx.db.get(delivery._id))).toMatchObject({
 		state: "failed",
-		lastError: "Cancelled: the answer was withdrawn.",
+		lastError: "Cancelled: the answer was withdrawn. Last attempt: HTTP 503",
 	});
 	// `list_answers` with state "all" still shows the reversed answer.
 	const all = await t
@@ -567,11 +567,14 @@ it("counts a failed-delivery reopen of a delegate answer as reversed", async () 
 	const f = await fixture();
 	const { t, owner } = f;
 	const { item, answer } = await delegated(f);
-	// Without a failed delivery a reopen is only a reopen.
+	// Without a failed delivery a reopen is only a reopen, and the answer
+	// leaves the list of answers on the user's behalf.
 	await owner.mutation(api.items.reopen, { itemId: item.id });
 	expect((await t.run((ctx) => ctx.db.get(answer.id)))?.reversedAt).toBe(
 		undefined,
 	);
+	const behalf = await owner.query(api.answers.listBehalf, {});
+	expect(behalf.find((row) => row.answer.id === answer.id)).toBeUndefined();
 	const { client } = f;
 	const cb = await postAs(t, asker, {
 		dedupeKey: "cb",

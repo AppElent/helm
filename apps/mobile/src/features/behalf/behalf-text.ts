@@ -31,7 +31,6 @@ export function answererName(
  * user's behalf, else "de agent".
  */
 export function recipientName(
-	_answer: Pick<Answer, "delegate">,
 	asker: string | undefined,
 	t: Pick<Messages, "behalf">,
 ): string {

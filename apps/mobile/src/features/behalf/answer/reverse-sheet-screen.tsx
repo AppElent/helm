@@ -51,7 +51,7 @@ function ReverseSheet({ answer }: { answer: Answer }) {
 	const [busy, setBusy] = useState(false);
 
 	const asker = item?.origin.type === "mcp" ? item.origin.client : undefined;
-	const agent = recipientName(answer, asker, t);
+	const agent = recipientName(asker, t);
 	const offline = network.isConnected === false;
 	const open = canReverse(answer, Date.now());
 	const disabled = offline || !open || busy;

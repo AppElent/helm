@@ -184,7 +184,7 @@ export function BehalfBlock({ answer, item }: { answer: Answer; item?: Item }) {
 			optionId: option?.id,
 			label: option ? option.label : itemName(item, messages.issueRefs),
 			name: itemName(item, messages.issueRefs),
-			agent: receivingAgent(answer, item, messages),
+			agent: receivingAgent(item, messages),
 			note: note.trim() || undefined,
 			section: item.section,
 			version: item.version,

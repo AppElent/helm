@@ -92,7 +92,7 @@ export function ReverseDialog({
 				</h2>
 				<p className="m-0 text-sm leading-6 text-ink-2">
 					{fmt(copy.reverseIntro, {
-						agent: receivingAgent(answer, item, messages),
+						agent: receivingAgent(item, messages),
 					})}
 				</p>
 			</div>

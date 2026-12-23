@@ -71,7 +71,7 @@ describe("words", () => {
 
 	it("sends the new answer to the asking agent, not the delegate", () => {
 		const units = row("ans-beh-units");
-		expect(receivingAgent(units.answer, units.item, nl)).toBe(
+		expect(receivingAgent(units.item, nl)).toBe(
 			units.item.origin.type === "mcp"
 				? units.item.origin.client
 				: nl.behalf.theAgent,
@@ -81,7 +81,7 @@ describe("words", () => {
 			copy.item.origin.type === "mcp"
 				? copy.item.origin.client
 				: nl.behalf.theAgent;
-		expect(receivingAgent(copy.answer, copy.item, nl)).toBe(expected);
+		expect(receivingAgent(copy.item, nl)).toBe(expected);
 	});
 
 	it("names an item by section and first issue, else by title", () => {
