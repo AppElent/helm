@@ -367,6 +367,79 @@ describe("items.answer", () => {
 		});
 	});
 
+	it("listAnswered merges answered, resolved and withdrawn newest-first, honors section and limit, and excludes open items", async () => {
+		vi.useFakeTimers({ now: 1_700_000_000_000 });
+		try {
+			const t = setup();
+			const eric = t.withIdentity(ERIC);
+			const { item: openItem } = await postAs(t, WRITE, {
+				dedupeKey: "list-answered-open",
+				section: "choice",
+			});
+			const { item: resolvedItem } = await postAs(t, WRITE, {
+				dedupeKey: "list-answered-resolved",
+				section: "choice",
+			});
+			const { item: withdrawnItem } = await postAs(t, WRITE, {
+				dedupeKey: "list-answered-withdrawn",
+				section: "choice",
+			});
+			const { item: answeredOther } = await postAs(t, WRITE, {
+				dedupeKey: "list-answered-other",
+				section: "hands",
+			});
+			const { item: answeredChoice } = await postAs(t, WRITE, {
+				dedupeKey: "list-answered-choice",
+				section: "choice",
+			});
+			vi.advanceTimersByTime(10);
+			await t.withIdentity(WRITE).mutation(api.items.resolve, {
+				itemId: resolvedItem.id,
+				outcome: "answeredElsewhere",
+			});
+			vi.advanceTimersByTime(10);
+			await t.withIdentity(WRITE).mutation(api.items.resolve, {
+				itemId: withdrawnItem.id,
+				outcome: "withdrawn",
+			});
+			vi.advanceTimersByTime(10);
+			await eric.mutation(api.items.answer, {
+				itemId: answeredOther.id,
+				itemVersion: answeredOther.updatedAt,
+				choiceIndex: 0,
+			});
+			vi.advanceTimersByTime(10);
+			await eric.mutation(api.items.answer, {
+				itemId: answeredChoice.id,
+				itemVersion: answeredChoice.updatedAt,
+				choiceIndex: 0,
+			});
+			const all = await eric.query(api.items.listAnswered, {});
+			expect(all.map((row) => row.item.id)).toEqual([
+				answeredChoice.id,
+				answeredOther.id,
+				withdrawnItem.id,
+				resolvedItem.id,
+			]);
+			expect(all.some((row) => row.item.id === openItem.id)).toBe(false);
+			const limited = await eric.query(api.items.listAnswered, { limit: 2 });
+			expect(limited.map((row) => row.item.id)).toEqual([
+				answeredChoice.id,
+				answeredOther.id,
+			]);
+			const choiceOnly = await eric.query(api.items.listAnswered, {
+				section: "choice",
+			});
+			expect(choiceOnly.map((row) => row.item.id)).toEqual([
+				answeredChoice.id,
+				withdrawnItem.id,
+				resolvedItem.id,
+			]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("lets a view answer a choice, but never merge, release or design kinds", async () => {
 		const t = setup();
 		const { item } = await postAs(t, WRITE);

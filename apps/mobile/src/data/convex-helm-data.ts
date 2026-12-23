@@ -2,7 +2,7 @@ import { useAuth } from "@clerk/expo";
 import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
 import { deviceRuleMessage } from "@helm/core/model";
 import { needsConfirmationSection } from "@helm/core/sections";
-import { useAction, useMutation } from "convex/react";
+import { useAction, useConvex, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Id } from "../convex/api";
@@ -87,8 +87,8 @@ function useInstallationId(): string | null {
 
 function useActions(): HelmActions {
 	const { getToken, userId } = useAuth();
+	const convex = useConvex();
 	const settings = useQuery(api.settings.get, NO_ARGS);
-	const answered = useQuery(api.items.listAnswered, NO_ARGS);
 	const devices = useQuery(api.devices.list, NO_ARGS);
 	const saveRule = useAction(api.delegation.save);
 	const enableRule = useAction(api.delegation.setEnabled);
@@ -115,14 +115,13 @@ function useActions(): HelmActions {
 	// Read at call time, so `actions` stays the same object while these
 	// queries change: the device registration effect re-runs on `actions`, and
 	// each registration changes `devices.list`.
-	const latest = useRef({ answered, devices, settings, open });
-	latest.current = { answered, devices, settings, open };
+	const latest = useRef({ devices, settings, open });
+	latest.current = { devices, settings, open };
 
 	return useMemo<HelmActions>(() => {
-		const answerRow = (answerId: string) => {
-			const row = latest.current.answered?.find(
-				(r) => r.answer?.id === answerId,
-			);
+		const answerRow = async (answerId: string) => {
+			const rows = await convex.query(api.items.listAnswered, NO_ARGS);
+			const row = rows.find((r) => r.answer?.id === answerId);
 			if (!row) throw new Error(`No answer ${answerId}.`);
 			return row;
 		};
@@ -211,10 +210,12 @@ function useActions(): HelmActions {
 				});
 			},
 			async reopen(answerId) {
-				await reopen({ itemId: answerRow(answerId).item.id });
+				const row = await answerRow(answerId);
+				await reopen({ itemId: row.item.id });
 			},
 			async resend(answerId) {
-				for (const delivery of answerRow(answerId).deliveries)
+				const row = await answerRow(answerId);
+				for (const delivery of row.deliveries)
 					if (delivery.state === "failed")
 						await retry({ deliveryId: delivery.id });
 			},
@@ -290,6 +291,7 @@ function useActions(): HelmActions {
 			},
 		};
 	}, [
+		convex,
 		saveRule,
 		enableRule,
 		removeRule,

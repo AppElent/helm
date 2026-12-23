@@ -1,7 +1,9 @@
 import {
 	CONFIRMATION_MAX_SKEW_MS,
 	DEFAULT_SECTION,
+	ITEM_STATUSES,
 	type ItemKind,
+	type ItemStatus,
 	isAppOnlyKind,
 	isPromptKind,
 	LIMITS,
@@ -895,19 +897,30 @@ export const listAnswered = query({
 			Math.max(1, Math.floor(args.limit ?? 50)),
 			LIMITS.listPage,
 		);
-		const rows = await ctx.db
-			.query("items")
-			.withIndex("by_owner_updated", (q) => q.eq("owner", caller.userId))
-			.order("desc")
-			.filter((q) =>
+		const closedStatuses = ITEM_STATUSES.filter(
+			(status): status is Exclude<ItemStatus, "open"> => status !== "open",
+		);
+		const closedByStatus = (status: Exclude<ItemStatus, "open">) => {
+			const base = ctx.db
+				.query("items")
+				.withIndex("by_owner_status_updated", (q) =>
+					q.eq("owner", caller.userId).eq("status", status),
+				)
+				.order("desc");
+			return (
 				args.section
-					? q.and(
-							q.neq(q.field("status"), "open"),
-							q.eq(q.field("section"), args.section),
-						)
-					: q.neq(q.field("status"), "open"),
+					? base.filter((q) => q.eq(q.field("section"), args.section))
+					: base
+			).take(limit);
+		};
+		const batches = await Promise.all(closedStatuses.map(closedByStatus));
+		const rows = batches
+			.flat()
+			.sort(
+				(a, b) =>
+					b.updatedAt - a.updatedAt || b._creationTime - a._creationTime,
 			)
-			.take(limit);
+			.slice(0, limit);
 		return await Promise.all(
 			rows.map(async (item) => {
 				const current = await currentAnswer(ctx, item._id);

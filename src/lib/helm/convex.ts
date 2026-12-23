@@ -466,7 +466,7 @@ export function createConvexHelm(
 		open: client.watchQuery(api.items.listOpen, {
 			limit: LIMITS.listPage * 5,
 		}),
-		answered: client.watchQuery(api.items.listAnswered, { limit: 100 }),
+		answered: client.watchQuery(api.items.listAnswered, {}),
 		settings: client.watchQuery(api.settings.get, {}),
 		devices: client.watchQuery(api.devices.list, {}),
 		connections: client.watchQuery(api.connections.list, {}),
