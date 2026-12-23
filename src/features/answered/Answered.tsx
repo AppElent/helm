@@ -85,16 +85,21 @@ export function Answered({
 					(row) => row.answer.reversed && inSection(row.answer),
 				)
 			: [];
-	// Last, Namens jou's own rows: a replacement past both pages still opens.
-	const selected = [
-		...(snapshot?.answers ?? []),
-		...(behalfAnswers ?? []),
-		...(snapshot?.behalf ?? []).flatMap((row) =>
-			row.replacement ? [row.replacement] : [],
-		),
-	].find((answer) => answer.id === a);
+	const listed = [...(snapshot?.answers ?? []), ...(behalfAnswers ?? [])].find(
+		(answer) => answer.id === a,
+	);
+	// A Teruggedraaid row's replacement past both pages: its item loads it
+	// with its deliveries, so a failed callback keeps Resend and Reopen.
+	const pastPages =
+		listed || !a || behalfAnswers === undefined
+			? undefined
+			: snapshot?.behalf.find((row) => row.replacement?.id === a)?.item.id;
+	const itemAnswer = useItemAnswer(pastPages);
+	const selected = listed ?? (itemAnswer?.id === a ? itemAnswer : undefined);
 	const loading =
-		!snapshot || (mode === "behalf" && behalfAnswers === undefined);
+		!snapshot ||
+		(mode === "behalf" && behalfAnswers === undefined) ||
+		(pastPages !== undefined && itemAnswer === undefined);
 
 	const list = (
 		<div className="pb-24">
@@ -239,10 +244,26 @@ function ModeLink({
 	);
 }
 
-/** "Teruggedraaid": the old choice struck through, and what replaced it. */
 const ROW_LINK =
 	"text-[14.5px] leading-5 font-medium text-ink no-underline outline-none after:absolute after:inset-0";
 
+/** An item's current answer with its deliveries; undefined while loading. */
+function useItemAnswer(itemId: string | undefined) {
+	const api = useHelmApi();
+	const [answer, setAnswer] = useState<{
+		itemId: string;
+		answer: Answer | null;
+	}>();
+	useEffect(() => {
+		if (!itemId) return;
+		return api.watchItemAnswer(itemId, (next) =>
+			setAnswer({ itemId, answer: next }),
+		);
+	}, [api, itemId]);
+	return answer && answer.itemId === itemId ? answer.answer : undefined;
+}
+
+/** "Teruggedraaid": the old choice struck through, and what replaced it. */
 export function ReversedGroup({ rows }: { rows: BehalfAnswer[] }) {
 	const { messages, locale } = useI18n();
 	const copy = messages.behalf;

@@ -274,6 +274,13 @@ export function createFakeHelm(
 			refresh();
 			return () => listeners.delete(refresh);
 		},
+		watchItemAnswer(itemId, listener) {
+			const refresh = () =>
+				listener(state.answers.find((a) => a.itemId === itemId) ?? null);
+			listeners.add(refresh);
+			refresh();
+			return () => listeners.delete(refresh);
+		},
 		watchReversed(itemId, listener) {
 			const refresh = () =>
 				listener(

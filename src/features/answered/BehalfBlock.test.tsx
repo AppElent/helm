@@ -1,10 +1,11 @@
 // "Namens jou" on an item (designs/delegation/delegation_final.md N3, N4,
 // N4a, N6, D1, D2): reversing through the 5 s undo, and the default callouts.
-import type { Item } from "@helm/core/view";
+import type { Answer, Item } from "@helm/core/view";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HelmDataProvider, useHelm } from "../../lib/helm";
+import type { HelmApi, HelmSnapshot } from "../../lib/helm/api";
 import { createFakeHelm } from "../../lib/helm/fake";
 import { behalfScenario, demoState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
@@ -16,7 +17,7 @@ import {
 	DefaultRunning,
 	useDefaultRule,
 } from "../item/DefaultAnswer";
-import { ReversedGroup } from "./Answered";
+import { Answered, ReversedGroup } from "./Answered";
 import { BehalfBlock, ReversedAnswer, useReversed } from "./BehalfAnswer";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -238,6 +239,78 @@ describe("reversing an answer given on your behalf", () => {
 		for (const link of replaced) {
 			expect(link).toHaveAttribute("href", "/beantwoord");
 		}
+	});
+
+	it("loads a replacement past both answered pages with its failed delivery", async () => {
+		const now = Date.now();
+		const seeded = behalfScenario(demoState(now), now);
+		const state = {
+			...seeded,
+			answers: seeded.answers.map((answer) =>
+				answer.id === "ans-beh-sort-2"
+					? {
+							...answer,
+							deliveries: [
+								{
+									id: "del-sort-2",
+									action: "callback.notify" as const,
+									provider: "webhook" as const,
+									target: "callback",
+									state: "failed" as const,
+									at: now,
+									lastError: "502",
+								},
+							],
+						}
+					: answer,
+			),
+		};
+		const fake = createFakeHelm(state, { latencyMs: 0, deliveryMs: 0 });
+		// As past both 50-row pages: neither list holds the replacement.
+		const away = (answers: Answer[]) =>
+			answers.filter((answer) => answer.id !== "ans-beh-sort-2");
+		let source: HelmSnapshot | undefined;
+		let paged: HelmSnapshot | undefined;
+		const api: HelmApi = {
+			...fake,
+			getSnapshot: () => {
+				const next = fake.getSnapshot();
+				if (next !== source) {
+					source = next;
+					// `listBehalf` carries no deliveries, as on the server.
+					paged = next && {
+						...next,
+						answers: away(next.answers),
+						behalf: next.behalf.map((row) => ({
+							...row,
+							replacement: row.replacement && {
+								...row.replacement,
+								deliveries: [],
+							},
+						})),
+					};
+				}
+				return paged;
+			},
+			watchBehalfAnswered: (listener) =>
+				fake.watchBehalfAnswered((answers) =>
+					listener(answers && away(answers)),
+				),
+		};
+		render(
+			<LocaleProvider config={i18nConfig} initialLocale="nl">
+				<SessionProvider value={stubSession()}>
+					<HelmDataProvider api={api}>
+						<AnswerQueueProvider>
+							<Answered behalf a="ans-beh-sort-2" />
+						</AnswerQueueProvider>
+					</HelmDataProvider>
+				</SessionProvider>
+			</LocaleProvider>,
+		);
+		expect(
+			await screen.findByRole("button", { name: "Opnieuw versturen" }),
+		).toBeInTheDocument();
 	});
 
 	it("says reversing has passed after 24 hours (N6)", async () => {

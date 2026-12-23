@@ -202,6 +202,15 @@ export type HelmApi = {
 	 */
 	watchBehalfAnswered(listener: (answers: Answer[] | null) => void): () => void;
 	/**
+	 * One item's current answer with its deliveries (`items.get`), for an
+	 * answer detail past both answered pages. Null when the item has no
+	 * answer or the read failed. Reopen and Resend find it while watched.
+	 */
+	watchItemAnswer(
+		itemId: string,
+		listener: (answer: Answer | null) => void,
+	): () => void;
+	/**
 	 * The answers the user reversed on one item (`items.get`), oldest first,
 	 * for the struck-through history above "Jouw antwoord".
 	 */

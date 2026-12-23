@@ -66,6 +66,8 @@ export type ConvexLike = {
 type OpenItems = FunctionReturnType<typeof api.items.listOpen>;
 type ServerItem = OpenItems[number];
 type AnsweredRows = FunctionReturnType<typeof api.items.listAnswered>;
+/** What an answer's detail, Reopen and Resend need of a row. */
+type AnswerRow = Pick<AnsweredRows[number], "item" | "answer" | "deliveries">;
 type ServerSettings = FunctionReturnType<typeof api.settings.get>;
 type ServerDevices = FunctionReturnType<typeof api.devices.list>;
 type ServerConnections = FunctionReturnType<typeof api.connections.list>;
@@ -219,7 +221,7 @@ export function toBehalfAnswer(row: ServerBehalf[number]): BehalfAnswer {
 }
 
 function toViewAnswer(
-	row: AnsweredRows[number],
+	row: AnswerRow,
 	connections: ServerConnection[],
 ): Answer | null {
 	if (!row.answer) return null;
@@ -575,11 +577,14 @@ export function createConvexHelm(
 		loaded().open.find((item) => item.id === itemId);
 
 	// The rows the Namens jou filter last showed: its answers can be older
-	// than the unfiltered page, and Reopen and Resend act on them too.
+	// than the unfiltered page, and Reopen and Resend act on them too. Last,
+	// the items an answer detail loads on its own (`watchItemAnswer`).
 	let behalfRows: AnsweredRows = [];
+	const itemRows = new Map<string, AnswerRow>();
 	const answerRow = (answerId: string) =>
 		loaded().answered.find((row) => row.answer?.id === answerId) ??
-		behalfRows.find((row) => row.answer?.id === answerId);
+		behalfRows.find((row) => row.answer?.id === answerId) ??
+		[...itemRows.values()].find((row) => row.answer?.id === answerId);
 
 	const saveSectionActions = async (
 		section: SectionKey,
@@ -693,6 +698,31 @@ export function createConvexHelm(
 			const stopWatch = watch.onUpdate(refresh);
 			refresh();
 			return stopWatch;
+		},
+		watchItemAnswer(itemId, listener) {
+			const watch = client.watchQuery(api.items.get, { itemId });
+			const refresh = () => {
+				try {
+					const result = watch.localQueryResult();
+					if (!result) return;
+					const row: AnswerRow = {
+						item: result.item,
+						answer: result.answer,
+						deliveries: result.deliveries,
+					};
+					itemRows.set(itemId, row);
+					listener(toViewAnswer(row, state?.connections.connections ?? []));
+				} catch {
+					itemRows.delete(itemId);
+					listener(null);
+				}
+			};
+			const stopWatch = watch.onUpdate(refresh);
+			refresh();
+			return () => {
+				stopWatch();
+				itemRows.delete(itemId);
+			};
 		},
 		watchReversed(itemId, listener) {
 			const watch = client.watchQuery(api.items.get, { itemId });
