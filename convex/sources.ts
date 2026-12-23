@@ -566,7 +566,7 @@ export const applyEdit = internalMutation({
 	returns: v.null(),
 	handler: async (ctx, { owner, itemId, field, value, linearAt, rule }) => {
 		const item = await ctx.db.get(itemId);
-		if (!item || item.owner !== owner || item.status !== "open") return null;
+		if (!item || item.owner !== owner) return null;
 		if (item.origin.type !== "pull") return null;
 		const sourceId = item.origin.sourceId;
 		const source = await ctx.db.get(sourceId);
@@ -596,6 +596,9 @@ export const applyEdit = internalMutation({
 				rule,
 			} satisfies EditDetail),
 		});
+		// A row closed meanwhile stays closed; the edit still joins its order,
+		// so an older read does not reopen it (APP-1326).
+		if (item.status !== "open") return null;
 		// The source reads the field another way now: the next sync shows
 		// what the issue means under the new rule.
 		if (rule !== ruleOf(field)) return null;

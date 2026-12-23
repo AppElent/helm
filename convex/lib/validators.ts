@@ -386,6 +386,8 @@ export const ruleRecord = {
  */
 export const pullClockValidator = v.object({
 	syncedAt: v.optional(v.number()),
+	/** When Helm recorded the newest edit answer, kept or not. */
+	editedAt: v.optional(v.number()),
 	edits: v.array(
 		v.object({
 			rule: v.string(),

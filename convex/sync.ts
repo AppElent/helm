@@ -27,6 +27,7 @@ import {
 	editedSince,
 	editRule,
 	keepNewerEdits,
+	LEGACY_ROWS_PER_RUN,
 	labelFields,
 	recordSync,
 	rowHistory,
@@ -459,6 +460,7 @@ export const apply = internalMutation({
 		let closed = 0;
 		// New and reopened rows a notification may be due for (APP-2016).
 		const opened: Doc<"items">[] = [];
+		let legacyLeft = LEGACY_ROWS_PER_RUN;
 
 		for (const [dedupeKey, want] of wanted) {
 			const { source, row, provider } = want;
@@ -504,6 +506,9 @@ export const apply = internalMutation({
 					dedupeKey,
 					postHash: "pull",
 					status: "open",
+					// The first read is in the row's order: an older one changes
+					// nothing (APP-1326).
+					pullClock: { syncedAt: row.providerUpdatedAt, edits: [] },
 					createdAt: now,
 					updatedAt: now,
 				});
@@ -525,6 +530,9 @@ export const apply = internalMutation({
 				// source now matches the issue.
 				if (!sameRow(existing, want) && failed.has(existing.origin.sourceId))
 					continue;
+				// A row from before `pullClock` waits once its run read enough
+				// histories.
+				if (!existing.pullClock && legacyLeft-- <= 0) continue;
 				const history = await rowHistory(ctx, existing, (field) =>
 					editRule(source._id, source.fields, field),
 				);
@@ -584,6 +592,7 @@ export const apply = internalMutation({
 				(existing.status === "answered" && moved);
 			// A snapshot read before a newer sync or an edit does not reopen
 			// the row: the edit may be why it stopped matching.
+			if (reopen && !existing.pullClock && legacyLeft-- <= 0) continue;
 			const history = reopen
 				? await rowHistory(ctx, existing, (field) =>
 						editRule(source._id, source.fields, field),
@@ -595,8 +604,12 @@ export const apply = internalMutation({
 					stale(history, readAt) ||
 					(readAt !== undefined &&
 						[...history.edits.values()].some((e) => e.linearAt > readAt))
-				)
+				) {
+					// A row from before `pullClock` keeps the order it just read.
+					if (!existing.pullClock)
+						await recordSync(ctx, existing, undefined, history);
 					continue;
+				}
 			}
 			if (reopen) {
 				const answers = await ctx.db
@@ -632,7 +645,17 @@ export const apply = internalMutation({
 						itemId: existing._id,
 					});
 				await ctx.db.patch(existing._id, {
-					...fields,
+					// An edit stamped like this read keeps its value, as on an
+					// open row.
+					...(history
+						? keepNewerEdits(
+								fields,
+								history.edits,
+								row.providerUpdatedAt,
+								startedAt,
+								row.labelsCut ? labelFields(source.fields) : undefined,
+							)
+						: fields),
 					status: "open",
 					answeredAt: undefined,
 					closedAt: undefined,

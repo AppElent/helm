@@ -49,7 +49,7 @@ export const ACCOUNT_TABLES = {
 	sources: {
 		owned: (db, owner) =>
 			db.query("sources").withIndex("by_owner", (q) => q.eq("owner", owner)),
-		clean: without("cursor"),
+		clean: without("cursor", "lastRunAt"),
 	},
 	connections: {
 		owned: (db, owner) =>
@@ -145,7 +145,10 @@ export const ACCOUNT_TABLES = {
 				.query("items")
 				.withIndex("by_owner_updated", (q) => q.eq("owner", owner)),
 		clean: (row) => {
-			const { callback, ...rest } = without<"items">("postHash")(row);
+			const { callback, ...rest } = without<"items">(
+				"postHash",
+				"pullClock",
+			)(row);
 			const kept = callback as Doc<"items">["callback"];
 			// The callback URL stays encrypted: only its host and connection.
 			return kept

@@ -36,7 +36,7 @@ export const EDITED = "edited";
 /** The audit action APP-1198's syncs wrote; detail `{ linearAt }`. */
 export const SYNCED = "synced";
 
-/** How many rules' newest edits a row's clock keeps. */
+/** How many rules' newest edits a row's clock keeps, past each field's own. */
 export const CLOCK_RULES = 16;
 
 /**
@@ -84,7 +84,7 @@ export type LatestEdit = EditDetail & { ambiguous: boolean; at: number };
 export type RowHistory = {
 	/** Each field's newest edit under its current rule. */
 	edits: Map<EditField, LatestEdit>;
-	/** When Helm recorded the row's newest edit, under any rule. */
+	/** When Helm recorded the row's newest edit answer, under any rule. */
 	editedAt?: number;
 	/** The newest Linear time a sync read. */
 	syncedAt?: number;
@@ -103,27 +103,42 @@ function parse(
 	}
 }
 
-/** The clock with this edit in it: per rule the newest by Linear time. */
+/**
+ * The clock with this edit in it: per rule the newest by Linear time, with
+ * when Helm first recorded it. An older or repeated answer changes only
+ * `editedAt`.
+ */
 export function addEdit(clock: PullClock, edit: ClockEdit): PullClock {
 	const seen = clock.edits.find((e) => e.rule === edit.rule);
+	const editedAt = Math.max(clock.editedAt ?? edit.at, edit.at);
 	let edits: ClockEdit[];
 	if (!seen || edit.linearAt > seen.linearAt)
 		edits = [...clock.edits.filter((e) => e !== seen), edit];
 	else if (edit.linearAt === seen.linearAt && edit.value !== seen.value)
 		edits = clock.edits.map((e) =>
-			e === seen
-				? { ...seen, ambiguous: true, at: Math.max(seen.at, edit.at) }
-				: e,
+			e === seen ? { ...seen, ambiguous: true } : e,
 		);
-	else
-		edits = clock.edits.map((e) =>
-			e === seen ? { ...seen, at: Math.max(seen.at, edit.at) } : e,
-		);
-	// The rules longest without an edit go first; a source rarely returns
-	// to a rule that old.
-	edits.sort((a, b) => a.at - b.at);
-	return { ...clock, edits: edits.slice(-CLOCK_RULES) };
+	else edits = clock.edits;
+	// Past the cap the rules longest without an edit go, a source rarely
+	// returns to a rule that old; each field's newest rule always stays.
+	edits = [...edits].sort((a, b) => a.at - b.at || a.linearAt - b.linearAt);
+	// Sorted oldest first: the last entry of each field is its newest.
+	const newest = new Map(edits.map((e) => [e.field, e]));
+	const kept = new Set(newest.values());
+	while (edits.length > CLOCK_RULES) {
+		const drop = edits.findIndex((e) => !kept.has(e));
+		if (drop < 0) break;
+		edits.splice(drop, 1);
+	}
+	return { ...clock, editedAt, edits };
 }
+
+/**
+ * How many rows from before `pullClock` one sync run reads the history of:
+ * the rest wait for the next runs, so the first runs after the deploy stay
+ * within Convex's read limits (APP-1326).
+ */
+export const LEGACY_ROWS_PER_RUN = 100;
 
 /** A row from before `pullClock`: its order, from its audit history. */
 async function legacyClock(
@@ -176,11 +191,11 @@ export async function rowHistory(
 	const clock = item.pullClock ?? (await legacyClock(ctx, item));
 	const history: RowHistory = {
 		edits: new Map(),
+		editedAt: clock.editedAt,
 		syncedAt: clock.syncedAt,
 		clock,
 	};
 	for (const edit of clock.edits) {
-		history.editedAt = Math.max(history.editedAt ?? edit.at, edit.at);
 		const field = edit.field as EditField;
 		if (edit.rule !== ruleOf(field)) continue;
 		history.edits.set(field, {
@@ -225,7 +240,7 @@ export async function editedSince(
 	since: number,
 ): Promise<boolean> {
 	if (item.pullClock)
-		return item.pullClock.edits.some((edit) => edit.at >= since);
+		return (item.pullClock.editedAt ?? Number.NEGATIVE_INFINITY) >= since;
 	const edit = await ctx.db
 		.query("audit")
 		.withIndex("by_item", (q) => q.eq("itemId", item._id))

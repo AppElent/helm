@@ -17,7 +17,12 @@ import { api, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { encryptSecret } from "./lib/crypto";
-import { editRule, rowHistory } from "./lib/edits";
+import {
+	CLOCK_RULES,
+	editRule,
+	LEGACY_ROWS_PER_RUN,
+	rowHistory,
+} from "./lib/edits";
 import schema from "./schema";
 
 const NOW = Date.UTC(2026, 11, 4, 12);
@@ -1324,6 +1329,30 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect((await row(t, itemId)).tier).toBe("high");
 	});
 
+	it("keeps an edit's own time when an older answer arrives later", async () => {
+		const t = setup();
+		stubLinear();
+		const fields = { app: { from: "project" as const } };
+		const itemId = await pulledRow(t, fields);
+		// Linear takes Helm at NOW + 1s; Helm records it at NOW.
+		await answer(t, itemId, "app", "Helm", NOW + 1_000, fields);
+		// A run starts, then an older answer arrives late.
+		vi.setSystemTime(NOW + 10);
+		await answer(t, itemId, "app", "Gather", NOW + 500, fields);
+		// The run read the renamed project after the edit landed.
+		await sync(t, itemId, "low", NOW + 1_000, {
+			app: "Helm app",
+			startedAt: NOW + 5,
+		});
+		expect((await row(t, itemId)).app).toBe("Helm app");
+		// Yet a run that started before the late answer does not close it.
+		await sync(t, itemId, "low", NOW + 1_000, {
+			startedAt: NOW + 5,
+			gone: true,
+		});
+		expect((await row(t, itemId)).status).toBe("open");
+	});
+
 	it("keeps an edit a same-time snapshot may have cut a label from", async () => {
 		const t = setup();
 		stubLinear();
@@ -1403,6 +1432,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		t: T,
 		per: number,
 		row: Partial<Doc<"items">> = {},
+		synced = 0,
 	) {
 		const sourceIds = await t.run(async (ctx) => {
 			const connectionId = await ctx.db.insert("connections", {
@@ -1458,6 +1488,15 @@ describe("sync ordering as rows age (APP-1326)", () => {
 						...row,
 					});
 					// From before APP-1326: the order only in the audit history.
+					for (let k = 0; k < synced; k++)
+						await ctx.db.insert("audit", {
+							owner: ERIC.subject,
+							actor: "helm",
+							action: "synced",
+							itemId,
+							detail: JSON.stringify({ linearAt: NOW + k }),
+							at: NOW,
+						});
 					await ctx.db.insert("audit", {
 						owner: ERIC.subject,
 						actor: "user",
@@ -1508,18 +1547,26 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		stubLinear();
 		const per = 200;
-		const sourceIds = await fullAccount(t, per);
-		// The first run reads each row's history once; later ones none.
+		// Long-lived rows: many syncs and an edit each, before APP-1326.
+		const sourceIds = await fullAccount(t, per, {}, 27);
+		const rows = SOURCE_MAX_ENABLED * per;
+		const runs = Math.ceil(rows / LEGACY_ROWS_PER_RUN);
+		// Each run reads at most LEGACY_ROWS_PER_RUN histories; the rest wait.
 		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
-		await fullRun(t, sourceIds, per, NOW + 3_000, NOW + 2);
+		const first = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(first.filter((item) => item.pullClock).length).toBe(
+			LEGACY_ROWS_PER_RUN,
+		);
+		for (let run = 1; run <= runs; run++)
+			await fullRun(t, sourceIds, per, NOW + 2_000 + run, NOW + 1 + run);
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(
-			items.every((item) => item.title === `Issue at ${NOW + 3_000}`),
+			items.every((item) => item.title === `Issue at ${NOW + 2_000 + runs}`),
 		).toBe(true);
 		expect(items.every((item) => item.pullClock?.edits.length === 1)).toBe(
 			true,
 		);
-	});
+	}, 120_000);
 
 	it("reopens a full account's rows within Convex's transaction limits", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
@@ -1530,9 +1577,104 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			outcome: { type: "obsolete" },
 			closedAt: NOW,
 		});
-		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
+		const runs = Math.ceil((SOURCE_MAX_ENABLED * per) / LEGACY_ROWS_PER_RUN);
+		for (let run = 0; run < runs; run++)
+			await fullRun(t, sourceIds, per, NOW + 2_000 + run, NOW + 1 + run);
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(items.every((item) => item.status === "open")).toBe(true);
+	}, 120_000);
+
+	it("reopens a row with a same-time edit its labels may have cut", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await edit(t, itemId, "risk", "high");
+		await t.run((ctx) =>
+			ctx.db.patch(itemId, {
+				status: "resolved",
+				outcome: { type: "obsolete" },
+				closedAt: NOW,
+			}),
+		);
+		await sync(t, itemId, "low", NOW + 1_000, {
+			startedAt: NOW + 1,
+			labelsCut: true,
+		});
+		expect(await row(t, itemId)).toMatchObject({
+			status: "open",
+			tier: "high",
+		});
+	});
+
+	it("ignores an older read of a row the sync just inserted", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		const item = await row(t, itemId);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await t.run((ctx) => ctx.db.delete(itemId));
+		const run = (title: string, readAt: number, startedAt: number) =>
+			t.mutation(internal.sync.apply, {
+				owner: ERIC.subject,
+				startedAt,
+				results: [
+					{
+						sourceId,
+						provider: "linear",
+						rows: [
+							{
+								externalId: ISSUE,
+								key: "ENG-1",
+								url: "https://linear.app/acme/issue/ENG-1",
+								title,
+								tier: "low",
+								issue: { priority: "low", type: "Bug", state: "Todo" },
+								sourceCreatedAt: NOW,
+								providerUpdatedAt: readAt,
+							},
+						],
+					},
+				],
+			});
+		await run("Newer", NOW + 2_000, NOW + 1);
+		await run("Older", NOW + 1_000, NOW + 2);
+		const rows = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(rows.map((r) => r.title)).toEqual(["Newer"]);
+	});
+
+	it("keeps each field's newest rule past the clock's cap", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await answer(t, itemId, "risk", "high", NOW + 1_000);
+		// Soort under many mappings, each its own rule.
+		vi.setSystemTime(NOW + 10);
+		for (let i = 0; i < CLOCK_RULES + 4; i++)
+			await answer(t, itemId, "type", "Feature", NOW + 2_000 + i, {
+				...GROUPS,
+				type: { labelGroup: `g-type-${i}` },
+			});
+		await answer(t, itemId, "risk", "low", NOW + 900);
+		expect((await row(t, itemId)).tier).toBe("high");
+		expect((await row(t, itemId)).pullClock?.edits.length).toBe(CLOCK_RULES);
+	});
+
+	it("keeps an edit Linear took on a row that closed meanwhile", async () => {
+		const t = setup();
+		stubLinear();
+		const itemId = await pulledRow(t, GROUPS);
+		await t.run((ctx) =>
+			ctx.db.patch(itemId, {
+				status: "resolved",
+				outcome: { type: "obsolete" },
+				closedAt: NOW,
+			}),
+		);
+		await answer(t, itemId, "risk", "high", NOW + 1_000);
+		// An older read does not reopen it: the edit may be why it closed.
+		await sync(t, itemId, "low", NOW + 500, { startedAt: NOW - 1 });
+		expect((await row(t, itemId)).status).toBe("resolved");
 	});
 	it("keeps a newer run's errors when an older good run lands after it", async () => {
 		const t = setup();
