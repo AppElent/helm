@@ -48,10 +48,11 @@ import { SmallButton } from "../../../ui/small-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import { NoteHistory } from "../components/note-history";
 import { CopyValue } from "./copy-block";
 import { HandsSteps } from "./hands-steps";
 import { IssueRefs } from "./issue-refs";
-import { NoteHistory, SendNoteOnly } from "./item-notes";
+import { SendNoteOnly } from "./item-notes";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { SetupCard } from "./setup-card";
 
@@ -620,9 +621,12 @@ function ItemDetail({ item }: { item: Item }) {
 							text={note}
 							sending={noteSending}
 							onSendingChange={setNoteSending}
-							onSent={(sent) =>
-								setNote((current) => (current === sent ? "" : current))
-							}
+							onSent={(sent) => {
+								setNote((current) => (current === sent ? "" : current));
+								// The kept draft went out: it must not come back or ride
+								// along with a later answer.
+								queue.clearDraft(item.id, sent);
+							}}
 						/>
 					) : null}
 					{item.kind === "hands" ? (

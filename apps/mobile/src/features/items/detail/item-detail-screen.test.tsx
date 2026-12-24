@@ -27,11 +27,13 @@ jest.mock("../../answer/queue/answer-queue", () => ({
 	useAnswerQueue: () => ({
 		pendingFor: () => mockPending,
 		draftFor: () => undefined,
+		clearDraft: mockClearDraft,
 		submit: jest.fn(),
 	}),
 }));
 
 let mockPending: unknown;
+const mockClearDraft = jest.fn();
 const THREAD = { id: "thr_1", url: "t3-thread://v2/env/thr_1" };
 const mockItem = {
 	id: "item_1",
@@ -603,6 +605,7 @@ describe("a note without an answer (APP-1833)", () => {
 			text: "Waarom zo?",
 		});
 		expect(screen.getByPlaceholderText("Note (optional)").props.value).toBe("");
+		expect(mockClearDraft).toHaveBeenCalledWith("item_1", "Waarom zo?");
 	});
 
 	it("keeps the text and shows why when sending fails", async () => {

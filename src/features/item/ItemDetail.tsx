@@ -163,7 +163,7 @@ function Detail({
 		: leadSummary(summary, item.details, item.kind);
 	const note = queue.note(item.id);
 	// A note without an answer on its way: the answer buttons wait for it.
-	const [noteSending, setNoteSending] = useState(false);
+	const noteSending = queue.isNoteSending(item.id);
 	// A plan's "Pas aan" and "Vraag terug" are the note (APP-1170).
 	const needsNote = item.kind === "plan" && !note.trim();
 	const previews = extractVisualPreviews(item);
@@ -490,7 +490,7 @@ function Detail({
 							itemId={item.id}
 							text={note}
 							sending={noteSending}
-							onSendingChange={setNoteSending}
+							onSendingChange={(on) => queue.setNoteSending(item.id, on)}
 							onSent={(sent) => queue.clearNote(item.id, sent)}
 						/>
 					) : null}

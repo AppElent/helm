@@ -77,6 +77,28 @@ describe("the answering flow", () => {
 		expect(screen.getByText("idle")).toBeInTheDocument();
 	});
 
+	it("starts no answer while the item's note without an answer is on its way (APP-1833)", async () => {
+		const { answer } = setup();
+		act(() => queue.setNoteSending(TEST.itemId, true));
+		expect(queue.isNoteSending(TEST.itemId)).toBe(true);
+		act(() => queue.choose(TEST));
+		expect(screen.getByText("idle")).toBeInTheDocument();
+		act(() => queue.setNoteSending(TEST.itemId, false));
+		act(() => queue.choose(TEST));
+		expect(screen.getByText("pending app-505")).toBeInTheDocument();
+		await act(async () => vi.advanceTimersByTime(UNDO_MS));
+		expect(answer).toHaveBeenCalledTimes(1);
+	});
+
+	it("clears a note only while it still holds the sent text", () => {
+		setup();
+		act(() => queue.setNote(TEST.itemId, "Nieuwer"));
+		act(() => queue.clearNote(TEST.itemId, "Ouder"));
+		expect(queue.note(TEST.itemId)).toBe("Nieuwer");
+		act(() => queue.clearNote(TEST.itemId, "Nieuwer"));
+		expect(queue.note(TEST.itemId)).toBe("");
+	});
+
 	it("sends nothing when the answer is undone", async () => {
 		const { answer } = setup();
 		act(() => queue.choose(TEST));

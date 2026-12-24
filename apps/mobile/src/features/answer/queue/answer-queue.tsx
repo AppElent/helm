@@ -42,6 +42,8 @@ type AnswerQueue = {
 	pendingFor(itemId: string): QueuedAnswer | undefined;
 	/** A note draft kept after a failed send. */
 	draftFor(itemId: string): string | undefined;
+	/** Drops the kept draft once it went out as a note without an answer (APP-1833). */
+	clearDraft(itemId: string, text: string): void;
 };
 
 const Context = createContext<AnswerQueue | null>(null);
@@ -358,6 +360,12 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					(entry) => entry.input.itemId === itemId && entry.phase !== "failed",
 				),
 			draftFor: (itemId) => drafts[itemId],
+			clearDraft: (itemId, text) =>
+				setDrafts((current) => {
+					if (current[itemId] !== text) return current;
+					const { [itemId]: _, ...rest } = current;
+					return rest;
+				}),
 		}),
 		[submit, queue, drafts],
 	);

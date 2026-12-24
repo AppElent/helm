@@ -30,7 +30,8 @@ metadata:
    - With neither, check at most every few minutes with `get_item`, and only
      while you have nothing else to do.
 4. When a task result or `get_item` gives an `answer`, follow the process-answers skill:
-   act on it, then `ack_answer`.
+   act on it, then `ack_answer`. A task result holds no notes: read the item
+   once with `get_item` for waiting notes before you act on its answer.
 5. While you wait, the user can send a note without choosing an answer: a
    question, disagreement with the task, or extra context. `get_item` shows
    it in `notes` with `waiting: true`, and `list_answers` in its `notes`.
@@ -50,7 +51,8 @@ metadata:
   answer fail so they look again. Change it only when the facts changed.
 - A task's id is the item's id. Use it with `show_item`, `update_item` and
   `resolve_item`; `list_open_items` finds it when your client does not show
-  it. A task result holds the `answer`: do not read the item again.
+  it. A task result holds the `answer`; read the item again only for its
+  waiting notes (step 4).
 - Cancelling a task withdraws the question from the user's inbox. Leave the
   task running while you still want the answer. Your client can also cancel
   it, for example when the user stops it. The same `dedupeKey` then returns

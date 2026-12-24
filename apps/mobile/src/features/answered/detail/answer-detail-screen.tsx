@@ -16,7 +16,7 @@ import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { PrimaryButton } from "../../../ui/primary-button";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
-import { NoteHistory } from "../../items/detail/item-notes";
+import { NoteHistory } from "../../items/components/note-history";
 import { SetupCard } from "../../items/detail/setup-card";
 import { SetupOutcome } from "../../items/detail/setup-outcome";
 import { RowIssues } from "../../items/row/row-issues";
