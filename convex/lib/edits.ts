@@ -41,7 +41,7 @@ export const EDITED = "edited";
 /** The audit action APP-1198's syncs wrote; detail `{ linearAt }`. */
 export const SYNCED = "synced";
 
-/** How many rules' newest edits a row's clock keeps, past each field's own. */
+/** How many rules' newest edits a row's clock keeps, all fields together. */
 export const CLOCK_RULES = 16;
 
 /**
@@ -109,6 +109,8 @@ export type RowHistory = {
 	row: RowClock;
 	/** The row does not hold `row` yet: its history was just read. */
 	changed: boolean;
+	/** What the row's edits document holds, when it was read. */
+	stored?: ClockEdit[];
 };
 
 function parse(
@@ -415,6 +417,7 @@ export async function rowHistory(
 	};
 	// Edits just folded from the audit history need no read back.
 	const edits = needed ? (settled.edits ?? (await readEdits(ctx, row))) : [];
+	if (needed) history.stored = edits;
 	for (const edit of edits) {
 		const field = edit.field as EditField;
 		if (edit.rule !== ruleOf(field)) continue;
@@ -442,7 +445,7 @@ export async function recordEdit(
 	current: ReadonlySet<string> = new Set([edit.rule]),
 ) {
 	const row = history?.row ?? (await ctx.db.get(item._id))?.pullClock;
-	const stored = await readEdits(ctx, row);
+	const stored = history?.stored ?? (await readEdits(ctx, row));
 	const clock = history
 		? whole(row, stored)
 		: { ...whole(row, stored), legacyAfter: row?.legacyAfter ?? 0 };

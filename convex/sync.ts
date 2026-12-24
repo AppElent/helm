@@ -468,6 +468,8 @@ export const apply = internalMutation({
 		const opened: Doc<"items">[] = [];
 		// What this run may read of audit histories from before APP-1326.
 		const legacy = legacyBudget();
+		const open = await openPulledItems(ctx, owner);
+		const byKey = new Map(open.map((item) => [item.dedupeKey, item]));
 
 		for (const [dedupeKey, want] of wanted) {
 			const { source, row, provider } = want;
@@ -494,12 +496,14 @@ export const apply = internalMutation({
 				issue: row.issue,
 				sourceCreatedAt: row.sourceCreatedAt,
 			};
-			const existing = await ctx.db
-				.query("items")
-				.withIndex("by_owner_dedupeKey", (q) =>
-					q.eq("owner", owner).eq("dedupeKey", dedupeKey),
-				)
-				.unique();
+			const existing =
+				byKey.get(dedupeKey) ??
+				(await ctx.db
+					.query("items")
+					.withIndex("by_owner_dedupeKey", (q) =>
+						q.eq("owner", owner).eq("dedupeKey", dedupeKey),
+					)
+					.unique());
 			if (!existing) {
 				await refuseIfDeleted(ctx, owner);
 				const id = await ctx.db.insert("items", {
@@ -709,7 +713,7 @@ export const apply = internalMutation({
 			updated++;
 		}
 
-		for (const item of await openPulledItems(ctx, owner)) {
+		for (const item of open) {
 			if (item.origin.type !== "pull" || wanted.has(item.dedupeKey)) continue;
 			// A failed source keeps the rows already shown.
 			if (failed.has(item.origin.sourceId)) continue;
