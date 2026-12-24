@@ -59,15 +59,20 @@ export async function openFeedbackForm(
 		// The dialog stays in the DOM after it closes; drop it, so the next
 		// report opens in the language of that moment.
 		onFormClose: () => {
+			form.removeFromDom();
+			if (current !== form) return;
+			current = undefined;
 			formOpen = false;
 			feedbackTagger.clear();
-			form.removeFromDom();
 		},
 		// A successful submit leaves the page unscrollable: close() restores
 		// it. The success message lives in the same element, so the dialog
 		// goes only after Sentry hides that message (5 s). A failed submit
 		// never gets here: the form and its context stay for a retry.
 		onFormSubmitted: () => {
+			// Sentry calls this 5 s after the submit; by then another report
+			// may be open, and its state is not this form's to clear.
+			if (current !== form) return;
 			formOpen = false;
 			feedbackTagger.clear();
 			form.close();

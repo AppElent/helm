@@ -34,9 +34,11 @@ function sync() {
 	if (shouldListen === listening) return;
 	listening = shouldListen;
 	if (shouldListen) {
-		Sentry.enableFeedbackOnShake();
+		// Before Sentry's own listener, so Helm sees whether a form was
+		// already open before Sentry shows one.
 		if (onShake)
 			subscription = DeviceEventEmitter.addListener(SHAKE_EVENT, onShake);
+		Sentry.enableFeedbackOnShake();
 	} else {
 		Sentry.disableFeedbackOnShake();
 		subscription?.remove();

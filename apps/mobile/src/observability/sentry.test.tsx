@@ -142,6 +142,7 @@ describe("Sentry init in a release build", () => {
 		let mod: typeof import("./sentry") | undefined;
 		let shake: typeof import("./shake-to-report") | undefined;
 		let emitter: typeof import("react-native").DeviceEventEmitter | undefined;
+		let formVisible: jest.Mock | undefined;
 		const global = globalThis as { __DEV__?: boolean };
 		const previous = global.__DEV__;
 		// A release build: only there does shake report.
@@ -149,6 +150,9 @@ describe("Sentry init in a release build", () => {
 		try {
 			jest.isolateModules(() => {
 				emitter = require("react-native").DeviceEventEmitter;
+				formVisible =
+					require("@sentry/react-native/dist/js/feedback/FeedbackFormManager")
+						.FeedbackFormManager.isFormVisible;
 				shake = require("./shake-to-report");
 				shake?.resetShakeToReportForTests();
 				mod = require("./sentry");
@@ -174,6 +178,17 @@ describe("Sentry init in a release build", () => {
 			route: "/item/[id]",
 			item_id: "it_9",
 		});
+		// A shake while that report is still open keeps its kind and draft.
+		mod.showFeedback({ kind: "improvement", entry: "item", itemId: "it_1" });
+		formVisible?.mockReturnValueOnce(true);
+		emitter.emit(shake.SHAKE_EVENT);
+		const kept: { tags?: object } = {};
+		hooks.beforeSendFeedback?.(kept);
+		expect(kept.tags).toMatchObject({
+			feedback_kind: "improvement",
+			feedback_entry: "item",
+		});
+		expect(integration.options.formTitle).toBe("Verbetering voorstellen");
 		shake.resetShakeToReportForTests();
 	});
 });

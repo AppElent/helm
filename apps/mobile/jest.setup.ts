@@ -24,6 +24,10 @@ jest.mock("@sentry/react-native", () => ({
 	})),
 }));
 
+jest.mock("@sentry/react-native/dist/js/feedback/FeedbackFormManager", () => ({
+	FeedbackFormManager: { isFormVisible: jest.fn(() => false) },
+}));
+
 jest.mock("expo-updates", () => ({
 	isEnabled: true,
 	channel: "preview",

@@ -117,8 +117,16 @@ export function sanitizeText(value: string): string {
 		);
 }
 
-function sanitizeUrl(url: string): string {
-	return sanitizeText(url.split("?")[0] ?? url);
+/** Without query or hash, and decoded first, so `%40` cannot hide an email. */
+export function sanitizeUrl(url: string): string {
+	const bare = url.split(/[?#]/)[0] ?? url;
+	let decoded = bare;
+	try {
+		decoded = decodeURI(bare).replace(/%40/gi, "@");
+	} catch {
+		return sanitizeText(bare.replace(/%40/gi, "@"));
+	}
+	return sanitizeText(decoded);
 }
 
 export function sanitizeBreadcrumb<T extends ReportBreadcrumb>(

@@ -43,8 +43,8 @@ beforeEach(() => {
 	sentry.getFeedback.mockReturnValue({ createForm: sentry.createForm });
 });
 
-function Entry() {
-	const report = useReport("menu");
+function Entry({ beforeForm }: { beforeForm?: () => void }) {
+	const report = useReport("menu", beforeForm);
 	return (
 		<>
 			<button type="button" onClick={report.start}>
@@ -55,10 +55,10 @@ function Entry() {
 	);
 }
 
-function renderEntry() {
+function renderEntry(beforeForm?: () => void) {
 	return render(
 		<LocaleProvider config={i18nConfig} initialLocale="nl">
-			<Entry />
+			<Entry beforeForm={beforeForm} />
 		</LocaleProvider>,
 	);
 }
@@ -147,6 +147,46 @@ it("keeps the tags for a retry, and drops them once sent", async () => {
 	} finally {
 		vi.useRealTimers();
 	}
+});
+
+it("a late callback from the last report never clears the next one", async () => {
+	sentry.createForm.mockImplementation(async () => ({
+		appendToDom: sentry.appendToDom,
+		open: sentry.open,
+		close: vi.fn(),
+		removeFromDom: vi.fn(),
+	}));
+	renderEntry();
+	fireEvent.click(screen.getByRole("button", { name: "Melden" }));
+	fireEvent.click(
+		screen.getByRole("button", { name: /^Probleem/, hidden: true }),
+	);
+	await vi.waitFor(() => expect(sentry.open).toHaveBeenCalledTimes(1));
+	// Report A is sent; report B opens while A still shows its thanks.
+	fireEvent.click(screen.getByRole("button", { name: "Melden" }));
+	fireEvent.click(
+		screen.getByRole("button", { name: /^Verbetering/, hidden: true }),
+	);
+	await vi.waitFor(() => expect(sentry.open).toHaveBeenCalledTimes(2));
+	sentry.createForm.mock.calls[0]?.[0].onFormSubmitted();
+	sentry.createForm.mock.calls[0]?.[0].onFormClose();
+	expect(feedbackFormOpen()).toBe(true);
+	expect(nextTags()).toMatchObject({ feedback_kind: "improvement" });
+});
+
+it("closes the phone menu before the form opens over the page", async () => {
+	const closeMenu = vi.fn();
+	renderEntry(closeMenu);
+	fireEvent.click(screen.getByRole("button", { name: "Melden" }));
+	expect(closeMenu).not.toHaveBeenCalled();
+	fireEvent.click(
+		screen.getByRole("button", { name: /^Probleem/, hidden: true }),
+	);
+	expect(closeMenu).toHaveBeenCalledTimes(1);
+	await vi.waitFor(() => expect(sentry.open).toHaveBeenCalled());
+	expect(closeMenu.mock.invocationCallOrder[0]).toBeLessThan(
+		sentry.open.mock.invocationCallOrder[0] ?? 0,
+	);
 });
 
 it("drops the choice when the form closes without sending", async () => {

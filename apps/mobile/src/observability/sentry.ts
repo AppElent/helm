@@ -21,6 +21,8 @@ import {
 	sentryTracesSampleRate,
 } from "@helm/core/observability";
 import * as Sentry from "@sentry/react-native";
+// Not exported from the package root; the SDK's own shake handler uses it.
+import { FeedbackFormManager } from "@sentry/react-native/dist/js/feedback/FeedbackFormManager";
 import { isRunningInExpoGo } from "expo";
 import * as ImagePicker from "expo-image-picker";
 import * as Updates from "expo-updates";
@@ -122,8 +124,22 @@ export function setFeedbackScreen(segments: string[], pathname: string) {
 	};
 }
 
-/** A shake asks nothing first: it reports a problem with the screen on show. */
+/** Whether Sentry's form is on screen; false if the SDK moved this. */
+function formVisible(): boolean {
+	try {
+		return FeedbackFormManager.isFormVisible();
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * A shake asks nothing first: it reports a problem with the screen on show.
+ * A shake while a report is open only shows that report again, draft and
+ * all, so its kind stays.
+ */
 function shaken() {
+	if (formVisible()) return;
 	feedbackTagger.set({ kind: "problem", entry: "shake", ...screen });
 	applyKindCopy("problem");
 }

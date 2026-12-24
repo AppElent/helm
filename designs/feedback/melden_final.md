@@ -20,7 +20,7 @@ Sentry's form then opens titled for the choice: **Probleem melden** / "Wat ging 
 
 ## What a report carries
 
-These are tags on the feedback event only, never on the Sentry scope, so later errors do not inherit them (`packages/core/src/feedback.ts`). They are set in the client's `beforeSendFeedback` hook, which Sentry runs synchronously inside `captureFeedback`. The context stays until the form closes or sends, so a failed submit that is retried keeps its tags. The iOS form provider replaces the integration's `onFormClose`, so Helm never learns of a close there. Instead, every way in sets the context afresh: the item menu, the Settings row, and a shake (Helm listens to Sentry's shake event).
+These are tags on the feedback event only, never on the Sentry scope, so later errors do not inherit them (`packages/core/src/feedback.ts`). They are set in the client's `beforeSendFeedback` hook, which Sentry runs synchronously inside `captureFeedback`. The context stays until the form closes or sends, so a failed submit that is retried keeps its tags. The iOS form provider replaces the integration's `onFormClose`, so Helm never learns of a close there. Instead, every way in sets the context afresh: the item menu, the Settings row, and a shake (Helm listens to Sentry's shake event). A shake while a report is already open only shows that report again, so it keeps its kind. On web, a callback that arrives late from the last report never clears the next one. On a phone-width browser, the menu closes before the form opens, so a screenshot shows the page being reported.
 
 | Tag | Value |
 | --- | --- |

@@ -19,7 +19,7 @@ import {
  * report carries the kind, the route and the open item as tags. When the form
  * cannot open (local runs) the dialog stays and says so.
  */
-export function useReport(entry: FeedbackEntry) {
+export function useReport(entry: FeedbackEntry, beforeForm?: () => void) {
 	const { messages } = useI18n();
 	const text = messages.feedback;
 	const titleId = useId();
@@ -43,6 +43,7 @@ export function useReport(entry: FeedbackEntry) {
 		}
 		// Close first: the open dialog sits in the top layer, over Sentry's form.
 		setOpen(false);
+		beforeForm?.();
 		openFeedbackForm(text, {
 			kind,
 			entry,

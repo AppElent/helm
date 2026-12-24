@@ -60,7 +60,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 				<div className="mb-4 hidden px-2.5 lg:block">
 					<Brand name={app.name} />
 				</div>
-				<Navigation />
+				<Navigation closeMenu={() => setMenuOpen(false)} />
 			</nav>
 			<main className="min-w-0">{children}</main>
 		</div>
@@ -114,7 +114,7 @@ function useLaneCount(snapshot: HelmSnapshot | undefined, lane: ListSource) {
 	return { value: rows.length, filtered };
 }
 
-function Navigation() {
+function Navigation({ closeMenu }: { closeMenu: () => void }) {
 	const messages = useMessages();
 	const snapshot = useHelm();
 	const actions = useLaneCount(snapshot ?? undefined, "actions");
@@ -150,7 +150,7 @@ function Navigation() {
 				<Icon icon={History} />
 				{messages.nav.answered}
 			</Link>
-			<ReportEntry />
+			<ReportEntry closeMenu={closeMenu} />
 			<Link
 				to="/instellingen"
 				className={navLink}
@@ -164,9 +164,11 @@ function Navigation() {
 }
 
 /** Melden (APP-1834): report a problem or an idea from every signed-in page. */
-function ReportEntry() {
+function ReportEntry({ closeMenu }: { closeMenu: () => void }) {
 	const { feedback } = useMessages();
-	const report = useReport("menu");
+	// The phone menu covers the page: close it before Sentry's form (and its
+	// screenshot) opens over the page being reported.
+	const report = useReport("menu", closeMenu);
 	return (
 		<>
 			<button
