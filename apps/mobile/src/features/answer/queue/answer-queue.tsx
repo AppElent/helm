@@ -500,7 +500,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				});
 				// A failed answer keeps its note for a retry: once that text went
 				// out as a note on its own, the retry must not send it again.
-				setQueue((current) =>
+				// Through `mutate`, so a later commit from the ref keeps it gone.
+				mutate((current) =>
 					current.map((entry) =>
 						entry.input.itemId === itemId &&
 						entry.phase === "failed" &&
@@ -519,7 +520,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				setNoteSendingIds(noteSendingRef.current);
 			},
 		}),
-		[submit, reverse, queue, drafts, noteSending, sentNotes],
+		[submit, reverse, mutate, queue, drafts, noteSending, sentNotes],
 	);
 
 	return (
