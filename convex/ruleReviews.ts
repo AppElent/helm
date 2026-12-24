@@ -3,6 +3,7 @@ import { MESSAGES } from "@helm/core/messages";
 import { LIMITS, TIERS } from "@helm/core/model";
 import {
 	addsSensitive,
+	countRuleWeeks,
 	describeChange,
 	proposeRuleChange,
 	ruleReviewDeviceArgs,
@@ -28,7 +29,7 @@ import { appError } from "./lib/errors";
 import { audit, ownItem, publicAnswerValidator } from "./lib/items";
 import { queuePushes } from "./lib/push";
 import { requireRecentSignIn } from "./lib/recentSignIn";
-import { countWeeks, ruleAnswers } from "./lib/ruleStats";
+import { ruleAnswers } from "./lib/ruleStats";
 import {
 	delegationMatchValidator,
 	ruleProposalValidator,
@@ -119,7 +120,10 @@ export const postOne = internalMutation({
 		const rows = (
 			await ruleAnswers(ctx, owner, ruleId, first.start, last.end, STATS_CAP)
 		).slice(0, STATS_CAP);
-		const counts = countWeeks(rows, weeks);
+		const counts = countRuleWeeks(
+			rows.map((a) => ({ at: a.at, reversed: a.reversedAt !== undefined })),
+			weeks,
+		).weeks;
 		const lastWeek = counts[counts.length - 1];
 		if (!lastWeek?.answered) return null;
 		let quietWeeks = 0;

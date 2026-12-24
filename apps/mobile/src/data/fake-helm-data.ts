@@ -2,6 +2,15 @@ import { canReverse, isBehalf } from "@helm/core/behalf";
 import type { ServerErrorCode } from "@helm/core/errors";
 import type { Answer, Item } from "@helm/core/items";
 import { demoPreview as fakePreview } from "@helm/core/ref-preview-demo";
+import {
+	countRuleWeeks,
+	type RuleRecentAnswer,
+	type RuleReviewDecision,
+	type RuleReviewView,
+	reviewDecisions,
+	STATS_WEEKS,
+	weeksUntil,
+} from "@helm/core/rule-review";
 import { SOURCE_MAX_ISSUES, type SourceView } from "@helm/core/sources";
 import { useMemo, useSyncExternalStore } from "react";
 import {
@@ -10,6 +19,7 @@ import {
 	type FakeState,
 	fakeState,
 	fakeTestRows,
+	type RuleRow,
 } from "./fake-fixtures";
 import type { BehalfEntry, HelmActions, HelmData, Rule } from "./helm-data";
 import { addSetupSecrets } from "./setup-secrets";
@@ -105,6 +115,113 @@ export function createFakeHelmData(
 				];
 			});
 	});
+	const ruleAnswersOf = (s: FakeState, ruleId: string) =>
+		[...s.answers, ...s.reversedAnswers]
+			.filter((a) => a.rule?.id === ruleId)
+			.sort((a, b) => b.at - a.at);
+	const rulesOf = derived((s): Rule[] =>
+		s.rules.map((rule) => ({
+			...rule,
+			stats: countRuleWeeks(
+				ruleAnswersOf(s, rule._id).map((a) => ({
+					at: a.at,
+					reversed: Boolean(a.reversed),
+				})),
+				weeksUntil(clock(), undefined, STATS_WEEKS),
+			),
+		})),
+	);
+	const recentOf = derived(
+		(s) =>
+			new Map(
+				s.rules.map((rule) => [
+					rule._id as string,
+					ruleAnswersOf(s, rule._id)
+						.slice(0, 5)
+						.map(
+							(a): RuleRecentAnswer => ({
+								id: a.id,
+								itemId: a.itemId,
+								title: a.item.title,
+								choice: a.choice,
+								via: a.via,
+								at: a.at,
+								reversed: Boolean(a.reversed),
+								replacement: a.reversed
+									? s.answers.find((r) => r.reverses === a.id)?.choice
+									: undefined,
+							}),
+						),
+				]),
+			),
+	);
+	const reviewsOf = derived(
+		(s) =>
+			new Map(
+				Object.values(s.ruleReviews).map((review): [string, RuleReviewView] => {
+					const rule = s.rules.find((r) => r._id === review.ruleId);
+					return [
+						review.itemId,
+						{
+							...review,
+							rule: rule
+								? { name: rule.name, enabled: rule.enabled, match: rule.match }
+								: null,
+							stale:
+								review.state === "open" &&
+								(!rule || rule.updatedAt !== review.ruleUpdatedAt),
+						},
+					];
+				}),
+			),
+	);
+	/** `ruleReviews.decide`: changes the rule and records the review's state. */
+	const decideReview = (itemId: string, decision: RuleReviewDecision) => {
+		const review = reviewsOf(state).get(itemId);
+		if (review?.state !== "open") throw fakeError("itemClosed");
+		const at = clock();
+		const { proposal } = review;
+		if (decision === "apply" && proposal.op !== "disable") {
+			if (review.stale) throw fakeError("ruleReviewStale");
+			set((s) => ({
+				...s,
+				rules: s.rules.map((r) =>
+					r._id === review.ruleId
+						? {
+								...r,
+								match: proposal.match,
+								allowHighMerge:
+									r.allowHighMerge &&
+									proposal.match.maxTier === "high" &&
+									proposal.match.sections.includes("merge"),
+								updatedAt: at,
+							}
+						: r,
+				),
+			}));
+		}
+		if (decision === "disable")
+			set((s) => ({
+				...s,
+				rules: s.rules.map((r) =>
+					r._id === review.ruleId
+						? { ...r, enabled: false, disabledAt: at, updatedAt: at }
+						: r,
+				),
+			}));
+		const next = {
+			apply: "applied",
+			keep: "kept",
+			disable: "disabled",
+		} as const;
+		set((s) => ({
+			...s,
+			ruleReviews: {
+				...s.ruleReviews,
+				[itemId]: { ...review, state: next[decision], updatedAt: at },
+			},
+		}));
+	};
 	const reversedOf = derived((s) => {
 		const byItem = new Map<string, Answer[]>();
 		for (const answer of [...s.reversedAnswers].sort((a, b) => a.at - b.at))
@@ -112,6 +229,7 @@ export function createFakeHelmData(
 		return byItem;
 	});
 	const NONE: Answer[] = [];
+	const NONE_RECENT: RuleRecentAnswer[] = [];
 
 	const updateItem = (id: string, patch: (item: Item) => Item) =>
 		set((s) => ({
@@ -305,6 +423,13 @@ export function createFakeHelmData(
 			const at = clock();
 			if (item.kind === "setup")
 				applySetup(item.id, input.choiceIndex === 0, at);
+			if (item.kind === "ruleReview") {
+				const review = reviewsOf(state).get(item.id);
+				const decision =
+					review && reviewDecisions(review.proposal)[input.choiceIndex];
+				if (!decision) throw fakeError("invalidOption");
+				decideReview(item.id, decision);
+			}
 			answerSeq += 1;
 			const answer: Answer = {
 				id: `an_fake_${answerSeq}`,
@@ -524,7 +649,7 @@ export function createFakeHelmData(
 			)
 				throw fakeError("nameTaken");
 			const current = state.rules.find((r) => r._id === id);
-			const rule: Rule = {
+			const rule: RuleRow = {
 				enabled: true,
 				createdAt: clock(),
 				...current,
@@ -557,6 +682,18 @@ export function createFakeHelmData(
 						: r,
 				),
 			}));
+		},
+		async decideRuleReview({ itemId, decision }) {
+			decideReview(itemId, decision);
+			const item = state.items.find((i) => i.id === itemId);
+			if (item)
+				set((s) => ({
+					...s,
+					items: s.items.map((i) =>
+						i.id === itemId ? { ...i, status: "answered" } : i,
+					),
+				}));
+			return true;
 		},
 		async removeRule(id) {
 			set((s) => ({
@@ -593,7 +730,13 @@ export function createFakeHelmData(
 		useSettings: () => use((s) => s.settings),
 		useDevices: () => use((s) => s.devices),
 		useConnections: () => use((s) => s.connections),
-		useRules: () => use((s) => s.rules),
+		useRules: () => use(rulesOf),
+		useRuleAnswers: (ruleId) =>
+			use((s) => recentOf(s).get(ruleId) ?? NONE_RECENT),
+		useRuleReview: (item) =>
+			use((s) =>
+				item.kind === "ruleReview" ? (reviewsOf(s).get(item.id) ?? null) : null,
+			),
 		useRuleOptions: () => ({
 			agents: use((s) => s.connections.agents).map(({ id, name }) => ({
 				clientId: id,

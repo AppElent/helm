@@ -1,4 +1,5 @@
 import { type Section, TIERS, type Tier } from "./model.ts";
+import type { AnswerVia } from "./view.ts";
 
 /**
  * Rule stats and the weekly suggestion (APP-1624, APP-1376 data model
@@ -114,6 +115,55 @@ export function isoWeek(year: number, month: number, day: number): string {
 
 /** One owner-local week: Monday 00:00 up to the next Monday 00:00. */
 export type Week = { label: string; start: number; end: number };
+
+/** A rule's answers and reversals over the last 4 owner-local weeks, this week last. */
+export type RuleStats = {
+	weeks: { label: string; start: number; answered: number; reversed: number }[];
+	answered: number;
+	reversed: number;
+	/** More than the count shows: "1000+". */
+	capped: boolean;
+};
+
+/** "Laatste antwoorden" on the rule detail (V4). */
+export type RuleRecentAnswer = {
+	id: string;
+	itemId: string;
+	title: string;
+	choice: string;
+	via?: AnswerVia;
+	at: number;
+	reversed: boolean;
+	/** The user's own choice that replaced it; absent when sent back to Nu. */
+	replacement?: string;
+};
+
+/**
+ * Counts answers into `weeks`, a reversal in its answer's week; answers
+ * outside every week are ignored. The server caps first, then counts.
+ */
+export function countRuleWeeks(
+	answers: { at: number; reversed: boolean }[],
+	weeks: Week[],
+	capped = false,
+): RuleStats {
+	const counted = weeks.map((week) => {
+		let answered = 0;
+		let reversed = 0;
+		for (const a of answers) {
+			if (a.at < week.start || a.at >= week.end) continue;
+			answered++;
+			if (a.reversed) reversed++;
+		}
+		return { label: week.label, start: week.start, answered, reversed };
+	});
+	return {
+		weeks: counted,
+		answered: counted.reduce((n, w) => n + w.answered, 0),
+		reversed: counted.reduce((n, w) => n + w.reversed, 0),
+		capped,
+	};
+}
 
 /**
  * The owner-local weeks up to and including the one holding `now`, oldest

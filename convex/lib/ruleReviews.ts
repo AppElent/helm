@@ -24,7 +24,7 @@ export async function closeReviewsOf(
 		if (row.state !== "open") continue;
 		await ctx.db.patch(row._id, { state: "obsolete", updatedAt: now });
 		const item = await ctx.db.get(row.itemId);
-		if (!item || item.status !== "open") continue;
+		if (item?.status !== "open") continue;
 		await ctx.db.patch(item._id, {
 			status: "resolved",
 			outcome: { type: "obsolete" },

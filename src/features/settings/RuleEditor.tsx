@@ -253,18 +253,16 @@ export function RuleEditor({
 									</p>
 								</>
 							) : (
-								<>
-									<label className="grid gap-1">
-										{copy.wait}
-										<input
-											className={input}
-											inputMode="numeric"
-											value={wait}
-											aria-invalid={!validWait}
-											onChange={(event) => patch({ wait: event.target.value })}
-										/>
-									</label>
-								</>
+								<label className="grid gap-1">
+									{copy.wait}
+									<input
+										className={input}
+										inputMode="numeric"
+										value={wait}
+										aria-invalid={!validWait}
+										onChange={(event) => patch({ wait: event.target.value })}
+									/>
+								</label>
 							)}
 						</fieldset>
 						<fieldset>

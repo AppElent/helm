@@ -75,8 +75,10 @@ export function rowAction(item: Item): RowAction {
 		primary === undefined ||
 		!item.options[primary] ||
 		!allowsOneTap(item.section) ||
-		// A setup proposal opens; its change is read before it is approved.
+		// A setup proposal or weekly rule suggestion opens; its change is
+		// read before it is approved.
 		item.kind === "setup" ||
+		item.kind === "ruleReview" ||
 		headMoved(item)
 	) {
 		return { type: "open" };

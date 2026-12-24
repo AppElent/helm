@@ -6,6 +6,7 @@ import {
 	DEFAULT_NOTIFICATION_SETTINGS,
 	type NotificationSettings,
 } from "@helm/core/notification-settings";
+import type { RuleReviewView } from "@helm/core/rule-review";
 import type { SetupProposal } from "@helm/core/setup";
 import {
 	type SourceCatalog,
@@ -23,6 +24,9 @@ import type { Rule } from "./helm-data";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
+export type RuleRow = Omit<Rule, "stats">;
+export type StoredRuleReview = Omit<RuleReviewView, "rule" | "stale">;
+
 export type FakeState = {
 	items: Item[];
 	answers: Answer[];
@@ -30,7 +34,10 @@ export type FakeState = {
 	devices: DeviceSummary[];
 	connections: ConnectionsOverview;
 	routes: Route[];
-	rules: Rule[];
+	/** Stored rules; the fake counts their stats when read. */
+	rules: RuleRow[];
+	/** Weekly rule suggestions by item id (APP-1624); `rule` and `stale` are live. */
+	ruleReviews: Record<string, StoredRuleReview>;
 	/** Answers on the user's behalf that they reversed (APP-1623). */
 	reversedAnswers: Answer[];
 	unreachableProvider: string | null;
@@ -971,7 +978,8 @@ export type FakeScenario =
 	| "prompts"
 	| "code"
 	| "behalf"
-	| "images";
+	| "images"
+	| "rules";
 
 export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"default",
@@ -982,6 +990,7 @@ export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"code",
 	"behalf",
 	"images",
+	"rules",
 ];
 
 /**
@@ -1190,6 +1199,7 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 							updatedAt: now - 5 * DAY,
 						},
 					],
+		ruleReviews: {},
 		reversedAnswers: [],
 		unreachableProvider: null,
 		sources: sources(now),
@@ -1221,6 +1231,18 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 			answers: [...behalf.answers, ...base.answers],
 			reversedAnswers: behalf.reversedAnswers,
 			rules: [...base.rules, ...behalf.rules],
+		};
+	}
+	if (scenario === "rules") {
+		const behalf = behalfState(now);
+		const rules = rulesState(now);
+		return {
+			...base,
+			items: [...rules.items, ...behalf.items, ...base.items],
+			answers: [...rules.answers, ...behalf.answers, ...base.answers],
+			reversedAnswers: behalf.reversedAnswers,
+			rules: [...base.rules, ...behalf.rules],
+			ruleReviews: rules.ruleReviews,
 		};
 	}
 	if (scenario === "sourceRevoked")
@@ -1471,5 +1493,80 @@ function behalfState(
 				updatedAt: now - 10 * DAY,
 			},
 		],
+	};
+}
+
+export const RULE_REVIEW_ITEM_ID = "it_rule_review";
+
+/**
+ * Stats per rule and the weekly suggestion (APP-1624, K1): four quiet weeks
+ * of HoE answers, and an open suggestion to widen it to risk medium.
+ */
+function rulesState(
+	now: number,
+): Pick<FakeState, "items" | "answers" | "ruleReviews"> {
+	const history: Answer[] = [2, 3, 4, 8, 9, 10, 11, 12, 15, 16, 22].map(
+		(daysAgo, index) => ({
+			id: `an_hoe_${index}`,
+			itemId: `it_hoe_${index}`,
+			item: {
+				title: `Gather: keuze ${index + 1} in de weekplanning`,
+				displayId: `APP-${1500 + index}`,
+				refs: [],
+				section: "choice",
+				kind: "choice",
+				app: "Gather",
+			},
+			via: "delegate",
+			delegate: HOE,
+			rule: RULE_HOE,
+			choice: "Zoals voorgesteld",
+			choiceIndex: 0,
+			at: now - daysAgo * DAY,
+			deliveries: [],
+		}),
+	);
+	const monday = now - DAY;
+	const match = { sections: ["merge", "choice"], maxTier: "low" } as const;
+	const review: Item = {
+		id: RULE_REVIEW_ITEM_ID,
+		displayId: "regel",
+		section: "choice",
+		kind: "ruleReview",
+		title: `Weekvoorstel: ${RULE_HOE.name}`,
+		question: "Deze regel houden, verruimen of inperken?",
+		options: [
+			{ label: "Verruim: tot risico middel" },
+			{ label: "Houden", consequence: "Er verandert niets." },
+			{ label: "Uitzetten", consequence: "De regel gaat uit." },
+		],
+		recommended: 0,
+		refs: [],
+		blocksWork: false,
+		status: "open",
+		createdAt: monday,
+		version: monday,
+		origin: { type: "mcp", client: "Helm" },
+	};
+	return {
+		items: [review],
+		answers: history,
+		ruleReviews: {
+			[RULE_REVIEW_ITEM_ID]: {
+				itemId: RULE_REVIEW_ITEM_ID,
+				ruleId: RULE_HOE.id,
+				week: "",
+				stats: { answered: 5, reversed: 0, quietWeeks: 4 },
+				before: { sections: [...match.sections], maxTier: match.maxTier },
+				proposal: {
+					op: "widen",
+					match: { sections: [...match.sections], maxTier: "med" },
+				},
+				state: "open",
+				ruleUpdatedAt: now - 10 * DAY,
+				createdAt: monday,
+				updatedAt: monday,
+			},
+		},
 	};
 }

@@ -18,6 +18,12 @@ import type {
 } from "@helm/core/items";
 import type { NotificationSettings } from "@helm/core/notification-settings";
 import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
+import type {
+	RuleRecentAnswer,
+	RuleReviewDecision,
+	RuleReviewView,
+	RuleStats,
+} from "@helm/core/rule-review";
 import type { SetupProposal } from "@helm/core/setup";
 import type {
 	SourceCatalog,
@@ -52,7 +58,7 @@ export type Rule = Pick<
 	| "createdAt"
 	| "updatedAt"
 	| "disabledAt"
->;
+> & { stats: RuleStats };
 export type RuleInput = Pick<
 	Rule,
 	"name" | "answerer" | "match" | "allowHighMerge"
@@ -100,6 +106,17 @@ export type HelmActions = {
 	saveRule(input: RuleInput, reason: string): Promise<boolean>;
 	enableRule(rule: Rule, enabled: boolean, reason: string): Promise<void>;
 	removeRule(id: Rule["_id"]): Promise<void>;
+	/**
+	 * Applies a weekly suggestion that adds Mergen (APP-1624) after Face ID,
+	 * with no undo. False when Face ID was cancelled. Other choices go
+	 * through `answer` by option position.
+	 */
+	decideRuleReview(input: {
+		itemId: string;
+		itemVersion: number;
+		decision: RuleReviewDecision;
+		reason: string;
+	}): Promise<boolean>;
 	/**
 	 * Stores the answer; the server starts the deliveries. On a setup item
 	 * (APP-1176) the first option approves and applies the change (refused
@@ -174,6 +191,15 @@ export type HelmData = {
 	useDevices(): DeviceSummary[] | undefined;
 	useConnections(): ConnectionsOverview | undefined;
 	useRules(): Rule[] | undefined;
+	/** A rule's newest answers, for its detail (V4). */
+	useRuleAnswers(ruleId: string): RuleRecentAnswer[] | undefined;
+	/**
+	 * One item's weekly rule suggestion (APP-1624), read by item id:
+	 * `undefined` while loading, `null` when the item has none.
+	 */
+	useRuleReview(
+		item: Pick<Item, "id" | "kind">,
+	): RuleReviewView | null | undefined;
 	useRuleOptions(): RuleOptions | undefined;
 	useRoutes(): Route[] | undefined;
 	/** Every issue source, in creation order. */
@@ -259,6 +285,16 @@ export function useSetupProposal(
 
 export function useItemNotes(itemId: string): ItemNote[] | undefined {
 	return useHelmData().useItemNotes(itemId);
+}
+
+export function useRuleReview(
+	item: Pick<Item, "id" | "kind">,
+): RuleReviewView | null | undefined {
+	return useHelmData().useRuleReview(item);
+}
+
+export function useRuleAnswers(ruleId: string) {
+	return useHelmData().useRuleAnswers(ruleId);
 }
 
 export function useItems() {

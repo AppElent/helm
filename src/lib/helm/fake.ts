@@ -4,6 +4,7 @@ import { REVERSE_WINDOW_MS } from "@helm/core/model";
 import { demoPreview } from "@helm/core/ref-preview-demo";
 import {
 	addsSensitive,
+	countRuleWeeks,
 	type RuleReviewDecision,
 	reviewDecisions,
 	STATS_WEEKS,
@@ -193,26 +194,14 @@ export function createFakeHelm(
 			.sort((a, b) => b.at - a.at);
 
 	/** Counted like the server: in the owner's weeks, a reversal in its answer's week. */
-	const statsOf = (ruleId: string): RuleStats => {
-		const answers = ruleAnswers(ruleId);
-		const weeks = weeksUntil(now(), undefined, STATS_WEEKS).map((week) => {
-			const inWeek = answers.filter(
-				(a) => a.at >= week.start && a.at < week.end,
-			);
-			return {
-				label: week.label,
-				start: week.start,
-				answered: inWeek.length,
-				reversed: inWeek.filter((a) => a.reversed).length,
-			};
-		});
-		return {
-			weeks,
-			answered: weeks.reduce((n, w) => n + w.answered, 0),
-			reversed: weeks.reduce((n, w) => n + w.reversed, 0),
-			capped: false,
-		};
-	};
+	const statsOf = (ruleId: string): RuleStats =>
+		countRuleWeeks(
+			ruleAnswers(ruleId).map((a) => ({
+				at: a.at,
+				reversed: Boolean(a.reversed),
+			})),
+			weeksUntil(now(), undefined, STATS_WEEKS),
+		);
 	const withStats = (rule: RuleRow): Rule => ({
 		...rule,
 		stats: statsOf(rule._id),
@@ -332,7 +321,7 @@ export function createFakeHelm(
 
 	const issuesConnection = (connectionId: string) => {
 		const connection = state.connections.find((c) => c.id === connectionId);
-		if (!connection || connection.kind !== "issues") fail("notFound");
+		if (connection?.kind !== "issues") fail("notFound");
 		if (connection.status === "revoked") fail("providerRevoked");
 		return connection;
 	};
@@ -487,7 +476,7 @@ export function createFakeHelm(
 				const at = now();
 				if (!canReverse(old, at)) fail("reverseClosed");
 				const item = state.items.find((i) => i.id === old.itemId);
-				if (!item || item.status !== "answered") fail("reverseClosed");
+				if (item?.status !== "answered") fail("reverseClosed");
 				const reversed: Answer = {
 					...old,
 					reversed: true,

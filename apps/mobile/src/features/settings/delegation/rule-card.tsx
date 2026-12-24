@@ -34,6 +34,9 @@ export function RuleCard({
 	const date = new Date(
 		rule.disabledAt && !enabled ? rule.disabledAt : rule.createdAt,
 	).toLocaleDateString(locale, { day: "numeric", month: "short" });
+	const week = rule.stats.weeks[rule.stats.weeks.length - 1];
+	const count = (n: number) =>
+		rule.stats.capped ? fmt(t.ruleStats.capped, { n }) : String(n);
 	const toggle = async (value: boolean) => {
 		if (busy) return;
 		setBusy(true);
@@ -84,7 +87,16 @@ export function RuleCard({
 				))}
 			</View>
 			<AppText variant="footnote" tone="text2">
-				{fmt(enabled ? d.since : d.offSince, { date })}
+				{enabled
+					? fmt(t.ruleStats.weekStats, {
+							n: week?.answered ?? 0,
+							r: week?.reversed ?? 0,
+						})
+					: fmt(t.ruleStats.offStats, {
+							date,
+							n: count(rule.stats.answered),
+							r: count(rule.stats.reversed),
+						})}
 			</AppText>
 		</>
 	);

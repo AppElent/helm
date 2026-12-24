@@ -549,8 +549,7 @@ export const answerByDefault = internalMutation({
 		const item = await ctx.db.get(itemId);
 		const planned = item?.defaultAnswer;
 		if (
-			!item ||
-			item.status !== "open" ||
+			item?.status !== "open" ||
 			planned?.at !== at ||
 			planned.ruleId !== ruleId ||
 			!defaultKindAllowed(item.kind)

@@ -1,6 +1,6 @@
-import type { Week } from "@helm/core/rule-review";
+import { countRuleWeeks, type Week } from "@helm/core/rule-review";
 import { v } from "convex/values";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 
 /**
@@ -44,23 +44,6 @@ export async function ruleAnswers(
 		.take(cap + 1);
 }
 
-/** Counts answers into `weeks`; answers outside every week are ignored. */
-export function countWeeks(
-	answers: Pick<Doc<"answers">, "at" | "reversedAt">[],
-	weeks: Week[],
-) {
-	return weeks.map((week) => {
-		let answered = 0;
-		let reversed = 0;
-		for (const a of answers) {
-			if (a.at < week.start || a.at >= week.end) continue;
-			answered++;
-			if (a.reversedAt !== undefined) reversed++;
-		}
-		return { label: week.label, start: week.start, answered, reversed };
-	});
-}
-
 export async function ruleStats(
 	ctx: QueryCtx,
 	owner: string,
@@ -81,11 +64,12 @@ export async function ruleStats(
 		cap,
 	);
 	const capped = rows.length > cap;
-	const counted = countWeeks(capped ? rows.slice(0, cap) : rows, weeks);
-	return {
-		weeks: counted,
-		answered: counted.reduce((n, w) => n + w.answered, 0),
-		reversed: counted.reduce((n, w) => n + w.reversed, 0),
+	return countRuleWeeks(
+		(capped ? rows.slice(0, cap) : rows).map((a) => ({
+			at: a.at,
+			reversed: a.reversedAt !== undefined,
+		})),
+		weeks,
 		capped,
-	};
+	);
 }
