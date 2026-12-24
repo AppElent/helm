@@ -56,17 +56,20 @@ export type SignUpErrorKey =
 	| "passwordTooShort"
 	| "passwordPwned"
 	| "passwordRejected"
+	| "passwordTooLong"
 	| "signUpFailed";
 
 const PASSWORD_REJECTED = new Set([
 	"form_password_validation_failed",
 	"form_password_not_strong_enough",
-	"form_password_size_in_bytes_exceeded",
 ]);
 
 export function signUpErrorKey(error: unknown): SignUpErrorKey {
 	const codes = clerkErrorCodes(error);
 	if (codes.includes("form_password_pwned")) return "passwordPwned";
+	if (codes.includes("form_password_size_in_bytes_exceeded")) {
+		return "passwordTooLong";
+	}
 	if (codes.includes("form_password_length_too_short")) {
 		return "passwordTooShort";
 	}

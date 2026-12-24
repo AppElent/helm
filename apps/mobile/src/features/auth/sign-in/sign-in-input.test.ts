@@ -104,9 +104,14 @@ describe("signUpErrorKey", () => {
 	it.each([
 		"form_password_validation_failed",
 		"form_password_not_strong_enough",
-		"form_password_size_in_bytes_exceeded",
 	])("asks for another password on %s", (code) => {
 		expect(signUpErrorKey(apiError(code))).toBe("passwordRejected");
+	});
+
+	it("asks for a shorter password when it is too long", () => {
+		expect(
+			signUpErrorKey(apiError("form_password_size_in_bytes_exceeded")),
+		).toBe("passwordTooLong");
 	});
 
 	it("falls back to a general failure", () => {

@@ -257,7 +257,8 @@ const en = {
 				"This password showed up in a data breach. Choose another one.",
 			signUpFailed: "Creating your account did not work. Please try again.",
 			passwordRejected:
-				"This password is not accepted. Choose a longer or less common one.",
+				"This password is not accepted. Choose a different one.",
+			passwordTooLong: "This password is too long. Choose a shorter one.",
 			signUpIncomplete:
 				"Your account still needs a detail the app cannot ask for. Finish it on the web, then sign in here.",
 		},
@@ -677,7 +678,8 @@ const nl = {
 				"Dit wachtwoord is uitgelekt bij een datalek. Kies een ander.",
 			signUpFailed: "Je account maken lukte niet. Probeer het opnieuw.",
 			passwordRejected:
-				"Dit wachtwoord wordt niet geaccepteerd. Kies een langer of minder gangbaar wachtwoord.",
+				"Dit wachtwoord wordt niet geaccepteerd. Kies een ander.",
+			passwordTooLong: "Dit wachtwoord is te lang. Kies een korter.",
 			signUpIncomplete:
 				"Je account mist nog een gegeven dat de app niet kan vragen. Maak het af op het web en log daarna hier in.",
 		},

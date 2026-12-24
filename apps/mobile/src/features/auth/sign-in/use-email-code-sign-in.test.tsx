@@ -115,3 +115,36 @@ it("blames the code only when Clerk says it is wrong", async () => {
 	await act(() => result.current.verify("424242"));
 	expect(result.current.error).toBe("signUpFailed");
 });
+
+it("keeps a new attempt locked when an abandoned request settles", async () => {
+	const { result } = await renderHook(() => useEmailCodeSignIn());
+	await act(() => result.current.send(EMAIL));
+	let settleFirst: (value: typeof ok) => void = () => {};
+	mockSignUp.password.mockImplementationOnce(
+		() => new Promise((resolve) => (settleFirst = resolve)),
+	);
+	let first: Promise<void> = Promise.resolve();
+	act(() => {
+		first = result.current.createAccount(EMAIL, "long-enough-1");
+	});
+	await act(() => result.current.startOver());
+	await act(() => result.current.send(EMAIL));
+	let settleSecond: (value: typeof ok) => void = () => {};
+	mockSignUp.password.mockImplementationOnce(
+		() => new Promise((resolve) => (settleSecond = resolve)),
+	);
+	let second: Promise<void> = Promise.resolve();
+	act(() => {
+		second = result.current.createAccount(EMAIL, "long-enough-2");
+	});
+	await act(async () => {
+		settleFirst(ok);
+		await first;
+	});
+	await act(() => result.current.createAccount(EMAIL, "long-enough-3"));
+	expect(mockSignUp.password).toHaveBeenCalledTimes(2);
+	await act(async () => {
+		settleSecond(ok);
+		await second;
+	});
+});

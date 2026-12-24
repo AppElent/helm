@@ -40,19 +40,22 @@ export function useEmailCodeSignIn() {
 	// Bumped by startOver, so a verification still in flight cannot finish
 	// the attempt the reader already abandoned.
 	const attempt = useRef(0);
-	// A synchronous lock: two submits in one frame both see `busy` false.
-	const running = useRef(false);
+	// A synchronous lock, held by one attempt: two submits in one frame both
+	// see `busy` false. A request startOver abandoned cannot release the lock
+	// a newer attempt holds.
+	const running = useRef<number | null>(null);
 
 	/** Runs one request at a time; a second submit while one runs is dropped. */
 	const exclusive = useCallback(
 		<Args extends unknown[]>(run: (...args: Args) => Promise<void>) =>
 			async (...args: Args) => {
-				if (running.current) return;
-				running.current = true;
+				if (running.current === attempt.current) return;
+				const mine = attempt.current;
+				running.current = mine;
 				try {
 					await run(...args);
 				} finally {
-					running.current = false;
+					if (running.current === mine) running.current = null;
 				}
 			},
 		[],
@@ -204,7 +207,6 @@ export function useEmailCodeSignIn() {
 
 	const startOver = useCallback(async () => {
 		attempt.current += 1;
-		running.current = false;
 		setBusy(false);
 		setError(null);
 		setStep({ kind: "email" });
