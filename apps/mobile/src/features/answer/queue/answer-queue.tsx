@@ -380,12 +380,24 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					(entry) => entry.input.itemId === itemId && entry.phase !== "failed",
 				),
 			draftFor: (itemId) => drafts[itemId],
-			clearDraft: (itemId, text) =>
+			clearDraft: (itemId, text) => {
 				setDrafts((current) => {
 					if (current[itemId] !== text) return current;
 					const { [itemId]: _, ...rest } = current;
 					return rest;
-				}),
+				});
+				// A failed answer keeps its note for a retry: once that text went
+				// out as a note on its own, the retry must not send it again.
+				setQueue((current) =>
+					current.map((entry) =>
+						entry.input.itemId === itemId &&
+						entry.phase === "failed" &&
+						entry.input.note === text.trim()
+							? withNote(entry, "")
+							: entry,
+					),
+				);
+			},
 			keepDraft: (itemId, text) =>
 				setDrafts((current) =>
 					current[itemId] ? current : { ...current, [itemId]: text },
