@@ -560,145 +560,158 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 					{answer.item.title}
 				</h1>
 			</header>
-			{onBehalf(answer) ? (
-				<BehalfBlock
-					answer={answer}
-					item={item?.status === "answered" ? item : undefined}
-				/>
-			) : reversed === undefined ? (
-				// Its history loads on its own: wait, rather than switch from the
-				// plain answer to the history card.
-				<CardSkeleton label={messages.states.loading} />
-			) : answer.reverses || reversed.length > 0 ? (
-				<ReversedAnswer answer={answer} reversed={reversed} />
+			{!onBehalf(answer) && reversed === undefined ? (
+				// Its history loads on its own: hold the whole body, so neither
+				// the answer card nor what Helm did below it moves when it lands.
+				<CardSkeleton lines={6} label={messages.states.loading} />
 			) : (
-				<section className="grid gap-2">
-					<SectionLabel>{messages.answered.yourAnswer}</SectionLabel>
-					<div className="grid gap-1 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3">
-						<span className="text-[15px] font-semibold">{answer.choice}</span>
-						{answer.note ? (
-							<p className="m-0 text-sm leading-6 text-ink-2">{answer.note}</p>
-						) : null}
-						<span className="text-[12.5px] text-ink-3">
-							{formatDateTime(answer.at, locale)}
-							{answer.headSha ? (
-								<>
-									{" · "}
-									<code className="font-mono">{answer.headSha}</code>
-								</>
-							) : null}
-						</span>
-					</div>
-				</section>
-			)}
-			{/* The notes sent before the answer stay part of its history. */}
-			<NoteHistory itemId={answer.itemId} />
-			<section className="grid gap-2">
-				<SectionLabel>
-					{fmt(messages.answered.whatHelmDid, {
-						section: messages.sections[answer.item.section],
-					})}
-				</SectionLabel>
-				<ul className="m-0 grid list-none divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-0">
-					{answer.deliveries.length === 0 &&
-					writesFieldsDirectly(answer.item.section) ? (
-						<li className="px-4 py-3 text-sm text-ink-2">
-							{messages.answered.fieldsDirect}
-						</li>
-					) : answer.deliveries.length === 0 && !answer.pulledViaMcpAt ? (
-						<li className="px-4 py-3 text-sm text-ink-2">
-							{messages.answered.noDeliveries}
-						</li>
-					) : null}
-					{answer.deliveries.map((delivery) => (
-						<li
-							key={delivery.id}
-							className="flex items-start gap-3 px-4 py-3 text-sm"
-						>
-							<Icon
-								icon={STATE_ICON[delivery.state]}
-								size={16}
-								className={cx(
-									"mt-0.5 shrink-0",
-									delivery.state === "done"
-										? "text-ok"
-										: delivery.state === "failed"
-											? "text-danger"
-											: "text-ink-3",
-								)}
-							/>
-							<span className="grid min-w-0 flex-1 gap-0.5">
-								<span className="font-medium">
-									{fmt(messages.routeActions[delivery.action], {
-										target: delivery.target,
-									})}
+				<>
+					{onBehalf(answer) ? (
+						<BehalfBlock
+							answer={answer}
+							item={item?.status === "answered" ? item : undefined}
+						/>
+					) : reversed && (answer.reverses || reversed.length > 0) ? (
+						<ReversedAnswer answer={answer} reversed={reversed} />
+					) : (
+						<section className="grid gap-2">
+							<SectionLabel>{messages.answered.yourAnswer}</SectionLabel>
+							<div className="grid gap-1 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3">
+								<span className="text-[15px] font-semibold">
+									{answer.choice}
 								</span>
-								<span
-									className={cx(
-										"text-[12.5px]",
-										delivery.state === "failed" ? "text-danger" : "text-ink-3",
-									)}
-								>
-									{[
-										messages.answered.states[delivery.state],
-										delivery.result ?? delivery.lastError,
-										formatTime(delivery.at, locale),
-									]
-										.filter(Boolean)
-										.join(" · ")}
-								</span>
-							</span>
-						</li>
-					))}
-					{answer.pulledViaMcpAt ? (
-						<li className="flex items-start gap-3 px-4 py-3 text-sm">
-							<Icon
-								icon={Check}
-								size={16}
-								className="mt-0.5 shrink-0 text-ok"
-							/>
-							<span className="grid gap-0.5">
-								<span className="font-medium">
-									{messages.answered.pulledViaMcp}
-								</span>
+								{answer.note ? (
+									<p className="m-0 text-sm leading-6 text-ink-2">
+										{answer.note}
+									</p>
+								) : null}
 								<span className="text-[12.5px] text-ink-3">
-									{formatDateTime(answer.pulledViaMcpAt, locale)}
+									{formatDateTime(answer.at, locale)}
+									{answer.headSha ? (
+										<>
+											{" · "}
+											<code className="font-mono">{answer.headSha}</code>
+										</>
+									) : null}
 								</span>
-							</span>
-						</li>
-					) : null}
-				</ul>
-			</section>
-			<div className="flex flex-wrap gap-2">
-				{state === "failed" ? (
-					<Button
-						variant="primary"
-						disabled={busy}
-						onClick={() =>
-							void run(() => api.resend(answer.id), messages.answered.resent)
-						}
-					>
-						{messages.answered.resend}
-					</Button>
-				) : null}
-				<Button
-					disabled={busy}
-					onClick={() =>
-						void run(
-							() => api.reopen(answer.id),
-							messages.answered.reopened,
-							() =>
-								void navigate({
-									to: "/i/$itemId",
-									params: { itemId: answer.itemId },
-									search: { from: answer.item.section },
-								}),
-						)
-					}
-				>
-					{messages.answered.reopen}
-				</Button>
-			</div>
+							</div>
+						</section>
+					)}
+					{/* The notes sent before the answer stay part of its history. */}
+					<NoteHistory itemId={answer.itemId} />
+					<section className="grid gap-2">
+						<SectionLabel>
+							{fmt(messages.answered.whatHelmDid, {
+								section: messages.sections[answer.item.section],
+							})}
+						</SectionLabel>
+						<ul className="m-0 grid list-none divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface p-0">
+							{answer.deliveries.length === 0 &&
+							writesFieldsDirectly(answer.item.section) ? (
+								<li className="px-4 py-3 text-sm text-ink-2">
+									{messages.answered.fieldsDirect}
+								</li>
+							) : answer.deliveries.length === 0 && !answer.pulledViaMcpAt ? (
+								<li className="px-4 py-3 text-sm text-ink-2">
+									{messages.answered.noDeliveries}
+								</li>
+							) : null}
+							{answer.deliveries.map((delivery) => (
+								<li
+									key={delivery.id}
+									className="flex items-start gap-3 px-4 py-3 text-sm"
+								>
+									<Icon
+										icon={STATE_ICON[delivery.state]}
+										size={16}
+										className={cx(
+											"mt-0.5 shrink-0",
+											delivery.state === "done"
+												? "text-ok"
+												: delivery.state === "failed"
+													? "text-danger"
+													: "text-ink-3",
+										)}
+									/>
+									<span className="grid min-w-0 flex-1 gap-0.5">
+										<span className="font-medium">
+											{fmt(messages.routeActions[delivery.action], {
+												target: delivery.target,
+											})}
+										</span>
+										<span
+											className={cx(
+												"text-[12.5px]",
+												delivery.state === "failed"
+													? "text-danger"
+													: "text-ink-3",
+											)}
+										>
+											{[
+												messages.answered.states[delivery.state],
+												delivery.result ?? delivery.lastError,
+												formatTime(delivery.at, locale),
+											]
+												.filter(Boolean)
+												.join(" · ")}
+										</span>
+									</span>
+								</li>
+							))}
+							{answer.pulledViaMcpAt ? (
+								<li className="flex items-start gap-3 px-4 py-3 text-sm">
+									<Icon
+										icon={Check}
+										size={16}
+										className="mt-0.5 shrink-0 text-ok"
+									/>
+									<span className="grid gap-0.5">
+										<span className="font-medium">
+											{messages.answered.pulledViaMcp}
+										</span>
+										<span className="text-[12.5px] text-ink-3">
+											{formatDateTime(answer.pulledViaMcpAt, locale)}
+										</span>
+									</span>
+								</li>
+							) : null}
+						</ul>
+					</section>
+					<div className="flex flex-wrap gap-2">
+						{state === "failed" ? (
+							<Button
+								variant="primary"
+								disabled={busy}
+								onClick={() =>
+									void run(
+										() => api.resend(answer.id),
+										messages.answered.resent,
+									)
+								}
+							>
+								{messages.answered.resend}
+							</Button>
+						) : null}
+						<Button
+							disabled={busy}
+							onClick={() =>
+								void run(
+									() => api.reopen(answer.id),
+									messages.answered.reopened,
+									() =>
+										void navigate({
+											to: "/i/$itemId",
+											params: { itemId: answer.itemId },
+											search: { from: answer.item.section },
+										}),
+								)
+							}
+						>
+							{messages.answered.reopen}
+						</Button>
+					</div>
+				</>
+			)}
 		</article>
 	);
 }

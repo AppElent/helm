@@ -352,11 +352,15 @@ describe("reversing an answer given on your behalf", () => {
 			within(detail).getByRole("status", { name: "Items laden" }),
 		).toBeInTheDocument();
 		expect(within(detail).queryByText("Jouw antwoord")).toBeNull();
+		// Nothing below the history shows yet, so nothing moves when it lands.
+		expect(within(detail).queryByText(/Wat Helm ermee deed/)).toBeNull();
+		expect(within(detail).queryByRole("button")).toBeNull();
 		act(() => release());
 		expect(
 			await within(detail).findByText("teruggedraaid"),
 		).toBeInTheDocument();
 		expect(within(detail).queryByRole("status")).toBeNull();
+		expect(within(detail).getByText(/Wat Helm ermee deed/)).toBeInTheDocument();
 	});
 
 	it("opens what replaced a reversal as an answer, a Later one as the item", async () => {

@@ -61,7 +61,11 @@ function source(
 }
 
 async function show(helm: HelmData, element: ReactNode) {
-	await render(
+	await render(tree(helm, element));
+}
+
+function tree(helm: HelmData, element: ReactNode) {
+	return (
 		<SafeAreaProvider
 			initialMetrics={{
 				frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -73,7 +77,7 @@ async function show(helm: HelmData, element: ReactNode) {
 					<AnswerQueueProvider>{element}</AnswerQueueProvider>
 				</HelmDataProvider>
 			</LocaleProvider>
-		</SafeAreaProvider>,
+		</SafeAreaProvider>
 	);
 }
 
@@ -178,6 +182,28 @@ describe("the reverse sheet (N4)", () => {
 		await act(async () => {
 			jest.advanceTimersByTime(10_000);
 		});
+		expect(reverse).not.toHaveBeenCalled();
+	});
+
+	it("shows the note of an undone reversal again when the sheet reopens", async () => {
+		jest.useFakeTimers();
+		const { helm, reverse } = source();
+		const sheet = <ReverseSheetScreen answerId="an_behalf_export" />;
+		await show(helm, sheet);
+		await fireEvent.changeText(
+			screen.getByLabelText("Note for the agent (optional)"),
+			"Toch CSV",
+		);
+		const [csv] = screen.getAllByRole("button", { name: "Choose" });
+		if (!csv) throw new Error("Missing choice");
+		await fireEvent.press(csv);
+		await fireEvent.press(screen.getByRole("button", { name: "Undo" }));
+		// The sheet closed; the same queue opens it again.
+		await screen.rerender(tree(helm, null));
+		await screen.rerender(tree(helm, sheet));
+		expect(
+			screen.getByLabelText("Note for the agent (optional)").props.value,
+		).toBe("Toch CSV");
 		expect(reverse).not.toHaveBeenCalled();
 	});
 

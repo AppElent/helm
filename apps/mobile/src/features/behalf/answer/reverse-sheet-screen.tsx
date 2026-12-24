@@ -54,7 +54,8 @@ function ReverseSheet({ answer }: { answer: Answer }) {
 	const queue = useAnswerQueue();
 	const network = useNetworkState();
 	const item = useItem(answer.itemId);
-	const [note, setNote] = useState("");
+	// A reversal dropped within its undo window left its note here.
+	const [note, setNote] = useState(() => queue.draftFor(answer.itemId) ?? "");
 	const [busy, setBusy] = useState<ReversePick | null>(null);
 
 	const asker = item?.origin.type === "mcp" ? item.origin.client : undefined;
