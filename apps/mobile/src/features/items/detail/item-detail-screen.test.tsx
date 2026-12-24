@@ -24,13 +24,34 @@ jest.mock("./open-in-t3-card", () => ({
 	OpenInT3Card: (props: { factory: boolean }) => mockCard(props),
 }));
 jest.mock("../../answer/queue/answer-queue", () => ({
-	useAnswerQueue: () => ({
-		pendingFor: () => mockPending,
-		draftFor: () => undefined,
-		clearDraft: mockClearDraft,
-		submit: jest.fn(),
-	}),
+	useAnswerQueue: () => {
+		// The queue keeps the note's sending state, outside the screen.
+		const sending = require("react").useSyncExternalStore(
+			mockNoteStore.subscribe,
+			() => mockNoteStore.sending,
+		);
+		return {
+			pendingFor: () => mockPending,
+			draftFor: () => undefined,
+			clearDraft: mockClearDraft,
+			isNoteSending: () => sending,
+			setNoteSending: (_id: string, on: boolean) => mockNoteStore.set(on),
+			submit: jest.fn(),
+		};
+	},
 }));
+const mockNoteStore = {
+	sending: false,
+	listeners: new Set<() => void>(),
+	subscribe(listener: () => void) {
+		mockNoteStore.listeners.add(listener);
+		return () => mockNoteStore.listeners.delete(listener);
+	},
+	set(on: boolean) {
+		mockNoteStore.sending = on;
+		for (const listener of mockNoteStore.listeners) listener();
+	},
+};
 
 let mockPending: unknown;
 const mockClearDraft = jest.fn();

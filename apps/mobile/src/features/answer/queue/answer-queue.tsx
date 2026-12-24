@@ -44,6 +44,13 @@ type AnswerQueue = {
 	draftFor(itemId: string): string | undefined;
 	/** Drops the kept draft once it went out as a note without an answer (APP-1833). */
 	clearDraft(itemId: string, text: string): void;
+	/**
+	 * A note without an answer is on its way (APP-1833). Kept here, not on the
+	 * screen, so it survives going back and reopening the item: no answer to
+	 * the item starts meanwhile, and the note cannot be sent twice.
+	 */
+	isNoteSending(itemId: string): boolean;
+	setNoteSending(itemId: string, sending: boolean): void;
 };
 
 const Context = createContext<AnswerQueue | null>(null);
@@ -70,6 +77,9 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const online = network.isConnected !== false;
 	const [queue, setQueue] = useState<QueuedAnswer[]>([]);
 	const [drafts, setDrafts] = useState<Record<string, string>>({});
+	const [noteSending, setNoteSendingIds] = useState<string[]>([]);
+	const noteSendingRef = useRef(noteSending);
+	noteSendingRef.current = noteSending;
 	const lastConfirmedAt = useRef<number | null>(null);
 	const queueRef = useRef(queue);
 	queueRef.current = queue;
@@ -244,7 +254,13 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			const queued = queueRef.current.some(
 				(entry) => entry.input.itemId === item.id && entry.phase !== "failed",
 			);
-			if (queued || busy.current.has(item.id)) return false;
+			if (
+				queued ||
+				busy.current.has(item.id) ||
+				// Its note without an answer is still on its way: wait for it.
+				noteSendingRef.current.includes(item.id)
+			)
+				return false;
 			busy.current.add(item.id);
 			try {
 				let confirmation: QueuedAnswer["input"]["confirmation"];
@@ -366,8 +382,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					const { [itemId]: _, ...rest } = current;
 					return rest;
 				}),
+			isNoteSending: (itemId) => noteSending.includes(itemId),
+			setNoteSending: (itemId, on) => {
+				const others = noteSendingRef.current.filter((id) => id !== itemId);
+				noteSendingRef.current = on ? [...others, itemId] : others;
+				setNoteSendingIds(noteSendingRef.current);
+			},
 		}),
-		[submit, queue, drafts],
+		[submit, queue, drafts, noteSending],
 	);
 
 	return (

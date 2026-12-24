@@ -125,7 +125,7 @@ function ItemDetail({ item }: { item: Item }) {
 		(proposal?.state !== "open" || proposal.stale !== null);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
 	// A note without an answer on its way: the answer buttons wait for it.
-	const [noteSending, setNoteSending] = useState(false);
+	const noteSending = queue.isNoteSending(item.id);
 	const [showDetails, setShowDetails] = useState(false);
 	const [copied, setCopied] = useState<number | null>(null);
 	const moved = headMoved(item);
@@ -620,7 +620,7 @@ function ItemDetail({ item }: { item: Item }) {
 							itemId={item.id}
 							text={note}
 							sending={noteSending}
-							onSendingChange={setNoteSending}
+							onSendingChange={(on) => queue.setNoteSending(item.id, on)}
 							onSent={(sent) => {
 								setNote((current) => (current === sent ? "" : current));
 								// The kept draft went out: it must not come back or ride
