@@ -2,6 +2,14 @@ import { canReverse, isBehalf } from "@helm/core/behalf";
 import { needsRecentSignIn, RECENT_SIGN_IN_MINUTES } from "@helm/core/inbox";
 import { REVERSE_WINDOW_MS } from "@helm/core/model";
 import { demoPreview } from "@helm/core/ref-preview-demo";
+import {
+	addsSensitive,
+	countRuleWeeks,
+	type RuleReviewDecision,
+	reviewDecisions,
+	STATS_WEEKS,
+	weeksUntil,
+} from "@helm/core/rule-review";
 import type { SetupSecret } from "@helm/core/setup";
 import {
 	SOURCE_MAX_ISSUES,
@@ -23,8 +31,15 @@ import type {
 	TriageField,
 	TriageIssue,
 } from "@helm/core/view";
-import type { BehalfAnswer, HelmApi, HelmSnapshot, Rule } from "./api";
-import type { HelmState } from "./seed";
+import type {
+	BehalfAnswer,
+	HelmApi,
+	HelmSnapshot,
+	Rule,
+	RuleRecentAnswer,
+	RuleStats,
+} from "./api";
+import type { HelmState, RuleRow } from "./seed";
 
 type Options = {
 	/** Simulated round trip, so pending states show. 0 in tests. */
@@ -55,7 +70,7 @@ export function createFakeHelm(
 	const deliveryMs = options.deliveryMs ?? 2500;
 	const now = options.now ?? Date.now;
 	let state = initial;
-	let rules: Rule[] = initial.rules ?? [];
+	let rules: RuleRow[] = initial.rules ?? [];
 	let nextRule = 0;
 	let offline = false;
 	let snapshot: HelmSnapshot = toSnapshot(state, [], now());
@@ -66,8 +81,11 @@ export function createFakeHelm(
 		source: ItemNote[];
 		byItem: Record<string, ItemNote[]>;
 	} = { source: NO_NOTES, byItem: {} };
+	/** `getRuleReview` must return the same object until something changes. */
+	const reviewCache = new Map<string, ReturnType<typeof reviewOf>>();
 	const set = (next: HelmState) => {
 		state = next;
+		reviewCache.clear();
 		snapshot = toSnapshot(state, secrets, now());
 		for (const listener of listeners) listener();
 	};
@@ -169,6 +187,115 @@ export function createFakeHelm(
 		}, deliveryMs);
 	};
 
+	/** Every answer a rule gave, reversed ones included. */
+	const ruleAnswers = (ruleId: string) =>
+		[...state.answers, ...(state.reversedAnswers ?? [])]
+			.filter((a) => a.rule?.id === ruleId)
+			.sort((a, b) => b.at - a.at);
+
+	/** Counted like the server: in the owner's weeks, a reversal in its answer's week. */
+	const statsOf = (ruleId: string): RuleStats =>
+		countRuleWeeks(
+			ruleAnswers(ruleId).map((a) => ({
+				at: a.at,
+				reversed: Boolean(a.reversed),
+			})),
+			weeksUntil(now(), undefined, STATS_WEEKS),
+		);
+
+	const reviewOf = (itemId: string) => {
+		const review = state.ruleReviews?.find((r) => r.itemId === itemId);
+		if (!review) return null;
+		const rule = rules.find((r) => r._id === review.ruleId);
+		return {
+			...review,
+			rule: rule
+				? { name: rule.name, enabled: rule.enabled, match: rule.match }
+				: null,
+			stale:
+				review.state === "open" &&
+				(!rule || rule.updatedAt !== review.ruleUpdatedAt),
+		};
+	};
+
+	/** `ruleReviews.decide`: changes the rule, closes the item, records the answer. */
+	const decideReview = (
+		itemId: string,
+		decision: RuleReviewDecision,
+		note: string | undefined,
+		confirmed: boolean,
+	) => {
+		const item = state.items.find((i) => i.id === itemId);
+		const review = reviewOf(itemId);
+		if (!item || !review) fail("notFound");
+		if (item.status !== "open" || review.state !== "open") fail("itemClosed");
+		if (!review.rule) fail("notFound");
+		const at = now();
+		const { proposal } = review;
+		if (decision === "apply") {
+			if (proposal.op === "disable") fail("invalidOption");
+			if (review.stale) fail("ruleReviewStale");
+			if (addsSensitive(review.before, proposal.match) && !confirmed)
+				fail("recentSignInRequired");
+			rules = rules.map((r) =>
+				r._id === review.ruleId
+					? {
+							...r,
+							match: proposal.match,
+							allowHighMerge:
+								r.allowHighMerge &&
+								proposal.match.maxTier === "high" &&
+								proposal.match.sections.includes("merge"),
+							updatedAt: at,
+						}
+					: r,
+			);
+		}
+		if (decision === "disable")
+			rules = rules.map((r) =>
+				r._id === review.ruleId
+					? { ...r, enabled: false, disabledAt: at, updatedAt: at }
+					: r,
+			);
+		const index = reviewDecisions(proposal).indexOf(decision);
+		const option = item.options[index];
+		if (!option) fail("invalidOption");
+		const answer: Answer = {
+			id: `ans-${item.id}-${at}`,
+			itemId,
+			item: {
+				title: item.title,
+				section: item.section,
+				app: item.app,
+				refs: item.refs,
+				options: item.options,
+			},
+			choice: option.label,
+			choiceIndex: index,
+			note: note?.trim() || undefined,
+			at,
+			deliveries: [],
+		};
+		const states = {
+			apply: "applied",
+			keep: "kept",
+			disable: "disabled",
+		} as const;
+		set({
+			...state,
+			items: state.items.map((i) =>
+				i.id === itemId ? { ...i, status: "answered" } : i,
+			),
+			answers: [answer, ...state.answers],
+			ruleReviews: state.ruleReviews?.map((r) =>
+				r.itemId === itemId
+					? { ...r, state: states[decision], updatedAt: at }
+					: r,
+			),
+		});
+		return answer.id;
+	};
+
 	const patchIssue = (id: string, patch: Partial<TriageIssue>) =>
 		set({
 			...state,
@@ -190,7 +317,7 @@ export function createFakeHelm(
 
 	const issuesConnection = (connectionId: string) => {
 		const connection = state.connections.find((c) => c.id === connectionId);
-		if (!connection || connection.kind !== "issues") fail("notFound");
+		if (connection?.kind !== "issues") fail("notFound");
 		if (connection.status === "revoked") fail("providerRevoked");
 		return connection;
 	};
@@ -207,7 +334,7 @@ export function createFakeHelm(
 		watchDelegation(listener) {
 			const refresh = () =>
 				listener({
-					rules,
+					rules: [...rules],
 					agents: state.agents.map(({ id, client }) => ({
 						clientId: id,
 						name: client,
@@ -264,6 +391,51 @@ export function createFakeHelm(
 				rules = rules.filter((rule) => rule._id !== _id);
 				set(state);
 			}),
+		watchRuleStats(ruleId, _tick, listener) {
+			const refresh = () => listener(statsOf(ruleId));
+			listeners.add(refresh);
+			refresh();
+			return () => listeners.delete(refresh);
+		},
+		watchRuleAnswers(ruleId, listener) {
+			const refresh = () =>
+				listener(
+					ruleAnswers(ruleId)
+						.slice(0, 5)
+						.map((a): RuleRecentAnswer => {
+							const replacement = a.reversed
+								? state.answers.find((r) => r.reverses === a.id)
+								: undefined;
+							return {
+								id: a.id,
+								itemId: a.itemId,
+								title: a.item.title,
+								choice: a.choice,
+								via: a.via,
+								at: a.at,
+								reversed: Boolean(a.reversed),
+								replacement: replacement?.choice,
+							};
+						}),
+				);
+			listeners.add(refresh);
+			refresh();
+			return () => listeners.delete(refresh);
+		},
+		getRuleReview: (itemId) => {
+			if (!reviewCache.has(itemId)) reviewCache.set(itemId, reviewOf(itemId));
+			return reviewCache.get(itemId) ?? null;
+		},
+		watchRuleReview: (_itemId, listener) => {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+		decideRuleReview: ({ itemId, decision, sessionToken }) =>
+			call(() => {
+				decideReview(itemId, decision, undefined, Boolean(sessionToken));
+			}),
 		setOffline(value) {
 			offline = value;
 		},
@@ -306,7 +478,7 @@ export function createFakeHelm(
 				const at = now();
 				if (!canReverse(old, at)) fail("reverseClosed");
 				const item = state.items.find((i) => i.id === old.itemId);
-				if (!item || item.status !== "answered") fail("reverseClosed");
+				if (item?.status !== "answered") fail("reverseClosed");
 				const reversed: Answer = {
 					...old,
 					reversed: true,
@@ -355,6 +527,14 @@ export function createFakeHelm(
 				if (item.status !== "open") fail("itemClosed");
 				const option = item.options.find((o) => o.id === optionId);
 				if (!option) fail("notFound");
+				if (item.kind === "ruleReview") {
+					const review = reviewOf(itemId);
+					const decision =
+						review &&
+						reviewDecisions(review.proposal)[item.options.indexOf(option)];
+					if (!decision) fail("invalidOption");
+					return decideReview(itemId, decision, note, false);
+				}
 				const at = now();
 				if (item.kind === "setup") {
 					const approve = item.options[0]?.id === optionId;

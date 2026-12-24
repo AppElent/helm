@@ -9,15 +9,15 @@ import {
 	RowSkeleton,
 	Switch,
 } from "../../components/ui";
-import { formatDate } from "../../lib/format";
 import { useHelmApi } from "../../lib/helm";
 import type { Delegation, Rule } from "../../lib/helm/api";
 import { useI18n } from "../../lib/i18n";
 import { RuleEditor } from "./RuleEditor";
+import { RuleStatsLine, RuleWeekCell } from "./RuleStats";
 import { sensitiveSection, useRuleAction } from "./useRuleAction";
 
 export function DelegationTab() {
-	const { messages, locale } = useI18n();
+	const { messages } = useI18n();
 	const copy = messages.delegationWeb;
 	const api = useHelmApi();
 	const [data, setData] = useState<Delegation | null>();
@@ -77,6 +77,9 @@ export function DelegationTab() {
 									</th>
 									<th className="hidden w-2/5 px-2 sm:table-cell">
 										{copy.items}
+									</th>
+									<th className="hidden w-24 px-2 md:table-cell">
+										{messages.ruleStats.weekColumn}
 									</th>
 									<th className="w-16 text-center">{copy.on}</th>
 								</tr>
@@ -141,12 +144,7 @@ export function DelegationTab() {
 													{rule.name}
 												</button>
 												<small className="block text-ink-3">
-													{fmt(rule.disabledAt ? copy.offSince : copy.since, {
-														date: formatDate(
-															rule.disabledAt ?? rule.createdAt,
-															locale,
-														),
-													})}
+													<RuleStatsLine rule={rule} />
 												</small>
 												<span className="mt-2 grid gap-2 sm:hidden">
 													{who}
@@ -155,6 +153,9 @@ export function DelegationTab() {
 											</td>
 											<td className="hidden px-2 sm:table-cell">{who}</td>
 											<td className="hidden px-2 sm:table-cell">{scope}</td>
+											<td className="hidden px-2 tabular-nums md:table-cell">
+												<RuleWeekCell ruleId={rule._id} />
+											</td>
 											<td className="relative text-center">
 												<Switch
 													checked={rule.enabled}

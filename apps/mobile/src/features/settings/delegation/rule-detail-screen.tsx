@@ -8,16 +8,14 @@ import { AppText } from "../../../ui/app-text";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
 import { RuleCard } from "./rule-card";
+import { RecentAnswersSection, RuleStatsSection } from "./rule-stats";
 
 export function RuleDetailScreen({ id }: { id: string }) {
 	const data = useHelmData();
 	const rules = data.useRules();
 	const options = data.useRuleOptions();
 	const actions = data.useActions();
-	const answers = data
-		.useAnswers()
-		?.filter((answer) => answer.rule?.id === id)
-		.slice(0, 5);
+	const answers = data.useRuleAnswers(id);
 	const rule = rules?.find((r) => r._id === id);
 	const [busy, setBusy] = useState(false);
 	const t = useMessages();
@@ -74,23 +72,16 @@ export function RuleDetailScreen({ id }: { id: string }) {
 					<GroupedRow symbol="checkmark" title={d.highMerge} />
 				) : null}
 			</GroupedSection>
-			{answers?.length ? (
-				<GroupedSection header={d.lastAnswers}>
-					{answers.map((answer) => (
-						<GroupedRow
-							key={answer.id}
-							title={answer.item.title}
-							subtitle={answer.choice}
-							onPress={() =>
-								router.push({
-									pathname: "/beantwoord/[id]",
-									params: { id: answer.id },
-								})
-							}
-						/>
-					))}
-				</GroupedSection>
-			) : null}
+			<RuleStatsSection rule={rule} />
+			<RecentAnswersSection
+				answers={answers}
+				onOpen={(answer) =>
+					router.push({
+						pathname: "/beantwoord/[id]",
+						params: { id: answer.id, itemId: answer.itemId },
+					})
+				}
+			/>
 			<GroupedSection footer={d.deleteFoot}>
 				<GroupedRow
 					title={d.edit}

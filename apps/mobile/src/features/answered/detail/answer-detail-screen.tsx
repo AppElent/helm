@@ -31,12 +31,19 @@ import { RowIssues } from "../../items/row/row-issues";
 import { STATE_TONE } from "../list/answered-screen";
 
 /** Beantwoord detail (B2): your answer and what Helm did with it. */
-export function AnswerDetailScreen({ id }: { id: string }) {
+export function AnswerDetailScreen({
+	id,
+	itemId,
+}: {
+	id: string;
+	/** The answer's item, when the caller knows it: finds answers past Beantwoord's page. */
+	itemId?: string;
+}) {
 	const { messages: t, locale } = useI18n();
 	const colors = useColors();
 	const router = useRouter();
 	const actions = useHelmActions();
-	const answer = useAnswer(id);
+	const answer = useAnswer(id, itemId);
 	const proposal = useSetupProposal({
 		id: answer?.itemId ?? "",
 		kind: answer?.item.kind ?? "choice",

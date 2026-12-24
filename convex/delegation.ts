@@ -7,6 +7,7 @@ import {
 	ITEM_STATUSES,
 	LIMITS,
 } from "@helm/core/model";
+import { STATS_CAP, STATS_WEEKS, weeksUntil } from "@helm/core/rule-review";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -43,7 +44,14 @@ import {
 } from "./lib/items";
 import { assertCanAddRule } from "./lib/limits";
 import { requireRecentSignIn } from "./lib/recentSignIn";
-import { delegateValidator, ruleFields, ruleRecord } from "./lib/validators";
+import { closeReviewsOf } from "./lib/ruleReviews";
+import { ruleStats, ruleStatsValidator } from "./lib/ruleStats";
+import {
+	answerViaValidator,
+	delegateValidator,
+	ruleFields,
+	ruleRecord,
+} from "./lib/validators";
 
 type Rule = Doc<"delegationRules">;
 const id = v.id("delegationRules");
@@ -58,6 +66,15 @@ async function owned(ctx: QueryCtx, owner: string, id: Id<"delegationRules">) {
 	return rule;
 }
 
+/** The owner's IANA zone, for owner-local weeks. */
+export async function ownerZone(ctx: QueryCtx, owner: string) {
+	const profile = await ctx.db
+		.query("profiles")
+		.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", owner))
+		.unique();
+	return profile?.timezone;
+}
+
 export const list = query({
 	args: {},
 	returns: v.array(
@@ -66,6 +83,96 @@ export const list = query({
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
 		return rules(ctx, caller.userId).collect();
+	},
+});
+
+/**
+ * One rule's stats (APP-1624): the last 4 owner-local weeks, the current one
+ * last, so "Deze week" and "Laatste 4 weken" share one read. An off rule
+ * keeps its stats. Per rule, not in `list`, so each read stays bounded by
+ * its own cap ("1000+") however many rules the owner has.
+ */
+export const stats = query({
+	args: {
+		id,
+		/**
+		 * Unused by the query; clients change it every 15 minutes, so a view
+		 * that stays open rolls over into the new owner-local week.
+		 */
+		tick: v.optional(v.number()),
+	},
+	/** Null for a rule that is gone or not the caller's: a live view outlives a delete. */
+	returns: v.union(ruleStatsValidator, v.null()),
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		const rule = await ctx.db.get(args.id);
+		if (!rule || rule.owner !== caller.userId) return null;
+		const weeks = weeksUntil(
+			Date.now(),
+			await ownerZone(ctx, caller.userId),
+			STATS_WEEKS,
+		);
+		return ruleStats(ctx, caller.userId, rule._id, weeks, STATS_CAP);
+	},
+});
+
+/** How many recent answers the rule detail shows. */
+const RECENT_ANSWERS = 5;
+
+/**
+ * "Laatste antwoorden" on the rule detail (V4): the newest answers given
+ * under the rule, each with the user's own answer when they reversed it.
+ */
+export const recentAnswers = query({
+	args: { id },
+	returns: v.array(
+		v.object({
+			id: v.id("answers"),
+			itemId: v.id("items"),
+			title: v.string(),
+			choice: v.string(),
+			via: answerViaValidator,
+			at: v.number(),
+			reversed: v.boolean(),
+			/** The user's own choice that replaced it; absent when sent back to Nu. */
+			replacement: v.optional(v.string()),
+		}),
+	),
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		// A deleted rule's open detail reads no answers instead of throwing.
+		const rule = await ctx.db.get(args.id);
+		if (!rule || rule.owner !== caller.userId) return [];
+		const rows = await ctx.db
+			.query("answers")
+			.withIndex("by_owner_rule_at", (q) =>
+				q.eq("owner", caller.userId).eq("ruleId", rule._id),
+			)
+			.order("desc")
+			.take(RECENT_ANSWERS);
+		return Promise.all(
+			rows.map(async (answer) => {
+				const item = await ctx.db.get(answer.itemId);
+				let replacement: string | undefined;
+				if (answer.reversedAt !== undefined) {
+					const later = await ctx.db
+						.query("answers")
+						.withIndex("by_item", (q) => q.eq("itemId", answer.itemId))
+						.collect();
+					replacement = later.find((a) => a.reverses === answer._id)?.choice;
+				}
+				return {
+					id: answer._id,
+					itemId: answer.itemId,
+					title: item?.title ?? "",
+					choice: answer.choice,
+					via: answer.via,
+					at: answer.at,
+					reversed: answer.reversedAt !== undefined,
+					replacement,
+				};
+			}),
+		);
 	},
 });
 
@@ -117,7 +224,7 @@ export const options = query({
 	},
 });
 
-const proof = v.object({
+export const proof = v.object({
 	installationId: v.string(),
 	signature: v.string(),
 	signedAt: v.number(),
@@ -172,10 +279,15 @@ function sensitive(rule: Pick<Rule, "match" | "allowHighMerge">) {
 		rule.match.sections.some((s) => s === "merge" || s === "release")
 	);
 }
-async function confirmDevice(
+/**
+ * Checks the iPhone's Face ID signature over `args` (the device key), the
+ * stand-in for a recent sign-in on a sensitive rule change. Consumes the
+ * signed timestamp, so a signature works once.
+ */
+export async function confirmDevice(
 	ctx: MutationCtx,
 	owner: string,
-	args: Infer<typeof change>,
+	args: unknown,
 	device?: Infer<typeof proof>,
 ) {
 	if (!device) throw appError("recentSignInRequired");
@@ -312,6 +424,7 @@ export const remove = mutation({
 		const { userId: owner } = await requireAppCaller(ctx);
 		await owned(ctx, owner, id);
 		await ctx.db.delete(id);
+		await closeReviewsOf(ctx, owner, id);
 		await audit(ctx, {
 			owner,
 			actor: "user",
@@ -439,8 +552,7 @@ export const answerByDefault = internalMutation({
 		const item = await ctx.db.get(itemId);
 		const planned = item?.defaultAnswer;
 		if (
-			!item ||
-			item.status !== "open" ||
+			item?.status !== "open" ||
 			planned?.at !== at ||
 			planned.ruleId !== ruleId ||
 			!defaultKindAllowed(item.kind)

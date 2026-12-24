@@ -187,6 +187,11 @@ export function ItemRow({
 											<Chip label={t.setup.kindChip} />
 										</View>
 									) : null}
+									{item.kind === "ruleReview" ? (
+										<View style={styles.fixed}>
+											<Chip label={t.ruleReview.kindChip} />
+										</View>
+									) : null}
 									{setup ? (
 										<AppText
 											variant="footnote"

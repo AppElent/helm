@@ -1,3 +1,4 @@
+import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import type { Item, ItemRef } from "@helm/core/items";
 import { acceptsNotes, isPromptKind, promptHeader } from "@helm/core/model";
@@ -20,11 +21,16 @@ import {
 	type RichBlock,
 	stepParts,
 } from "@helm/core/rich-text";
+import {
+	reviewDecisions,
+	reviewNeedsConfirmation,
+} from "@helm/core/rule-review";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
+	Alert,
 	Image,
 	Pressable,
 	ScrollView,
@@ -34,7 +40,9 @@ import {
 } from "react-native";
 import {
 	useConnections,
+	useHelmData,
 	useItem,
+	useRuleReview,
 	useSettings,
 	useSetupProposal,
 } from "../../../data/helm-data";
@@ -61,6 +69,7 @@ import { IssueRefs } from "./issue-refs";
 import { ItemMenu } from "./item-menu";
 import { SendNoteOnly, useNoteAboveKeyboard } from "./item-notes";
 import { OpenInT3Card } from "./open-in-t3-card";
+import { RuleReviewCard } from "./rule-review-card";
 import { SetupCard } from "./setup-card";
 
 const REF_SYMBOLS: Record<ItemRef["kind"], SymbolViewProps["name"]> = {
@@ -130,6 +139,19 @@ function ItemDetail({ item }: { item: Item }) {
 	const setupBlocked =
 		item.kind === "setup" &&
 		(proposal?.state !== "open" || proposal.stale !== null);
+	// A weekly suggestion (APP-1624) is answered from its loaded, open state;
+	// a stale one, or one whose rule is gone, can still be kept or turned off.
+	const review = useRuleReview(item);
+	const actions = useHelmData().useActions();
+	const [deciding, setDeciding] = useState(false);
+	const reviewApply = review
+		? reviewDecisions(review.proposal)[0] === "apply"
+		: false;
+	const reviewBlocked = (index: number) =>
+		item.kind === "ruleReview" &&
+		(review?.state !== "open" ||
+			deciding ||
+			(index === 0 && reviewApply && (review.stale || review.rule === null)));
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
 	const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 	const noteKeyboard = useNoteAboveKeyboard(scroll);
@@ -335,6 +357,34 @@ function ItemDetail({ item }: { item: Item }) {
 		: null;
 
 	const answer = async (index: number) => {
+		// Applying a suggestion that adds Mergen asks Face ID, then applies at
+		// once (no undo toast), like a rule save.
+		if (
+			review &&
+			index === 0 &&
+			reviewApply &&
+			reviewNeedsConfirmation(review)
+		) {
+			setDeciding(true);
+			try {
+				const done = await actions.decideRuleReview({
+					itemId: item.id,
+					itemVersion: item.version,
+					decision: "apply",
+					reason: t.ruleReview.confirmMerge,
+				});
+				if (!done) return;
+			} catch (error) {
+				const code = serverErrorCode(error);
+				Alert.alert(code ? t.serverErrors[code] : t.common.error);
+				return;
+			} finally {
+				setDeciding(false);
+			}
+			if (router.canGoBack()) router.back();
+			else router.replace("/");
+			return;
+		}
 		const started = await queue.submit(item, index, note);
 		if (!started) return;
 		// Opened cold from the Live Activity or a notification, there is nothing to go back to.
@@ -392,6 +442,7 @@ function ItemDetail({ item }: { item: Item }) {
 			!pending &&
 			!noteSending &&
 			!(setupBlocked && index === 0) &&
+			!reviewBlocked(index) &&
 			!(needsNote && index > 0);
 		return { option, index, recommended, enabled };
 	});
@@ -605,6 +656,7 @@ function ItemDetail({ item }: { item: Item }) {
 			) : null}
 
 			{proposal ? <SetupCard proposal={proposal} /> : null}
+			{review ? <RuleReviewCard review={review} /> : null}
 
 			{item.kind === "hands" && item.details ? (
 				<HandsSteps details={item.details} />
@@ -630,42 +682,45 @@ function ItemDetail({ item }: { item: Item }) {
 					<AppText variant="footnote" tone="text2" style={styles.inset}>
 						{t.item.answer.toUpperCase()}
 					</AppText>
-					<View ref={noteKeyboard.block} style={styles.block}>
-						<TextInput
-							{...noteKeyboard.input}
-							value={note}
-							onChangeText={setNote}
-							placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
-							placeholderTextColor={colors.text3}
-							multiline
-							style={[
-								type.body,
-								styles.note,
-								{
-									color: colors.text,
-									backgroundColor: colors.surface,
-									borderColor: colors.line,
-								},
-							]}
-						/>
-						{/* Not while an answer to this item waits or is sent: its
-					    note already travels with that answer. */}
-						{acceptsNotes(item) && !pending ? (
-							<SendNoteOnly
-								itemId={item.id}
-								text={note}
-								sending={noteSending}
-								onSendingChange={(on) => queue.setNoteSending(item.id, on)}
-								onSent={(sent) => {
-									setNote((current) => (current === sent ? "" : current));
-									// The kept draft went out: it must not come back or ride
-									// along with a later answer.
-									queue.clearDraft(item.id, sent);
-								}}
-								onFailed={(sent) => queue.keepDraft(item.id, sent)}
+					{/* Helm's own suggestion has no agent to read a note. */}
+					{item.kind === "ruleReview" ? null : (
+						<View ref={noteKeyboard.block} style={styles.block}>
+							<TextInput
+								{...noteKeyboard.input}
+								value={note}
+								onChangeText={setNote}
+								placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
+								placeholderTextColor={colors.text3}
+								multiline
+								style={[
+									type.body,
+									styles.note,
+									{
+										color: colors.text,
+										backgroundColor: colors.surface,
+										borderColor: colors.line,
+									},
+								]}
 							/>
-						) : null}
-					</View>
+							{/* Not while an answer to this item waits or is sent: its
+					    note already travels with that answer. */}
+							{acceptsNotes(item) && !pending ? (
+								<SendNoteOnly
+									itemId={item.id}
+									text={note}
+									sending={noteSending}
+									onSendingChange={(on) => queue.setNoteSending(item.id, on)}
+									onSent={(sent) => {
+										setNote((current) => (current === sent ? "" : current));
+										// The kept draft went out: it must not come back or ride
+										// along with a later answer.
+										queue.clearDraft(item.id, sent);
+									}}
+									onFailed={(sent) => queue.keepDraft(item.id, sent)}
+								/>
+							) : null}
+						</View>
+					)}
 					{item.kind === "hands" ? (
 						<View style={styles.grid}>
 							{options.map(({ option, index, recommended, enabled }) => (
@@ -840,7 +895,12 @@ const styles = StyleSheet.create({
 		gap: 12,
 	},
 	optionText: { flex: 1, gap: 4 },
-	optionTitle: { flexDirection: "row", alignItems: "center", gap: 8 },
+	optionTitle: {
+		flexDirection: "row",
+		flexWrap: "wrap",
+		alignItems: "center",
+		gap: 8,
+	},
 	grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 	gridCell: { width: "48%", flexGrow: 1 },
 	disclosure: {

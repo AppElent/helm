@@ -81,6 +81,7 @@ const FINAL_CODES = new Set([
 	"headMoved",
 	"itemClosed",
 	"setupStale",
+	"ruleReviewStale",
 ]);
 export type Notice = {
 	id: number;

@@ -35,6 +35,15 @@ crons.interval(
 	viaScheduler(internal.prompts.sweep, {}),
 );
 
+// The weekly suggestion per rule (APP-1624): Monday 07:00 UTC, 08:00 in
+// Amsterdam in winter. Posts once per rule and week, so a doubled run is harmless.
+crons.weekly(
+	"ruleReviews",
+	{ dayOfWeek: "monday", hourUTC: 7, minuteUTC: 0 },
+	internal.jobFailures.runCron,
+	viaScheduler(internal.ruleReviews.sweep, {}),
+);
+
 crons.interval(
 	"report failed jobs to Sentry",
 	{ minutes: 60 },

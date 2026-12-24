@@ -166,8 +166,9 @@ export function oneTapOptions(
 	pr?: PrStatus,
 ): { primary: ItemOption; secondary?: ItemOption } | null {
 	if (NO_ONE_TAP.includes(item.section)) return null;
-	// A setup proposal opens; its change is read before it is approved.
-	if (item.kind === "setup") return null;
+	// A setup proposal or weekly rule suggestion opens; its change is read
+	// before it is approved.
+	if (item.kind === "setup" || item.kind === "ruleReview") return null;
 	if (headMoved(item, pr)) return null;
 	const primary = item.options.find((o) => o.id === item.recommended);
 	if (!primary) return null;

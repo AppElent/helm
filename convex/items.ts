@@ -67,6 +67,7 @@ import {
 import { notesOf, publicNote, publicNoteValidator } from "./lib/notes";
 import { queuePushes } from "./lib/push";
 import { requireRecentSignIn } from "./lib/recentSignIn";
+import { closeReviewOfItem } from "./lib/ruleReviews";
 import {
 	agentSetupOf,
 	agentSetupValidator,
@@ -502,6 +503,7 @@ export const resolve = mutation({
 		await closedPost(ctx, item._id);
 		await decideDefault(ctx, item._id);
 		if (item.kind === "setup") await forgetProposedUrls(ctx, item._id, now);
+		if (item.kind === "ruleReview") await closeReviewOfItem(ctx, item._id);
 		await audit(ctx, {
 			owner: caller.userId,
 			actor: actorOf(caller),
@@ -941,7 +943,7 @@ export const listOpen = query({
 			!args.section &&
 			(rows.length === MAX_OPEN_SCAN || rows.length > limit)
 		) {
-			const personal = (type: "mcp" | "app") =>
+			const personal = (type: "mcp" | "app" | "helm") =>
 				ctx.db
 					.query("items")
 					.withIndex("by_owner_status_origin_created", (q) =>
@@ -962,7 +964,12 @@ export const listOpen = query({
 				)
 				.take(MAX_OPEN_SCAN);
 			const requests = (
-				await Promise.all([personal("app"), personal("mcp"), uncertain])
+				await Promise.all([
+					personal("app"),
+					personal("mcp"),
+					personal("helm"),
+					uncertain,
+				])
 			).flat();
 			const ids = new Set(requests.map((item) => item._id));
 			return [

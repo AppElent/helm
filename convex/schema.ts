@@ -25,7 +25,10 @@ import {
 	routeActionTypeValidator,
 	routeActionValidator,
 	routeMatchValidator,
+	ruleProposalValidator,
 	ruleRecord,
+	ruleReviewStateValidator,
+	ruleReviewStatsValidator,
 	sectionValidator,
 	setupBeforeValidator,
 	setupChangeValidator,
@@ -161,28 +164,24 @@ export default defineSchema({
 	/** One thing that needs the user. */
 	delegationRules: defineTable(ruleRecord)
 		.index("by_owner", ["owner"])
-		.index("by_owner_client", ["owner", "answerer.clientId"]),
+		.index("by_owner_client", ["owner", "answerer.clientId"])
+		// Across owners: the weekly suggestion reads only enabled rules (APP-1624).
+		.index("by_enabled", ["enabled"]),
 	ruleReviews: defineTable({
 		owner: v.string(),
 		itemId: v.id("items"),
 		ruleId: v.id("delegationRules"),
+		/** The owner-local ISO week the stats cover: "2026-W49". */
 		week: v.string(),
-		stats: v.object({
-			answered: v.number(),
-			reversed: v.number(),
-			quietWeeks: v.number(),
-		}),
-		proposal: v.object({
-			op: v.union(v.literal("widen"), v.literal("narrow")),
-			match: delegationMatchValidator,
-		}),
+		stats: ruleReviewStatsValidator,
+		/**
+		 * The rule's `match` at posting: the struck-through side of the card.
+		 * Optional only because the table predates it; every post sets it.
+		 */
+		before: v.optional(delegationMatchValidator),
+		proposal: ruleProposalValidator,
 		ruleUpdatedAt: v.number(),
-		state: v.union(
-			v.literal("open"),
-			v.literal("applied"),
-			v.literal("kept"),
-			v.literal("disabled"),
-		),
+		state: ruleReviewStateValidator,
 		createdAt: v.number(),
 		updatedAt: v.number(),
 	})
@@ -314,6 +313,8 @@ export default defineSchema({
 		.index("by_item", ["itemId"])
 		.index("by_owner_at", ["owner", "at"])
 		.index("by_owner_rule_at", ["owner", "ruleId", "at"])
+		/** A rule's reversals, also past the answer cap (APP-1624). */
+		.index("by_owner_rule_reversedAt", ["owner", "ruleId", "reversedAt"])
 		.index("by_owner_via_at", ["owner", "via", "at"])
 		.index("by_owner_waiting_at", ["owner", "waiting", "at"])
 		.index("by_owner_client_waiting_at", ["owner", "clientId", "waiting", "at"])

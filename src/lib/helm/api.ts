@@ -1,6 +1,12 @@
 import type { ExportCursor, ExportPage } from "@helm/core/account";
 import type { Locale } from "@helm/core/i18n";
 import type { RefPreview } from "@helm/core/ref-preview";
+import type {
+	RuleRecentAnswer,
+	RuleReviewDecision,
+	RuleReviewView,
+	RuleStats,
+} from "@helm/core/rule-review";
 import type { SetupProposal, SetupSecret } from "@helm/core/setup";
 import type {
 	SourceCatalog,
@@ -109,6 +115,7 @@ export type Rule = Pick<
 	| "createdAt"
 	| "disabledAt"
 >;
+export type { RuleRecentAnswer, RuleStats } from "@helm/core/rule-review";
 export type RuleDraft = Pick<
 	Rule,
 	"name" | "answerer" | "match" | "allowHighMerge"
@@ -129,6 +136,34 @@ export type HelmApi = {
 		sessionToken?: string,
 	): Promise<void>;
 	removeRule(rule: Rule): Promise<void>;
+	/** The rule's newest answers, for its detail; null on a failed read. */
+	watchRuleAnswers(
+		ruleId: string,
+		listener: (answers: RuleRecentAnswer[] | null) => void,
+	): () => void;
+	/** The rule's counts in the owner's weeks; null on a failed read. */
+	watchRuleStats(
+		ruleId: string,
+		/** Changes every `STATS_TICK_MS`: a new tick reads the weeks again. */
+		tick: number,
+		listener: (stats: RuleStats | null) => void,
+	): () => void;
+	/**
+	 * One item's weekly rule suggestion (APP-1624), read by item id:
+	 * `undefined` while it loads, `null` when the item has none.
+	 */
+	getRuleReview(itemId: string): RuleReviewView | null | undefined;
+	watchRuleReview(itemId: string, listener: () => void): () => void;
+	/**
+	 * Answers a weekly suggestion directly, for the apply that adds Mergen:
+	 * it needs `sessionToken`. Other choices go through `answer`.
+	 */
+	decideRuleReview(args: {
+		itemId: string;
+		itemVersion: number;
+		decision: RuleReviewDecision;
+		sessionToken?: string;
+	}): Promise<void>;
 	subscribe(listener: () => void): () => void;
 	/** `undefined` until the first load. */
 	getSnapshot(): HelmSnapshot | undefined;

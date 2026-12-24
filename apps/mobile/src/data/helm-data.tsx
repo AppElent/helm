@@ -18,6 +18,12 @@ import type {
 } from "@helm/core/items";
 import type { NotificationSettings } from "@helm/core/notification-settings";
 import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
+import type {
+	RuleRecentAnswer,
+	RuleReviewDecision,
+	RuleReviewView,
+	RuleStats,
+} from "@helm/core/rule-review";
 import type { SetupProposal } from "@helm/core/setup";
 import type {
 	SourceCatalog,
@@ -101,6 +107,17 @@ export type HelmActions = {
 	enableRule(rule: Rule, enabled: boolean, reason: string): Promise<void>;
 	removeRule(id: Rule["_id"]): Promise<void>;
 	/**
+	 * Applies a weekly suggestion that adds Mergen (APP-1624) after Face ID,
+	 * with no undo. False when Face ID was cancelled. Other choices go
+	 * through `answer` by option position.
+	 */
+	decideRuleReview(input: {
+		itemId: string;
+		itemVersion: number;
+		decision: RuleReviewDecision;
+		reason: string;
+	}): Promise<boolean>;
+	/**
 	 * Stores the answer; the server starts the deliveries. On a setup item
 	 * (APP-1176) the first option approves and applies the change (refused
 	 * with `setupStale` when it is out of date, its secrets go to
@@ -174,6 +191,17 @@ export type HelmData = {
 	useDevices(): DeviceSummary[] | undefined;
 	useConnections(): ConnectionsOverview | undefined;
 	useRules(): Rule[] | undefined;
+	/** A rule's newest answers, for its detail (V4). */
+	useRuleAnswers(ruleId: string): RuleRecentAnswer[] | undefined;
+	/** A rule's counts in the owner's weeks (APP-1624); null once it is gone. */
+	useRuleStats(ruleId: string): RuleStats | null | undefined;
+	/**
+	 * One item's weekly rule suggestion (APP-1624), read by item id:
+	 * `undefined` while loading, `null` when the item has none.
+	 */
+	useRuleReview(
+		item: Pick<Item, "id" | "kind">,
+	): RuleReviewView | null | undefined;
 	useRuleOptions(): RuleOptions | undefined;
 	useRoutes(): Route[] | undefined;
 	/** Every issue source, in creation order. */
@@ -261,6 +289,20 @@ export function useItemNotes(itemId: string): ItemNote[] | undefined {
 	return useHelmData().useItemNotes(itemId);
 }
 
+export function useRuleReview(
+	item: Pick<Item, "id" | "kind">,
+): RuleReviewView | null | undefined {
+	return useHelmData().useRuleReview(item);
+}
+
+export function useRuleAnswers(ruleId: string) {
+	return useHelmData().useRuleAnswers(ruleId);
+}
+
+export function useRuleStats(ruleId: string) {
+	return useHelmData().useRuleStats(ruleId);
+}
+
 export function useItems() {
 	return useHelmData().useItems();
 }
@@ -283,10 +325,15 @@ export function useAnswers() {
 
 /**
  * One answer by id: from Beantwoord, else one in Namens jou (an older page
- * of Beantwoord may not hold a recent one). Its item's current answer comes
- * with deliveries; a reversed one only as Namens jou's summary.
+ * of Beantwoord may not hold a recent one), else the current answer of
+ * `itemId` when the caller knows its item (a rule's recent answers reach
+ * past both lists). Its item's current answer comes with deliveries; a
+ * reversed one only as Namens jou's summary.
  */
-export function useAnswer(id: string): Answer | null | undefined {
+export function useAnswer(
+	id: string,
+	itemId?: string,
+): Answer | null | undefined {
 	const data = useHelmData();
 	const answers = data.useAnswers();
 	const behalf = data.useBehalf();
@@ -296,12 +343,15 @@ export function useAnswer(id: string): Answer | null | undefined {
 		: behalf
 				?.flatMap((entry) => [entry.answer, entry.replacement ?? []].flat())
 				.find((answer) => answer.id === id);
-	const full = data.useItemAnswer(summary?.itemId);
+	const full = data.useItemAnswer(
+		found ? undefined : (summary?.itemId ?? itemId),
+	);
 	if (found) return found;
 	if (answers === undefined || behalf === undefined) return undefined;
-	if (!summary) return null;
+	if (!summary && !itemId) return null;
 	if (full === undefined) return undefined;
-	return full?.id === id ? full : summary;
+	if (full?.id === id) return full;
+	return summary ?? null;
 }
 
 export function useBehalf() {

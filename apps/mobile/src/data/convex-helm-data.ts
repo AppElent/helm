@@ -1,6 +1,11 @@
 import { useAuth } from "@clerk/expo";
 import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
 import { deviceRuleMessage } from "@helm/core/model";
+import {
+	reviewDecisions,
+	ruleReviewDeviceArgs,
+	STATS_TICK_MS,
+} from "@helm/core/rule-review";
 import { needsConfirmationSection } from "@helm/core/sections";
 import { useAction, useConvex, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
@@ -11,6 +16,7 @@ import {
 	getInstallationId,
 	signConfirmation,
 } from "../features/devices/identity/device-identity";
+import { useNow } from "../ui/use-now";
 import {
 	type ServerItem,
 	settingsUpdates,
@@ -96,6 +102,7 @@ function useActions(): HelmActions {
 	const saveRule = useAction(api.delegation.save);
 	const enableRule = useAction(api.delegation.setEnabled);
 	const removeRule = useMutation(api.delegation.remove);
+	const decideReview = useAction(api.ruleReviews.decide);
 	const answer = useMutation(api.items.answer);
 	const reverse = useMutation(api.answers.reverse);
 	const reopen = useMutation(api.items.reopen);
@@ -198,10 +205,38 @@ function useActions(): HelmActions {
 			async addNote({ itemId, text }) {
 				await addNote({ itemId, text });
 			},
+			async decideRuleReview({ reason, ...input }) {
+				const args = { ...input, itemId: input.itemId as Id<"items"> };
+				const proof = await ruleProof(ruleReviewDeviceArgs(args), true, reason);
+				if (!proof) return false;
+				await decideReview({ ...args, proof });
+				return true;
+			},
 			async answer(input) {
 				const kind = latest.current.open?.find(
 					(item) => item.id === input.itemId,
 				)?.kind;
+				if (kind === "ruleReview") {
+					// The server writes the options in decision order: the
+					// proposal first, unless the proposal is to turn it off.
+					const options = latest.current.open?.find(
+						(item) => item.id === input.itemId,
+					)?.options;
+					const decision = reviewDecisions({
+						op: options?.length === 2 ? "disable" : "widen",
+					})[input.choiceIndex];
+					if (!decision)
+						throw Object.assign(new Error("invalidOption"), {
+							data: { code: "invalidOption" },
+						});
+					await decideReview({
+						itemId: input.itemId as Id<"items">,
+						itemVersion: input.itemVersion,
+						decision,
+						comment: input.note,
+					});
+					return;
+				}
 				if (kind === "setup") {
 					const itemId = input.itemId as Id<"items">;
 					if (input.choiceIndex !== 0) {
@@ -348,6 +383,7 @@ function useActions(): HelmActions {
 		rejectSetup,
 		addNote,
 		getPreview,
+		decideReview,
 	]);
 }
 
@@ -424,6 +460,25 @@ export const convexHelmData: HelmData = {
 	},
 	useRules() {
 		return useQuery(api.delegation.list, NO_ARGS);
+	},
+	useRuleAnswers(ruleId) {
+		return useQuery(api.delegation.recentAnswers, {
+			id: ruleId as Id<"delegationRules">,
+		});
+	},
+	useRuleStats(ruleId) {
+		const tick = Math.floor(useNow() / STATS_TICK_MS);
+		return useQuery(api.delegation.stats, {
+			id: ruleId as Id<"delegationRules">,
+			tick,
+		});
+	},
+	useRuleReview(item) {
+		const review = useQuery(
+			api.ruleReviews.forItem,
+			item.kind === "ruleReview" ? { itemId: item.id as Id<"items"> } : "skip",
+		);
+		return item.kind === "ruleReview" ? review : null;
 	},
 	useRuleOptions() {
 		return useQuery(api.delegation.options, NO_ARGS);

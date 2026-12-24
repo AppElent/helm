@@ -215,6 +215,11 @@ describe("rowAction", () => {
 		).toEqual({ type: "oneTap", primary: 0 });
 	});
 
+	it("opens a setup proposal and a weekly rule suggestion", () => {
+		expect(rowAction(item({ kind: "setup" }))).toEqual({ type: "open" });
+		expect(rowAction(item({ kind: "ruleReview" }))).toEqual({ type: "open" });
+	});
+
 	it("opens Design, Release, By hand, items without advice and moved heads", () => {
 		for (const section of ["design", "release", "hands"] as const) {
 			expect(rowAction(item({ section }))).toEqual({ type: "open" });

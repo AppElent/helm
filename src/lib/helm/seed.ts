@@ -1,3 +1,4 @@
+import type { RuleReviewView } from "@helm/core/rule-review";
 import type { SetupProposal } from "@helm/core/setup";
 import type {
 	Answer,
@@ -20,6 +21,9 @@ import type { Rule } from "./api";
  * approved canvas so every state can be seen. Item text is Dutch, as an
  * agent writes it for a Dutch user; Helm never translates it.
  */
+/** A rule as stored; the fake adds its stats when it reads. */
+export type RuleRow = Omit<Rule, "stats">;
+
 export type HelmState = {
 	items: Item[];
 	issues: TriageIssue[];
@@ -39,7 +43,9 @@ export type HelmState = {
 	/** Notes without an answer (APP-1833). */
 	notes?: ItemNote[];
 	/** Rules for "Namens jou" (APP-1376); the fake starts with none. */
-	rules?: Rule[];
+	rules?: RuleRow[];
+	/** Weekly rule suggestions (APP-1624); `rule` and `stale` are live in the fake. */
+	ruleReviews?: Omit<RuleReviewView, "rule" | "stale">[];
 	/** Answers on the user's behalf that the user reversed (APP-1623). */
 	reversedAnswers?: Answer[];
 };
@@ -1151,6 +1157,7 @@ export function sourceScenario(
 	if (name === "images")
 		return { ...demo, items: [imagesItem(now), ...demo.items] };
 	if (name === "behalf") return behalfScenario(demo, now);
+	if (name === "rules") return rulesScenario(demo, now);
 	if (name === "linear-revoked")
 		return {
 			...demo,
@@ -1361,7 +1368,7 @@ const HOE_AGENT = { clientId: "ag-hoe", name: "Claude HoE" };
  * default no rule allows.
  */
 export function behalfScenario(demo: HelmState, now: number): HelmState {
-	const rules: Rule[] = [
+	const rules: RuleRow[] = [
 		{
 			_id: "rule-hoe" as Rule["_id"],
 			name: "HoE keuzes",
@@ -1515,8 +1522,8 @@ export function behalfScenario(demo: HelmState, now: number): HelmState {
 		options: item.options,
 	});
 	const byId = (id: string) => items.find((i) => i.id === id) as Item;
-	const rule = (r: Rule) => ({ id: r._id as string, name: r.name });
-	const [hoeRule, defaultRule] = rules as [Rule, Rule];
+	const rule = (r: RuleRow) => ({ id: r._id as string, name: r.name });
+	const [hoeRule, defaultRule] = rules as [RuleRow, RuleRow];
 	const sortAnswer: Answer = {
 		id: "ans-beh-sort",
 		itemId: "beh-sort",
@@ -1604,5 +1611,199 @@ export function behalfScenario(demo: HelmState, now: number): HelmState {
 		answers: [...answers, ...demo.answers],
 		reversedAnswers: [sortAnswer],
 		rules,
+	};
+}
+
+const TEST_AGENT = { clientId: "ag-test", name: "Test" };
+
+/**
+ * Stats per rule and the weekly suggestion (APP-1624, `?seed=rules`): the
+ * Test connection answered a design item on the user's behalf today, a rule
+ * with four quiet weeks carries an open suggestion to widen, and one carries
+ * a suggestion the user changed the rule under.
+ */
+export function rulesScenario(demo: HelmState, now: number): HelmState {
+	const rules: RuleRow[] = [
+		{
+			_id: "rule-test" as Rule["_id"],
+			name: "Ontwerp door Test",
+			answerer: { type: "agent", ...TEST_AGENT },
+			match: { sections: ["design"], maxTier: "med" },
+			allowHighMerge: false,
+			enabled: true,
+			createdAt: now - 3 * DAY,
+			updatedAt: now - 3 * DAY,
+		},
+		{
+			_id: "rule-hoe" as Rule["_id"],
+			name: "HoE keuzes",
+			answerer: { type: "agent", ...HOE_AGENT },
+			match: { sections: ["choice", "test"], maxTier: "med" },
+			allowHighMerge: false,
+			enabled: true,
+			createdAt: now - 60 * DAY,
+			updatedAt: now - 40 * DAY,
+		},
+		{
+			_id: "rule-copy" as Rule["_id"],
+			name: "Teksten na 2 uur",
+			answerer: { type: "default", afterMinutes: 120 },
+			match: { sections: ["choice"], maxTier: "low" },
+			allowHighMerge: false,
+			enabled: true,
+			createdAt: now - 50 * DAY,
+			// Edited after the suggestion was posted: the suggestion is stale.
+			updatedAt: now - 2 * HOUR,
+		},
+	];
+	const design: Item = {
+		id: "rule-design",
+		origin: { type: "mcp", client: TEST_AGENT.name },
+		section: "design",
+		kind: "choice",
+		title: "Helm: kaartkop met of zonder app-icoon",
+		app: "Helm",
+		why: "Dit raakt hoe elke kaart eruitziet.",
+		question: "Welke kaartkop?",
+		options: [
+			{
+				id: "0",
+				label: "Met icoon",
+				consequence: "Het app-icoon staat links in de kop.",
+			},
+			{
+				id: "1",
+				label: "Zonder icoon",
+				consequence: "Alleen de app-naam, zoals nu.",
+			},
+		],
+		recommended: "0",
+		links: [],
+		refs: [issue("APP-1650")],
+		tier: "low",
+		hasCallback: true,
+		blocksWork: false,
+		status: "answered",
+		createdAt: now - 40 * MIN,
+		version: 1,
+	};
+	const snap = (item: Item): Answer["item"] => ({
+		title: item.title,
+		section: item.section,
+		app: item.app,
+		refs: item.refs,
+		options: item.options,
+	});
+	const ref = (r: RuleRow) => ({ id: r._id as string, name: r.name });
+	const [testRule, hoeRule, copyRule] = rules as [RuleRow, RuleRow, RuleRow];
+	// HoE: answers spread over the last four weeks, none reversed.
+	const history: Answer[] = [3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 22, 23].map(
+		(daysAgo, i) => ({
+			id: `ans-hoe-${i}`,
+			itemId: `hoe-${i}`,
+			item: {
+				title: `Gather: keuze ${i + 1} in de weekplanning`,
+				section: "choice",
+				app: "Gather",
+				refs: [],
+				options: [{ id: "0", label: "Zoals voorgesteld" }],
+			},
+			via: "delegate",
+			delegate: HOE_AGENT,
+			rule: ref(hoeRule),
+			choice: "Zoals voorgesteld",
+			choiceIndex: 0,
+			at: now - daysAgo * DAY,
+			deliveries: [],
+		}),
+	);
+	const answers: Answer[] = [
+		{
+			id: "ans-rule-design",
+			itemId: design.id,
+			item: snap(design),
+			via: "delegate",
+			delegate: TEST_AGENT,
+			rule: ref(testRule),
+			choice: "Met icoon",
+			choiceIndex: 0,
+			note: "Past bij de andere kaarten.",
+			at: now - 30 * MIN,
+			deliveries: [],
+		},
+		...history,
+	];
+	const review = (
+		id: string,
+		rule: RuleRow,
+		label: string,
+		postedAt: number,
+	): Item => ({
+		id,
+		origin: { type: "mcp", client: "Helm" },
+		section: "choice",
+		kind: "ruleReview",
+		title: `Weekvoorstel: ${rule.name}`,
+		question: "Wat doe je met deze regel?",
+		why: "Met deze regel antwoorden agents namens jou. Alleen jij past hem aan.",
+		options: [
+			{ id: "0", label },
+			{
+				id: "1",
+				label: "Houden",
+				consequence: "Er verandert niets.",
+			},
+			{
+				id: "2",
+				label: "Uitzetten",
+				consequence: "De regel gaat uit.",
+			},
+		],
+		recommended: "0",
+		links: [],
+		refs: [],
+		hasCallback: false,
+		blocksWork: false,
+		status: "open",
+		createdAt: postedAt,
+		version: 1,
+	});
+	const monday = now - 1 * DAY;
+	return {
+		...demo,
+		items: [
+			review("rr-hoe", hoeRule, "Verruim: tot risico hoog", monday),
+			review("rr-copy", copyRule, "Verruim: tot risico middel", monday),
+			design,
+			...demo.items,
+		],
+		answers: [...answers, ...demo.answers],
+		rules,
+		ruleReviews: [
+			{
+				itemId: "rr-hoe",
+				ruleId: hoeRule._id,
+				week: "",
+				stats: { answered: 5, reversed: 0, quietWeeks: 4 },
+				before: hoeRule.match,
+				proposal: { op: "widen", match: { ...hoeRule.match, maxTier: "high" } },
+				state: "open",
+				ruleUpdatedAt: hoeRule.updatedAt,
+				createdAt: monday,
+				updatedAt: monday,
+			},
+			{
+				itemId: "rr-copy",
+				ruleId: copyRule._id,
+				week: "",
+				stats: { answered: 6, reversed: 0, quietWeeks: 4 },
+				before: copyRule.match,
+				proposal: { op: "widen", match: { ...copyRule.match, maxTier: "med" } },
+				state: "open",
+				ruleUpdatedAt: now - 10 * DAY,
+				createdAt: monday,
+				updatedAt: monday,
+			},
+		],
 	};
 }
