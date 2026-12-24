@@ -128,15 +128,51 @@ export function setFeedbackScreen(segments: string[], pathname: string) {
 }
 
 /**
- * Whether a report is in progress: the form is on screen, or hidden while
- * the person takes a screenshot for it. False if the SDK moved this.
+ * When a capture taken from the form gives up waiting for Sentry to show
+ * the form again (it always does, unless the native capture throws).
  */
-function formVisible(): boolean {
+const CAPTURE_TIMEOUT_MS = 5000;
+let captureUntil = 0;
+let hideScreenshotButton: () => void = () => {};
+
+/**
+ * Follows the screenshot Sentry takes for a report. The form hides, a
+ * screenshot button shows; its tap hides that button too, waits 100 ms,
+ * captures, and only then shows the form again. Neither manager is visible
+ * in that gap, so Helm marks it itself: from the tap until the form shows.
+ */
+function watchScreenshotCapture() {
 	try {
-		return (
-			FeedbackFormManager.isFormVisible() ||
-			ScreenshotButtonManager.isFormVisible()
-		);
+		const hide = ScreenshotButtonManager.hide.bind(ScreenshotButtonManager);
+		const show = FeedbackFormManager.show.bind(FeedbackFormManager);
+		hideScreenshotButton = hide;
+		ScreenshotButtonManager.hide = () => {
+			if (ScreenshotButtonManager.isFormVisible()) {
+				captureUntil = Date.now() + CAPTURE_TIMEOUT_MS;
+			}
+			hide();
+		};
+		FeedbackFormManager.show = () => {
+			captureUntil = 0;
+			show();
+		};
+	} catch {
+		// The SDK moved these: a shake then always starts a fresh report.
+	}
+}
+
+/**
+ * Whether a report is in progress: its form is on screen, its screenshot
+ * button waits for a tap, or its screenshot is being captured. A waiting
+ * button is hidden, because the shake shows the form again over it.
+ */
+function reportInProgress(): boolean {
+	try {
+		if (ScreenshotButtonManager.isFormVisible()) {
+			hideScreenshotButton();
+			return true;
+		}
+		return FeedbackFormManager.isFormVisible() || Date.now() < captureUntil;
 	} catch {
 		return false;
 	}
@@ -144,11 +180,11 @@ function formVisible(): boolean {
 
 /**
  * A shake asks nothing first: it reports a problem with the screen on show.
- * A shake while a report is open only shows that report again, draft and
- * all, so its kind stays.
+ * A shake while a report is in progress only shows that report again, draft
+ * and all, so its kind stays.
  */
 function shaken() {
-	if (formVisible()) return;
+	if (reportInProgress()) return;
 	feedbackTagger.set({ kind: "problem", entry: "shake", ...screen });
 	applyKindCopy("problem");
 }
@@ -195,4 +231,7 @@ Sentry.getClient()?.on("beforeSendFeedback", (event) =>
 );
 Sentry.setTag("app", SENTRY_SURFACES.mobile);
 // Not in development: the form could not send, and shake opens the dev menu.
-if (feedbackAvailable()) startShakeToReport(shaken);
+if (feedbackAvailable()) {
+	watchScreenshotCapture();
+	startShakeToReport(shaken);
+}

@@ -143,7 +143,16 @@ describe("Sentry init in a release build", () => {
 		let shake: typeof import("./shake-to-report") | undefined;
 		let emitter: typeof import("react-native").DeviceEventEmitter | undefined;
 		let formVisible: jest.Mock | undefined;
-		let capturing: jest.Mock | undefined;
+		let managers:
+			| {
+					FeedbackFormManager: { isFormVisible: jest.Mock; show: () => void };
+					ScreenshotButtonManager: {
+						isFormVisible: jest.Mock;
+						hide: () => void;
+					};
+			  }
+			| undefined;
+		let hideButton: jest.Mock | undefined;
 		const global = globalThis as { __DEV__?: boolean };
 		const previous = global.__DEV__;
 		// A release build: only there does shake report.
@@ -151,9 +160,14 @@ describe("Sentry init in a release build", () => {
 		try {
 			jest.isolateModules(() => {
 				emitter = require("react-native").DeviceEventEmitter;
-				const managers = require("@sentry/react-native/dist/js/feedback/FeedbackFormManager");
-				formVisible = managers.FeedbackFormManager.isFormVisible;
-				capturing = managers.ScreenshotButtonManager.isFormVisible;
+				managers = require("@sentry/react-native/dist/js/feedback/FeedbackFormManager");
+				formVisible = managers?.FeedbackFormManager.isFormVisible;
+				// Earlier loads wrapped these; start from plain ones.
+				hideButton = jest.fn();
+				if (managers) {
+					managers.ScreenshotButtonManager.hide = hideButton;
+					managers.FeedbackFormManager.show = jest.fn();
+				}
 				shake = require("./shake-to-report");
 				shake?.resetShakeToReportForTests();
 				mod = require("./sentry");
@@ -190,13 +204,32 @@ describe("Sentry init in a release build", () => {
 			feedback_entry: "item",
 		});
 		expect(integration.options.formTitle).toBe("Verbetering voorstellen");
-		// So does a shake while the form is hidden to take its screenshot.
-		capturing?.mockReturnValueOnce(true);
+		if (!managers) throw new Error("not loaded");
+		const button = managers.ScreenshotButtonManager;
+		const tagsNow = () => {
+			const event: { tags?: object } = {};
+			hooks.beforeSendFeedback?.(event);
+			return event.tags;
+		};
+		// So does a shake while its screenshot button waits; the button goes,
+		// as the shake shows the form again over it.
+		button.isFormVisible.mockReturnValueOnce(true);
 		emitter.emit(shake.SHAKE_EVENT);
-		const capture: { tags?: object } = {};
-		hooks.beforeSendFeedback?.(capture);
-		expect(capture.tags).toMatchObject({ feedback_kind: "improvement" });
-		expect(integration.options.formTitle).toBe("Verbetering voorstellen");
+		expect(tagsNow()).toMatchObject({ feedback_kind: "improvement" });
+		expect(hideButton).toHaveBeenCalledTimes(1);
+		// And a shake in the gap after the tap, with the button and form both
+		// hidden while Sentry captures.
+		button.isFormVisible.mockReturnValueOnce(true);
+		button.hide();
+		emitter.emit(shake.SHAKE_EVENT);
+		expect(tagsNow()).toMatchObject({ feedback_kind: "improvement" });
+		// Once the form is back and closed, a shake starts a fresh problem.
+		managers.FeedbackFormManager.show();
+		emitter.emit(shake.SHAKE_EVENT);
+		expect(tagsNow()).toMatchObject({
+			feedback_kind: "problem",
+			feedback_entry: "shake",
+		});
 		shake.resetShakeToReportForTests();
 	});
 });
