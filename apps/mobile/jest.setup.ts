@@ -25,7 +25,13 @@ jest.mock("@sentry/react-native", () => ({
 }));
 
 jest.mock("@sentry/react-native/dist/js/feedback/FeedbackFormManager", () => ({
-	FeedbackFormManager: { isFormVisible: jest.fn(() => false), show: jest.fn() },
+	SLIDE_ANIMATION_DURATION: 200,
+	BACKGROUND_ANIMATION_DURATION: 200,
+	FeedbackFormManager: {
+		isFormVisible: jest.fn(() => false),
+		show: jest.fn(),
+		hide: jest.fn(),
+	},
 	ScreenshotButtonManager: {
 		isFormVisible: jest.fn(() => false),
 		hide: jest.fn(),

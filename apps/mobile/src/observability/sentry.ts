@@ -23,8 +23,10 @@ import {
 import * as Sentry from "@sentry/react-native";
 // Not exported from the package root; the SDK's own shake handler uses it.
 import {
+	BACKGROUND_ANIMATION_DURATION,
 	FeedbackFormManager,
 	ScreenshotButtonManager,
+	SLIDE_ANIMATION_DURATION,
 } from "@sentry/react-native/dist/js/feedback/FeedbackFormManager";
 import { isRunningInExpoGo } from "expo";
 import * as ImagePicker from "expo-image-picker";
@@ -74,11 +76,15 @@ const feedback = Sentry.feedbackIntegration({
 	useSentryUser: { name: "", email: "" },
 });
 
+let formKind: FeedbackKind = "problem";
+
 /** The form's copy in `locale`; app/_layout.tsx calls it on every change. */
 export function configureFeedbackLanguage(locale: Locale) {
 	feedbackLocale = locale;
 	const text = PHONE_MESSAGES[locale].feedback;
-	applyKindCopy("problem");
+	// Every way in applies its own kind; a form open or waiting on its
+	// screenshot keeps the kind it was opened for.
+	applyKindCopy(formKind);
 	Object.assign(feedback.options, {
 		submitButtonLabel: text.submit,
 		cancelButtonLabel: text.cancel,
@@ -100,6 +106,7 @@ export function configureFeedbackLanguage(locale: Locale) {
 
 /** The form's title and question for one kind of report. */
 function applyKindCopy(kind: FeedbackKind) {
+	formKind = kind;
 	const copy = feedbackFormCopy(PHONE_MESSAGES[feedbackLocale].feedback, kind);
 	Object.assign(feedback.options, {
 		formTitle: copy.title,
@@ -133,6 +140,11 @@ export function setFeedbackScreen(segments: string[], pathname: string) {
  */
 const CAPTURE_TIMEOUT_MS = 5000;
 let captureUntil = 0;
+/** How long Sentry's form takes to slide away, with a margin. */
+const HIDE_MS =
+	Math.max(SLIDE_ANIMATION_DURATION, BACKGROUND_ANIMATION_DURATION) + 50;
+let hidingUntil = 0;
+let reshow: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Follows the screenshot Sentry takes for a report. The form hides, a
@@ -144,6 +156,7 @@ function watchScreenshotCapture() {
 	try {
 		const hide = ScreenshotButtonManager.hide.bind(ScreenshotButtonManager);
 		const show = FeedbackFormManager.show.bind(FeedbackFormManager);
+		const hideForm = FeedbackFormManager.hide.bind(FeedbackFormManager);
 		ScreenshotButtonManager.hide = () => {
 			if (ScreenshotButtonManager.isFormVisible()) {
 				captureUntil = Date.now() + CAPTURE_TIMEOUT_MS;
@@ -153,10 +166,28 @@ function watchScreenshotCapture() {
 		// However the form shows again (the capture, a shake, the item menu
 		// or Settings), a screenshot button still waiting goes: left behind,
 		// it would keep the next shake on this report's tags.
-		FeedbackFormManager.show = () => {
+		//
+		// A hide slides the form away and only then unmounts it, so a show
+		// within that slide would be undone by it, leaving the form marked
+		// open but gone. The show waits for the slide instead.
+		const showNow = () => {
+			reshow = undefined;
 			captureUntil = 0;
 			if (ScreenshotButtonManager.isFormVisible()) hide();
 			show();
+		};
+		FeedbackFormManager.hide = () => {
+			if (reshow) clearTimeout(reshow);
+			reshow = undefined;
+			hidingUntil = Date.now() + HIDE_MS;
+			hideForm();
+		};
+		FeedbackFormManager.show = () => {
+			const wait = hidingUntil - Date.now();
+			if (wait <= 0) return showNow();
+			// Still part of the same report: a shake meanwhile keeps it.
+			captureUntil = Math.max(captureUntil, hidingUntil);
+			if (!reshow) reshow = setTimeout(showNow, wait);
 		};
 	} catch {
 		// The SDK moved these: a shake then always starts a fresh report.

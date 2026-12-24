@@ -145,7 +145,11 @@ describe("Sentry init in a release build", () => {
 		let formVisible: jest.Mock | undefined;
 		let managers:
 			| {
-					FeedbackFormManager: { isFormVisible: jest.Mock; show: () => void };
+					FeedbackFormManager: {
+						isFormVisible: jest.Mock;
+						show: () => void;
+						hide: () => void;
+					};
 					ScreenshotButtonManager: {
 						isFormVisible: jest.Mock;
 						hide: () => void;
@@ -153,6 +157,7 @@ describe("Sentry init in a release build", () => {
 			  }
 			| undefined;
 		let hideButton: jest.Mock | undefined;
+		const showForm = jest.fn();
 		const global = globalThis as { __DEV__?: boolean };
 		const previous = global.__DEV__;
 		// A release build: only there does shake report.
@@ -166,7 +171,8 @@ describe("Sentry init in a release build", () => {
 				hideButton = jest.fn();
 				if (managers) {
 					managers.ScreenshotButtonManager.hide = hideButton;
-					managers.FeedbackFormManager.show = jest.fn();
+					managers.FeedbackFormManager.show = showForm;
+					managers.FeedbackFormManager.hide = jest.fn();
 				}
 				shake = require("./shake-to-report");
 				shake?.resetShakeToReportForTests();
@@ -234,6 +240,28 @@ describe("Sentry init in a release build", () => {
 			feedback_kind: "problem",
 			feedback_entry: "shake",
 		});
+
+		// A show while the form still slides away waits for the slide, which
+		// would otherwise unmount the form just shown; a shake meanwhile
+		// keeps the report.
+		jest.useFakeTimers();
+		try {
+			mod.showFeedback({ kind: "improvement", entry: "item", itemId: "it_1" });
+			showForm.mockClear();
+			managers.FeedbackFormManager.hide();
+			managers.FeedbackFormManager.show();
+			expect(showForm).not.toHaveBeenCalled();
+			emitter.emit(shake.SHAKE_EVENT);
+			expect(tagsNow()).toMatchObject({ feedback_kind: "improvement" });
+			jest.advanceTimersByTime(250);
+			expect(showForm).toHaveBeenCalledTimes(1);
+		} finally {
+			jest.useRealTimers();
+		}
+
+		// A language change keeps the open report's kind on its form.
+		mod.configureFeedbackLanguage("en");
+		expect(integration.options.formTitle).toBe("Suggest an improvement");
 		shake.resetShakeToReportForTests();
 	});
 });
