@@ -1,4 +1,4 @@
-import { providerName } from "@helm/core/connections";
+import { cleanupSwitches, providerName } from "@helm/core/connections";
 import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
 import type { SetupSecret } from "@helm/core/setup";
@@ -270,6 +270,7 @@ function accountOf(row: Pick<ServerConnection, "kind" | "account" | "name">) {
 export function toViewConnection(
 	row: ServerConnection,
 	sources: SourceView[],
+	offered: ServerConnections["agents"] = [],
 ): Connection {
 	return {
 		id: row.id,
@@ -283,6 +284,7 @@ export function toViewConnection(
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
 		sources: sources.filter((source) => source.connectionId === row.id),
+		cleanup: cleanupSwitches(row, offered),
 	};
 }
 
@@ -451,7 +453,9 @@ export function toSnapshot(
 		prStatus: {},
 		answers,
 		dismissedFailures,
-		connections: connections.map((row) => toViewConnection(row, sources)),
+		connections: connections.map((row) =>
+			toViewConnection(row, sources, state.connections.agents),
+		),
 		agents: toAgents([...state.open, ...state.answered.map((r) => r.item)]),
 		routes: toViewRoutes(state.routes, connections),
 		settings: toViewSettings(state.settings),
@@ -1018,6 +1022,14 @@ export function createConvexHelm(
 				return { secret };
 			}),
 		revokeAgent: () => call(async () => fail("actionUnavailable")),
+		setCleanupAgent: ({ connectionId, clientId, on }) =>
+			call(async () => {
+				await client.mutation(api.connections.setCleanupAgent, {
+					connectionId: connectionId as Id<"connections">,
+					clientId,
+					on,
+				});
+			}),
 
 		saveTemplate: ({ section, actionId: id, template }) =>
 			call(async () => {

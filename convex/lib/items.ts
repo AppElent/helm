@@ -82,9 +82,15 @@ export function requirePostedByCaller(caller: Caller, item: Doc<"items">) {
 
 /**
  * Whether the caller is a cleanup operator for another agent's item: a
- * connected app that `HELM_CLEANUP_OPERATOR` pairs with the item's own active
- * callback. Only the server designates one. Never trust a display name, a
- * supplied callback or a thread reference as proof of authority.
+ * connected app the item's owner allowed on the item's own active callback,
+ * in Verbindingen (`connections.cleanupAgents`, APP-2173). Only the owner's
+ * Helm app sets that, on the owner's own row, so one user's grant never
+ * reaches another user's items. Never trust a display name, a supplied
+ * callback or a thread reference as proof of authority.
+ *
+ * Deprecated fallback until every deployment's grants live on the callbacks:
+ * `HELM_CLEANUP_OPERATOR`, `<callback connection id>:<OAuth client id>` pairs
+ * the deployment sets. It is held to the same rules.
  */
 export async function isCleanupOperator(
 	ctx: QueryCtx | MutationCtx,
@@ -101,16 +107,20 @@ export async function isCleanupOperator(
 		!connectionId
 	)
 		return false;
-	const grants = (process.env.HELM_CLEANUP_OPERATOR ?? "")
-		.split(",")
-		.map((grant: string) => grant.trim());
-	if (!grants.includes(`${connectionId}:${caller.clientId}`)) return false;
 	const callback = await ctx.db.get(connectionId);
-	return (
-		callback?.owner === caller.userId &&
-		callback.kind === "callback" &&
-		callback.status === "active"
-	);
+	if (
+		callback?.owner !== caller.userId ||
+		callback.kind !== "callback" ||
+		callback.status !== "active"
+	)
+		return false;
+	const { clientId } = caller;
+	if (callback.cleanupAgents?.some((agent) => agent.clientId === clientId))
+		return true;
+	return (process.env.HELM_CLEANUP_OPERATOR ?? "")
+		.split(",")
+		.map((grant: string) => grant.trim())
+		.includes(`${connectionId}:${clientId}`);
 }
 
 /** A full git commit id (SHA-1 or SHA-256), never a branch name. */

@@ -112,6 +112,13 @@ export default defineSchema({
 		 * (APP-1099); at most one per owner. Unset: an ordinary callback.
 		 */
 		purpose: v.optional(connectionPurposeValidator),
+		/**
+		 * A callback's cleanup operators (APP-2173): the owner's own connected
+		 * apps that may retire other agents' open requests on this callback and
+		 * acknowledge their answers and notes (`isCleanupOperator`). Set only
+		 * from the Helm app. Unset: none.
+		 */
+		cleanupAgents: v.optional(v.array(delegateValidator)),
 		createdAt: v.number(),
 		updatedAt: v.number(),
 	})

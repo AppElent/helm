@@ -106,16 +106,22 @@ extension.
 
 ## Cleaning up after another agent
 
-Set the optional Infisical key `helm-cleanup-operator` in the app folder to
-`<callback connection id>:<OAuth client id>` and apply the Convex environment.
-Separate several pairs with commas, such as one per agent that runs the
-operator.
-Use the connection ID from Helm and the exact client ID from an operator post.
-Each grant covers all sessions of that client for the callback owner. Set the
-value to `none` and reapply to revoke it. Removing an optional source value
-leaves the deployed value unchanged.
+Each user chooses their own cleanup operators (APP-2173): in Instellingen ›
+Verbindingen, on web and iPhone, every active callback has a **Mag opruimen**
+switch per connected agent that posted lately. A switch that is on lets that
+OAuth client, in all its sessions, clean up after the owner's other agents on
+that callback (`connections.cleanupAgents`, set by `connections.setCleanupAgent`
+from the Helm app only, never over MCP). It never reaches another user's items:
+the item, the callback and the grant must all belong to the caller. Turn the
+switch off to revoke it; a revoked callback grants nothing.
 
-With `helm:write`, the designated client can mark an open MCP request on that
+Deprecated: the optional Infisical key `helm-cleanup-operator`
+(`HELM_CLEANUP_OPERATOR`, `<callback connection id>:<OAuth client id>` pairs,
+comma-separated) still counts as a grant under the same rules, until every
+deployment's grants are on the callbacks. Then it is removed. Do not add new
+pairs to it.
+
+With `helm:write`, an allowed client can mark an open MCP request on that
 active callback `obsolete` with a reason and the exact `updatedAt` from
 `get_item` in `expectedUpdatedAt`. Setup requests are excluded. The original
 request remains in history with the reason and the audit log records the

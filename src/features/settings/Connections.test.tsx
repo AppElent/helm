@@ -39,7 +39,7 @@ function renderTab(connections: HelmState["connections"]) {
 function openBot() {
 	const callback = demoState(NOW).connections.find((c) => c.id === "c-openbot");
 	if (!callback) throw new Error("seed has no OpenBot callback");
-	return callback;
+	return { ...callback, cleanup: undefined };
 }
 
 it("shows a callback with its secret and last delivery, without a switch", () => {
@@ -100,4 +100,41 @@ it("shows the usual empty line when there is no callback", () => {
 	renderTab([]);
 	// One per kind: issues, code, errors and callbacks.
 	expect(screen.getAllByText("Nog niets verbonden.")).toHaveLength(4);
+});
+
+it("allows and stops an agent cleaning up on a callback (APP-2173)", async () => {
+	const api = renderTab([
+		{
+			...openBot(),
+			cleanup: [
+				{ clientId: "client_op", name: "Operator", on: false },
+				{ clientId: "client_t3", name: "T3", on: true },
+			],
+		},
+	]);
+	expect(screen.getByText("Mag opruimen")).toBeTruthy();
+	const operator = screen.getByRole("switch", {
+		name: "Operator mag opruimen bij OpenBot",
+	});
+	expect(operator.getAttribute("aria-checked")).toBe("false");
+	expect(
+		screen
+			.getByRole("switch", { name: "T3 mag opruimen bij OpenBot" })
+			.getAttribute("aria-checked"),
+	).toBe("true");
+	const save = vi.spyOn(api, "setCleanupAgent");
+	await act(async () => {
+		fireEvent.click(operator);
+	});
+	expect(save).toHaveBeenCalledWith({
+		connectionId: "c-openbot",
+		clientId: "client_op",
+		on: true,
+	});
+	api.refresh();
+	expect(
+		screen
+			.getByRole("switch", { name: "Operator mag opruimen bij OpenBot" })
+			.getAttribute("aria-checked"),
+	).toBe("true");
 });

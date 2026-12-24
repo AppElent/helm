@@ -125,6 +125,12 @@ export type HelmActions = {
 		fields: TriageFields & { app?: string },
 	): Promise<void>;
 	saveSettings(patch: Partial<NotificationSettings>): Promise<void>;
+	/** A "Mag opruimen" switch under a callback in Verbindingen (APP-2173). */
+	setCleanupAgent(
+		connectionId: string,
+		clientId: string,
+		on: boolean,
+	): Promise<void>;
 	registerDevice(registration: DeviceRegistration): Promise<void>;
 	setLiveActivityToken(update: LiveActivityTokenUpdate): Promise<void>;
 	removeDevice(installationId: string): Promise<void>;

@@ -854,6 +854,14 @@ export function demoState(now: number): HelmState {
 				secretLast4: "a91f",
 				lastDeliveryAt: now - 50 * 60_000,
 				sources: [],
+				cleanup: [
+					{ clientId: "ag-t3", name: "T3 Code", on: true },
+					{
+						clientId: "ag-hoe",
+						name: "OpenBot · Head of Engineering",
+						on: false,
+					},
+				],
 			},
 		],
 		agents: [

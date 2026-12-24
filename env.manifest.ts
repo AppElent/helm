@@ -123,7 +123,7 @@ export const ENTRIES = [
 		key: "helmCleanupOperator",
 		infisicalKey: "helm-cleanup-operator",
 		description:
-			"Optional comma-separated <callback connection id>:<OAuth client id> pairs allowed to retire obsolete agent requests and acknowledge handled answers on that callback. Set to none to disable.",
+			"Deprecated (APP-2173): users now allow cleanup operators per callback in Verbindingen. Until every deployment's grants are moved there, optional comma-separated <callback connection id>:<OAuth client id> pairs still allowed to retire obsolete agent requests and acknowledge handled answers on that callback. Set to none to disable.",
 		optional: true,
 		secret: false,
 		lands: {

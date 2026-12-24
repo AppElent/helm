@@ -252,9 +252,9 @@ describe("acknowledging another agent's answer as the cleanup operator", () => {
 				status: "active",
 				createdAt: 0,
 				updatedAt: 0,
+				cleanupAgents: [{ clientId: client, name: "Operator" }],
 			}),
 		);
-		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${connectionId}:${client}`);
 		async function answered(
 			identity: Parameters<typeof postAs>[1],
 			dedupeKey: string,
@@ -332,6 +332,10 @@ describe("acknowledging another agent's answer as the cleanup operator", () => {
 			await expect(
 				t.withIdentity(identity).mutation(api.answers.ack, args),
 			).rejects.toMatchObject({ data: { code } });
+		// Without a grant on the callback, only the deprecated variable counts.
+		await t.run((ctx) =>
+			ctx.db.patch(connectionId, { cleanupAgents: undefined }),
+		);
 		for (const value of [
 			undefined,
 			"none",
@@ -373,9 +377,13 @@ describe("acknowledging another agent's answer as the cleanup operator", () => {
 
 	it("accepts several operators, so either agent can finish the other's", async () => {
 		const { t, connectionId, answered, args, cleanup } = await prepare();
-		vi.stubEnv(
-			"HELM_CLEANUP_OPERATOR",
-			`${connectionId}:${client}, ${connectionId}:client_t3`,
+		await t.run((ctx) =>
+			ctx.db.patch(connectionId, {
+				cleanupAgents: [
+					{ clientId: client, name: "Operator" },
+					{ clientId: "client_t3", name: "T3" },
+				],
+			}),
 		);
 		const back = await answered(operator, "back", { connectionId });
 		await cleanup.mutation(api.answers.ack, args);

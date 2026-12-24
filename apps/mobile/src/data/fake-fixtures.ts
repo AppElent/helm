@@ -667,6 +667,10 @@ function connections(now: number): ConnectionsOverview {
 				status: "active",
 				secretLast4: "7f2a",
 				lastDeliveryAt: now - 49 * 60_000,
+				cleanup: [
+					{ clientId: "ag_t3", name: "T3 Code", on: true },
+					{ clientId: "ag_openbot", name: "OpenBot", on: false },
+				],
 			},
 			{
 				id: "c_cb_openbot",

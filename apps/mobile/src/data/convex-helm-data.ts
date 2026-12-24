@@ -111,6 +111,7 @@ function useActions(): HelmActions {
 	const testSource = useAction(api.sources.test);
 	const sourceOptions = useAction(api.sources.options);
 	const removeConnection = useMutation(api.connections.remove);
+	const setCleanupAgent = useMutation(api.connections.setCleanupAgent);
 	const editIssue = useAction(api.sources.editIssue);
 	const approveSetup = useAction(api.setupProposals.approve);
 	const getPreview = useAction(api.refPreviews.get);
@@ -265,6 +266,13 @@ function useActions(): HelmActions {
 				for (const update of settingsUpdates(toSettings(settings), patch))
 					await updateSettings(update);
 			},
+			async setCleanupAgent(connectionId, clientId, on) {
+				await setCleanupAgent({
+					connectionId: connectionId as Id<"connections">,
+					clientId,
+					on,
+				});
+			},
 			async registerDevice(registration) {
 				const device = await register({
 					installationId: registration.installationId,
@@ -349,6 +357,7 @@ function useActions(): HelmActions {
 		rejectSetup,
 		addNote,
 		getPreview,
+		setCleanupAgent,
 	]);
 }
 

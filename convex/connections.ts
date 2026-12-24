@@ -15,12 +15,13 @@ import {
 	query,
 } from "./_generated/server";
 import { refuseIfDeleted } from "./lib/accountDeletion";
+import { recentAgents } from "./lib/agents";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf } from "./lib/callbackUrl";
 import { linearConfinement } from "./lib/confine";
 import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
 import { appError } from "./lib/errors";
-import { text } from "./lib/items";
+import { actorOf, audit, text } from "./lib/items";
 import { assertCanAddCallback } from "./lib/limits";
 import {
 	authorizeUrl,
@@ -39,6 +40,7 @@ import {
 	connectionKindValidator,
 	connectionPurposeValidator,
 	connectionStatusValidator,
+	delegateValidator,
 } from "./lib/validators";
 
 const publicConnectionValidator = v.object({
@@ -55,6 +57,8 @@ const publicConnectionValidator = v.object({
 	lastUsedAt: v.optional(v.number()),
 	/** `threadStart`: the callback "Prepare in T3" sends to (APP-1099). */
 	purpose: v.optional(connectionPurposeValidator),
+	/** A callback's cleanup operators (APP-2173). */
+	cleanupAgents: v.optional(v.array(delegateValidator)),
 	createdAt: v.number(),
 	updatedAt: v.number(),
 });
@@ -72,6 +76,7 @@ function publicConnection(row: Doc<"connections">) {
 		secretHint: row.secretHint,
 		lastUsedAt: row.lastUsedAt,
 		purpose: row.purpose,
+		cleanupAgents: row.cleanupAgents,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
 	};
@@ -84,6 +89,11 @@ export const list = query({
 		connections: v.array(publicConnectionValidator),
 		/** Open items with their own callback ("{n} open items hebben een eigen callback"). */
 		openItemCallbacks: v.number(),
+		/**
+		 * The connected agents a callback's cleanup switches offer (APP-2173):
+		 * those that posted lately, as `setCleanupAgent` accepts them.
+		 */
+		agents: v.array(delegateValidator),
 	}),
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
@@ -107,9 +117,11 @@ export const list = query({
 		const open = (
 			await Promise.all([openPosted("mcp"), openPosted("app")])
 		).flat();
+		const agents = await recentAgents(ctx, caller.userId);
 		return {
 			connections: rows.map(publicConnection),
 			openItemCallbacks: open.filter((item) => item.callback?.urlCipher).length,
+			agents: Array.from(agents, ([clientId, name]) => ({ clientId, name })),
 		};
 	},
 });
@@ -415,6 +427,60 @@ export const remove = mutation({
 				});
 		}
 		return null;
+	},
+});
+
+/** How many cleanup operators one callback can have. */
+const CLEANUP_AGENTS_MAX = 20;
+
+/**
+ * A cleanup switch in Verbindingen (APP-2173): allows or stops one of the
+ * caller's connected agents to clean up after other agents on one of the
+ * caller's callbacks. Only the Helm app calls it, never an agent, so no agent
+ * can grant itself authority. Turning one on needs an active callback and an
+ * agent among `list`'s `agents`, under the name Helm knows it by; turning one
+ * off always works, so a grant can be withdrawn after its agent ages out of
+ * that list or the callback is revoked.
+ */
+export const setCleanupAgent = mutation({
+	args: {
+		connectionId: v.id("connections"),
+		clientId: v.string(),
+		on: v.boolean(),
+	},
+	returns: publicConnectionValidator,
+	handler: async (ctx, { connectionId, clientId, on }) => {
+		const caller = await requireAppCaller(ctx);
+		const row = await ctx.db.get(connectionId);
+		if (!row || row.owner !== caller.userId || row.kind !== "callback")
+			throw appError("notFound");
+		const current = row.cleanupAgents ?? [];
+		const rest = current.filter((agent) => agent.clientId !== clientId);
+		let next = rest;
+		if (on) {
+			if (row.status !== "active") throw appError("invalidInput");
+			const name = (await recentAgents(ctx, caller.userId)).get(clientId);
+			if (name === undefined) throw appError("invalidInput");
+			if (rest.length >= CLEANUP_AGENTS_MAX) throw appError("invalidInput");
+			next = [...rest, { clientId, name }];
+		}
+		const changed = on !== current.some((agent) => agent.clientId === clientId);
+		if (changed) {
+			const callbacks = await ownerCallbacks(ctx, caller.userId);
+			await ctx.db.patch(row._id, {
+				cleanupAgents: next.length ? next : undefined,
+				updatedAt: nextStamp("callback", callbacks),
+			});
+			await audit(ctx, {
+				owner: caller.userId,
+				actor: actorOf(caller),
+				action: on ? "cleanup.allow" : "cleanup.stop",
+				detail: `${row._id}:${clientId}`,
+			});
+		}
+		const updated = await ctx.db.get(row._id);
+		if (!updated) throw appError("notFound");
+		return publicConnection(updated);
 	},
 });
 

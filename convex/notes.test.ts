@@ -239,9 +239,9 @@ describe("notes without an answer (APP-1833)", () => {
 				status: "active",
 				createdAt: 0,
 				updatedAt: 0,
+				cleanupAgents: [{ clientId: client, name: "Operator" }],
 			}),
 		);
-		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${connectionId}:${client}`);
 		try {
 			const { item } = await postAs(t, WRITE, { callback: { connectionId } });
 			const note = await t

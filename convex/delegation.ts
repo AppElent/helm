@@ -4,7 +4,6 @@ import {
 	DEFAULT_MAX_MINUTES,
 	DEFAULT_MIN_MINUTES,
 	deviceRuleMessage,
-	ITEM_STATUSES,
 	LIMITS,
 } from "@helm/core/model";
 import { type Infer, v } from "convex/values";
@@ -21,6 +20,7 @@ import {
 } from "./_generated/server";
 import { itemHeadSha, storeAnswer } from "./items";
 import { refuseIfDeleted } from "./lib/accountDeletion";
+import { recentMcpPosts } from "./lib/agents";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { verifyDeviceSignature } from "./lib/crypto";
 import {
@@ -73,20 +73,7 @@ export const list = query({
 async function choices(ctx: QueryCtx, owner: string) {
 	const agents = new Map<string, string>();
 	const apps = new Set<string>();
-	const groups = await Promise.all(
-		ITEM_STATUSES.map((status) =>
-			ctx.db
-				.query("items")
-				.withIndex("by_owner_status_origin_created", (q) =>
-					q.eq("owner", owner).eq("status", status).eq("origin.type", "mcp"),
-				)
-				.order("desc")
-				.take(100),
-		),
-	);
-	for (const { origin, appKey } of groups
-		.flat()
-		.sort((a, b) => b.createdAt - a.createdAt)) {
+	for (const { origin, appKey } of await recentMcpPosts(ctx, owner)) {
 		if (origin.type !== "mcp") continue;
 		if (!agents.has(origin.clientId))
 			agents.set(origin.clientId, origin.agent ?? origin.clientId);
