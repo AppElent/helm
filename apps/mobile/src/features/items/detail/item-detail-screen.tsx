@@ -22,7 +22,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	Image,
 	Pressable,
@@ -130,6 +130,15 @@ function ItemDetail({ item }: { item: Item }) {
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
 	// A note without an answer on its way: the answer buttons wait for it.
 	const noteSending = queue.isNoteSending(item.id);
+	// A note sent from an earlier visit to this item, still on its way when
+	// this screen opened: once it is saved, its text leaves this field too.
+	const sentNote = queue.sentNoteFor(item.id);
+	const seenSent = useRef(sentNote?.seq);
+	useEffect(() => {
+		if (!sentNote || sentNote.seq === seenSent.current) return;
+		seenSent.current = sentNote.seq;
+		setNote((current) => (current === sentNote.text ? "" : current));
+	}, [sentNote]);
 	const [showDetails, setShowDetails] = useState(false);
 	const [copied, setCopied] = useState<number | null>(null);
 	const moved = headMoved(item);

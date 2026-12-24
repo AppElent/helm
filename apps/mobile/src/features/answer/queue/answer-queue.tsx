@@ -59,6 +59,11 @@ type AnswerQueue = {
 	draftFor(itemId: string): string | undefined;
 	/** Drops the kept draft once it went out as a note without an answer (APP-1833). */
 	clearDraft(itemId: string, text: string): void;
+	/**
+	 * The last note sent on its own per item, numbered: a screen opened while
+	 * it was on its way clears its field when that field still holds it.
+	 */
+	sentNoteFor(itemId: string): { text: string; seq: number } | undefined;
 	/** Keeps a note that failed to send as the draft: the newest attempt wins. */
 	keepDraft(itemId: string, text: string): void;
 	/**
@@ -104,6 +109,10 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const [queue, setQueue] = useState<QueuedAnswer[]>([]);
 	const [drafts, setDrafts] = useState<Record<string, string>>({});
 	const [noteSending, setNoteSendingIds] = useState<string[]>([]);
+	const [sentNotes, setSentNotes] = useState<
+		Record<string, { text: string; seq: number }>
+	>({});
+	const sentSeq = useRef(0);
 	const noteSendingRef = useRef(noteSending);
 	noteSendingRef.current = noteSending;
 	const lastConfirmedAt = useRef<number | null>(null);
@@ -479,7 +488,11 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					(entry) => entry.input.itemId === itemId && entry.phase !== "failed",
 				),
 			draftFor: (itemId) => drafts[itemId],
+			sentNoteFor: (itemId) => sentNotes[itemId],
 			clearDraft: (itemId, text) => {
+				sentSeq.current += 1;
+				const seq = sentSeq.current;
+				setSentNotes((current) => ({ ...current, [itemId]: { text, seq } }));
 				setDrafts((current) => {
 					if (current[itemId] !== text) return current;
 					const { [itemId]: _, ...rest } = current;
@@ -506,7 +519,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				setNoteSendingIds(noteSendingRef.current);
 			},
 		}),
-		[submit, reverse, queue, drafts, noteSending],
+		[submit, reverse, queue, drafts, noteSending, sentNotes],
 	);
 
 	return (

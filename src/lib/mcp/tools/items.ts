@@ -186,10 +186,20 @@ export const itemTools = [
 			"Read one item with its current answer, if any, how the answer's callbacks went, and the notes the user sent without an answer (waiting until you call ack_note).",
 		access: "read",
 		input: { itemId },
-		async run({ itemId }, { backend }) {
-			return agentShape(
-				await backend.query(api.items.get, { itemId }),
-			) as Record<string, unknown>;
+		async run({ itemId }, { backend, access }) {
+			const read = await backend.query(api.items.get, { itemId });
+			// Waiting notes read here count as read ("Gelezen door agent"), as in
+			// list_answers: with a write grant only, and reading never fails for it.
+			const unread = read.notes
+				.filter((note) => note.waiting && !note.fetchedAt)
+				.map((note) => note.id);
+			if (canWrite(access) && unread.length > 0)
+				await backend
+					.mutation(api.notes.markFetched, { noteIds: unread })
+					.catch((error: unknown) =>
+						console.error("markFetched failed", error),
+					);
+			return agentShape(read) as Record<string, unknown>;
 		},
 	}),
 	defineTool({

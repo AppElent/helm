@@ -35,6 +35,7 @@ jest.mock("../../answer/queue/answer-queue", () => ({
 			draftFor: () => undefined,
 			clearDraft: mockClearDraft,
 			keepDraft: mockKeepDraft,
+			sentNoteFor: () => mockSentNote,
 			isNoteSending: () => sending,
 			setNoteSending: (_id: string, on: boolean) => mockNoteStore.set(on),
 			submit: jest.fn(),
@@ -57,6 +58,7 @@ const mockNoteStore = {
 let mockPending: unknown;
 const mockClearDraft = jest.fn();
 const mockKeepDraft = jest.fn();
+let mockSentNote: { text: string; seq: number } | undefined;
 const THREAD = { id: "thr_1", url: "t3-thread://v2/env/thr_1" };
 const mockItem = {
 	id: "item_1",
@@ -714,6 +716,23 @@ describe("a note without an answer (APP-1833)", () => {
 			screen.getByRole("button", { name: "Gedaan" }).props.accessibilityState
 				?.disabled,
 		).toBe(false);
+	});
+
+	it("clears the field when a note sent on an earlier visit is saved", async () => {
+		const ui = await view();
+		const field = () => screen.getByPlaceholderText("Note (optional)");
+		await fireEvent.changeText(field(), "Eerder gestuurd");
+		mockSentNote = { text: "Eerder gestuurd", seq: 1 };
+		try {
+			await ui.rerender(
+				<LocaleProvider config={i18nConfig}>
+					<ItemDetailScreen id={mockItem.id} />
+				</LocaleProvider>,
+			);
+			expect(field().props.value).toBe("");
+		} finally {
+			mockSentNote = undefined;
+		}
 	});
 
 	it("offers no note-only button on a pulled issue", async () => {

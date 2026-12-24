@@ -413,6 +413,18 @@ describe("Helm MCP endpoint", () => {
 		]);
 	});
 
+	it("marks waiting notes read by get_item fetched, with a write grant only", async () => {
+		const writer = fakeBackend();
+		await callTool(writer, "get_item", { itemId: "item_1" });
+		expect(writer.calls.map((c) => [c.name, c.args])).toEqual([
+			["items:get", { itemId: "item_1" }],
+			["notes:markFetched", { noteIds: ["note_1"] }],
+		]);
+		const reader = fakeBackend();
+		await callTool(reader, "get_item", { itemId: "item_1" }, READ);
+		expect(reader.calls.map((c) => c.name)).toEqual(["items:get"]);
+	});
+
 	it("acknowledges a note with its reply", async () => {
 		const backend = fakeBackend();
 		const out = await callTool(backend, "ack_note", {
