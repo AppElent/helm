@@ -34,6 +34,13 @@ for (const path of ["/", "/i/app-343?from=merge", "/instellingen"]) {
 		await page.screenshot({
 			path: `e2e/screenshots/${info.project.name}-melden-${name}.png`,
 		});
+		await page.emulateMedia({ colorScheme: "dark" });
+		// Colors ease over 150 ms; shoot once they settle.
+		await page.waitForTimeout(500);
+		await page.screenshot({
+			path: `e2e/screenshots/${info.project.name}-melden-${name}-dark.png`,
+		});
+		await page.emulateMedia({ colorScheme: "light" });
 
 		await dialog.getByRole("button", { name: /^Verbetering/ }).click();
 		await expect(dialog.getByRole("alert")).toHaveText(
