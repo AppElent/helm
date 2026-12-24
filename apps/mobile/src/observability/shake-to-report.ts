@@ -10,6 +10,14 @@
  */
 import * as Sentry from "@sentry/react-native";
 import { useEffect } from "react";
+import { DeviceEventEmitter, type EmitterSubscription } from "react-native";
+
+/**
+ * The event Sentry's native shake detector sends (@sentry/react-native
+ * feedback/ShakeToReportBug, `OnShakeEventName`). Sentry opens the form on
+ * it; Helm listens too, to set what that report is about (APP-1834).
+ */
+export const SHAKE_EVENT = "rn_sentry_on_shake";
 
 /** A modal still animates out after it unmounts; shake waits for that. */
 export const DISMISS_SETTLE_MS = 600;
@@ -18,17 +26,30 @@ let blockers = 0;
 let started = false;
 let listening = false;
 let pending: (() => void) | undefined;
+let onShake: (() => void) | undefined;
+let subscription: EmitterSubscription | undefined;
 
 function sync() {
 	const shouldListen = started && blockers === 0;
 	if (shouldListen === listening) return;
 	listening = shouldListen;
-	if (shouldListen) Sentry.enableFeedbackOnShake();
-	else Sentry.disableFeedbackOnShake();
+	if (shouldListen) {
+		Sentry.enableFeedbackOnShake();
+		if (onShake)
+			subscription = DeviceEventEmitter.addListener(SHAKE_EVENT, onShake);
+	} else {
+		Sentry.disableFeedbackOnShake();
+		subscription?.remove();
+		subscription = undefined;
+	}
 }
 
-/** Turns shake-to-report on. Call once, after `Sentry.init`. */
-export function startShakeToReport() {
+/**
+ * Turns shake-to-report on. Call once, after `Sentry.init`. `shaken` runs on
+ * every shake that opens the form, before the person can send it.
+ */
+export function startShakeToReport(shaken?: () => void) {
+	onShake = shaken;
 	started = true;
 	sync();
 }
@@ -79,4 +100,7 @@ export function resetShakeToReportForTests() {
 	started = false;
 	listening = false;
 	pending = undefined;
+	onShake = undefined;
+	subscription?.remove();
+	subscription = undefined;
 }

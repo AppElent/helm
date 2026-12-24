@@ -38,5 +38,8 @@ Sentry.init({
 // Feedback events skip beforeSend; redact what a person typed separately.
 Sentry.addEventProcessor(sanitizeFeedbackEvent);
 // Each report's kind, page and item, on that feedback event only (APP-1834).
-Sentry.addEventProcessor(feedbackTagger.process);
+// The hook runs synchronously inside captureFeedback, before any processor.
+Sentry.getClient()?.on("beforeSendFeedback", (event) =>
+	feedbackTagger.tag(event),
+);
 Sentry.setTag("app", SENTRY_SURFACES.web);

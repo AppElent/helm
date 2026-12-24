@@ -1,7 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
-import { feedbackTagger } from "../../lib/observability/feedback";
+import {
+	feedbackFormOpen,
+	feedbackTagger,
+} from "../../lib/observability/feedback";
 import { useReport } from "./ReportDialog";
 
 const sentry = vi.hoisted(() => ({
@@ -10,24 +13,31 @@ const sentry = vi.hoisted(() => ({
 	appendToDom: vi.fn(),
 	open: vi.fn(),
 }));
-const router = vi.hoisted(() => ({ pathname: "/" }));
+const router = vi.hoisted(() => ({ pathname: "/", routeId: "/_app/" }));
 
 vi.mock("@sentry/react", () => ({ getFeedback: sentry.getFeedback }));
 vi.mock("@tanstack/react-router", () => ({
 	useRouterState: ({
 		select,
 	}: {
-		select: (state: { location: { pathname: string } }) => string;
+		select: (state: { location: { pathname: string } }) => unknown;
 	}) => select({ location: { pathname: router.pathname } }),
+	useMatches: ({
+		select,
+	}: {
+		select: (matches: { routeId: string }[]) => unknown;
+	}) => select([{ routeId: "__root__" }, { routeId: router.routeId }]),
 }));
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	feedbackTagger.clear();
 	router.pathname = "/";
+	router.routeId = "/_app/";
 	sentry.createForm.mockResolvedValue({
 		appendToDom: sentry.appendToDom,
 		open: sentry.open,
+		close: vi.fn(),
 		removeFromDom: vi.fn(),
 	});
 	sentry.getFeedback.mockReturnValue({ createForm: sentry.createForm });
@@ -53,8 +63,12 @@ function renderEntry() {
 	);
 }
 
-/** What the next feedback event would carry. */
-const nextTags = () => feedbackTagger.process({ type: "feedback" }).tags;
+/** What a feedback event sent now would carry. */
+function nextTags() {
+	const event: { tags?: Record<string, unknown> } = {};
+	feedbackTagger.tag(event);
+	return event.tags;
+}
 
 it("asks Probleem or Verbetering before the form opens", async () => {
 	renderEntry();
@@ -77,8 +91,9 @@ it("asks Probleem or Verbetering before the form opens", async () => {
 	});
 });
 
-it("sends an improvement from an item page with the item and the page", async () => {
+it("sends an improvement from an item page with the item and the route", async () => {
 	router.pathname = "/i/it_42";
+	router.routeId = "/_app/i/$itemId";
 	renderEntry();
 	fireEvent.click(screen.getByRole("button", { name: "Melden" }));
 	fireEvent.click(
@@ -92,9 +107,46 @@ it("sends an improvement from an item page with the item and the page", async ()
 	expect(nextTags()).toEqual({
 		feedback_kind: "improvement",
 		feedback_entry: "menu",
-		route: "/i/it_42",
+		route: "/i/$itemId",
 		item_id: "it_42",
 	});
+});
+
+it("never tags an email typed into the address bar", async () => {
+	router.pathname = "/i/alice%40example.com";
+	router.routeId = "/_app/i/$itemId";
+	renderEntry();
+	fireEvent.click(screen.getByRole("button", { name: "Melden" }));
+	fireEvent.click(
+		screen.getByRole("button", { name: /^Probleem/, hidden: true }),
+	);
+	await vi.waitFor(() => expect(sentry.open).toHaveBeenCalled());
+	expect(nextTags()).toEqual({
+		feedback_kind: "problem",
+		feedback_entry: "menu",
+		route: "/i/$itemId",
+	});
+});
+
+it("keeps the tags for a retry, and drops them once sent", async () => {
+	vi.useFakeTimers({ toFake: ["setTimeout"] });
+	try {
+		renderEntry();
+		fireEvent.click(screen.getByRole("button", { name: "Melden" }));
+		fireEvent.click(
+			screen.getByRole("button", { name: /^Verbetering/, hidden: true }),
+		);
+		await vi.waitFor(() => expect(sentry.open).toHaveBeenCalled());
+		expect(feedbackFormOpen()).toBe(true);
+		// A failed submit calls nothing: the retry still carries the kind.
+		expect(nextTags()).toMatchObject({ feedback_kind: "improvement" });
+		expect(nextTags()).toMatchObject({ feedback_kind: "improvement" });
+		sentry.createForm.mock.calls[0]?.[0].onFormSubmitted();
+		expect(nextTags()).toBeUndefined();
+		expect(feedbackFormOpen()).toBe(false);
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it("drops the choice when the form closes without sending", async () => {
@@ -106,6 +158,7 @@ it("drops the choice when the form closes without sending", async () => {
 	await vi.waitFor(() => expect(sentry.open).toHaveBeenCalled());
 	sentry.createForm.mock.calls[0]?.[0].onFormClose();
 	expect(nextTags()).toBeUndefined();
+	expect(feedbackFormOpen()).toBe(false);
 });
 
 it("keeps the screenshot button, without name or email", async () => {

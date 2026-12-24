@@ -72,7 +72,7 @@ it("opens the form for the chosen kind, about this item", async () => {
 	expect(showFeedback).toHaveBeenCalledWith({
 		kind: "improvement",
 		entry: "item",
-		route: "/item/it_42",
+		route: "/item/[id]",
 		itemId: "it_42",
 	});
 	await fireEvent.press(screen.getByRole("button", { name: "Problem" }));

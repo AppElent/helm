@@ -8,6 +8,7 @@ import {
 	type FeedbackContext,
 	type FeedbackKind,
 	feedbackFormCopy,
+	itemIdFromPath,
 } from "@helm/core/feedback";
 import type { Locale } from "@helm/core/i18n";
 import { PHONE_MESSAGES } from "@helm/core/messages";
@@ -33,24 +34,20 @@ const enabled = !__DEV__;
 
 /**
  * Puts each report's kind, screen and item on its feedback event only
- * (APP-1834). A shake asks nothing first, so it reports a problem.
+ * (APP-1834), through the client's `beforeSendFeedback` hook. Sentry's form
+ * provider replaces the integration's `onFormClose`, so Helm never learns of
+ * a close: every way in sets the context afresh instead (`showFeedback`, and
+ * `shaken` for a shake).
  */
-export const feedbackTagger = createFeedbackTagger({
-	kind: "problem",
-	entry: "shake",
-});
+export const feedbackTagger = createFeedbackTagger();
 
 let feedbackLocale: Locale = "nl";
+/** The screen on show, for a shake: a template (`/(app)/item/[id]`) and the item. */
+let screen: { route?: string; itemId?: string } = {};
 
 const feedback = Sentry.feedbackIntegration({
 	// Started below through shake-to-report, which pauses it under a modal.
 	enableShakeToReport: false,
-	// The next form (a shake) asks about a problem again.
-	onFormClose: () => {
-		feedbackTagger.clear();
-		applyKindCopy("problem");
-	},
-	onSubmitSuccess: () => applyKindCopy("problem"),
 	enableScreenshot: true,
 	enableTakeScreenshot: native,
 	imagePicker: {
@@ -117,6 +114,20 @@ export function showFeedback(context: FeedbackContext) {
 	Sentry.showFeedbackForm();
 }
 
+/** app/_layout.tsx keeps this current: the screen a shake reports from. */
+export function setFeedbackScreen(segments: string[], pathname: string) {
+	screen = {
+		route: `/${segments.join("/")}`,
+		itemId: itemIdFromPath(pathname),
+	};
+}
+
+/** A shake asks nothing first: it reports a problem with the screen on show. */
+function shaken() {
+	feedbackTagger.set({ kind: "problem", entry: "shake", ...screen });
+	applyKindCopy("problem");
+}
+
 /**
  * Whether the feedback form can open: Sentry on, in a build with its module,
  * with the feedback integration set up. `showFeedbackForm` never throws, so
@@ -153,7 +164,10 @@ Sentry.init({
 
 // Feedback events skip beforeSend; redact what a person typed separately.
 Sentry.addEventProcessor(sanitizeFeedbackEvent);
-Sentry.addEventProcessor(feedbackTagger.process);
+// Synchronous inside captureFeedback, so the tags belong to that report.
+Sentry.getClient()?.on("beforeSendFeedback", (event) =>
+	feedbackTagger.tag(event),
+);
 Sentry.setTag("app", SENTRY_SURFACES.mobile);
 // Not in development: the form could not send, and shake opens the dev menu.
-if (feedbackAvailable()) startShakeToReport();
+if (feedbackAvailable()) startShakeToReport(shaken);

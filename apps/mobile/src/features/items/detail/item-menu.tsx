@@ -16,7 +16,7 @@ export function ItemMenu({ itemId }: { itemId: string }) {
 			Alert.alert(t.feedback.unavailable);
 			return;
 		}
-		showFeedback({ kind, entry: "item", route: `/item/${itemId}`, itemId });
+		showFeedback({ kind, entry: "item", route: "/item/[id]", itemId });
 	};
 	return (
 		<Stack.Toolbar placement="right">

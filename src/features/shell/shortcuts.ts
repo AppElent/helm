@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { feedbackFormOpen } from "../../lib/observability/feedback";
 
 /**
  * Keyboard (designs/helm_final.md "Keyboard"): J and K move through the
@@ -26,7 +27,9 @@ export function useShortcuts() {
 			// A modal dialog or a popover such as the link preview owns the keys,
 			// and so does Sentry's feedback form (its host is #sentry-feedback).
 			if (document.querySelector("dialog[open], [data-shortcuts-off]")) return;
+			// It is not modal, so focus can leave it while it stays open.
 			if (
+				feedbackFormOpen() ||
 				path.some(
 					(node) => node instanceof HTMLElement && node.id === FEEDBACK_HOST,
 				)

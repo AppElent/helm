@@ -85,25 +85,34 @@ describe("Sentry init in a release build", () => {
 		expect(integration.options.formTitle).toBe("Report a problem");
 	});
 
-	it("titles the form for the chosen kind and tags only that report", () => {
+	it("titles the form for the chosen kind and tags that report through the hook", () => {
+		const hooks: Record<string, (event: { tags?: object }) => void> = {};
+		jest.mocked(Sentry.getClient).mockReturnValue({
+			getIntegrationByName: () => ({}),
+			on: (name: string, hook: (event: { tags?: object }) => void) => {
+				hooks[name] = hook;
+			},
+		} as unknown as ReturnType<typeof Sentry.getClient>);
 		// A fresh instance: the shared registry may hold one from an earlier test.
 		let mod: typeof import("./sentry") | undefined;
 		jest.isolateModules(() => {
 			mod = require("./sentry");
 		});
 		if (!mod) throw new Error("not loaded");
-		const { configureFeedbackLanguage, showFeedback, feedbackTagger } = mod;
+		const { configureFeedbackLanguage, showFeedback } = mod;
 		const integration = jest
 			.mocked(Sentry.feedbackIntegration)
 			.mock.results.at(-1)?.value;
-		const options = jest
-			.mocked(Sentry.feedbackIntegration)
-			.mock.calls.at(-1)?.[0];
+		const send = () => {
+			const event: { tags?: object } = { tags: { app: "helm-mobile" } };
+			hooks.beforeSendFeedback?.(event);
+			return event.tags;
+		};
 		configureFeedbackLanguage("nl");
 		showFeedback({
 			kind: "improvement",
 			entry: "item",
-			route: "/item/it_1",
+			route: "/item/[id]",
 			itemId: "it_1",
 		});
 		expect(Sentry.showFeedbackForm).toHaveBeenCalledTimes(1);
@@ -111,22 +120,61 @@ describe("Sentry init in a release build", () => {
 			formTitle: "Verbetering voorstellen",
 			messageLabel: "Wat kan er beter?",
 		});
-		expect(feedbackTagger.process({ type: "feedback" }).tags).toEqual({
+		expect(send()).toEqual({
+			app: "helm-mobile",
 			feedback_kind: "improvement",
 			feedback_entry: "item",
-			route: "/item/it_1",
+			route: "/item/[id]",
 			item_id: "it_1",
 		});
+		// Kept for a retry: a failed send can be tried again.
+		expect(send()).toMatchObject({ feedback_kind: "improvement" });
+	});
 
-		// Closed without sending: the next shake asks about a problem.
-		showFeedback({ kind: "improvement", entry: "item" });
-		options?.onFormClose?.();
+	it("reports a shake as a problem with the screen on show, never the last choice", () => {
+		const hooks: Record<string, (event: { tags?: object }) => void> = {};
+		jest.mocked(Sentry.getClient).mockReturnValue({
+			getIntegrationByName: () => ({}),
+			on: (name: string, hook: (event: { tags?: object }) => void) => {
+				hooks[name] = hook;
+			},
+		} as unknown as ReturnType<typeof Sentry.getClient>);
+		let mod: typeof import("./sentry") | undefined;
+		let shake: typeof import("./shake-to-report") | undefined;
+		let emitter: typeof import("react-native").DeviceEventEmitter | undefined;
+		const global = globalThis as { __DEV__?: boolean };
+		const previous = global.__DEV__;
+		// A release build: only there does shake report.
+		global.__DEV__ = false;
+		try {
+			jest.isolateModules(() => {
+				emitter = require("react-native").DeviceEventEmitter;
+				shake = require("./shake-to-report");
+				shake?.resetShakeToReportForTests();
+				mod = require("./sentry");
+			});
+		} finally {
+			global.__DEV__ = previous;
+		}
+		if (!mod || !shake || !emitter) throw new Error("not loaded");
+		const integration = jest
+			.mocked(Sentry.feedbackIntegration)
+			.mock.results.at(-1)?.value;
+		mod.configureFeedbackLanguage("nl");
+		// An improvement opened from the item menu, then closed without sending.
+		mod.showFeedback({ kind: "improvement", entry: "item", itemId: "it_1" });
+		mod.setFeedbackScreen(["(app)", "item", "[id]"], "/item/it_9");
+		emitter.emit(shake.SHAKE_EVENT);
 		expect(integration.options.formTitle).toBe("Probleem melden");
-		expect(feedbackTagger.process({ type: "feedback" }).tags).toEqual({
+		const event: { tags?: object } = {};
+		hooks.beforeSendFeedback?.(event);
+		expect(event.tags).toEqual({
 			feedback_kind: "problem",
 			feedback_entry: "shake",
+			route: "/item/[id]",
+			item_id: "it_9",
 		});
-		expect(feedbackTagger.process({ type: "error" }).tags).toBeUndefined();
+		shake.resetShakeToReportForTests();
 	});
 });
 

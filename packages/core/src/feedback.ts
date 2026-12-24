@@ -6,6 +6,8 @@
  * `feedback_kind`.
  */
 
+import { sanitizeText } from "./observability";
+
 export const FEEDBACK_KINDS = ["problem", "improvement"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
@@ -15,7 +17,7 @@ export type FeedbackEntry = "menu" | "settings" | "item" | "shake";
 export type FeedbackContext = {
 	kind: FeedbackKind;
 	entry: FeedbackEntry;
-	/** The page path, without query or hash. */
+	/** The route template (`/i/$itemId`), never a raw URL. */
 	route?: string;
 	itemId?: string;
 };
@@ -23,14 +25,54 @@ export type FeedbackContext = {
 /** Sentry keeps at most 200 characters of a tag value. */
 const TAG_MAX = 200;
 
+/**
+ * Helm item ids are Convex ids or Linear-style keys: letters, digits, `-`
+ * and `_`. Anything else in that place of a URL (an email, a token someone
+ * pasted) is not an item and never becomes a tag.
+ */
+const ITEM_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 /** The item id in a web (`/i/<id>`) or iPhone (`/item/<id>`) path. */
 export function itemIdFromPath(path: string): string | undefined {
 	const match = /^\/(?:i|item)\/([^/?#]+)/.exec(path);
 	if (!match?.[1]) return undefined;
+	let id = match[1];
 	try {
-		return decodeURIComponent(match[1]);
+		id = decodeURIComponent(id);
 	} catch {
-		return match[1];
+		return undefined;
+	}
+	return safeItemId(id);
+}
+
+/** `id` when it has the shape of a Helm item id, else nothing. */
+export function safeItemId(id: string | undefined): string | undefined {
+	return id && ITEM_ID.test(id) && sanitizeText(id) === id ? id : undefined;
+}
+
+/**
+ * A route template for a tag: `/i/$itemId`, `/item/[id]`. Query and hash
+ * go, layout segments (`/_app`, `/(app)`) go, and what still looks like an
+ * email or credential is filtered.
+ */
+export function feedbackRoute(route: string): string | undefined {
+	const path = route.split(/[?#]/)[0] ?? "";
+	const segments = path
+		.split("/")
+		.filter((segment) => segment && !/^(?:_[^/]*|\([^/)]*\))$/.test(segment))
+		.map(decodeSegment);
+	if (path.startsWith("/") || segments.length > 0) {
+		return sanitizeText(`/${segments.join("/")}`).slice(0, TAG_MAX);
+	}
+	return undefined;
+}
+
+/** Decoded, so an encoded email (`%40`) is filtered too. */
+function decodeSegment(segment: string): string {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return "[Filtered]";
 	}
 }
 
@@ -40,38 +82,36 @@ export function feedbackTags(context: FeedbackContext): Record<string, string> {
 		feedback_kind: context.kind,
 		feedback_entry: context.entry,
 	};
-	const route = context.route?.split(/[?#]/)[0];
-	if (route) tags.route = route.slice(0, TAG_MAX);
-	if (context.itemId) tags.item_id = context.itemId.slice(0, TAG_MAX);
+	const route = context.route ? feedbackRoute(context.route) : undefined;
+	if (route) tags.route = route;
+	const itemId = safeItemId(context.itemId);
+	if (itemId) tags.item_id = itemId;
 	return tags;
 }
 
-type TaggableEvent = { type?: string; tags?: { [key: string]: unknown } };
+type TaggableEvent = { tags?: { [key: string]: unknown } };
 
 /**
- * Holds the context of the report being written and puts it on the next
- * feedback event. Tags go on that event only, never on the scope, so later
- * errors do not carry a `feedback_kind`. The context is used once; a form
- * opened without one (a shake) gets `fallback`.
+ * Holds the context of the report being written. Register `tag` on the
+ * client's `beforeSendFeedback` hook: Sentry runs it synchronously inside
+ * `captureFeedback`, so the tags land on that feedback event only, never on
+ * the scope, and never on a later error. The context stays until `clear`
+ * (the form closed or sent), so a submit that failed and is retried keeps
+ * its tags.
  */
-export function createFeedbackTagger(fallback?: FeedbackContext) {
-	let pending: FeedbackContext | undefined;
+export function createFeedbackTagger() {
+	let current: FeedbackContext | undefined;
 	return {
 		set(context: FeedbackContext) {
-			pending = context;
+			current = context;
 		},
-		/** The form closed without sending. */
 		clear() {
-			pending = undefined;
+			current = undefined;
 		},
-		/** An event processor: register it with `Sentry.addEventProcessor`. */
-		process<T extends TaggableEvent>(event: T): T & TaggableEvent {
-			if (event.type !== "feedback") return event;
-			const context = pending ?? fallback;
-			pending = undefined;
-			if (!context) return event;
-			event.tags = { ...event.tags, ...feedbackTags(context) };
-			return event;
+		/** For `client.on("beforeSendFeedback", …)`. */
+		tag(event: TaggableEvent) {
+			if (!current) return;
+			event.tags = { ...event.tags, ...feedbackTags(current) };
 		},
 	};
 }

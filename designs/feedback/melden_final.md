@@ -20,14 +20,14 @@ Sentry's form then opens titled for the choice: **Probleem melden** / "Wat ging 
 
 ## What a report carries
 
-These are tags on the feedback event only, never on the Sentry scope, so later errors do not inherit them (`packages/core/src/feedback.ts`):
+These are tags on the feedback event only, never on the Sentry scope, so later errors do not inherit them (`packages/core/src/feedback.ts`). They are set in the client's `beforeSendFeedback` hook, which Sentry runs synchronously inside `captureFeedback`. The context stays until the form closes or sends, so a failed submit that is retried keeps its tags. The iOS form provider replaces the integration's `onFormClose`, so Helm never learns of a close there. Instead, every way in sets the context afresh: the item menu, the Settings row, and a shake (Helm listens to Sentry's shake event).
 
 | Tag | Value |
 | --- | --- |
 | `feedback_kind` | `problem` or `improvement` |
 | `feedback_entry` | `menu` (web navigation), `settings`, `item` (iOS item menu) or `shake` |
-| `route` | the page path, such as `/i/<id>` or `/item/<id>` |
-| `item_id` | the open item's id, when sent from an item page |
+| `route` | the route template, such as `/i/$itemId` (web) or `/item/[id]` (iOS); never the URL itself |
+| `item_id` | the open item's id, when sent from an item page and shaped like an id (letters, digits, `-`, `_`); an email or other text in the URL is dropped |
 
 The user is the Clerk id, as before. The web screenshot button stays.
 

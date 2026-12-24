@@ -11,11 +11,17 @@ const SUCCESS_MESSAGE_MS = 5_000;
 
 /**
  * Puts the report's kind, page and item on the feedback event only
- * (APP-1834); src/instrument.client.ts registers it.
+ * (APP-1834); src/instrument.client.ts hooks it to `beforeSendFeedback`.
  */
 export const feedbackTagger = createFeedbackTagger();
 
 let current: { removeFromDom(): void } | undefined;
+let formOpen = false;
+
+/** Whether Sentry's form is open: the keyboard shortcuts stay off then. */
+export function feedbackFormOpen(): boolean {
+	return formOpen;
+}
 
 /** Whether Sentry's form can open: Sentry is on and the integration loaded. */
 export function feedbackFormAvailable(): boolean {
@@ -53,13 +59,17 @@ export async function openFeedbackForm(
 		// The dialog stays in the DOM after it closes; drop it, so the next
 		// report opens in the language of that moment.
 		onFormClose: () => {
+			formOpen = false;
 			feedbackTagger.clear();
 			form.removeFromDom();
 		},
 		// A successful submit leaves the page unscrollable: close() restores
 		// it. The success message lives in the same element, so the dialog
-		// goes only after Sentry hides that message (5 s).
+		// goes only after Sentry hides that message (5 s). A failed submit
+		// never gets here: the form and its context stay for a retry.
 		onFormSubmitted: () => {
+			formOpen = false;
+			feedbackTagger.clear();
 			form.close();
 			setTimeout(() => {
 				if (current !== form) return;
@@ -72,4 +82,5 @@ export async function openFeedbackForm(
 	current = form;
 	form.appendToDom();
 	form.open();
+	formOpen = true;
 }

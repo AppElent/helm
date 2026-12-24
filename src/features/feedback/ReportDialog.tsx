@@ -3,7 +3,7 @@ import {
 	type FeedbackKind,
 	itemIdFromPath,
 } from "@helm/core/feedback";
-import { useRouterState } from "@tanstack/react-router";
+import { useMatches, useRouterState } from "@tanstack/react-router";
 import { Lightbulb, type LucideIcon, TriangleAlert } from "lucide-react";
 import { useId, useState } from "react";
 import { Button, Icon, Modal } from "../../components/ui";
@@ -16,7 +16,7 @@ import {
 /**
  * Melden (APP-1834, designs/feedback/melden_final.md): the reader first
  * picks Probleem or Verbetering, then Sentry's form opens titled for it. The
- * report carries the kind, the page and the open item as tags. When the form
+ * report carries the kind, the route and the open item as tags. When the form
  * cannot open (local runs) the dialog stays and says so.
  */
 export function useReport(entry: FeedbackEntry) {
@@ -25,6 +25,10 @@ export function useReport(entry: FeedbackEntry) {
 	const titleId = useId();
 	const [open, setOpen] = useState(false);
 	const [unavailable, setUnavailable] = useState(false);
+	// The route template (`/_app/i/$itemId`), never the URL someone typed.
+	const routeId = useMatches({
+		select: (matches) => matches[matches.length - 1]?.routeId,
+	});
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
 
 	const start = () => {
@@ -42,7 +46,7 @@ export function useReport(entry: FeedbackEntry) {
 		openFeedbackForm(text, {
 			kind,
 			entry,
-			route: pathname,
+			route: routeId,
 			itemId: itemIdFromPath(pathname),
 		}).catch(() => {
 			setUnavailable(true);

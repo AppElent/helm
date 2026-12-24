@@ -11,7 +11,10 @@ jest.mock("@sentry/react-native", () => ({
 	addEventProcessor: jest.fn(),
 	showFeedbackForm: jest.fn(),
 	enableFeedbackOnShake: jest.fn(),
-	getClient: jest.fn(() => ({ getIntegrationByName: () => ({}) })),
+	getClient: jest.fn(() => ({
+		getIntegrationByName: () => ({}),
+		on: jest.fn(),
+	})),
 	disableFeedbackOnShake: jest.fn(),
 	expoRouterIntegration: jest.fn(() => ({ name: "ExpoRouter" })),
 	feedbackIntegration: jest.fn(() => ({
