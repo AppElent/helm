@@ -342,6 +342,41 @@ export const delegationMatchValidator = v.object({
 	askers: v.optional(v.array(v.string())),
 });
 
+/** The weekly suggestion's change (APP-1624), frozen at posting. */
+export const ruleProposalValidator = v.union(
+	v.object({ op: v.literal("widen"), match: delegationMatchValidator }),
+	v.object({
+		op: v.literal("narrow"),
+		match: delegationMatchValidator,
+		/** What the reversals shared, for the reason line. */
+		reason: v.object({
+			by: v.union(v.literal("app"), v.literal("section"), v.literal("tier")),
+			name: v.optional(v.string()),
+			count: v.number(),
+		}),
+	}),
+	/** The rule is at its narrowest: turning it off is the suggestion. */
+	v.object({
+		op: v.literal("disable"),
+		reason: v.object({ count: v.number() }),
+	}),
+);
+
+export const ruleReviewStateValidator = v.union(
+	v.literal("open"),
+	v.literal("applied"),
+	v.literal("kept"),
+	v.literal("disabled"),
+	/** The rule was deleted before the user decided. */
+	v.literal("obsolete"),
+);
+
+export const ruleReviewStatsValidator = v.object({
+	answered: v.number(),
+	reversed: v.number(),
+	quietWeeks: v.number(),
+});
+
 export const defaultAnswerValidator = v.object({
 	/** What the poster asked, in minutes. */
 	afterMinutes: v.number(),

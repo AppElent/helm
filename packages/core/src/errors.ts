@@ -37,6 +37,7 @@ const CODE_LIST = {
 	providerRevoked: true,
 	setupNotAllowed: true,
 	setupStale: true,
+	ruleReviewStale: true,
 	promptNotAllowed: true,
 	noteRequired: true,
 	accountChanged: true,

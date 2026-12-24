@@ -77,6 +77,7 @@ describe("every cron", () => {
 			"deliveries safety net",
 			"pull issue sources",
 			"close stale Claude Code prompts",
+			"ruleReviews",
 			REPORT,
 		]);
 		for (const [cron, job] of all) {

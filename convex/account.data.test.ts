@@ -214,9 +214,11 @@ async function seed(t: T, owner: string, rows = 1) {
 				ruleId,
 				week: "2026-W51",
 				stats: { answered: 1, reversed: 0, quietWeeks: 0 },
+				before: { sections: ["design"], maxTier: "med" },
 				proposal: {
 					op: "narrow",
 					match: { sections: ["design"], maxTier: "low" },
+					reason: { by: "tier", count: 1 },
 				},
 				ruleUpdatedAt: now,
 				state: "open",
