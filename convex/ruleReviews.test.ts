@@ -143,6 +143,17 @@ function quietMonth(lastWeekAnswers: number): Seed[] {
 	];
 }
 
+/** The rules as the settings show them: each with its own stats query. */
+async function listedWithStats(owner: ReturnType<T["withIdentity"]>) {
+	const rules = await owner.query(api.delegation.list, {});
+	return Promise.all(
+		rules.map(async (r) => ({
+			...r,
+			stats: await owner.query(api.delegation.stats, { id: r._id }),
+		})),
+	);
+}
+
 async function runCron(t: T) {
 	await t.mutation(internal.ruleReviews.sweep, {});
 	for (let i = 0; i < 3; i++) {
@@ -172,7 +183,7 @@ it("counts answers and reversals per owner-local week and keeps an off rule's st
 		// Five weeks ago: outside the four weeks.
 		{ at: WEEK_START - 5 * WEEK },
 	]);
-	const [listed] = await owner.query(api.delegation.list, {});
+	const [listed] = await listedWithStats(owner);
 	expect(listed?.stats.weeks.map((w) => w.label)).toEqual([
 		"2026-W49",
 		"2026-W50",
@@ -196,7 +207,7 @@ it("counts answers and reversals per owner-local week and keeps an off rule's st
 	await t.run((ctx) =>
 		ctx.db.patch(id, { enabled: false, disabledAt: MONDAY }),
 	);
-	const [off] = await owner.query(api.delegation.list, {});
+	const [off] = await listedWithStats(owner);
 	expect(off?.stats).toMatchObject({ answered: 3, reversed: 2 });
 });
 
@@ -220,7 +231,7 @@ it("counts weeks in the owner's own time zone", async () => {
 	const id = await rule(t);
 	// Sunday 20 Dec 22:00 in Los Angeles: Monday 06:00 UTC, but last week there.
 	await seed(t, id, [{ at: new Date("2026-12-21T06:00:00Z").getTime() }]);
-	const [listed] = await owner.query(api.delegation.list, {});
+	const [listed] = await listedWithStats(owner);
 	// At Monday 07:00 UTC it is still Sunday in Los Angeles: week 51.
 	expect(listed?.stats.weeks.at(-1)).toMatchObject({
 		label: "2026-W51",
@@ -236,7 +247,7 @@ it("caps the count at 1000 and reports it", async () => {
 		id,
 		Array.from({ length: 1001 }, (_, i) => ({ at: WEEK_START + i * 1000 })),
 	);
-	const [listed] = await owner.query(api.delegation.list, {});
+	const [listed] = await listedWithStats(owner);
 	expect(listed?.stats).toMatchObject({ answered: 1000, capped: true });
 });
 
@@ -270,7 +281,7 @@ it("shows a delegate answer the user reversed as 1 of 1, with their own answer",
 		itemVersion: doc?.updatedAt ?? 0,
 		choiceIndex: 1,
 	});
-	const [listed] = await owner.query(api.delegation.list, {});
+	const [listed] = await listedWithStats(owner);
 	expect(listed?.stats.weeks.at(-1)).toMatchObject({
 		answered: 1,
 		reversed: 1,
@@ -565,4 +576,71 @@ it("closes a deleted rule's open suggestion as obsolete", async () => {
 	expect(
 		await owner.query(api.ruleReviews.forItem, { itemId: p.item._id }),
 	).toMatchObject({ rule: null, state: "obsolete", stale: false });
+});
+
+async function inZone(t: T, timezone: string) {
+	await t.run(async (ctx) => {
+		const profile = await ctx.db
+			.query("profiles")
+			.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", ERIC.subject))
+			.unique();
+		if (profile) await ctx.db.patch(profile._id, { timezone });
+		else
+			await ctx.db.insert("profiles", {
+				clerkUserId: ERIC.subject,
+				locale: "nl",
+				timezone,
+				createdAt: MONDAY,
+			});
+	});
+}
+
+it("reviews every Los Angeles week across the spring DST change", async () => {
+	const { t } = await fixture();
+	await inZone(t, "America/Los_Angeles");
+	const at = (iso: string) => new Date(iso).getTime();
+	const id = await rule(t);
+	await seed(t, id, [
+		{ at: at("2027-02-10T18:00:00Z") },
+		{ at: at("2027-02-17T18:00:00Z") },
+		{ at: at("2027-02-24T18:00:00Z") },
+		...spread(at("2027-03-02T08:00:00Z"), 6),
+		...spread(at("2027-03-09T08:00:00Z"), 6),
+	]);
+	// Monday 8 March 07:00 UTC is still Sunday 23:00 in Los Angeles: the
+	// week of 1 March is posted once its Sunday ends, not skipped.
+	vi.setSystemTime(at("2027-03-08T07:00:00Z"));
+	await runCron(t);
+	expect(await reviews(t)).toHaveLength(0);
+	// No second sweep: the deferred job itself posts at Monday 00:00 there.
+	for (let i = 0; i < 3; i++) {
+		vi.advanceTimersByTime(HOUR);
+		await t.finishInProgressScheduledFunctions();
+	}
+	expect((await reviews(t)).map(({ row }) => row.week)).toEqual(["2027-W09"]);
+	// After the clocks moved on 14 March, Monday 07:00 UTC is Monday 00:00.
+	vi.setSystemTime(at("2027-03-15T07:00:00Z"));
+	await runCron(t);
+	expect((await reviews(t)).map(({ row }) => row.week).sort()).toEqual([
+		"2027-W09",
+		"2027-W10",
+	]);
+});
+
+it("does not widen past a reversal among more answers than the cap", async () => {
+	const { t, owner } = await fixture();
+	const id = await rule(t, { maxTier: "low" });
+	await seed(t, id, [
+		...spread(LAST_WEEK - 3 * WEEK, 1),
+		{ at: LAST_WEEK - 2 * WEEK + DAY, reversed: true },
+		...spread(LAST_WEEK - WEEK, 1),
+		...Array.from({ length: 1001 }, (_, i) => ({
+			at: LAST_WEEK + DAY + i * 1000,
+		})),
+	]);
+	await runCron(t);
+	expect(await reviews(t)).toHaveLength(0);
+	// The settings count it too, also with the answers capped.
+	const [listed] = await listedWithStats(owner);
+	expect(listed?.stats).toMatchObject({ capped: true, reversed: 1 });
 });

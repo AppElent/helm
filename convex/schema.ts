@@ -310,6 +310,8 @@ export default defineSchema({
 		.index("by_item", ["itemId"])
 		.index("by_owner_at", ["owner", "at"])
 		.index("by_owner_rule_at", ["owner", "ruleId", "at"])
+		/** A rule's reversals, also past the answer cap (APP-1624). */
+		.index("by_owner_rule_reversedAt", ["owner", "ruleId", "reversedAt"])
 		.index("by_owner_via_at", ["owner", "via", "at"])
 		.index("by_owner_waiting_at", ["owner", "waiting", "at"])
 		.index("by_owner_client_waiting_at", ["owner", "clientId", "waiting", "at"])

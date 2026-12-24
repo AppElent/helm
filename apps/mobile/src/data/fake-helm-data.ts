@@ -119,17 +119,20 @@ export function createFakeHelmData(
 		[...s.answers, ...s.reversedAnswers]
 			.filter((a) => a.rule?.id === ruleId)
 			.sort((a, b) => b.at - a.at);
-	const rulesOf = derived((s): Rule[] =>
-		s.rules.map((rule) => ({
-			...rule,
-			stats: countRuleWeeks(
-				ruleAnswersOf(s, rule._id).map((a) => ({
-					at: a.at,
-					reversed: Boolean(a.reversed),
-				})),
-				weeksUntil(clock(), undefined, STATS_WEEKS),
+	const statsOf = derived(
+		(s) =>
+			new Map(
+				s.rules.map((rule) => [
+					rule._id as string,
+					countRuleWeeks(
+						ruleAnswersOf(s, rule._id).map((a) => ({
+							at: a.at,
+							reversed: Boolean(a.reversed),
+						})),
+						weeksUntil(clock(), undefined, STATS_WEEKS),
+					),
+				]),
 			),
-		})),
 	);
 	const recentOf = derived(
 		(s) =>
@@ -730,9 +733,10 @@ export function createFakeHelmData(
 		useSettings: () => use((s) => s.settings),
 		useDevices: () => use((s) => s.devices),
 		useConnections: () => use((s) => s.connections),
-		useRules: () => use(rulesOf),
+		useRules: () => use((s) => s.rules),
 		useRuleAnswers: (ruleId) =>
 			use((s) => recentOf(s).get(ruleId) ?? NONE_RECENT),
+		useRuleStats: (ruleId) => use((s) => statsOf(s).get(ruleId)),
 		useRuleReview: (item) =>
 			use((s) =>
 				item.kind === "ruleReview" ? (reviewsOf(s).get(item.id) ?? null) : null,

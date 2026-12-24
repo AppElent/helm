@@ -202,10 +202,6 @@ export function createFakeHelm(
 			})),
 			weeksUntil(now(), undefined, STATS_WEEKS),
 		);
-	const withStats = (rule: RuleRow): Rule => ({
-		...rule,
-		stats: statsOf(rule._id),
-	});
 
 	const reviewOf = (itemId: string) => {
 		const review = state.ruleReviews?.find((r) => r.itemId === itemId);
@@ -338,7 +334,7 @@ export function createFakeHelm(
 		watchDelegation(listener) {
 			const refresh = () =>
 				listener({
-					rules: rules.map(withStats),
+					rules: [...rules],
 					agents: state.agents.map(({ id, client }) => ({
 						clientId: id,
 						name: client,
@@ -395,6 +391,12 @@ export function createFakeHelm(
 				rules = rules.filter((rule) => rule._id !== _id);
 				set(state);
 			}),
+		watchRuleStats(ruleId, listener) {
+			const refresh = () => listener(statsOf(ruleId));
+			listeners.add(refresh);
+			refresh();
+			return () => listeners.delete(refresh);
+		},
 		watchRuleAnswers(ruleId, listener) {
 			const refresh = () =>
 				listener(

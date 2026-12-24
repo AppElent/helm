@@ -10,7 +10,11 @@ import {
 	Switch,
 	View,
 } from "react-native";
-import type { HelmActions, Rule } from "../../../data/helm-data";
+import {
+	type HelmActions,
+	type Rule,
+	useRuleStats,
+} from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
@@ -34,9 +38,10 @@ export function RuleCard({
 	const date = new Date(
 		rule.disabledAt && !enabled ? rule.disabledAt : rule.createdAt,
 	).toLocaleDateString(locale, { day: "numeric", month: "short" });
-	const week = rule.stats.weeks[rule.stats.weeks.length - 1];
-	const count = (n: number) =>
-		rule.stats.capped ? fmt(t.ruleStats.capped, { n }) : String(n);
+	const stats = useRuleStats(rule._id);
+	const week = stats?.weeks[stats.weeks.length - 1];
+	const count = (n: number, capped?: boolean) =>
+		capped ? fmt(t.ruleStats.capped, { n }) : String(n);
 	const toggle = async (value: boolean) => {
 		if (busy) return;
 		setBusy(true);
@@ -87,16 +92,18 @@ export function RuleCard({
 				))}
 			</View>
 			<AppText variant="footnote" tone="text2">
-				{enabled
-					? fmt(t.ruleStats.weekStats, {
-							n: week?.answered ?? 0,
-							r: week?.reversed ?? 0,
-						})
-					: fmt(t.ruleStats.offStats, {
-							date,
-							n: count(rule.stats.answered),
-							r: count(rule.stats.reversed),
-						})}
+				{!stats
+					? fmt(enabled ? d.since : d.offSince, { date })
+					: enabled
+						? fmt(t.ruleStats.weekStats, {
+								n: week?.answered ?? 0,
+								r: week?.reversed ?? 0,
+							})
+						: fmt(t.ruleStats.offStats, {
+								date,
+								n: count(stats.answered, stats.capped),
+								r: count(stats.reversed, stats.reversedCapped),
+							})}
 			</AppText>
 		</>
 	);

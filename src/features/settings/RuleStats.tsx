@@ -2,7 +2,7 @@ import { fmt } from "@helm/core/i18n";
 import { useEffect, useState } from "react";
 import { Chip, cx, SectionLabel } from "../../components/ui";
 import { formatDate } from "../../lib/format";
-import { useHelmApi } from "../../lib/helm";
+import { useHelmApi, useRuleStats } from "../../lib/helm";
 import type { Rule, RuleRecentAnswer, RuleStats } from "../../lib/helm/api";
 import { type Messages, useI18n } from "../../lib/i18n";
 
@@ -15,26 +15,54 @@ export function thisWeek(stats: RuleStats) {
 	return stats.weeks[stats.weeks.length - 1] ?? { answered: 0, reversed: 0 };
 }
 
-/** "sinds 3 dec · 12 beantwoord · 1 terug", or the off line (W1, rule card). */
+/**
+ * "sinds 3 dec · 12 beantwoord · 1 terug", or the off line (W1, rule card).
+ * Until the counts load it shows only the date.
+ */
 export function ruleStatsLine(
 	rule: Rule,
+	stats: RuleStats | null | undefined,
 	messages: Messages,
 	locale: Parameters<typeof formatDate>[1],
 ) {
-	const { stats } = rule;
+	const date = formatDate(rule.disabledAt ?? rule.createdAt, locale);
+	if (!stats) {
+		const copy = messages.delegationWeb;
+		return fmt(rule.disabledAt ? copy.offSince : copy.since, { date });
+	}
 	const values = {
 		n: count(messages, stats.answered, stats.capped),
-		r: count(messages, stats.reversed, stats.capped),
+		r: count(messages, stats.reversed, Boolean(stats.reversedCapped)),
+		date,
 	};
-	return rule.disabledAt
-		? fmt(messages.ruleStats.offStats, {
-				...values,
-				date: formatDate(rule.disabledAt, locale),
-			})
-		: fmt(messages.ruleStats.sinceStats, {
-				...values,
-				date: formatDate(rule.createdAt, locale),
-			});
+	return fmt(
+		rule.disabledAt
+			? messages.ruleStats.offStats
+			: messages.ruleStats.sinceStats,
+		values,
+	);
+}
+
+/** The rules table's line under a rule's name. */
+export function RuleStatsLine({ rule }: { rule: Rule }) {
+	const { messages, locale } = useI18n();
+	return <>{ruleStatsLine(rule, useRuleStats(rule._id), messages, locale)}</>;
+}
+
+/** The rules table's "this week" cell. */
+export function RuleWeekCell({ ruleId }: { ruleId: string }) {
+	const { messages } = useI18n();
+	const stats = useRuleStats(ruleId);
+	if (!stats) return null;
+	const week = thisWeek(stats);
+	return (
+		<>
+			{fmt(messages.ruleStats.weekCell, {
+				n: count(messages, week.answered, stats.capped),
+				r: week.reversed,
+			})}
+		</>
+	);
 }
 
 /** V4 on web: three stats, four weeks of bars and the newest answers. */
@@ -44,7 +72,14 @@ export function RuleStatsPanel({ rule }: { rule: Rule }) {
 	const api = useHelmApi();
 	const [answers, setAnswers] = useState<RuleRecentAnswer[] | null>();
 	useEffect(() => api.watchRuleAnswers(rule._id, setAnswers), [api, rule._id]);
-	const { stats } = rule;
+	const stats = useRuleStats(rule._id);
+	if (stats === undefined) return null;
+	if (stats === null)
+		return (
+			<p role="alert" className="m-0 text-sm text-danger">
+				{messages.common.error}
+			</p>
+		);
 	const week = thisWeek(stats);
 	const share =
 		week.answered > 0 ? Math.round((week.reversed / week.answered) * 100) : 0;
@@ -121,7 +156,7 @@ export function RuleStatsPanel({ rule }: { rule: Rule }) {
 					<span>
 						{fmt(copy.totals, {
 							n: count(messages, stats.answered, stats.capped),
-							r: count(messages, stats.reversed, stats.capped),
+							r: count(messages, stats.reversed, Boolean(stats.reversedCapped)),
 						})}
 					</span>
 				</div>

@@ -13,11 +13,11 @@ import { useHelmApi } from "../../lib/helm";
 import type { Delegation, Rule } from "../../lib/helm/api";
 import { useI18n } from "../../lib/i18n";
 import { RuleEditor } from "./RuleEditor";
-import { count, ruleStatsLine, thisWeek } from "./RuleStats";
+import { RuleStatsLine, RuleWeekCell } from "./RuleStats";
 import { sensitiveSection, useRuleAction } from "./useRuleAction";
 
 export function DelegationTab() {
-	const { messages, locale } = useI18n();
+	const { messages } = useI18n();
 	const copy = messages.delegationWeb;
 	const api = useHelmApi();
 	const [data, setData] = useState<Delegation | null>();
@@ -144,7 +144,7 @@ export function DelegationTab() {
 													{rule.name}
 												</button>
 												<small className="block text-ink-3">
-													{ruleStatsLine(rule, messages, locale)}
+													<RuleStatsLine rule={rule} />
 												</small>
 												<span className="mt-2 grid gap-2 sm:hidden">
 													{who}
@@ -154,14 +154,7 @@ export function DelegationTab() {
 											<td className="hidden px-2 sm:table-cell">{who}</td>
 											<td className="hidden px-2 sm:table-cell">{scope}</td>
 											<td className="hidden px-2 tabular-nums md:table-cell">
-												{fmt(messages.ruleStats.weekCell, {
-													n: count(
-														messages,
-														thisWeek(rule.stats).answered,
-														rule.stats.capped,
-													),
-													r: thisWeek(rule.stats).reversed,
-												})}
+												<RuleWeekCell ruleId={rule._id} />
 											</td>
 											<td className="relative text-center">
 												<Switch

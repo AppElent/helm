@@ -121,8 +121,10 @@ export type RuleStats = {
 	weeks: { label: string; start: number; answered: number; reversed: number }[];
 	answered: number;
 	reversed: number;
-	/** More than the count shows: "1000+". */
+	/** More answers than the count shows: "1000+". */
 	capped: boolean;
+	/** More reversals than the count shows. */
+	reversedCapped?: boolean;
 };
 
 /** "Laatste antwoorden" on the rule detail (V4). */
@@ -453,10 +455,15 @@ export function reviewReason(
 			n: String(proposal.reason.count),
 			total,
 		});
-	if (proposal.op === "widen")
-		return proposal.match.sections.includes("merge")
+	if (proposal.op === "widen") {
+		// A rule already on high merges may have the high-merge switch on,
+		// which applying keeps: only a rule that gets there now has it off.
+		const highMergeBefore =
+			view.before.sections.includes("merge") && view.before.maxTier === "high";
+		return proposal.match.sections.includes("merge") && !highMergeBefore
 			? copy.highMergeStays
 			: fill(copy.widenReason, { n: total });
+	}
 	const { by, name, count } = proposal.reason;
 	const n = String(count);
 	if (by === "app") return fill(copy.narrowReasonApp, { n, name: name ?? "" });

@@ -736,6 +736,22 @@ export function createConvexHelm(
 			refresh();
 			return stop;
 		},
+		watchRuleStats(ruleId, listener) {
+			const watch = client.watchQuery(api.delegation.stats, {
+				id: ruleId as Id<"delegationRules">,
+			});
+			const refresh = () => {
+				try {
+					const stats = watch.localQueryResult();
+					if (stats) listener(stats);
+				} catch {
+					listener(null);
+				}
+			};
+			const stop = watch.onUpdate(refresh);
+			refresh();
+			return stop;
+		},
 		getRuleReview: (itemId) => read(reviewWatch(itemId)),
 		watchRuleReview: (itemId, listener) =>
 			reviewWatch(itemId).onUpdate(listener),
@@ -859,9 +875,12 @@ export function createConvexHelm(
 				const item = openItem(itemId);
 				if (!item) fail("itemClosed");
 				if (item.kind === "ruleReview") {
-					const review = read(reviewWatch(item.id));
-					const decision =
-						review && reviewDecisions(review.proposal)[optionIndex(optionId)];
+					// From the item, not the review's watch: a queued send can run
+					// after the detail closed. Helm writes the options in decision
+					// order, with two only when the proposal is to turn it off.
+					const decision = reviewDecisions({
+						op: item.options.length === 2 ? "disable" : "widen",
+					})[optionIndex(optionId)];
 					if (!decision) fail("invalidOption");
 					return decideReview({
 						itemId: item.id,

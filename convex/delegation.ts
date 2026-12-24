@@ -66,9 +66,6 @@ async function owned(ctx: QueryCtx, owner: string, id: Id<"delegationRules">) {
 	return rule;
 }
 
-/** Answers read per `list` across all rules; each rule gets its share, at most `STATS_CAP`. */
-const LIST_READ_BUDGET = 8000;
-
 /** The owner's IANA zone, for owner-local weeks. */
 export async function ownerZone(ctx: QueryCtx, owner: string) {
 	const profile = await ctx.db
@@ -78,40 +75,35 @@ export async function ownerZone(ctx: QueryCtx, owner: string) {
 	return profile?.timezone;
 }
 
-/**
- * The rules with their stats (APP-1624): the last 4 owner-local weeks, the
- * current one last, so "Deze week" and "Laatste 4 weken" share one read. An
- * off rule keeps its stats. With many rules each counts fewer answers
- * before `capped` ("1000+"), so the query stays bounded.
- */
 export const list = query({
 	args: {},
 	returns: v.array(
-		v.object({
-			...ruleRecord,
-			_id: id,
-			_creationTime: v.number(),
-			stats: ruleStatsValidator,
-		}),
+		v.object({ ...ruleRecord, _id: id, _creationTime: v.number() }),
 	),
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
-		const all = await rules(ctx, caller.userId).collect();
+		return rules(ctx, caller.userId).collect();
+	},
+});
+
+/**
+ * One rule's stats (APP-1624): the last 4 owner-local weeks, the current one
+ * last, so "Deze week" and "Laatste 4 weken" share one read. An off rule
+ * keeps its stats. Per rule, not in `list`, so each read stays bounded by
+ * its own cap ("1000+") however many rules the owner has.
+ */
+export const stats = query({
+	args: { id },
+	returns: ruleStatsValidator,
+	handler: async (ctx, args) => {
+		const caller = await requireAppCaller(ctx);
+		const rule = await owned(ctx, caller.userId, args.id);
 		const weeks = weeksUntil(
 			Date.now(),
 			await ownerZone(ctx, caller.userId),
 			STATS_WEEKS,
 		);
-		const cap = Math.min(
-			STATS_CAP,
-			Math.floor(LIST_READ_BUDGET / Math.max(1, all.length)),
-		);
-		return Promise.all(
-			all.map(async (rule) => ({
-				...rule,
-				stats: await ruleStats(ctx, caller.userId, rule._id, weeks, cap),
-			})),
-		);
+		return ruleStats(ctx, caller.userId, rule._id, weeks, STATS_CAP);
 	},
 });
 

@@ -3,7 +3,6 @@ import { MESSAGES } from "@helm/core/messages";
 import { LIMITS, TIERS } from "@helm/core/model";
 import {
 	addsSensitive,
-	countRuleWeeks,
 	describeChange,
 	proposeRuleChange,
 	ruleReviewDeviceArgs,
@@ -29,7 +28,7 @@ import { appError } from "./lib/errors";
 import { audit, ownItem, publicAnswerValidator } from "./lib/items";
 import { queuePushes } from "./lib/push";
 import { requireRecentSignIn } from "./lib/recentSignIn";
-import { ruleAnswers } from "./lib/ruleStats";
+import { ruleWeekCounts } from "./lib/ruleStats";
 import {
 	delegationMatchValidator,
 	ruleProposalValidator,
@@ -48,6 +47,13 @@ import {
 const SWEEP_PAGE = 100;
 /** Reversed answers whose item is read to find what they share. */
 const REVERSALS_READ = 50;
+/**
+ * From the Monday 07:00 UTC run back to Thursday 19:00 UTC: an instant in
+ * the week just ended in every zone from UTC-12 to UTC+14. An owner west of
+ * UTC whose Sunday still runs waits for its end, so a DST change never
+ * skips or repeats a week.
+ */
+const WEEK_OF_OFFSET = 3.5 * 24 * 60 * 60 * 1000;
 
 /**
  * The cron target (Monday 07:00 UTC): schedules `postOne` for every enabled
@@ -55,9 +61,13 @@ const REVERSALS_READ = 50;
  * twice: `postOne` posts once per rule and week.
  */
 export const sweep = internalMutation({
-	args: { cursor: v.optional(v.union(v.string(), v.null())) },
+	args: {
+		cursor: v.optional(v.union(v.string(), v.null())),
+		weekOf: v.optional(v.number()),
+	},
 	returns: v.null(),
-	handler: async (ctx, { cursor }) => {
+	handler: async (ctx, { cursor, weekOf: given }) => {
+		const weekOf = given ?? Date.now() - WEEK_OF_OFFSET;
 		const page = await ctx.db
 			.query("delegationRules")
 			.withIndex("by_enabled", (q) => q.eq("enabled", true))
@@ -65,10 +75,12 @@ export const sweep = internalMutation({
 		for (const rule of page.page)
 			await ctx.scheduler.runAfter(0, internal.ruleReviews.postOne, {
 				ruleId: rule._id,
+				weekOf,
 			});
 		if (!page.isDone)
 			await ctx.scheduler.runAfter(0, internal.ruleReviews.sweep, {
 				cursor: page.continueCursor,
+				weekOf,
 			});
 		return null;
 	},
@@ -85,23 +97,36 @@ function dedupeKeyOf(ruleId: string, week: string) {
  * on a retry). Stats and the rule's revision are frozen on the row.
  */
 export const postOne = internalMutation({
-	args: { ruleId: v.id("delegationRules") },
+	args: {
+		ruleId: v.id("delegationRules"),
+		/** An instant in the week to review; the sweep sets it once per run. */
+		weekOf: v.optional(v.number()),
+	},
 	returns: v.null(),
-	handler: async (ctx, { ruleId }) => {
+	handler: async (ctx, { ruleId, weekOf: given }) => {
 		const rule = await ctx.db.get(ruleId);
 		if (!rule?.enabled) return null;
 		const { owner } = rule;
 		if (await isDeleted(ctx, owner)) return null;
 		const now = Date.now();
-		// The completed weeks, oldest first; the current week is left out.
+		const weekOf = given ?? now - WEEK_OF_OFFSET;
+		// The reviewed week and the ones before it, oldest first.
 		const weeks = weeksUntil(
-			now,
+			weekOf,
 			await ownerZone(ctx, owner),
-			WIDEN_QUIET_WEEKS + 1,
-		).slice(0, -1);
+			WIDEN_QUIET_WEEKS,
+		);
 		const first = weeks[0];
 		const last = weeks[weeks.length - 1];
 		if (!first || !last) return null;
+		if (last.end > now) {
+			// The owner's Sunday still runs: post once it ends, same week.
+			await ctx.scheduler.runAt(last.end, internal.ruleReviews.postOne, {
+				ruleId,
+				weekOf,
+			});
+			return null;
+		}
 		const existing = await ctx.db
 			.query("ruleReviews")
 			.withIndex("by_owner_rule_week", (q) =>
@@ -117,13 +142,8 @@ export const postOne = internalMutation({
 			)
 			.unique();
 		if (posted) return null;
-		const rows = (
-			await ruleAnswers(ctx, owner, ruleId, first.start, last.end, STATS_CAP)
-		).slice(0, STATS_CAP);
-		const counts = countRuleWeeks(
-			rows.map((a) => ({ at: a.at, reversed: a.reversedAt !== undefined })),
-			weeks,
-		).weeks;
+		const counted = await ruleWeekCounts(ctx, owner, ruleId, weeks, STATS_CAP);
+		const counts = counted.stats.weeks;
 		const lastWeek = counts[counts.length - 1];
 		if (!lastWeek?.answered) return null;
 		let quietWeeks = 0;
@@ -133,17 +153,27 @@ export const postOne = internalMutation({
 			if (!week || week.end <= rule.createdAt || counts[i]?.reversed) break;
 			quietWeeks++;
 		}
+		// Past the answer cap in the reviewed week, its share of reversals is
+		// unknown: no narrowing on a guessed share.
+		const lastComplete = counted.completeFrom <= last.start;
+		const lastReversals = counted.reversals.filter((a) => a.at >= last.start);
+		// What the reversals share, only when every one of them is read.
 		const reversals = [];
-		for (const answer of rows) {
-			if (reversals.length >= REVERSALS_READ) break;
-			if (answer.reversedAt === undefined || answer.at < last.start) continue;
-			const item = await ctx.db.get(answer.itemId);
-			if (item) reversals.push({ app: item.appKey, section: item.section });
-		}
+		if (!counted.reversalsCapped && lastReversals.length <= REVERSALS_READ)
+			for (const answer of lastReversals) {
+				const item = await ctx.db.get(answer.itemId);
+				if (!item) {
+					reversals.length = 0;
+					break;
+				}
+				reversals.push({ app: item.appKey, section: item.section });
+			}
 		const proposal = proposeRuleChange({
 			answerer: rule.answerer.type,
 			match: rule.match,
-			lastWeek,
+			lastWeek: lastComplete
+				? lastWeek
+				: { ...lastWeek, answered: Number.POSITIVE_INFINITY },
 			quietWeeks,
 			reversals,
 		});

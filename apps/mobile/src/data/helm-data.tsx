@@ -58,7 +58,7 @@ export type Rule = Pick<
 	| "createdAt"
 	| "updatedAt"
 	| "disabledAt"
-> & { stats: RuleStats };
+>;
 export type RuleInput = Pick<
 	Rule,
 	"name" | "answerer" | "match" | "allowHighMerge"
@@ -193,6 +193,8 @@ export type HelmData = {
 	useRules(): Rule[] | undefined;
 	/** A rule's newest answers, for its detail (V4). */
 	useRuleAnswers(ruleId: string): RuleRecentAnswer[] | undefined;
+	/** A rule's counts in the owner's weeks (APP-1624). */
+	useRuleStats(ruleId: string): RuleStats | undefined;
 	/**
 	 * One item's weekly rule suggestion (APP-1624), read by item id:
 	 * `undefined` while loading, `null` when the item has none.
@@ -295,6 +297,10 @@ export function useRuleReview(
 
 export function useRuleAnswers(ruleId: string) {
 	return useHelmData().useRuleAnswers(ruleId);
+}
+
+export function useRuleStats(ruleId: string) {
+	return useHelmData().useRuleStats(ruleId);
 }
 
 export function useItems() {

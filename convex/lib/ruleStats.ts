@@ -20,8 +20,10 @@ export const ruleStatsValidator = v.object({
 	weeks: v.array(weekCountValidator),
 	answered: v.number(),
 	reversed: v.number(),
-	/** More answers than the cap: the counts are a floor ("1000+"). */
+	/** More answers than the cap: the answer counts are a floor ("1000+"). */
 	capped: v.boolean(),
+	/** More reversals than read: the reversal counts are a floor. */
+	reversedCapped: v.optional(v.boolean()),
 });
 
 export type RuleStats = typeof ruleStatsValidator.type;
@@ -44,17 +46,30 @@ export async function ruleAnswers(
 		.take(cap + 1);
 }
 
-export async function ruleStats(
+/** Reversed answers read per rule: past it the reversal counts are a floor. */
+export const REVERSALS_CAP = 200;
+
+/**
+ * A rule's counts over `weeks`. Answers come newest first up to `cap`, so a
+ * capped count misses the oldest; reversals come from their own index, so a
+ * reversal still counts when the answers it sits among were past the cap.
+ */
+export async function ruleWeekCounts(
 	ctx: QueryCtx,
 	owner: string,
 	ruleId: Id<"delegationRules">,
 	weeks: Week[],
 	cap: number,
-): Promise<RuleStats> {
+) {
 	const first = weeks[0];
 	const last = weeks[weeks.length - 1];
 	if (!first || !last)
-		return { weeks: [], answered: 0, reversed: 0, capped: false };
+		return {
+			stats: { weeks: [], answered: 0, reversed: 0, capped: false },
+			reversals: [],
+			reversalsCapped: false,
+			completeFrom: 0,
+		};
 	const rows = await ruleAnswers(
 		ctx,
 		owner,
@@ -64,12 +79,53 @@ export async function ruleStats(
 		cap,
 	);
 	const capped = rows.length > cap;
-	return countRuleWeeks(
-		(capped ? rows.slice(0, cap) : rows).map((a) => ({
-			at: a.at,
-			reversed: a.reversedAt !== undefined,
-		})),
+	const kept = capped ? rows.slice(0, cap) : rows;
+	// A reversal comes after its answer, so every one in the window is here.
+	const reversalRows = await ctx.db
+		.query("answers")
+		.withIndex("by_owner_rule_reversedAt", (q) =>
+			q.eq("owner", owner).eq("ruleId", ruleId).gte("reversedAt", first.start),
+		)
+		.take(REVERSALS_CAP + 1);
+	const reversalsCapped = reversalRows.length > REVERSALS_CAP;
+	const reversals = reversalRows
+		.slice(0, REVERSALS_CAP)
+		.filter((a) => a.at >= first.start && a.at < last.end);
+	const answered = countRuleWeeks(
+		kept.map((a) => ({ at: a.at, reversed: false })),
 		weeks,
+	).weeks;
+	const reversed = countRuleWeeks(
+		reversals.map((a) => ({ at: a.at, reversed: true })),
+		weeks,
+	).weeks;
+	const counted = answered.map((week, i) => {
+		const r = reversed[i]?.reversed ?? 0;
+		// A reversed answer past the answer cap still was an answer.
+		return { ...week, answered: Math.max(week.answered, r), reversed: r };
+	});
+	const stats: RuleStats = {
+		weeks: counted,
+		answered: counted.reduce((n, w) => n + w.answered, 0),
+		reversed: counted.reduce((n, w) => n + w.reversed, 0),
 		capped,
-	);
+		...(reversalsCapped ? { reversedCapped: true } : {}),
+	};
+	return {
+		stats,
+		reversals,
+		reversalsCapped,
+		/** Weeks starting at or after this have every answer counted. */
+		completeFrom: capped ? (kept[kept.length - 1]?.at ?? last.end) : 0,
+	};
+}
+
+export async function ruleStats(
+	ctx: QueryCtx,
+	owner: string,
+	ruleId: Id<"delegationRules">,
+	weeks: Week[],
+	cap: number,
+): Promise<RuleStats> {
+	return (await ruleWeekCounts(ctx, owner, ruleId, weeks, cap)).stats;
 }

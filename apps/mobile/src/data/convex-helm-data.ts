@@ -461,6 +461,11 @@ export const convexHelmData: HelmData = {
 			id: ruleId as Id<"delegationRules">,
 		});
 	},
+	useRuleStats(ruleId) {
+		return useQuery(api.delegation.stats, {
+			id: ruleId as Id<"delegationRules">,
+		});
+	},
 	useRuleReview(item) {
 		const review = useQuery(
 			api.ruleReviews.forItem,

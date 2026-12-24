@@ -114,7 +114,7 @@ export type Rule = Pick<
 	| "updatedAt"
 	| "createdAt"
 	| "disabledAt"
-> & { stats: RuleStats };
+>;
 export type { RuleRecentAnswer, RuleStats } from "@helm/core/rule-review";
 export type RuleDraft = Pick<
 	Rule,
@@ -140,6 +140,11 @@ export type HelmApi = {
 	watchRuleAnswers(
 		ruleId: string,
 		listener: (answers: RuleRecentAnswer[] | null) => void,
+	): () => void;
+	/** The rule's counts in the owner's weeks; null on a failed read. */
+	watchRuleStats(
+		ruleId: string,
+		listener: (stats: RuleStats | null) => void,
 	): () => void;
 	/**
 	 * One item's weekly rule suggestion (APP-1624), read by item id:

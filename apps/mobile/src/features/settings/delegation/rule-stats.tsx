@@ -1,7 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import type { RuleRecentAnswer } from "@helm/core/rule-review";
 import { StyleSheet, View } from "react-native";
-import type { Rule } from "../../../data/helm-data";
+import { type Rule, useRuleStats } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip } from "../../../ui/chip";
@@ -16,7 +16,8 @@ export function RuleStatsSection({ rule }: { rule: Rule }) {
 	const { messages: t } = useI18n();
 	const s = t.ruleStats;
 	const colors = useColors();
-	const { stats } = rule;
+	const stats = useRuleStats(rule._id);
+	if (!stats) return null;
 	const week = stats.weeks[stats.weeks.length - 1] ?? {
 		answered: 0,
 		reversed: 0,
@@ -24,8 +25,8 @@ export function RuleStatsSection({ rule }: { rule: Rule }) {
 	const share =
 		week.answered > 0 ? Math.round((week.reversed / week.answered) * 100) : 0;
 	const max = Math.max(1, ...stats.weeks.map((w) => w.answered));
-	const count = (n: number) =>
-		stats.capped ? fmt(s.capped, { n }) : String(n);
+	const count = (n: number, capped: boolean) =>
+		capped ? fmt(s.capped, { n }) : String(n);
 	const tiles = [
 		{ label: s.thisWeek, value: String(week.answered), danger: false },
 		{
@@ -112,8 +113,8 @@ export function RuleStatsSection({ rule }: { rule: Rule }) {
 				</View>
 				<AppText variant="footnote" tone="text2">
 					{fmt(s.totals, {
-						n: count(stats.answered),
-						r: count(stats.reversed),
+						n: count(stats.answered, stats.capped),
+						r: count(stats.reversed, Boolean(stats.reversedCapped)),
 					})}
 				</AppText>
 			</View>

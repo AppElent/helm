@@ -3,7 +3,7 @@ import {
 	createCatalogCache,
 } from "@helm/core/catalog-cache";
 import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
-import type { RuleReviewView } from "@helm/core/rule-review";
+import type { RuleReviewView, RuleStats } from "@helm/core/rule-review";
 import type { SetupProposal } from "@helm/core/setup";
 import type { SourceCatalog } from "@helm/core/sources";
 import type { Item, ItemNote } from "@helm/core/view";
@@ -13,6 +13,7 @@ import {
 	type ReactNode,
 	useCallback,
 	useContext,
+	useEffect,
 	useState,
 	useSyncExternalStore,
 } from "react";
@@ -138,9 +139,22 @@ export function useItemNotes(itemId: string): ItemNote[] | undefined {
 }
 
 /**
- * The setup proposal of one item (APP-1176), read by item id: `undefined`
- * while it loads, `null` when the item is not a setup item or has none.
+ * A rule's counts (APP-1624): `undefined` while they load, `null` on a
+ * failed read.
  */
+export function useRuleStats(ruleId: string): RuleStats | null | undefined {
+	const api = useHelmApi();
+	const [stats, setStats] = useState<{
+		ruleId: string;
+		value: RuleStats | null;
+	}>();
+	useEffect(
+		() => api.watchRuleStats(ruleId, (value) => setStats({ ruleId, value })),
+		[api, ruleId],
+	);
+	return stats?.ruleId === ruleId ? stats.value : undefined;
+}
+
 /** A weekly rule suggestion's live state (APP-1624); null on other kinds. */
 export function useRuleReview(
 	item: Pick<Item, "id" | "kind">,
@@ -159,6 +173,10 @@ export function useRuleReview(
 	);
 }
 
+/**
+ * The setup proposal of one item (APP-1176), read by item id: `undefined`
+ * while it loads, `null` when the item is not a setup item or has none.
+ */
 export function useSetupProposal(
 	item: Pick<Item, "id" | "kind">,
 ): SetupProposal | null | undefined {
