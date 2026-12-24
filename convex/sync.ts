@@ -12,7 +12,7 @@
 import { MESSAGES } from "@helm/core/messages";
 import { USER_LIMITS } from "@helm/core/model";
 import { SOURCE_ERRORS, type SourceError } from "@helm/core/sources";
-import { type Infer, v } from "convex/values";
+import { getDocumentSize, type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -31,7 +31,6 @@ import {
 	labelFields,
 	legacyBudget,
 	rowHistory,
-	saveClock,
 	settleClock,
 	stale,
 	syncedClock,
@@ -560,7 +559,6 @@ export const apply = internalMutation({
 				if (!history) continue;
 				// A snapshot older than one the row already shows changes nothing.
 				if (stale(history, row.providerUpdatedAt)) {
-					await saveClock(ctx, existing, history);
 					continue;
 				}
 				// A run that started before an edit of the row does not move it
@@ -573,12 +571,11 @@ export const apply = internalMutation({
 					history.editedAt !== undefined &&
 					history.editedAt >= startedAt
 				) {
-					await saveClock(ctx, existing, history);
 					continue;
 				}
 				// Also a read that changes nothing outdates an older edit; the
 				// clock goes in the row's one write.
-				const pullClock = syncedClock(history, row.providerUpdatedAt);
+				const pullClock = await syncedClock(history, row.providerUpdatedAt);
 				const withClock = pullClock ? { pullClock } : {};
 				// An edit Linear took after this snapshot keeps its value; one
 				// stamped alike only while the snapshot may predate it or miss
@@ -647,7 +644,6 @@ export const apply = internalMutation({
 				(readAt !== undefined &&
 					[...history.edits.values()].some((e) => e.linearAt > readAt))
 			) {
-				await saveClock(ctx, existing, history);
 				continue;
 			}
 			const answers = await ctx.db
@@ -658,7 +654,6 @@ export const apply = internalMutation({
 			// `answersPerItem` times stays closed (APP-1961), as a manual
 			// reopen would be refused.
 			if (answers.length >= USER_LIMITS.answersPerItem) {
-				await saveClock(ctx, existing, history);
 				continue;
 			}
 			const current = answers.filter((a) => a.supersededAt === undefined);
@@ -673,7 +668,6 @@ export const apply = internalMutation({
 					.collect())
 					if (delivery.state !== "done") unsettled = true;
 			if (unsettled) {
-				await saveClock(ctx, existing, history);
 				continue;
 			}
 			for (const answer of current)
@@ -688,7 +682,7 @@ export const apply = internalMutation({
 					action: "reopened",
 					itemId: existing._id,
 				});
-			const pullClock = syncedClock(history, readAt);
+			const pullClock = await syncedClock(history, readAt);
 			const reopened = {
 				// An edit stamped like this read keeps its value, as on an
 				// open row.
@@ -732,11 +726,9 @@ export const apply = internalMutation({
 							legacy,
 							sourceRules(source),
 						);
-			const extra = since.pullClock ? { pullClock: since.pullClock } : {};
-			if (since.edited) {
-				if (since.pullClock) await ctx.db.patch(item._id, extra);
-				continue;
-			}
+			// A row left open is not written: its history is read again next time.
+			if (since.edited) continue;
+			const extra = since.persist ? { pullClock: await since.persist() } : {};
 			await closePulled(ctx, item, extra);
 			closed++;
 		}
@@ -758,6 +750,9 @@ export const apply = internalMutation({
  * goes on with the rest in a next call (APP-1326). Only those rows: the
  * sync leaves them as they show until then, so it asks for a run once done.
  */
+/** What one migration call reads of rows before it goes on in a next. */
+const MIGRATION_BYTES = 8 * 1024 * 1024;
+
 /** A source's current edit rules, also for a source that is gone. */
 function sourceRules(source: Doc<"sources"> | null | undefined) {
 	return source
@@ -773,23 +768,35 @@ export const migratePullClocks = internalMutation({
 		let read = false;
 		// Each source read once: many rows share one.
 		const seen = new Map<Id<"sources">, Doc<"sources"> | null>();
+		// What this call read of rows and sources: a row is read and written,
+		// and long rows fill Convex's 16 MiB long before the document budget.
+		let bytes = 0;
+		const next = (i: number) =>
+			ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+				owner,
+				itemIds: itemIds.slice(i),
+			});
 		for (const [i, itemId] of itemIds.entries()) {
+			if (bytes >= MIGRATION_BYTES) {
+				await next(i);
+				return null;
+			}
 			const item = await ctx.db.get(itemId);
 			budget.left--;
 			if (!item || item.owner !== owner) continue;
+			bytes += 2 * getDocumentSize(item);
 			read = true;
 			const sourceId =
 				item.origin.type === "pull" ? item.origin.sourceId : undefined;
 			if (sourceId && !seen.has(sourceId)) {
-				seen.set(sourceId, await ctx.db.get(sourceId));
+				const source = await ctx.db.get(sourceId);
+				seen.set(sourceId, source);
 				budget.left--;
+				if (source) bytes += getDocumentSize(source);
 			}
 			const source = sourceId ? seen.get(sourceId) : undefined;
 			if (!(await settleClock(ctx, item, budget, true, sourceRules(source)))) {
-				await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
-					owner,
-					itemIds: itemIds.slice(i),
-				});
+				await next(i);
 				return null;
 			}
 		}

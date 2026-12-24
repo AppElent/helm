@@ -111,6 +111,12 @@ export type RowHistory = {
 	changed: boolean;
 	/** What the row's edits document holds, when it was read. */
 	stored?: ClockEdit[];
+	/**
+	 * Stores a history just read and returns what the row keeps of it: only
+	 * a caller that writes the row stores it, so a row the sync leaves alone
+	 * costs no write (it is read again next time).
+	 */
+	persist?: () => Promise<RowClock>;
 };
 
 function parse(
@@ -178,8 +184,9 @@ export function addEdit(
 	]);
 	// Still past the cap (many rules stamped alike): ties go too, oldest
 	// first, but one edit at each field's newest Linear time stays. With
-	// the current rules and each field's newest by `at` that is at most
-	// twelve, so the cap always holds.
+	// the current rules (of two sources at most: a move the sync may refuse)
+	// and each field's newest by `at` that is at most sixteen, so the cap
+	// always holds.
 	const strong = new Set([
 		...new Map(edits.map((e) => [e.field, e])).values(),
 		...new Map(
@@ -276,6 +283,18 @@ function whole(row: RowClock | undefined, edits: ClockEdit[]): PullClock {
 	return { ...rest, edits };
 }
 
+/** What the row would keep of a clock whose edits are not stored yet. */
+function summary(stored: RowClock | undefined, clock: PullClock): RowClock {
+	const { edits, ...rest } = clock;
+	return defined({
+		...rest,
+		edits: stored?.edits,
+		newestEditAt: edits.length
+			? Math.max(...edits.map((e) => e.linearAt))
+			: undefined,
+	});
+}
+
 /**
  * Stores the clock's edits when they changed (`stored` is what the
  * document holds) and returns what the row keeps of it.
@@ -331,7 +350,10 @@ async function settle(
 	budget: LegacyBudget,
 	write: boolean,
 	current?: ReadonlySet<string>,
-): Promise<{ row: RowClock; edits?: ClockEdit[] } | undefined> {
+): Promise<
+	| { row: RowClock; edits?: ClockEdit[]; persist?: () => Promise<RowClock> }
+	| undefined
+> {
 	const stored = item.pullClock;
 	if (stored && stored.legacyAfter === undefined) return { row: stored };
 	const before = await readEdits(ctx, stored);
@@ -354,9 +376,18 @@ async function settle(
 		clock = foldLegacy(clock, rows, current);
 		if (rows.length < want) {
 			const { legacyAfter: _read, ...settled } = clock;
-			const row = await storeClock(ctx, item, stored, settled, before);
-			if (write) await ctx.db.patch(item._id, { pullClock: row });
-			return { row, edits: settled.edits };
+			if (write) {
+				const row = await storeClock(ctx, item, stored, settled, before);
+				await ctx.db.patch(item._id, { pullClock: row });
+				return { row, edits: settled.edits };
+			}
+			// Stored only by a caller that writes the row, once.
+			let saved: Promise<RowClock> | undefined;
+			const persist = () => {
+				saved ??= storeClock(ctx, item, stored, settled, before);
+				return saved;
+			};
+			return { row: summary(stored, settled), edits: settled.edits, persist };
 		}
 	}
 	if (read)
@@ -418,6 +449,7 @@ export async function rowHistory(
 	// Edits just folded from the audit history need no read back.
 	const edits = needed ? (settled.edits ?? (await readEdits(ctx, row))) : [];
 	if (needed) history.stored = edits;
+	if (settled.persist) history.persist = settled.persist;
 	for (const edit of edits) {
 		const field = edit.field as EditField;
 		if (edit.rule !== ruleOf(field)) continue;
@@ -444,7 +476,11 @@ export async function recordEdit(
 	edit: ClockEdit,
 	current: ReadonlySet<string> = new Set([edit.rule]),
 ) {
-	const row = history?.row ?? (await ctx.db.get(item._id))?.pullClock;
+	// A history just read is stored first: its edits are what the
+	// document then holds.
+	const row = history?.persist
+		? await history.persist()
+		: (history?.row ?? (await ctx.db.get(item._id))?.pullClock);
 	const stored = history?.stored ?? (await readEdits(ctx, row));
 	const clock = history
 		? whole(row, stored)
@@ -475,32 +511,24 @@ export async function readClock(
  * took before that read can no longer change the row. `undefined` when the
  * row already holds it; the sync writes it in the same patch as the row.
  */
-export function syncedClock(
+export async function syncedClock(
 	history: RowHistory,
 	linearAt: number | undefined,
-): RowClock | undefined {
+): Promise<RowClock | undefined> {
 	const syncedAt =
 		linearAt === undefined
 			? history.syncedAt
 			: Math.max(history.syncedAt ?? linearAt, linearAt);
 	if (syncedAt === history.row.syncedAt && !history.changed) return undefined;
-	return defined({ ...history.row, syncedAt });
-}
-
-/** Writes a clock just read from the row's history, when the row lacks it. */
-export async function saveClock(
-	ctx: MutationCtx,
-	item: Doc<"items">,
-	history: RowHistory,
-) {
-	if (history.changed) await ctx.db.patch(item._id, { pullClock: history.row });
+	const row = history.persist ? await history.persist() : history.row;
+	return defined({ ...row, syncedAt });
 }
 
 /**
  * Whether the row was edited after `since` (Helm's clock): a run that
  * started before the edit cannot say the issue stopped matching. A row
- * whose history is still being read counts as edited. `pullClock` is a
- * clock just read from that history, for the caller's one write of the row.
+ * whose history is still being read counts as edited. `persist` stores a
+ * history just read, for a caller that writes the row.
  */
 export async function editedSince(
 	ctx: MutationCtx,
@@ -508,12 +536,12 @@ export async function editedSince(
 	since: number,
 	budget: LegacyBudget,
 	current?: ReadonlySet<string>,
-): Promise<{ edited: boolean; pullClock?: RowClock }> {
-	const row = await settleClock(ctx, item, budget, false, current);
-	if (!row) return { edited: true };
+): Promise<{ edited: boolean; persist?: () => Promise<RowClock> }> {
+	const settled = await settle(ctx, item, budget, false, current);
+	if (!settled) return { edited: true };
 	return {
-		edited: (row.editedAt ?? Number.NEGATIVE_INFINITY) >= since,
-		...(row !== item.pullClock ? { pullClock: row } : {}),
+		edited: (settled.row.editedAt ?? Number.NEGATIVE_INFINITY) >= since,
+		...(settled.persist ? { persist: settled.persist } : {}),
 	};
 }
 

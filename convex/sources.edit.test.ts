@@ -1282,12 +1282,16 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				},
 			);
 		await legacyHistory(t, itemId, rows);
-		// The first sync reads that whole history once and writes the row's
-		// clock.
+		// A stale snapshot reads that history and leaves the row alone,
+		// unwritten: the history is read again next time.
 		await sync(t, itemId, "urgent", NOW + 3_000);
 		expect((await row(t, itemId)).issue?.priority).toBe("low");
+		expect(await clockOf(t, itemId)).toBeFalsy();
+		// A sync that writes the row writes its clock with it.
+		await sync(t, itemId, "urgent", NOW + 3_997);
+		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
 		expect(await clockOf(t, itemId)).toMatchObject({
-			syncedAt: NOW + 3_990,
+			syncedAt: NOW + 3_997,
 			edits: [{ field: "priority", value: "high", linearAt: NOW + 3_995 }],
 		});
 		await t.run(async (ctx) => {
@@ -1302,7 +1306,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				"all",
 			);
 			expect(history?.edits.get("priority")).toMatchObject({ value: "high" });
-			expect(history?.syncedAt).toBe(NOW + 3_990);
+			expect(history?.syncedAt).toBe(NOW + 3_997);
 			expect(reads).toEqual({ docs: 0, queries: 0 });
 		});
 		await sync(t, itemId, "urgent", NOW + 5_000);
