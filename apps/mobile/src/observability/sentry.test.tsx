@@ -84,6 +84,50 @@ describe("Sentry init in a release build", () => {
 		configureFeedbackLanguage("en");
 		expect(integration.options.formTitle).toBe("Report a problem");
 	});
+
+	it("titles the form for the chosen kind and tags only that report", () => {
+		// A fresh instance: the shared registry may hold one from an earlier test.
+		let mod: typeof import("./sentry") | undefined;
+		jest.isolateModules(() => {
+			mod = require("./sentry");
+		});
+		if (!mod) throw new Error("not loaded");
+		const { configureFeedbackLanguage, showFeedback, feedbackTagger } = mod;
+		const integration = jest
+			.mocked(Sentry.feedbackIntegration)
+			.mock.results.at(-1)?.value;
+		const options = jest
+			.mocked(Sentry.feedbackIntegration)
+			.mock.calls.at(-1)?.[0];
+		configureFeedbackLanguage("nl");
+		showFeedback({
+			kind: "improvement",
+			entry: "item",
+			route: "/item/it_1",
+			itemId: "it_1",
+		});
+		expect(Sentry.showFeedbackForm).toHaveBeenCalledTimes(1);
+		expect(integration.options).toMatchObject({
+			formTitle: "Verbetering voorstellen",
+			messageLabel: "Wat kan er beter?",
+		});
+		expect(feedbackTagger.process({ type: "feedback" }).tags).toEqual({
+			feedback_kind: "improvement",
+			feedback_entry: "item",
+			route: "/item/it_1",
+			item_id: "it_1",
+		});
+
+		// Closed without sending: the next shake asks about a problem.
+		showFeedback({ kind: "improvement", entry: "item" });
+		options?.onFormClose?.();
+		expect(integration.options.formTitle).toBe("Probleem melden");
+		expect(feedbackTagger.process({ type: "feedback" }).tags).toEqual({
+			feedback_kind: "problem",
+			feedback_entry: "shake",
+		});
+		expect(feedbackTagger.process({ type: "error" }).tags).toBeUndefined();
+	});
 });
 
 describe("Sentry init in a development run", () => {

@@ -5,10 +5,12 @@ import {
 	ListChecks,
 	ListFilter,
 	Menu,
+	MessageSquareWarning,
 	Settings,
 	X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { useReport } from "../features/feedback/ReportDialog";
 import { useListView } from "../features/inbox/filter-store";
 import type { ListSource } from "../features/inbox/rows";
 import type { HelmSnapshot } from "../lib/helm";
@@ -148,6 +150,7 @@ function Navigation() {
 				<Icon icon={History} />
 				{messages.nav.answered}
 			</Link>
+			<ReportEntry />
 			<Link
 				to="/instellingen"
 				className={navLink}
@@ -156,6 +159,25 @@ function Navigation() {
 				<Icon icon={Settings} />
 				{messages.nav.settings}
 			</Link>
+		</>
+	);
+}
+
+/** Melden (APP-1834): report a problem or an idea from every signed-in page. */
+function ReportEntry() {
+	const { feedback } = useMessages();
+	const report = useReport("menu");
+	return (
+		<>
+			<button
+				type="button"
+				onClick={report.start}
+				className={cx(navLink, "w-full text-left")}
+			>
+				<Icon icon={MessageSquareWarning} />
+				{feedback.entry}
+			</button>
+			{report.dialog}
 		</>
 	);
 }

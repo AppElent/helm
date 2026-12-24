@@ -1,29 +1,48 @@
+import {
+	createFeedbackTagger,
+	type FeedbackContext,
+	feedbackFormCopy,
+} from "@helm/core/feedback";
 import type { Messages } from "@helm/core/messages";
 import * as Sentry from "@sentry/react";
 
-/**
- * Opens Sentry's feedback form in the reader's language
- * (docs/standards/issue-reporting.md). Throws when the form is unavailable:
- * Sentry is off (local runs) or the integration did not load. The caller
- * shows the localized fallback.
- */
 /** How long Sentry shows "thanks" after a submit (SUCCESS_MESSAGE_TIMEOUT). */
 const SUCCESS_MESSAGE_MS = 5_000;
 
+/**
+ * Puts the report's kind, page and item on the feedback event only
+ * (APP-1834); src/instrument.client.ts registers it.
+ */
+export const feedbackTagger = createFeedbackTagger();
+
 let current: { removeFromDom(): void } | undefined;
 
+/** Whether Sentry's form can open: Sentry is on and the integration loaded. */
+export function feedbackFormAvailable(): boolean {
+	return Boolean(Sentry.getFeedback());
+}
+
+/**
+ * Opens Sentry's feedback form in the reader's language
+ * (docs/standards/issue-reporting.md), titled for the kind of report the
+ * reader picked. Throws when the form is unavailable: Sentry is off (local
+ * runs) or the integration did not load. The caller shows the localized
+ * fallback.
+ */
 export async function openFeedbackForm(
 	text: Messages["feedback"],
+	context: FeedbackContext,
 ): Promise<void> {
 	const feedback = Sentry.getFeedback();
 	if (!feedback) throw new Error("Sentry feedback is not available.");
 	// A dialog left after a submit (or a close we missed) never piles up.
 	current?.removeFromDom();
 	current = undefined;
+	const copy = feedbackFormCopy(text, context.kind);
 	const form = await feedback.createForm({
-		formTitle: text.report,
-		messageLabel: text.message,
-		messagePlaceholder: text.description,
+		formTitle: copy.title,
+		messageLabel: copy.message,
+		messagePlaceholder: copy.description,
 		submitButtonLabel: text.submit,
 		cancelButtonLabel: text.cancel,
 		addScreenshotButtonLabel: text.add,
@@ -33,7 +52,10 @@ export async function openFeedbackForm(
 		errorGenericText: text.error,
 		// The dialog stays in the DOM after it closes; drop it, so the next
 		// report opens in the language of that moment.
-		onFormClose: () => form.removeFromDom(),
+		onFormClose: () => {
+			feedbackTagger.clear();
+			form.removeFromDom();
+		},
 		// A successful submit leaves the page unscrollable: close() restores
 		// it. The success message lives in the same element, so the dialog
 		// goes only after Sentry hides that message (5 s).
@@ -46,6 +68,7 @@ export async function openFeedbackForm(
 			}, SUCCESS_MESSAGE_MS);
 		},
 	});
+	feedbackTagger.set(context);
 	current = form;
 	form.appendToDom();
 	form.open();

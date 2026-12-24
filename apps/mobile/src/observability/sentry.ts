@@ -3,6 +3,12 @@
  * imported first by app/_layout.tsx so it runs before anything renders.
  * Development runs (Metro, __DEV__) never report.
  */
+import {
+	createFeedbackTagger,
+	type FeedbackContext,
+	type FeedbackKind,
+	feedbackFormCopy,
+} from "@helm/core/feedback";
 import type { Locale } from "@helm/core/i18n";
 import { PHONE_MESSAGES } from "@helm/core/messages";
 import {
@@ -25,9 +31,26 @@ const native = !isRunningInExpoGo();
 const environment = Updates.channel || (__DEV__ ? "development" : "production");
 const enabled = !__DEV__;
 
+/**
+ * Puts each report's kind, screen and item on its feedback event only
+ * (APP-1834). A shake asks nothing first, so it reports a problem.
+ */
+export const feedbackTagger = createFeedbackTagger({
+	kind: "problem",
+	entry: "shake",
+});
+
+let feedbackLocale: Locale = "nl";
+
 const feedback = Sentry.feedbackIntegration({
 	// Started below through shake-to-report, which pauses it under a modal.
 	enableShakeToReport: false,
+	// The next form (a shake) asks about a problem again.
+	onFormClose: () => {
+		feedbackTagger.clear();
+		applyKindCopy("problem");
+	},
+	onSubmitSuccess: () => applyKindCopy("problem"),
 	enableScreenshot: true,
 	enableTakeScreenshot: native,
 	imagePicker: {
@@ -51,11 +74,10 @@ const feedback = Sentry.feedbackIntegration({
 
 /** The form's copy in `locale`; app/_layout.tsx calls it on every change. */
 export function configureFeedbackLanguage(locale: Locale) {
+	feedbackLocale = locale;
 	const text = PHONE_MESSAGES[locale].feedback;
+	applyKindCopy("problem");
 	Object.assign(feedback.options, {
-		formTitle: text.report,
-		messageLabel: text.message,
-		messagePlaceholder: text.description,
 		submitButtonLabel: text.submit,
 		cancelButtonLabel: text.cancel,
 		addScreenshotButtonLabel: text.add,
@@ -72,6 +94,27 @@ export function configureFeedbackLanguage(locale: Locale) {
 		triggerLabel: text.take,
 		triggerAriaLabel: text.take,
 	});
+}
+
+/** The form's title and question for one kind of report. */
+function applyKindCopy(kind: FeedbackKind) {
+	const copy = feedbackFormCopy(PHONE_MESSAGES[feedbackLocale].feedback, kind);
+	Object.assign(feedback.options, {
+		formTitle: copy.title,
+		messageLabel: copy.message,
+		messagePlaceholder: copy.description,
+	});
+}
+
+/**
+ * Opens the feedback form for the kind of report the person picked, with
+ * that kind, the screen and the item as tags. Check `feedbackAvailable`
+ * first.
+ */
+export function showFeedback(context: FeedbackContext) {
+	feedbackTagger.set(context);
+	applyKindCopy(context.kind);
+	Sentry.showFeedbackForm();
 }
 
 /**
@@ -110,6 +153,7 @@ Sentry.init({
 
 // Feedback events skip beforeSend; redact what a person typed separately.
 Sentry.addEventProcessor(sanitizeFeedbackEvent);
+Sentry.addEventProcessor(feedbackTagger.process);
 Sentry.setTag("app", SENTRY_SURFACES.mobile);
 // Not in development: the form could not send, and shake opens the dev menu.
 if (feedbackAvailable()) startShakeToReport();

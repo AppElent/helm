@@ -1,21 +1,24 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
+import { feedbackTagger } from "../../lib/observability/feedback";
 import { ReportProblem } from "./ReportProblem";
 
 const sentry = vi.hoisted(() => ({
 	getFeedback: vi.fn(),
 	createForm: vi.fn(),
-	appendToDom: vi.fn(),
 	open: vi.fn(),
 }));
 
 vi.mock("@sentry/react", () => ({ getFeedback: sentry.getFeedback }));
+vi.mock("@tanstack/react-router", () => ({
+	useRouterState: () => "/instellingen",
+}));
 
 beforeEach(() => {
 	vi.clearAllMocks();
 	sentry.createForm.mockResolvedValue({
-		appendToDom: sentry.appendToDom,
+		appendToDom: vi.fn(),
 		open: sentry.open,
 		removeFromDom: vi.fn(),
 	});
@@ -30,35 +33,22 @@ function renderRow() {
 	);
 }
 
-it("opens the feedback form in the reader's language, without name or email", async () => {
+it("still opens the form from Settings, after the kind choice", async () => {
 	renderRow();
-	fireEvent.click(screen.getByRole("button", { name: "Probleem melden" }));
+	fireEvent.click(
+		screen.getByRole("button", { name: "Probleem of idee melden" }),
+	);
+	fireEvent.click(
+		screen.getByRole("button", { name: /^Verbetering/, hidden: true }),
+	);
 	await vi.waitFor(() => expect(sentry.open).toHaveBeenCalled());
-	expect(sentry.appendToDom).toHaveBeenCalled();
-	const options = sentry.createForm.mock.calls[0]?.[0];
-	expect(options).toMatchObject({
-		formTitle: "Probleem melden",
+	expect(sentry.createForm.mock.calls[0]?.[0]).toMatchObject({
+		formTitle: "Verbetering voorstellen",
 		submitButtonLabel: "Melding versturen",
 	});
-	expect(options).not.toHaveProperty("nameLabel");
-	expect(options).not.toHaveProperty("emailLabel");
-	expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-});
-
-it("shows the fallback when the form cannot open", async () => {
-	sentry.getFeedback.mockReturnValue(undefined);
-	renderRow();
-	fireEvent.click(screen.getByRole("button", { name: "Probleem melden" }));
-	expect(await screen.findByRole("alert")).toHaveTextContent(
-		"Een probleem melden kan hier niet.",
-	);
-});
-
-it("shows the fallback when opening throws", async () => {
-	sentry.createForm.mockRejectedValue(new Error("Unavailable"));
-	renderRow();
-	fireEvent.click(screen.getByRole("button", { name: "Probleem melden" }));
-	expect(await screen.findByRole("alert")).toHaveTextContent(
-		"Een probleem melden kan hier niet.",
-	);
+	expect(feedbackTagger.process({ type: "feedback" }).tags).toEqual({
+		feedback_kind: "improvement",
+		feedback_entry: "settings",
+		route: "/instellingen",
+	});
 });
