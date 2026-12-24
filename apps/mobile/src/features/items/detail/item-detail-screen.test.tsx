@@ -65,6 +65,7 @@ jest.mock("../../../data/helm-data", () => ({
 	useConnections: () => ({ connections: mockConnections }),
 	useHelmActions: () => mockActions,
 	usePreviewCache: () => mockCache,
+	useHelmData: () => ({ useRules: () => [] }),
 }));
 const mockActions = {
 	refPreview: (ref: { kind: string; url: string }) => mockRefPreview(ref),

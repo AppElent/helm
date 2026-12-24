@@ -118,7 +118,8 @@ export const FEATURES = defineFeatures([
 		platforms: ["web", "mobile"],
 		routes: {
 			web: ["_app/beantwoord"],
-			mobile: ["(app)/(tabs)/beantwoord/*"],
+			// The reverse sheet opens from an answer on the user's behalf (APP-1623).
+			mobile: ["(app)/(tabs)/beantwoord/*", "(app)/terugdraaien/[id]"],
 		},
 	},
 	{

@@ -12,6 +12,7 @@ import type {
 	Settings,
 	TriageIssue,
 } from "@helm/core/view";
+import type { Rule } from "./api";
 
 /**
  * Demo data for the in-memory fake (until APP-1048 lands), shaped like the
@@ -34,6 +35,10 @@ export type HelmState = {
 	issuesReachable: boolean;
 	/** Setup proposals (APP-1176). */
 	setup: SetupProposal[];
+	/** Rules for "Namens jou" (APP-1376); the fake starts with none. */
+	rules?: Rule[];
+	/** Answers on the user's behalf that the user reversed (APP-1623). */
+	reversedAnswers?: Answer[];
 };
 
 const HOUR = 3_600_000;
@@ -1118,6 +1123,7 @@ export function sourceScenario(
 		return { ...demo, items: [spotifyItem(now), ...demo.items] };
 	if (name === "code")
 		return { ...demo, items: [codeItem(now), ...demo.items] };
+	if (name === "behalf") return behalfScenario(demo, now);
 	if (name === "linear-revoked")
 		return {
 			...demo,
@@ -1277,4 +1283,260 @@ function promptItems(now: number): Item[] {
 			createdAt: now - 2 * 60_000,
 		}),
 	];
+}
+
+const MIN = 60_000;
+const HOE_AGENT = { clientId: "ag-hoe", name: "Claude HoE" };
+
+/**
+ * "Namens jou" (APP-1623, `?seed=behalf`): answers an agent or the
+ * recommendation gave on the user's behalf (one acted on, one reversed, one
+ * past its 24 hours), an open item with a running default and one whose
+ * default no rule allows.
+ */
+export function behalfScenario(demo: HelmState, now: number): HelmState {
+	const rules: Rule[] = [
+		{
+			_id: "rule-hoe" as Rule["_id"],
+			name: "HoE keuzes",
+			answerer: { type: "agent", ...HOE_AGENT },
+			match: { sections: ["choice", "merge"], maxTier: "med" },
+			allowHighMerge: false,
+			enabled: true,
+			createdAt: now - 20 * DAY,
+			updatedAt: now - 20 * DAY,
+		},
+		{
+			_id: "rule-default" as Rule["_id"],
+			name: "Advies na 2 uur",
+			answerer: { type: "default", afterMinutes: 120 },
+			match: { sections: ["choice", "test"], maxTier: "low" },
+			allowHighMerge: false,
+			enabled: true,
+			createdAt: now - 12 * DAY,
+			updatedAt: now - 12 * DAY,
+		},
+	];
+	const choiceItem = (
+		id: string,
+		title: string,
+		app: string,
+		options: [string, string][],
+		extra: Partial<Item> = {},
+	): Item => ({
+		id,
+		origin: HOE,
+		section: "choice",
+		kind: "choice",
+		title,
+		app,
+		why: "Dit raakt hoe gebruikers de app ervaren; daar beslis jij over.",
+		question: `${title}?`,
+		options: options.map(([label, consequence], index) => ({
+			id: String(index),
+			label,
+			consequence,
+		})),
+		recommended: "0",
+		links: [],
+		refs: [],
+		tier: "low",
+		hasCallback: true,
+		blocksWork: false,
+		status: "answered",
+		createdAt: now - 3 * HOUR,
+		version: 1,
+		...extra,
+	});
+	const items: Item[] = [
+		choiceItem(
+			"beh-units",
+			"Foundry: kilo's of ponden in het logboek",
+			"Foundry",
+			[
+				["Kilo's", "Het logboek toont kg; ponden alleen als instelling."],
+				["Ponden", "Het logboek toont lb voor iedereen."],
+				["Allebei", "Elke set toont beide eenheden."],
+			],
+			{ refs: [issue("APP-1388", "In Progress")], createdAt: now - 70 * MIN },
+		),
+		choiceItem(
+			"beh-copy",
+			"Gather: lege lijst zegt 'Nog niets'",
+			"Gather",
+			[
+				["Nog niets", "Kort en vriendelijk."],
+				["Leeg", "Neutraal, zoals de rest van de app."],
+			],
+			{
+				origin: T3,
+				section: "test",
+				kind: "test",
+				refs: [issue("APP-1402")],
+				createdAt: now - 5 * HOUR,
+				defaultAnswer: {
+					afterMinutes: 120,
+					at: now - 3 * HOUR,
+					ruleId: "rule-default",
+				},
+			},
+		),
+		choiceItem(
+			"beh-sort",
+			"Gather: boodschappen sorteren op winkelpad",
+			"Gather",
+			[
+				["Op winkelpad", "Volgt de indeling van de winkel."],
+				["Alfabetisch", "Zoals nu."],
+			],
+			{ refs: [issue("APP-1377")], createdAt: now - 6 * HOUR },
+		),
+		mergeItem(
+			now,
+			"app-1360",
+			"Gather: deelknop in de lijstkop",
+			418,
+			"b7e91d2",
+			34,
+			{ status: "answered", tier: "low", version: 1 },
+		),
+		choiceItem(
+			"beh-default",
+			"Foundry: rustdag na drie trainingen",
+			"Foundry",
+			[
+				[
+					"Rustdag voorstellen",
+					"De app stelt na drie trainingen een rustdag voor.",
+				],
+				["Niets voorstellen", "Zoals nu."],
+			],
+			{
+				origin: T3,
+				status: "open",
+				refs: [issue("APP-1411")],
+				createdAt: now - 73 * MIN,
+				defaultAnswer: {
+					afterMinutes: 120,
+					at: now + 47 * MIN,
+					ruleId: "rule-default",
+				},
+			},
+		),
+		choiceItem(
+			"beh-ignored",
+			"Gather: herinnering voor de weekplanning",
+			"Gather",
+			[
+				["Zondagavond", "Een melding om 19:00 op zondag."],
+				["Geen herinnering", "Zoals nu."],
+			],
+			{
+				origin: T3,
+				status: "open",
+				tier: "med",
+				refs: [issue("APP-1415")],
+				createdAt: now - 25 * MIN,
+				defaultAnswer: { afterMinutes: 60, ignored: "noRule" },
+			},
+		),
+	];
+	const snap = (item: Item): Answer["item"] => ({
+		title: item.title,
+		section: item.section,
+		app: item.app,
+		refs: item.refs,
+		options: item.options,
+	});
+	const byId = (id: string) => items.find((i) => i.id === id) as Item;
+	const rule = (r: Rule) => ({ id: r._id as string, name: r.name });
+	const [hoeRule, defaultRule] = rules as [Rule, Rule];
+	const sortAnswer: Answer = {
+		id: "ans-beh-sort",
+		itemId: "beh-sort",
+		item: snap(byId("beh-sort")),
+		via: "delegate",
+		delegate: HOE_AGENT,
+		rule: rule(hoeRule),
+		reversed: true,
+		choice: "Alfabetisch",
+		choiceIndex: 1,
+		note: "Zo werkt het nu al; geen klachten.",
+		at: now - 5 * HOUR,
+		deliveries: [],
+	};
+	const answers: Answer[] = [
+		{
+			id: "ans-beh-units",
+			itemId: "beh-units",
+			item: snap(byId("beh-units")),
+			via: "delegate",
+			delegate: HOE_AGENT,
+			rule: rule(hoeRule),
+			choice: "Kilo's",
+			choiceIndex: 0,
+			note: "Alle andere schermen tonen al kg; dit houdt het gelijk.",
+			ack: {
+				outcome: "done",
+				result: "PR #431 geopend",
+				at: now - 8 * MIN,
+			},
+			at: now - 12 * MIN,
+			deliveries: [
+				{
+					id: "d-beh-1",
+					action: "callback.notify",
+					provider: "webhook",
+					target: "OpenBot",
+					state: "done",
+					at: now - 11 * MIN,
+					result: "200 OK",
+				},
+			],
+		},
+		{
+			id: "ans-beh-copy",
+			itemId: "beh-copy",
+			item: snap(byId("beh-copy")),
+			via: "default",
+			rule: rule(defaultRule),
+			choice: "Nog niets",
+			choiceIndex: 0,
+			at: now - 3 * HOUR,
+			deliveries: [],
+		},
+		{
+			id: "ans-beh-sort-2",
+			itemId: "beh-sort",
+			item: snap(byId("beh-sort")),
+			via: "app",
+			reverses: sortAnswer.id,
+			choice: "Op winkelpad",
+			choiceIndex: 0,
+			note: "Probeer het op winkelpad; we kijken na een week.",
+			at: now - 4 * HOUR,
+			deliveries: [],
+		},
+		{
+			id: "ans-beh-merge",
+			itemId: "app-1360",
+			item: snap(byId("app-1360")),
+			via: "delegate",
+			delegate: HOE_AGENT,
+			rule: rule(hoeRule),
+			choice: "Mergen",
+			choiceIndex: 0,
+			headSha: "b7e91d2",
+			note: "Checks groen, risico laag, alleen UI.",
+			at: now - 30 * HOUR,
+			deliveries: [],
+		},
+	];
+	return {
+		...demo,
+		items: [...items, ...demo.items],
+		answers: [...answers, ...demo.answers],
+		reversedAnswers: [sortAnswer],
+		rules,
+	};
 }

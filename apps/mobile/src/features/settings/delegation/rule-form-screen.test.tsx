@@ -7,6 +7,9 @@ import { AnswerDetailScreen } from "../../answered/detail/answer-detail-screen";
 import { RuleFormScreen } from "./rule-form-screen";
 
 const mockRouter = { back: jest.fn() };
+jest.mock("expo-network", () => ({
+	useNetworkState: () => ({ isConnected: true }),
+}));
 jest.mock("expo-router", () => ({
 	useRouter: () => mockRouter,
 	Stack: {

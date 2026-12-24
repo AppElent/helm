@@ -37,10 +37,24 @@ export function sanitizeText(value) {
 		.replace(/^(\s*(?:Object|Value):).*$/gm, "$1 [Filtered]");
 }
 
+/** Callers that run a function with no client to receive its error. */
+const UNATTENDED_CALLERS = new Set(["Scheduler", "Cron"]);
+
+/**
+ * True for a `ConvexError` a client received: a refusal the function meant to
+ * send ("not signed in", "not a member"), not a failure. The clients leave
+ * these out of Sentry too. A `ConvexError` in a scheduled job or cron has no
+ * client to show it to, so it is still a failure.
+ */
+export function isExpectedRefusal(entry) {
+	if (!/^(?:Uncaught )?ConvexError\b/.test(entry.error)) return false;
+	return !UNATTENDED_CALLERS.has(entry.caller);
+}
+
 /**
  * One `convex logs --jsonl` record as a Sentry exception, or null. Only final
- * failed completions, and only structural fields: never log lines, arguments,
- * return values, or the caller's identity.
+ * failed completions that are not expected refusals, and only structural
+ * fields: never log lines, arguments, return values, or the caller's identity.
  */
 export function executionErrorEvent(entry, { deployment, app }) {
 	if (entry?.kind !== "Completion") return null;
@@ -49,6 +63,7 @@ export function executionErrorEvent(entry, { deployment, app }) {
 	if (typeof entry.timestamp !== "number") return null;
 	// Convex retries an OCC conflict; only the final failure counts.
 	if (entry.willRetry === true) return null;
+	if (isExpectedRefusal(entry)) return null;
 	const stack = sanitizeText(entry.error);
 	const error = new Error(stack.split("\n")[0]);
 	error.stack = stack;

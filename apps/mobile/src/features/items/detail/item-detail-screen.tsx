@@ -48,6 +48,10 @@ import { SmallButton } from "../../../ui/small-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
 import { useAnswerQueue } from "../../answer/queue/answer-queue";
+import {
+	DefaultCallout,
+	DefaultIgnored,
+} from "../../behalf/default/default-callout";
 import { CopyValue } from "./copy-block";
 import { HandsSteps } from "./hands-steps";
 import { IssueRefs } from "./issue-refs";
@@ -485,6 +489,8 @@ function ItemDetail({ item }: { item: Item }) {
 				</View>
 			) : null}
 
+			{closed ? null : <DefaultCallout item={item} />}
+
 			<View
 				style={[
 					styles.why,
@@ -675,6 +681,8 @@ function ItemDetail({ item }: { item: Item }) {
 					)}
 				</View>
 			)}
+
+			{closed ? null : <DefaultIgnored item={item} />}
 
 			{needsNote && !closed ? (
 				<AppText variant="footnote" tone="text3" style={styles.inset}>

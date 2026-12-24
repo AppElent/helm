@@ -14,10 +14,13 @@ import {
 import {
 	type ServerItem,
 	settingsUpdates,
+	toAnswer,
 	toAnswers,
+	toBehalf,
 	toConnections,
 	toDevices,
 	toItem,
+	toItemAnswer,
 	toRoutes,
 	toSettings,
 	toSources,
@@ -94,6 +97,7 @@ function useActions(): HelmActions {
 	const enableRule = useAction(api.delegation.setEnabled);
 	const removeRule = useMutation(api.delegation.remove);
 	const answer = useMutation(api.items.answer);
+	const reverse = useMutation(api.answers.reverse);
 	const reopen = useMutation(api.items.reopen);
 	const retry = useMutation(api.deliveries.retry);
 	const updateSettings = useMutation(api.settings.update);
@@ -119,11 +123,23 @@ function useActions(): HelmActions {
 	latest.current = { devices, settings, open };
 
 	return useMemo<HelmActions>(() => {
+		// Beantwoord's page, else the item of an answer in Namens jou: the
+		// answer detail shows those too (useAnswer), also when they are older.
 		const answerRow = async (answerId: string) => {
 			const rows = await convex.query(api.items.listAnswered, NO_ARGS);
 			const row = rows.find((r) => r.answer?.id === answerId);
-			if (!row) throw new Error(`No answer ${answerId}.`);
-			return row;
+			if (row) return row;
+			const behalf = await convex.query(api.answers.listBehalf, NO_ARGS);
+			const entry = behalf.find(
+				(e) => e.answer.id === answerId || e.replacement?.id === answerId,
+			);
+			if (entry) {
+				const detail = await convex.query(api.items.get, {
+					itemId: entry.item.id,
+				});
+				if (detail.answer?.id === answerId) return detail;
+			}
+			throw new Error(`No answer ${answerId}.`);
 		};
 
 		/**
@@ -206,6 +222,17 @@ function useActions(): HelmActions {
 					itemVersion: input.itemVersion,
 					comment: input.note,
 					headSha: input.headSha,
+					device: input.confirmation,
+				});
+			},
+			async reverse(input) {
+				await reverse({
+					answerId: input.answerId,
+					itemVersion: input.itemVersion,
+					...(input.later
+						? { later: true }
+						: { choiceIndex: input.choiceIndex, headSha: input.headSha }),
+					note: input.note,
 					device: input.confirmation,
 				});
 			},
@@ -298,6 +325,7 @@ function useActions(): HelmActions {
 		getToken,
 		userId,
 		answer,
+		reverse,
 		reopen,
 		retry,
 		updateSettings,
@@ -341,6 +369,32 @@ export const convexHelmData: HelmData = {
 					? toAnswers(rows, connections.connections)
 					: undefined,
 			[rows, connections],
+		);
+	},
+	useItemAnswer(itemId) {
+		const detail = useQuery(api.items.get, itemId ? { itemId } : "skip");
+		const connections = useQuery(api.connections.list, NO_ARGS);
+		return useMemo(
+			() =>
+				detail && connections
+					? toItemAnswer(detail, connections.connections)
+					: undefined,
+			[detail, connections],
+		);
+	},
+	useBehalf() {
+		const rows = useQuery(api.answers.listBehalf, NO_ARGS);
+		return useMemo(() => rows && toBehalf(rows), [rows]);
+	},
+	useReversed(itemId) {
+		const detail = useQuery(api.items.get, itemId ? { itemId } : "skip");
+		return useMemo(
+			() =>
+				detail &&
+				(detail.reversed ?? []).map((answer) =>
+					toAnswer(answer, detail.item, [], () => ""),
+				),
+			[detail],
 		);
 	},
 	useSettings() {

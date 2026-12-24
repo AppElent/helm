@@ -14,7 +14,7 @@ import { UNDO_MS, useAnswerQueue } from "./answer-queue";
  */
 export function Toaster() {
 	const queue = useAnswerQueue();
-	const { answering } = useMessages();
+	const { answering, behalf } = useMessages();
 	const navigate = useNavigate();
 	const { pending, failed, notice } = queue;
 	const noticeShows = !!notice && !pending && !failed;
@@ -26,7 +26,31 @@ export function Toaster() {
 	}, [notice, noticeShows, queue.dismissNotice]);
 
 	let content: React.ReactNode = null;
-	if (pending) {
+	if (pending?.kind === "reverse") {
+		// N5: "Teruggedraaid · {answer}", "Gaat over 5 s naar {agent}", "Ongedaan".
+		content = (
+			<>
+				<Countdown key={pending.deadline} />
+				<span className="grid min-w-0 flex-1 basis-40 gap-0.5">
+					<span className="line-clamp-2 font-semibold break-words">
+						{pending.optionId === undefined
+							? fmt(behalf.undoLaterTitle, { title: pending.label })
+							: fmt(behalf.undoTitle, { answer: pending.label })}
+					</span>
+					<span className="text-[12.5px] text-[#aab2bd]">
+						{fmt(behalf.undoBody, { agent: pending.agent })}
+					</span>
+				</span>
+				<button
+					type="button"
+					className="ml-auto shrink-0 font-semibold text-accent"
+					onClick={queue.undo}
+				>
+					{behalf.undo}
+				</button>
+			</>
+		);
+	} else if (pending) {
 		content = (
 			<>
 				{pending.paused ? null : <Countdown key={pending.deadline} />}

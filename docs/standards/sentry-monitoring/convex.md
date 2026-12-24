@@ -1,7 +1,7 @@
 ---
 type: standard
 kind: capability
-version: 1.0.0
+version: 1.1.0
 applies_to: [backend]
 description: Report Convex backend failures to Sentry through managed reporting, the in-deployment job-failure reporter, or a hosted log forwarder.
 ---
@@ -32,6 +32,7 @@ Copy [`examples/convex-job-failures.ts`](examples/convex-job-failures.ts) to `co
 [`examples/convex-sentry.mjs`](examples/convex-sentry.mjs) is one script (`@sentry/node` only): copy it to `scripts/` and run it on an always-on host with a private deploy key. Keep it for manual runs, never against a deployment that reports itself. A replacement must:
 
 - select one deployment explicitly and read structured execution logs in the installed CLI's verified format, forwarding failed completion records only;
+- leave out a `ConvexError` a client received (any caller but `Scheduler` and `Cron`): it is a refusal the function meant to send, and app clients leave it out of their own Sentry reports too. A `ConvexError` in a scheduled job or cron is still forwarded;
 - allowlist function and type, deployment, timestamp, request and execution IDs, and sanitized stack and message; exclude console payloads, arguments, return values, and identity;
 - use stable event IDs, bounded deduplication, reader restart with backoff, bounded buffering, a shutdown flush, and private deployment credentials;
 - document downtime and history gaps and whether delivery has a durable spool; an in-memory reader is best effort.

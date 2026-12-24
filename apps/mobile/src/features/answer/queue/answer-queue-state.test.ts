@@ -5,7 +5,9 @@ import {
 	confirmationStale,
 	isDue,
 	queueAnswer,
+	queueReverse,
 	resume,
+	reverseInput,
 	secondsLeft,
 	UNDO_MS,
 	withNote,
@@ -116,7 +118,7 @@ describe("answer queue", () => {
 			...queueAnswer(item, 0, undefined, 0, "d"),
 			phase: "failed" as const,
 		};
-		const committed = commitAll([waiting, noting, sending, failed]);
+		const committed = commitAll([waiting, noting, sending, failed], 1_000);
 		expect(
 			committed.slice(0, 2).map((entry) => isDue(entry, 1_001, true)),
 		).toEqual([true, true]);
@@ -145,5 +147,89 @@ describe("answer queue", () => {
 
 	it("rejects an option the item does not have", () => {
 		expect(() => queueAnswer(item, 5, undefined, 0, "k")).toThrow();
+	});
+});
+
+function reversal(entry: ReturnType<typeof queueReverse>) {
+	const { reverse } = entry;
+	if (!reverse) throw new Error("Not a reversal");
+	return { ...entry, reverse };
+}
+
+describe("queueReverse (APP-1623)", () => {
+	const answer = {
+		id: "an_1",
+		itemId: item.id,
+		item: { ...item, version: 7 },
+	};
+
+	it("queues a choice with the head and asks for Face ID on a merge", () => {
+		const entry = queueReverse(answer, 1, " toch niet ", "Claude", 1_000, "q1");
+		expect(entry).toMatchObject({
+			choice: "Niet nu",
+			confirms: true,
+			deadline: 1_000 + UNDO_MS,
+			reverse: { answerId: "an_1", agent: "Claude", later: false },
+		});
+		expect(reverseInput(reversal(entry))).toEqual({
+			answerId: "an_1",
+			itemId: item.id,
+			itemVersion: 7,
+			note: "toch niet",
+			choiceIndex: 1,
+			headSha: "abc1234",
+			confirmation: undefined,
+		});
+	});
+
+	it("sends later without a choice, head or Face ID", () => {
+		const entry = queueReverse(answer, "later", "", "Claude", 0, "q2");
+		expect(entry.confirms).toBe(false);
+		expect(entry.choice).toBe(item.title);
+		expect(reverseInput(reversal(entry))).toEqual({
+			answerId: "an_1",
+			itemId: item.id,
+			itemVersion: 7,
+			note: undefined,
+			later: true,
+		});
+	});
+
+	it("drops a reversal in its undo window instead of sending it early", () => {
+		const reversing = queueReverse(
+			answer,
+			"later",
+			undefined,
+			"Claude",
+			0,
+			"q4",
+		);
+		const waiting = queueAnswer(item, 0, undefined, 0, "q5");
+		const committed = commitAll([reversing, waiting], UNDO_MS - 1);
+		expect(committed.map((entry) => entry.key)).toEqual(["q5"]);
+		expect(isDue(committed[0] as typeof waiting, 1, true)).toBe(true);
+		// Paused for a note: its window has not run out either.
+		expect(commitAll([{ ...reversing, paused: true }], UNDO_MS)).toEqual([]);
+	});
+
+	it("keeps a reversal whose window ended while offline, due", () => {
+		const reversing = queueReverse(
+			answer,
+			"later",
+			undefined,
+			"Claude",
+			0,
+			"q6",
+		);
+		const [kept] = commitAll([reversing], UNDO_MS + 1);
+		expect(kept?.key).toBe("q6");
+		expect(isDue(kept as typeof reversing, UNDO_MS + 1, false)).toBe(false);
+		expect(isDue(kept as typeof reversing, UNDO_MS + 1, true)).toBe(true);
+	});
+
+	it("refuses an option the item does not have", () => {
+		expect(() =>
+			queueReverse(answer, 5, undefined, "Claude", 0, "q3"),
+		).toThrow();
 	});
 });

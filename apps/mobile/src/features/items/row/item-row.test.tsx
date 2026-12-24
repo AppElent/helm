@@ -257,3 +257,24 @@ describe("the issues on a row (APP-1993)", () => {
 		expect(screen.queryByText("123456")).toBeNull();
 	});
 });
+
+it("shows the auto chip while a default answer runs, and not after (APP-1623)", async () => {
+	const running = item({
+		defaultAnswer: { afterMinutes: 240, at: NOW + 2 * HOUR, ruleId: "r1" },
+	});
+	await wrap(<ItemRow item={running} now={NOW} />);
+	expect(screen.getByText("auto 2h")).toBeTruthy();
+	expect(screen.getByTestId("symbol-timer")).toBeTruthy();
+
+	await screen.unmount();
+	await wrap(<ItemRow item={running} now={NOW + 3 * HOUR} />);
+	expect(screen.queryByTestId("default-chip")).toBeNull();
+	await screen.unmount();
+	await wrap(
+		<ItemRow
+			item={item({ defaultAnswer: { afterMinutes: 60, ignored: "noRule" } })}
+			now={NOW}
+		/>,
+	);
+	expect(screen.queryByTestId("default-chip")).toBeNull();
+});

@@ -1,4 +1,6 @@
+import { canReverse, isBehalf } from "@helm/core/behalf";
 import { needsRecentSignIn, RECENT_SIGN_IN_MINUTES } from "@helm/core/inbox";
+import { REVERSE_WINDOW_MS } from "@helm/core/model";
 import { demoPreview } from "@helm/core/ref-preview-demo";
 import type { SetupSecret } from "@helm/core/setup";
 import {
@@ -20,7 +22,7 @@ import type {
 	TriageField,
 	TriageIssue,
 } from "@helm/core/view";
-import type { HelmApi, HelmSnapshot, Rule } from "./api";
+import type { BehalfAnswer, HelmApi, HelmSnapshot, Rule } from "./api";
 import type { HelmState } from "./seed";
 
 type Options = {
@@ -50,16 +52,16 @@ export function createFakeHelm(
 	const deliveryMs = options.deliveryMs ?? 2500;
 	const now = options.now ?? Date.now;
 	let state = initial;
-	let rules: Rule[] = [];
+	let rules: Rule[] = initial.rules ?? [];
 	let nextRule = 0;
 	let offline = false;
-	let snapshot: HelmSnapshot = toSnapshot(state);
+	let snapshot: HelmSnapshot = toSnapshot(state, [], now());
 	const listeners = new Set<() => void>();
 
 	let secrets: SetupSecret[] = [];
 	const set = (next: HelmState) => {
 		state = next;
-		snapshot = toSnapshot(state, secrets);
+		snapshot = toSnapshot(state, secrets, now());
 		for (const listener of listeners) listener();
 	};
 
@@ -258,6 +260,86 @@ export function createFakeHelm(
 		setOffline(value) {
 			offline = value;
 		},
+
+		watchBehalfAnswered(listener) {
+			const refresh = () => {
+				const once = new Set(
+					[...state.answers, ...(state.reversedAnswers ?? [])]
+						.filter((a) => isBehalf(a.via))
+						.map((a) => a.itemId),
+				);
+				listener(state.answers.filter((a) => once.has(a.itemId)));
+			};
+			listeners.add(refresh);
+			refresh();
+			return () => listeners.delete(refresh);
+		},
+		watchItemAnswer(itemId, listener) {
+			const refresh = () =>
+				listener(state.answers.find((a) => a.itemId === itemId) ?? null);
+			listeners.add(refresh);
+			refresh();
+			return () => listeners.delete(refresh);
+		},
+		watchReversed(itemId, listener) {
+			const refresh = () =>
+				listener(
+					(state.reversedAnswers ?? [])
+						.filter((a) => a.itemId === itemId)
+						.sort((a, b) => a.at - b.at),
+				);
+			listeners.add(refresh);
+			refresh();
+			return () => listeners.delete(refresh);
+		},
+		reverse: ({ answerId, optionId, later, note, sessionToken }) =>
+			call(() => {
+				const old = state.answers.find((a) => a.id === answerId);
+				if (!old) fail("notFound");
+				const at = now();
+				if (!canReverse(old, at)) fail("reverseClosed");
+				const item = state.items.find((i) => i.id === old.itemId);
+				if (!item || item.status !== "answered") fail("reverseClosed");
+				const reversed: Answer = {
+					...old,
+					reversed: true,
+					deliveries: old.deliveries.map((d) =>
+						d.state === "pending" ? { ...d, state: "failed" } : d,
+					),
+				};
+				const rest = state.answers.filter((a) => a.id !== answerId);
+				const reversedAnswers = [...(state.reversedAnswers ?? []), reversed];
+				if (later) {
+					set({
+						...state,
+						items: state.items.map((i) =>
+							i.id === item.id ? { ...i, status: "open" } : i,
+						),
+						answers: rest,
+						reversedAnswers,
+					});
+					return;
+				}
+				const option = item.options.find((o) => o.id === optionId);
+				if (!option || item.options.indexOf(option) === old.choiceIndex)
+					fail("invalidOption");
+				if (needsRecentSignIn(item.section) && !sessionToken)
+					fail("recentSignInRequired");
+				const answer: Answer = {
+					id: `ans-${item.id}-${at}`,
+					itemId: item.id,
+					item: old.item,
+					via: "app",
+					reverses: old.id,
+					choice: option.label,
+					choiceIndex: item.options.indexOf(option),
+					note: note?.trim() || undefined,
+					at,
+					deliveries: deliveriesFor(item.section, at),
+				};
+				set({ ...state, answers: [answer, ...rest], reversedAnswers });
+				settleLater(answer.id);
+			}),
 
 		answer: ({ itemId, optionId, note, recentSignInAt }) =>
 			call(() => {
@@ -653,9 +735,30 @@ export function createFakeHelm(
 	};
 }
 
+/** `answers.listBehalf`: on the user's behalf in the last 24 hours, newest first. */
+function behalfRows(state: HelmState, now: number): BehalfAnswer[] {
+	return [...state.answers, ...(state.reversedAnswers ?? [])]
+		.filter((a) => isBehalf(a.via) && now - a.at <= REVERSE_WINDOW_MS)
+		.sort((a, b) => b.at - a.at)
+		.flatMap((answer) => {
+			const item = state.items.find((i) => i.id === answer.itemId);
+			if (!item) return [];
+			// After "Later beslissen": the item's later answer, if any.
+			const replacement = answer.reversed
+				? (state.answers.find((a) => a.reverses === answer.id) ??
+					state.answers.find(
+						(a) => a.itemId === answer.itemId && a.at > answer.at,
+					) ??
+					null)
+				: null;
+			return [{ answer, item, replacement }];
+		});
+}
+
 function toSnapshot(
 	state: HelmState,
 	setupSecrets: SetupSecret[] = [],
+	now = Date.now(),
 ): HelmSnapshot {
 	return {
 		items: state.items.filter((i) => i.status === "open"),
@@ -675,6 +778,7 @@ function toSnapshot(
 		devices: state.devices,
 		setup: Object.fromEntries(state.setup.map((p) => [p.itemId, p])),
 		setupSecrets,
+		behalf: behalfRows(state, now),
 	};
 }
 

@@ -125,7 +125,7 @@ export async function currentAnswer(
 	return answers.find((answer) => answer.supersededAt === undefined) ?? null;
 }
 
-export function actorOf(caller: Caller): string {
+export function actorOf(caller: Pick<Caller, "clientId">): string {
 	return caller.clientId ? `agent:${caller.clientId}` : "user";
 }
 
@@ -193,6 +193,25 @@ export const publicItemValidator = v.object({
 	outcome: v.optional(
 		v.object({ type: resolveOutcomeValidator, note: v.optional(v.string()) }),
 	),
+	/**
+	 * The poster asked for a default answer (`defaultAfter`): when Helm will
+	 * answer with the recommendation and under which rule, or why it will not.
+	 */
+	defaultAnswer: v.optional(
+		v.object({
+			afterMinutes: v.number(),
+			at: v.optional(v.number()),
+			ruleId: v.optional(v.id("delegationRules")),
+			ignored: v.optional(
+				v.union(
+					v.literal("noRule"),
+					v.literal("noRecommendation"),
+					v.literal("kindNotAllowed"),
+					v.literal("takenOver"),
+				),
+			),
+		}),
+	),
 	/** The item carries its own callback; only its host is shown. */
 	callback: v.optional(
 		v.object({
@@ -238,6 +257,14 @@ export function publicItem(item: Doc<"items">) {
 		answeredAt: item.answeredAt,
 		closedAt: item.closedAt,
 		outcome: item.outcome,
+		defaultAnswer: item.defaultAnswer
+			? {
+					afterMinutes: item.defaultAnswer.afterMinutes,
+					at: item.defaultAnswer.at,
+					ruleId: item.defaultAnswer.ruleId,
+					ignored: item.defaultAnswer.ignored,
+				}
+			: undefined,
 		callback: item.callback
 			? { host: item.callback.host, connectionId: item.callback.connectionId }
 			: undefined,

@@ -354,6 +354,7 @@ export const defaultAnswerValidator = v.object({
 			v.literal("noRule"),
 			v.literal("noRecommendation"),
 			v.literal("kindNotAllowed"),
+			v.literal("takenOver"),
 		),
 	),
 	/** The scheduled job, so a new decision cancels the old one. */

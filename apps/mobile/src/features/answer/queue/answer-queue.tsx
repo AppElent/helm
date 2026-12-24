@@ -2,7 +2,7 @@ import { isConfirmationRecent } from "@helm/core/devices";
 import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import { itemName } from "@helm/core/issue-refs";
-import type { Item } from "@helm/core/items";
+import type { Answer, Item } from "@helm/core/items";
 import { askedHeadSha } from "@helm/core/phone-inbox";
 import { needsConfirmationSection } from "@helm/core/sections";
 import * as Haptics from "expo-haptics";
@@ -30,7 +30,11 @@ import {
 	isDue,
 	type QueuedAnswer,
 	queueAnswer,
+	queueReverse,
+	type ReversePick,
 	resume,
+	reverseInput,
+	UNDO_MS,
 	withNote,
 } from "./answer-queue-state";
 import { AnswerToast } from "./answer-toast";
@@ -38,6 +42,17 @@ import { AnswerToast } from "./answer-toast";
 type AnswerQueue = {
 	/** Starts the answering flow. Resolves false when Face ID was cancelled. */
 	submit(item: Item, optionIndex: number, note?: string): Promise<boolean>;
+	/**
+	 * Reverses an answer on the user's behalf (N4/N5): Face ID first for a
+	 * merge or release choice, then the 5 s undo toast, then `reverse`.
+	 * Resolves false when Face ID was cancelled.
+	 */
+	reverse(
+		answer: Answer,
+		pick: ReversePick,
+		note: string | undefined,
+		agent: string,
+	): Promise<boolean>;
 	/** The queued answer for an item (its row dims), if any. */
 	pendingFor(itemId: string): QueuedAnswer | undefined;
 	/** A note draft kept after a failed send. */
@@ -55,6 +70,15 @@ export function useAnswerQueue(): AnswerQueue {
 
 let sequence = 0;
 
+/** Refusals a retry cannot fix: the reversal is dropped and the reason shown. */
+const FINAL_REVERSE_ERRORS = new Set([
+	"reverseClosed",
+	"itemChanged",
+	"invalidOption",
+	"headMoved",
+	"notFound",
+]);
+
 /**
  * The answering flow (helm_final.md "Answering flow"): Face ID first for merge
  * and release, then a 5-second undo toast, then the write. Only the newest
@@ -69,8 +93,18 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const [queue, setQueue] = useState<QueuedAnswer[]>([]);
 	const [drafts, setDrafts] = useState<Record<string, string>>({});
 	const lastConfirmedAt = useRef<number | null>(null);
+	// The queue's source of truth: every change goes through `mutate`, which
+	// writes it at once, so the tick and AppState never act on a queue React
+	// has not rendered yet (an undo, a drop, a commit). State only renders it.
 	const queueRef = useRef(queue);
-	queueRef.current = queue;
+	const mutate = useCallback(
+		(change: (current: QueuedAnswer[]) => QueuedAnswer[]) => {
+			const next = change(queueRef.current);
+			queueRef.current = next;
+			setQueue(next);
+		},
+		[],
+	);
 	const onlineRef = useRef(online);
 	onlineRef.current = online;
 	/** Keys being sent: the tick and the background commit never send one twice. */
@@ -78,14 +112,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 
 	const update = useCallback(
 		(key: string, patch: (entry: QueuedAnswer) => QueuedAnswer | null) =>
-			setQueue((current) =>
+			mutate((current) =>
 				current.flatMap((entry) => {
 					if (entry.key !== key) return [entry];
 					const next = patch(entry);
 					return next ? [next] : [];
 				}),
 			),
-		[],
+		[mutate],
 	);
 
 	/**
@@ -136,15 +170,25 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				return;
 			}
 			update(first.key, (current) => ({ ...current, phase: "sending" }));
-			let entry = first;
+			// Stays "sending" through a Face ID retry, so leaving the app meanwhile
+			// neither commits nor drops it.
+			let entry: QueuedAnswer = { ...first, phase: "sending" };
 			for (let attempt = 0; ; attempt++) {
 				try {
-					await actions.answer(entry.input);
+					const { reverse } = entry;
+					if (reverse)
+						await actions.reverse(reverseInput({ ...entry, reverse }));
+					else await actions.answer(entry.input);
 					break;
 				} catch (error) {
 					// The server's window ran out (or it never saw this phone's
 					// signature): sign again with Face ID and send once more.
 					const code = serverErrorCode(error);
+					if (entry.reverse && code && FINAL_REVERSE_ERRORS.has(code)) {
+						update(entry.key, () => null);
+						Alert.alert(t.serverErrors[code as keyof typeof t.serverErrors]);
+						return;
+					}
 					if (
 						attempt > 0 ||
 						!entry.confirms ||
@@ -208,16 +252,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		const subscription = AppState.addEventListener("change", (next) => {
 			if (next !== "background") return;
-			const committed = commitAll(queueRef.current);
-			queueRef.current = committed;
-			setQueue(commitAll);
 			const now = Date.now();
-			for (const entry of committed) {
+			mutate((current) => commitAll(current, now));
+			for (const entry of queueRef.current) {
 				if (isDue(entry, now, onlineRef.current)) void send(entry);
 			}
 		});
 		return () => subscription.remove();
-	}, [send]);
+	}, [send, mutate]);
 
 	// Commit what is due: once a second, and right away when back online.
 	useEffect(() => {
@@ -270,9 +312,12 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					confirmation,
 				);
 				// Only the newest toast shows: an earlier answer in its window commits now.
-				setQueue((current) => [
+				// The clock is read at the tap, so a reversal still in its window is dropped.
+				const now = Date.now();
+				mutate((current) => [
 					...commitAll(
 						current.filter((queued) => queued.input.itemId !== item.id),
+						now,
 					),
 					entry,
 				]);
@@ -282,7 +327,60 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				busy.current.delete(item.id);
 			}
 		},
-		[sign],
+		[sign, mutate],
+	);
+
+	const reverse = useCallback(
+		async (
+			answer: Answer,
+			pick: ReversePick,
+			note: string | undefined,
+			agent: string,
+		) => {
+			const option = pick === "later" ? undefined : answer.item.options?.[pick];
+			if (pick !== "later" && !option) return false;
+			const queued = queueRef.current.some(
+				(entry) =>
+					entry.input.itemId === answer.itemId && entry.phase !== "failed",
+			);
+			if (queued || busy.current.has(answer.itemId)) return false;
+			busy.current.add(answer.itemId);
+			try {
+				sequence += 1;
+				let entry = queueReverse(
+					answer,
+					pick,
+					note,
+					agent,
+					Date.now(),
+					`q${sequence}`,
+				);
+				if (entry.confirms) {
+					const signed = await sign(entry);
+					if (!signed) return false;
+					entry = {
+						...entry,
+						input: { ...entry.input, confirmation: signed },
+						// The undo window starts after Face ID.
+						deadline: Date.now() + UNDO_MS,
+					};
+				}
+				const queuedEntry = entry;
+				const now = Date.now();
+				mutate((current) => [
+					...commitAll(
+						current.filter((other) => other.input.itemId !== answer.itemId),
+						now,
+					),
+					queuedEntry,
+				]);
+				void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+				return true;
+			} finally {
+				busy.current.delete(answer.itemId);
+			}
+		},
+		[sign, mutate],
 	);
 
 	const current = queue.at(-1);
@@ -353,13 +451,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const value = useMemo<AnswerQueue>(
 		() => ({
 			submit,
+			reverse,
 			pendingFor: (itemId) =>
 				queue.find(
 					(entry) => entry.input.itemId === itemId && entry.phase !== "failed",
 				),
 			draftFor: (itemId) => drafts[itemId],
 		}),
-		[submit, queue, drafts],
+		[submit, reverse, queue, drafts],
 	);
 
 	return (
