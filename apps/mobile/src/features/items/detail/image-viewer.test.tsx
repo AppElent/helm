@@ -121,3 +121,15 @@ it("tells VoiceOver which image is on screen after a move", async () => {
 	);
 	announce.mockRestore();
 });
+
+it("closes for good when all images go away", async () => {
+	const onClose = jest.fn();
+	const view = await show(IMAGES, 1, onClose);
+	await view.rerender(
+		<LocaleProvider config={i18nConfig}>
+			<ImageViewer images={[]} index={1} onClose={onClose} />
+		</LocaleProvider>,
+	);
+	expect(onClose).toHaveBeenCalledTimes(1);
+	expect(screen.queryByTestId("image-viewer")).toBeNull();
+});

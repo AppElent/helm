@@ -40,6 +40,12 @@ export function ImageViewer({
 	const nextRef = useRef<HTMLButtonElement>(null);
 	const titleId = useId();
 	const open = index !== null && images.length > 0;
+	// The item lost all its images while the viewer was open: close it for
+	// good, so it does not come back by itself when images return.
+	const emptied = index !== null && images.length === 0;
+	useEffect(() => {
+		if (emptied) onClose();
+	}, [emptied, onClose]);
 	const current = open ? Math.min(index, images.length - 1) : 0;
 	const image = images[current];
 	const count = images.length;

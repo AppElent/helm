@@ -42,6 +42,12 @@ export function ImageViewer({
 	onClose: () => void;
 }) {
 	const open = index !== null && images.length > 0;
+	// The item lost all its images while the viewer was open: close it for
+	// good, so it does not come back by itself when images return.
+	const emptied = index !== null && images.length === 0;
+	useEffect(() => {
+		if (emptied) onClose();
+	}, [emptied, onClose]);
 	return (
 		<Modal
 			visible={open}

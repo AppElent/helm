@@ -224,4 +224,14 @@ describe("image viewer (APP-1836)", () => {
 		fireEvent.click(button);
 		expect(onImage).toHaveBeenCalledWith(IMAGES[1]?.url, button);
 	});
+
+	it("stays closed when the images go away and come back", () => {
+		const view = render(<Gallery images={IMAGES} />);
+		fireEvent.click(screen.getByText(`thumb ${IMAGES[0]?.url}`));
+		expect(dialog().open).toBe(true);
+		view.rerender(<Gallery images={[]} />);
+		expect(dialog().open).toBe(false);
+		view.rerender(<Gallery images={IMAGES} />);
+		expect(dialog().open).toBe(false);
+	});
 });
