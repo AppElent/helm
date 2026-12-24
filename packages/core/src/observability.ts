@@ -7,8 +7,9 @@
 
 /**
  * DSN of the `helm` Sentry project (org `appelent`). Public client
- * configuration, not a credential: it only accepts events. Convex reads the
- * same DSN from `SENTRY_DSN` (env.manifest.ts `sentryDsn`).
+ * configuration, not a credential: it only accepts events. Developer Home's
+ * incident inbox forwards production Convex failures to the same DSN
+ * (docs/runbooks/sentry.md).
  */
 export const SENTRY_DSN =
 	"https://b0d89d16c5444fecd9bb2557dd09d072@o4504753234051072.ingest.us.sentry.io/4512521425321984";

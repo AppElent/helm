@@ -292,7 +292,7 @@ describe("sync", () => {
 		const [source] = await t.withIdentity(ERIC).query(api.sources.list, {});
 		expect(source?.lastError).toBe("unreachable");
 		expect(source?.lastSyncAt).toBeLessThan(NOW + 5 * 60_000);
-		// The run fails once, so jobFailures reports it to Sentry.
+		// The run fails once, so it reaches Sentry.
 		const jobs = await t.run((ctx) =>
 			ctx.db.system.query("_scheduled_functions").collect(),
 		);

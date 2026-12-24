@@ -8,7 +8,7 @@
  * batch Expo did not take (no answer, too many requests, a server error) is
  * posted again three times over about ten minutes. Any other refusal (bad
  * credentials, a malformed answer) and a batch still refused after the last
- * try fail the job, so `jobFailures` reports it to Sentry.
+ * try fail the job, so the incident inbox forwards it to Sentry.
  */
 
 import { fmt } from "@helm/core/i18n";
@@ -76,6 +76,22 @@ function retryable(status: number | null): boolean {
 
 /** Ticket and receipt errors worth another try (Expo's error guidance). */
 const TRANSIENT = new Set(["MessageRateExceeded"]);
+/**
+ * Expo's documented ticket and receipt error codes. A failure message names
+ * one of these or `unknown`, never other text from Expo's answer, because the
+ * message reaches Sentry (APP-2171).
+ */
+const EXPO_ERRORS = new Set([
+	"DeviceNotRegistered",
+	"InvalidCredentials",
+	"MessageTooBig",
+	"MessageRateExceeded",
+	"MismatchSenderId",
+]);
+
+function expoError(code: unknown): string {
+	return typeof code === "string" && EXPO_ERRORS.has(code) ? code : "unknown";
+}
 
 /**
  * Of `messages`, the ones still due: the token is on one of `owner`'s
@@ -197,7 +213,7 @@ export const send = internalAction({
 					receipts.push({ id: ticket.id, token: message.to });
 					return;
 				}
-				const code = ticket?.details?.error ?? "unknown";
+				const code = expoError(ticket?.details?.error);
 				if (code === "DeviceNotRegistered") gone.add(message.to);
 				else if (TRANSIENT.has(code)) again.push(message);
 				else failures.add(`Expo push ticket ${code}`);
@@ -221,8 +237,8 @@ export const send = internalAction({
 					attempt: attempt + 1,
 				});
 		}
-		// A failed job is what `jobFailures` reports to Sentry: an expired
-		// APNs key would otherwise leave every phone silent unseen.
+		// A failed job is what reaches Sentry: an expired APNs key would
+		// otherwise leave every phone silent unseen.
 		if (failures.size) throw new Error([...failures].sort().join("; "));
 		return null;
 	},
@@ -251,7 +267,7 @@ export const checkReceipts = internalAction({
 			for (const { id, token } of chunk) {
 				const receipt = data[id];
 				if (receipt?.status !== "error") continue;
-				const code = receipt.details?.error ?? "unknown";
+				const code = expoError(receipt.details?.error);
 				if (code === "DeviceNotRegistered") gone.add(token);
 				// Too many to this phone at once: that one is lost, no fault.
 				else if (!TRANSIENT.has(code))
