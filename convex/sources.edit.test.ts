@@ -2597,6 +2597,39 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			expect((await row(t, itemId)).tier).toBe("high");
 		},
 	);
+	it("keeps a field's only newest Linear edit when the cap is full of ties", async () => {
+		const t = setup();
+		stubLinear();
+		const id = await pulledRow(t, GROUPS);
+		const item = await row(t, id);
+		if (item.origin.type !== "pull") throw new Error("pulled row expected");
+		const { sourceId } = item.origin;
+		await answer(t, id, "risk", "high", NOW + 1000);
+		const alternate = { ...GROUPS, risk: { labelGroup: "old-risk" } };
+		vi.setSystemTime(NOW + 100);
+		await answer(t, id, "risk", "low", NOW + 800, alternate);
+		for (let i = 0; i < 15; i++) {
+			const fields = { ...alternate, type: { labelGroup: `type-${i}` } };
+			await t.run((ctx) => ctx.db.patch(sourceId, { fields }));
+			vi.setSystemTime(NOW + 200 + i);
+			await answer(t, id, "type", "Feature", NOW + 2000, fields);
+		}
+		await t.run((ctx) => ctx.db.patch(sourceId, { fields: GROUPS }));
+		vi.setSystemTime(NOW + 300);
+		await answer(t, id, "risk", "med", NOW + 900);
+		expect((await row(t, id)).tier).toBe("high");
+	});
+	it("a retried edit does not prevent a later run from closing the row", async () => {
+		const t = setup();
+		stubLinear();
+		const id = await pulledRow(t, GROUPS);
+		await answer(t, id, "priority", "high", NOW);
+		vi.setSystemTime(NOW + 3000);
+		await answer(t, id, "priority", "high", NOW);
+		await sync(t, id, "high", NOW, { startedAt: NOW + 2000, gone: true });
+		expect((await row(t, id)).status).toBe("resolved");
+	});
+
 	it("keeps at most the cap of rules, also when they are stamped alike", async () => {
 		const t = setup();
 		stubLinear();

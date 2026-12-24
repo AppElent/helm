@@ -134,7 +134,12 @@ export function addEdit(
 	current: ReadonlySet<string> = new Set(),
 ): PullClock {
 	const seen = clock.edits.find((e) => e.rule === edit.rule);
-	const editedAt = Math.max(clock.editedAt ?? edit.at, edit.at);
+	// The same answer again is no new edit: a run that started after the
+	// first can still close the row.
+	const repeat = seen?.linearAt === edit.linearAt && seen.value === edit.value;
+	const editedAt = repeat
+		? clock.editedAt
+		: Math.max(clock.editedAt ?? edit.at, edit.at);
 	let edits: ClockEdit[];
 	if (!seen || edit.linearAt > seen.linearAt)
 		edits = [...clock.edits.filter((e) => e !== seen), edit];
@@ -170,10 +175,16 @@ export function addEdit(
 		),
 	]);
 	// Still past the cap (many rules stamped alike): ties go too, oldest
-	// first. The current rules and each field's newest by `at` are at most
-	// eight, so the cap always holds.
+	// first, but one edit at each field's newest Linear time stays. With
+	// the current rules and each field's newest by `at` that is at most
+	// twelve, so the cap always holds.
 	const strong = new Set([
 		...new Map(edits.map((e) => [e.field, e])).values(),
+		...new Map(
+			edits
+				.filter((e) => e.linearAt === newest.get(e.field))
+				.map((e) => [e.field, e]),
+		).values(),
 		...edits.filter((e) => current.has(e.rule)),
 	]);
 	for (const keep of [kept, strong])
