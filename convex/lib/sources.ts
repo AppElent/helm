@@ -30,9 +30,15 @@ export function nextVersion(item: Doc<"items">): number {
  * sync it may open the row again when the issue matches later; an answered
  * row stays answered.
  */
-export async function closePulled(ctx: MutationCtx, item: Doc<"items">) {
+export async function closePulled(
+	ctx: MutationCtx,
+	item: Doc<"items">,
+	/** More of the row to write in the same patch. */
+	extra: Partial<Doc<"items">> = {},
+) {
 	const now = Date.now();
 	await ctx.db.patch(item._id, {
+		...extra,
 		status: "resolved",
 		closedAt: now,
 		outcome: { type: "obsolete" },
