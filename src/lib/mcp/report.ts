@@ -13,8 +13,9 @@ export function reportMcpFault(
 	tool?: string,
 ) {
 	if (error instanceof ConvexError) return;
-	console.error(`Helm MCP ${where} failed`, error);
-	Sentry.captureException(safeFault(error, where), {
+	const fault = safeFault(error, where);
+	console.error(fault);
+	Sentry.captureException(fault, {
 		tags: { mcp_step: where, ...(tool ? { mcp_tool: tool } : {}) },
 	});
 }
@@ -23,7 +24,7 @@ export function reportMcpFault(
  * The fault without its message: Convex's HTTP client puts a failed
  * response's whole body in it, which can hold the user's items. What stays is
  * the error's name, the Convex request id to find the logs by, and the stack
- * below its first line.
+ * frames after the whole message, which can span lines.
  */
 export function safeFault(error: unknown, where: string): Error {
 	const name = error instanceof Error ? error.name : typeof error;
@@ -33,11 +34,22 @@ export function safeFault(error: unknown, where: string): Error {
 		`Helm MCP ${where} failed (${name}${requestId ? `, Convex request ${requestId}` : ""})`,
 	);
 	safe.name = name;
-	if (error instanceof Error && error.stack) {
-		const frames = error.stack
-			.split("\n")
-			.filter((line) => /^\s+at /.test(line));
-		safe.stack = [`${name}: ${safe.message}`, ...frames].join("\n");
-	}
+	safe.stack = `${name}: ${safe.message}\n${framesOf(error)}`;
 	return safe;
+}
+
+/**
+ * The frames of a V8 stack: what follows the `name: message` header. The
+ * header is cut as a whole, so a message line that looks like a frame goes
+ * with it. A stack that does not start with its header keeps no frames.
+ */
+function framesOf(error: unknown): string {
+	if (!(error instanceof Error) || !error.stack) return "";
+	const header = error.message ? `${error.name}: ${error.message}` : error.name;
+	if (!error.stack.startsWith(header)) return "";
+	return error.stack
+		.slice(header.length)
+		.split("\n")
+		.filter((line) => /^\s+at /.test(line))
+		.join("\n");
 }

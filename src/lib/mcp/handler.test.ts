@@ -753,6 +753,19 @@ describe("Convex down (APP-2159)", () => {
 		}
 	}
 
+	it("keeps a frame-shaped line of the response body out of the stack", async () => {
+		await callTool(
+			down(
+				() => new Error(`Server Error\n    at ${private_} (worker.js:42:1)`),
+			),
+			"list_open_items",
+			{},
+		);
+		const [sent] = sentry.captureException.mock.calls[0] as [Error];
+		expect(sent.stack).not.toContain(private_);
+		expect(sent.stack).toMatch(/\n\s+at /);
+	});
+
 	it("sends Sentry the stack and Convex request id, never the response body", async () => {
 		await callTool(down(), "list_open_items", {});
 		const [sent] = sentry.captureException.mock.calls[0] as [Error];
@@ -772,6 +785,7 @@ describe("Convex down (APP-2159)", () => {
 			const got = await send<{
 				messages: { content: { text: string } }[];
 			}>(request, down());
+			expect(got.result?.messages).toHaveLength(1);
 			expect(got.result?.messages[0]?.content.text).toBe(
 				MESSAGES.en.mcpPrompts.whatsOpen.text,
 			);
@@ -779,6 +793,23 @@ describe("Convex down (APP-2159)", () => {
 			expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
 				tags: { mcp_step: "prompts" },
 			});
+		});
+	}
+
+	for (const transport of ["legacy", "modern"] as const) {
+		it(`still lists prompts and reports once (${transport})`, async () => {
+			const request =
+				transport === "legacy" ? rpc("prompts/list") : modern("prompts/list");
+			const listed = await send<{ prompts: { name: string }[] }>(
+				request,
+				down(),
+			);
+			expect(listed.result?.prompts.map((p) => p.name)).toEqual([
+				"whats-open",
+				"summarize-item",
+				"propose-decision",
+			]);
+			expect(sentry.captureException).toHaveBeenCalledTimes(1);
 		});
 	}
 
