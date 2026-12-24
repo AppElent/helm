@@ -276,6 +276,12 @@ describe("the answer block (N3, N5, N6)", () => {
 		expect(screen.getByText(/You are offline/)).toBeTruthy();
 	});
 
+	it("shows a reversed answer once, not also as its own history (N5)", async () => {
+		const { helm } = source();
+		await show(helm, <AnswerDetailScreen id="an_behalf_sets_agent" />);
+		expect(screen.getAllByText(/CI groen, risico laag/)).toHaveLength(1);
+	});
+
 	it("says until when reversing was possible after 24 hours (N6)", async () => {
 		const { helm } = source({ scenario: "default" });
 		await show(helm, <AnswerDetailScreen id="an_design_failed" />);
