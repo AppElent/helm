@@ -826,6 +826,10 @@ const styles = StyleSheet.create({
 		borderWidth: StyleSheet.hairlineWidth,
 		padding: 12,
 		minHeight: 64,
+		// A long note scrolls inside the field (APP-2162): field and send row
+		// then fit above the keyboard, also on an iPhone SE, and the caret
+		// stays in sight.
+		maxHeight: 200,
 	},
 	option: {
 		borderRadius: radius.card,
