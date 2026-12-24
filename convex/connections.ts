@@ -15,13 +15,13 @@ import {
 	query,
 } from "./_generated/server";
 import { refuseIfDeleted } from "./lib/accountDeletion";
-import { recentAgents } from "./lib/agents";
+import { agentsOf, recentAgents, recentMcpPosts } from "./lib/agents";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf } from "./lib/callbackUrl";
 import { linearConfinement } from "./lib/confine";
 import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
 import { appError } from "./lib/errors";
-import { actorOf, audit, text } from "./lib/items";
+import { actorOf, audit, effectiveCleanupAgents, text } from "./lib/items";
 import { assertCanAddCallback } from "./lib/limits";
 import {
 	authorizeUrl,
@@ -63,7 +63,10 @@ const publicConnectionValidator = v.object({
 	updatedAt: v.number(),
 });
 
-function publicConnection(row: Doc<"connections">) {
+function publicConnection(
+	row: Doc<"connections">,
+	names?: ReadonlyMap<string, string>,
+) {
 	return {
 		id: row._id,
 		kind: row.kind,
@@ -76,7 +79,8 @@ function publicConnection(row: Doc<"connections">) {
 		secretHint: row.secretHint,
 		lastUsedAt: row.lastUsedAt,
 		purpose: row.purpose,
-		cleanupAgents: row.cleanupAgents,
+		cleanupAgents:
+			row.kind === "callback" ? effectiveCleanupAgents(row, names) : undefined,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
 	};
@@ -117,11 +121,20 @@ export const list = query({
 		const open = (
 			await Promise.all([openPosted("mcp"), openPosted("app")])
 		).flat();
-		const agents = await recentAgents(ctx, caller.userId);
+		// The open posts are read already; the scan adds only closed ones.
+		const agents = agentsOf([
+			...open.filter((item) => item.origin.type === "mcp"),
+			...(await recentMcpPosts(ctx, caller.userId, [
+				"answered",
+				"resolved",
+				"withdrawn",
+			])),
+		]);
+		const names = new Map(agents.map((a) => [a.clientId, a.name]));
 		return {
-			connections: rows.map(publicConnection),
+			connections: rows.map((row) => publicConnection(row, names)),
 			openItemCallbacks: open.filter((item) => item.callback?.urlCipher).length,
-			agents: Array.from(agents, ([clientId, name]) => ({ clientId, name })),
+			agents,
 		};
 	},
 });
@@ -440,7 +453,9 @@ const CLEANUP_AGENTS_MAX = 20;
  * can grant itself authority. Turning one on needs an active callback and an
  * agent among `list`'s `agents`, under the name Helm knows it by; turning one
  * off always works, so a grant can be withdrawn after its agent ages out of
- * that list or the callback is revoked.
+ * that list or the callback is revoked. The first change copies what the
+ * deprecated `HELM_CLEANUP_OPERATOR` granted on this callback, so from then
+ * on the callback's own list alone decides, even when it is empty.
  */
 export const setCleanupAgent = mutation({
 	args: {
@@ -451,25 +466,39 @@ export const setCleanupAgent = mutation({
 	returns: publicConnectionValidator,
 	handler: async (ctx, { connectionId, clientId, on }) => {
 		const caller = await requireAppCaller(ctx);
+		if (!clientId || clientId.length > LIMITS.url)
+			throw appError("invalidInput");
 		const row = await ctx.db.get(connectionId);
 		if (!row || row.owner !== caller.userId || row.kind !== "callback")
 			throw appError("notFound");
-		const current = row.cleanupAgents ?? [];
+		const agents = await recentAgents(ctx, caller.userId);
+		const names = new Map(agents.map((a) => [a.clientId, a.name]));
+		const current = effectiveCleanupAgents(row, names);
 		const rest = current.filter((agent) => agent.clientId !== clientId);
 		let next = rest;
 		if (on) {
 			if (row.status !== "active") throw appError("invalidInput");
-			const name = (await recentAgents(ctx, caller.userId)).get(clientId);
+			const name = names.get(clientId);
 			if (name === undefined) throw appError("invalidInput");
-			if (rest.length >= CLEANUP_AGENTS_MAX) throw appError("invalidInput");
+			if (rest.length >= CLEANUP_AGENTS_MAX)
+				throw appError("cleanupAgentsLimit");
 			next = [...rest, { clientId, name }];
 		}
-		const changed = on !== current.some((agent) => agent.clientId === clientId);
+		const changed =
+			on !== current.some((agent) => agent.clientId === clientId) ||
+			row.cleanupAgents === undefined;
 		if (changed) {
-			const callbacks = await ownerCallbacks(ctx, caller.userId);
 			await ctx.db.patch(row._id, {
-				cleanupAgents: next.length ? next : undefined,
-				updatedAt: nextStamp("callback", callbacks),
+				cleanupAgents: next,
+				// A revoked callback shows `updatedAt` as its revocation date.
+				...(row.status === "revoked"
+					? {}
+					: {
+							updatedAt: nextStamp(
+								"callback",
+								await ownerCallbacks(ctx, caller.userId),
+							),
+						}),
 			});
 			await audit(ctx, {
 				owner: caller.userId,
@@ -480,7 +509,7 @@ export const setCleanupAgent = mutation({
 		}
 		const updated = await ctx.db.get(row._id);
 		if (!updated) throw appError("notFound");
-		return publicConnection(updated);
+		return publicConnection(updated, names);
 	},
 });
 

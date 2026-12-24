@@ -117,9 +117,12 @@ switch off to revoke it; a revoked callback grants nothing.
 
 Deprecated: the optional Infisical key `helm-cleanup-operator`
 (`HELM_CLEANUP_OPERATOR`, `<callback connection id>:<OAuth client id>` pairs,
-comma-separated) still counts as a grant under the same rules, until every
-deployment's grants are on the callbacks. Then it is removed. Do not add new
-pairs to it.
+comma-separated) still counts under the same rules for a callback whose grants
+were never changed in Verbindingen. Those pairs show there as switches that are
+on. The first change to a callback's switches copies them onto the callback,
+and from then on only its own list counts, so a switch turned off stays off.
+The variable is removed once every deployment's grants are on the callbacks. Do
+not add new pairs to it.
 
 With `helm:write`, an allowed client can mark an open MCP request on that
 active callback `obsolete` with a reason and the exact `updatedAt` from

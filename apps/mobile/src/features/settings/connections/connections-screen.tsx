@@ -3,6 +3,7 @@ import {
 	CONNECTION_KINDS,
 	type Connection,
 } from "@helm/core/connections";
+import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
@@ -218,17 +219,20 @@ function CleanupRow({
 		setOptimistic(on);
 		actions
 			.setCleanupAgent(connection.id, agent.clientId, on)
-			.catch(() => Alert.alert(t.common.error))
+			.catch((caught: unknown) => {
+				const code = serverErrorCode(caught);
+				Alert.alert(code ? t.serverErrors[code] : t.common.error);
+			})
 			.finally(() => setOptimistic(undefined));
 	};
 	const label = fmt(t.connections.cleanupLabel, {
-		agent: agent.name,
+		agent: agent.label,
 		callback: connection.account,
 	});
 	return (
 		<GroupedRow
 			symbol="cpu"
-			title={agent.name}
+			title={agent.label}
 			subtitle={t.connections.cleanupSubtitle}
 			accessory={
 				<Switch

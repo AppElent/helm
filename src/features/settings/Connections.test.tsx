@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { ConvexError } from "convex/values";
 import { expect, it, vi } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
 import { createFakeHelm } from "../../lib/helm/fake";
@@ -6,6 +7,7 @@ import { demoState, type HelmState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { SessionProvider, stubSession } from "../../lib/session";
 import { AnswerQueueProvider } from "../answering/answer-queue";
+import { Toaster } from "../answering/toaster";
 import { ConnectionsTab } from "./Connections";
 
 const NOW = Date.UTC(2026, 11, 8, 12);
@@ -24,6 +26,7 @@ function renderTab(connections: HelmState["connections"]) {
 					<HelmDataProvider api={api}>
 						<AnswerQueueProvider>
 							<ConnectionsTab snapshot={snapshot} />
+							<Toaster />
 						</AnswerQueueProvider>
 					</HelmDataProvider>
 				</SessionProvider>
@@ -107,8 +110,13 @@ it("allows and stops an agent cleaning up on a callback (APP-2173)", async () =>
 		{
 			...openBot(),
 			cleanup: [
-				{ clientId: "client_op", name: "Operator", on: false },
-				{ clientId: "client_t3", name: "T3", on: true },
+				{
+					clientId: "client_op",
+					name: "Operator",
+					label: "Operator",
+					on: false,
+				},
+				{ clientId: "client_t3", name: "T3", label: "T3", on: true },
 			],
 		},
 	]);
@@ -137,4 +145,55 @@ it("allows and stops an agent cleaning up on a callback (APP-2173)", async () =>
 			.getByRole("switch", { name: "Operator mag opruimen bij OpenBot" })
 			.getAttribute("aria-checked"),
 	).toBe("true");
+});
+
+it("ignores taps while a cleanup switch saves, and says why a save failed", async () => {
+	const api = renderTab([
+		{
+			...openBot(),
+			cleanup: [
+				{
+					clientId: "client_op",
+					name: "Operator",
+					label: "Operator",
+					on: false,
+				},
+			],
+		},
+	]);
+	let fail: (error: unknown) => void = () => {};
+	const save = vi
+		.spyOn(api, "setCleanupAgent")
+		.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+	const toggle = screen.getByRole("switch", {
+		name: "Operator mag opruimen bij OpenBot",
+	});
+	await act(async () => {
+		fireEvent.click(toggle);
+	});
+	expect(toggle.getAttribute("aria-busy")).toBe("true");
+	await act(async () => {
+		fireEvent.click(toggle);
+	});
+	expect(save).toHaveBeenCalledTimes(1);
+	await act(async () => fail(new ConvexError({ code: "cleanupAgentsLimit" })));
+	expect(toggle.getAttribute("aria-busy")).toBeNull();
+	expect(toggle.getAttribute("aria-checked")).toBe("false");
+	expect(
+		await screen.findByText(
+			"Hoogstens 20 agents mogen opruimen op één callback. Zet er eerst een uit.",
+		),
+	).toBeTruthy();
+});
+
+it("has no cleanup switches on a revoked callback", () => {
+	renderTab([
+		{
+			...openBot(),
+			status: "revoked",
+			revokedAt: NOW - 86_400_000,
+			cleanup: undefined,
+		},
+	]);
+	expect(screen.queryByText("Mag opruimen")).toBeNull();
 });

@@ -46,10 +46,20 @@ describe("cleanupSwitches", () => {
 				agents,
 			),
 		).toEqual([
-			{ clientId: "a", name: "Operator", on: false },
-			{ clientId: "b", name: "Designer", on: true },
-			{ clientId: "old", name: "Retired", on: true },
+			{ clientId: "a", name: "Operator", label: "Operator", on: false },
+			{ clientId: "b", name: "Designer", label: "Designer", on: true },
+			{ clientId: "old", name: "Retired", label: "Retired", on: true },
 		]);
+	});
+
+	it("adds the client id when two agents post under the same name", () => {
+		expect(
+			cleanupSwitches({ kind: "callback", status: "active" }, [
+				{ clientId: "a", name: "Claude" },
+				{ clientId: "b", name: "Claude" },
+				{ clientId: "c", name: "T3" },
+			])?.map((row) => row.label),
+		).toEqual(["Claude (a)", "Claude (b)", "T3"]);
 	});
 
 	it("has none for other kinds or a callback that is not active", () => {

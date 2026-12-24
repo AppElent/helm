@@ -12,7 +12,8 @@ Until now `HELM_CLEANUP_OPERATOR`, a deployment-wide environment variable, named
 | The control | Under each active callback, a "Mag opruimen" block with one switch per connected agent. Web: rows under a dashed rule in the callback row. iOS: indented rows under the callback, like the former T3-start row (APP-1209). | One picker per agent ("Ruimt op bij: …"): the grant belongs to the callback. |
 | Which agents | The agents that posted recently (the same list as the "Namens jou" agent picker), plus any already allowed. The server checks the same list. | Free text client ids. |
 | Who can change it | Only the Helm app (web and iOS session), never an agent over MCP. | — |
-| Old variable | Read as a deprecated fallback until the grants are moved on every deployment; then removed (follow-up issue). | Removing it in the same deploy: the factory tick would lose cleanup mid-rollout. |
+| Old variable | Read as a deprecated fallback for a callback whose switches were never changed; its pairs show as switches that are on. The first change copies them onto the callback, then only the callback's list counts (a switch turned off stays off). Removed once every deployment's grants are moved (follow-up issue). | Removing it in the same deploy: the factory tick would lose cleanup mid-rollout. |
+| Two agents with the same name | The switch adds the client id: "Claude (client id)". | Always showing client ids: long and noisy. |
 
 ## States
 

@@ -296,7 +296,7 @@ export type Connection = {
 	lastDeliveryAt?: number;
 	sources: Source[];
 	/** An active callback's cleanup switches (APP-2173), as `cleanupSwitches` builds them. */
-	cleanup?: { clientId: string; name: string; on: boolean }[];
+	cleanup?: { clientId: string; name: string; label: string; on: boolean }[];
 };
 
 /** An issue source on its connection (APP-1096); see `@helm/core/sources`. */

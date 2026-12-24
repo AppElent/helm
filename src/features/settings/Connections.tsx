@@ -1,3 +1,4 @@
+import { errorMessage } from "@helm/core/errors";
 import { fmt, plural } from "@helm/core/i18n";
 import type { Connection, ConnectionKind, McpAgent } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
@@ -285,7 +286,15 @@ function CleanupSwitches({ connection }: { connection: Connection }) {
 		setSaving((current) => new Set(current).add(clientId));
 		api
 			.setCleanupAgent({ connectionId: connection.id, clientId, on })
-			.catch(() => queue.notify(messages.prefs.notifications.saveFailed))
+			.catch((caught: unknown) =>
+				queue.notify(
+					errorMessage(
+						messages,
+						caught,
+						messages.prefs.notifications.saveFailed,
+					),
+				),
+			)
 			.finally(() =>
 				setSaving((current) => {
 					const next = new Set(current);
@@ -305,13 +314,13 @@ function CleanupSwitches({ connection }: { connection: Connection }) {
 					className="flex min-h-8 items-center justify-between gap-3"
 				>
 					<span className="min-w-0 truncate text-[13.5px] text-ink">
-						{agent.name}
+						{agent.label}
 					</span>
 					<Switch
 						checked={agent.on}
 						pending={saving.has(agent.clientId)}
 						label={fmt(copy.cleanupLabel, {
-							agent: agent.name,
+							agent: agent.label,
 							callback: connection.account,
 						})}
 						onChange={(on) => toggle(agent.clientId, on)}

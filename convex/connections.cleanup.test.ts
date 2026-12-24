@@ -1,7 +1,9 @@
 // Cleanup operators per callback, set in Verbindingen (APP-2173,
 // designs/connections/cleanup_final.md): who may set them, which agents, and
 // that one user's grant never reaches another user's items.
+import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { modules } from "../test/convexModules";
 import {
 	ANNA,
 	agent,
@@ -14,6 +16,7 @@ import {
 } from "../test/helm";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import schema from "./schema";
 
 beforeEach(setupEnv);
 afterEach(() => {
@@ -85,7 +88,7 @@ describe("connections.setCleanupAgent", () => {
 		// Again is a no-op, not a duplicate.
 		expect((await allow(t, id)).cleanupAgents).toHaveLength(1);
 		const off = await allow(t, id, OPERATOR, false);
-		expect(off.cleanupAgents).toBeUndefined();
+		expect(off.cleanupAgents).toEqual([]);
 
 		const log = await t.run((ctx) => ctx.db.query("audit").collect());
 		expect(
@@ -125,7 +128,7 @@ describe("connections.setCleanupAgent", () => {
 		await allow(t, id);
 		await t.run((ctx) => ctx.db.patch(id, { status: "revoked" }));
 		await expect(allow(t, id, "client_t3")).rejects.toMatchObject(invalid);
-		expect((await allow(t, id, OPERATOR, false)).cleanupAgents).toBeUndefined();
+		expect((await allow(t, id, OPERATOR, false)).cleanupAgents).toEqual([]);
 	});
 
 	it("only applies to callbacks", async () => {
@@ -206,6 +209,58 @@ describe("cleaning up with a grant from Verbindingen", () => {
 		);
 	});
 
+	it("shows the deprecated grants as on, and a switch turned off overrides them", async () => {
+		const t = setup();
+		const id = await callback(t, "Factory");
+		await knownOperator(t);
+		vi.stubEnv("HELM_CLEANUP_OPERATOR", ` other:x, ${id}:${OPERATOR} ,${id}:`);
+		const listed = await t.withIdentity(ERIC).query(api.connections.list, {});
+		expect(listed.connections[0]?.cleanupAgents).toEqual([
+			{ clientId: OPERATOR, name: "Operator" },
+		]);
+		const args = await request(t, id);
+		const off = await allow(t, id, OPERATOR, false);
+		expect(off.cleanupAgents).toEqual([]);
+		await expect(
+			t.withIdentity(ERIC_OPERATOR).mutation(api.items.resolve, args),
+		).rejects.toMatchObject(notFound);
+		// Turning it on again works from the callback's own list.
+		await allow(t, id);
+		vi.stubEnv("HELM_CLEANUP_OPERATOR", "none");
+		expect(
+			await t.withIdentity(ERIC_OPERATOR).mutation(api.items.resolve, args),
+		).toMatchObject({ status: "resolved" });
+	});
+
+	it("keeps a revoked callback's revocation date when a grant is removed", async () => {
+		const t = setup();
+		const id = await callback(t, "Factory");
+		await knownOperator(t);
+		await allow(t, id);
+		await t.run((ctx) => ctx.db.patch(id, { status: "revoked", updatedAt: 5 }));
+		const off = await allow(t, id, OPERATOR, false);
+		expect(off.updatedAt).toBe(5);
+	});
+
+	it("bounds the client id and says when a callback has too many operators", async () => {
+		const t = setup();
+		const id = await callback(t, "Factory");
+		await expect(allow(t, id, "x".repeat(3000))).rejects.toMatchObject(invalid);
+		await expect(allow(t, id, "")).rejects.toMatchObject(invalid);
+		await knownOperator(t);
+		await t.run((ctx) =>
+			ctx.db.patch(id, {
+				cleanupAgents: Array.from({ length: 20 }, (_, i) => ({
+					clientId: `client_${i}`,
+					name: `Agent ${i}`,
+				})),
+			}),
+		);
+		await expect(allow(t, id)).rejects.toMatchObject({
+			data: { code: "cleanupAgentsLimit" },
+		});
+	});
+
 	it("still honours the deprecated HELM_CLEANUP_OPERATOR fallback", async () => {
 		const t = setup();
 		const id = await callback(t, "Factory");
@@ -215,4 +270,35 @@ describe("cleaning up with a grant from Verbindingen", () => {
 			await t.withIdentity(ERIC_OPERATOR).mutation(api.items.resolve, args),
 		).toMatchObject({ status: "resolved" });
 	});
+});
+
+describe("a large history", () => {
+	it("keeps Verbindingen and the switches within Convex's read limit", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		const id = await callback(t, "Factory");
+		await knownOperator(t);
+		const { item } = await postAs(t, POSTER, { dedupeKey: "template" });
+		// 20,000 CJK characters are 60 KB per item: 300 closed items are 18 MB.
+		const details = "答".repeat(20_000);
+		for (const status of ["answered", "resolved", "withdrawn"] as const)
+			for (let batch = 0; batch < 10; batch++)
+				await t.run(async (ctx) => {
+					const template = await ctx.db.get(item.id);
+					if (!template) throw new Error("no template");
+					const { _id, _creationTime, ...fields } = template;
+					for (let i = 0; i < 10; i++)
+						await ctx.db.insert("items", {
+							...fields,
+							dedupeKey: `${status}-${batch}-${i}`,
+							status,
+							details,
+						});
+				});
+		const listed = await t.withIdentity(ERIC).query(api.connections.list, {});
+		expect(listed.agents.map((agent) => agent.clientId)).toContain(OPERATOR);
+		expect((await allow(t, id)).cleanupAgents).toHaveLength(1);
+		expect(
+			await t.withIdentity(ERIC).query(api.delegation.options, {}),
+		).toMatchObject({ agents: expect.any(Array) });
+	}, 120_000);
 });

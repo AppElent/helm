@@ -375,6 +375,23 @@ describe("acknowledging another agent's answer as the cleanup operator", () => {
 		);
 	});
 
+	it("accepts several deprecated HELM_CLEANUP_OPERATOR pairs while the callback has no grants", async () => {
+		const { t, connectionId, answered, args, cleanup } = await prepare();
+		await t.run((ctx) =>
+			ctx.db.patch(connectionId, { cleanupAgents: undefined }),
+		);
+		vi.stubEnv(
+			"HELM_CLEANUP_OPERATOR",
+			`${connectionId}:${client}, ${connectionId}:client_t3`,
+		);
+		const back = await answered(operator, "back", { connectionId });
+		await cleanup.mutation(api.answers.ack, args);
+		await t
+			.withIdentity(WRITE)
+			.mutation(api.answers.ack, { ...args, answerId: back.answer.id });
+		expect(await cleanup.query(api.answers.list, {})).toEqual([]);
+	});
+
 	it("accepts several operators, so either agent can finish the other's", async () => {
 		const { t, connectionId, answered, args, cleanup } = await prepare();
 		await t.run((ctx) =>
