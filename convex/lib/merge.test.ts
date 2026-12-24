@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type ChunkReads, type Cursor, chunkedDesc, mergeDesc } from "./merge";
+import {
+	type ChunkReads,
+	type Cursor,
+	chunkedDesc,
+	mergeDesc,
+	ReadBudget,
+} from "./merge";
 
 type Row = { _id: string; at: number; created: number };
 const key = (row: Row): Cursor => ({ value: row.at, creation: row.created });
@@ -81,7 +87,7 @@ describe("mergeDesc", () => {
 describe("chunkedDesc", () => {
 	it("streams every row once, in order, reading exactly what it yields", async () => {
 		const reads = index(rows(25, (i) => i));
-		const out = await all(chunkedDesc(reads, key, 10));
+		const out = await all(chunkedDesc(reads, key, 10, new ReadBudget()));
 		expect(out.map((r) => r.at)).toEqual(
 			Array.from({ length: 25 }, (_, i) => 24 - i),
 		);
@@ -95,7 +101,7 @@ describe("chunkedDesc", () => {
 			...rows(70, () => 50),
 			{ _id: "old", at: 10, created: 99 },
 		]);
-		const out = await all(chunkedDesc(reads, key, 10));
+		const out = await all(chunkedDesc(reads, key, 10, new ReadBudget()));
 		expect(out).toHaveLength(71);
 		expect(new Set(out.map((r) => r._id)).size).toBe(71);
 		expect(out.at(-1)?._id).toBe("old");
@@ -106,8 +112,27 @@ describe("chunkedDesc", () => {
 
 	it("reads no further chunk once the caller stops", async () => {
 		const reads = index(rows(100, (i) => i));
-		for await (const row of chunkedDesc(reads, key, 10))
+		for await (const row of chunkedDesc(reads, key, 10, new ReadBudget()))
 			if (row.at === 95) break;
 		expect(reads.read).toEqual([10]);
+	});
+});
+
+describe("ReadBudget", () => {
+	it("is spent by bytes or by documents, and chunkedDesc counts every fetched row", async () => {
+		const bytes = new ReadBudget(1000, 100);
+		bytes.count([{ text: "x".repeat(600) }]);
+		expect(bytes.spent).toBe(false);
+		bytes.one({ text: "x".repeat(600) });
+		expect(bytes.spent).toBe(true);
+
+		const docs = new ReadBudget(1e9, 25);
+		const reads = index(rows(40, (i) => 100 - i));
+		for await (const _ of chunkedDesc(reads, key, 10, docs))
+			if (docs.spent) break;
+		// Stopped at the first row past 25 fetched: three chunks, 30 rows
+		// (each later chunk is an empty ties read, then the older rows).
+		expect(reads.read).toEqual([10, 0, 10, 0, 10]);
+		expect(docs.spent).toBe(true);
 	});
 });

@@ -1,12 +1,12 @@
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { type Cursor, chunkedDesc } from "./merge";
+import { type Cursor, chunkedDesc, type ReadBudget } from "./merge";
 
 /** Answers given on the user's behalf: by a delegate, or by default. */
 export const BEHALF_VIA = ["delegate", "default"] as const;
 
 /** Answers read per index range while merging the two kinds. */
-export const BEHALF_CHUNK = 10;
+const BEHALF_CHUNK = 10;
 
 export const byAnswerAt = (answer: Doc<"answers">): Cursor => ({
 	value: answer.at,
@@ -15,13 +15,14 @@ export const byAnswerAt = (answer: Doc<"answers">): Cursor => ({
 
 /**
  * The owner's answers of one kind given at or after `since`, newest first,
- * read in exact chunks so a caller's read budget counts every row.
+ * read in exact chunks counted in `budget`.
  */
 export function behalfAnswers(
 	ctx: QueryCtx,
 	owner: string,
 	via: (typeof BEHALF_VIA)[number],
 	since: number,
+	budget: ReadBudget,
 ) {
 	const answers = () => ctx.db.query("answers");
 	return chunkedDesc(
@@ -58,5 +59,6 @@ export function behalfAnswers(
 		},
 		byAnswerAt,
 		BEHALF_CHUNK,
+		budget,
 	);
 }

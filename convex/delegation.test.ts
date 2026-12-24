@@ -381,19 +381,25 @@ it("binds a device approval to the draft and prevents replay after deletion", as
 
 it("reads a bounded picker, and still knows an agent past it whose post was answered", async () => {
 	const { t, owner, own } = await fixture();
-	// Many newer posts by another agent push the delegate out of the picker.
-	await t.run(async (ctx) => {
-		const item = await ctx.db.get(own.item.id);
-		if (!item || item.origin.type !== "mcp") throw new Error("missing item");
-		const { _id, _creationTime, ...fields } = item;
-		for (let i = 0; i < 120; i++)
-			await ctx.db.insert("items", {
-				...fields,
-				origin: { ...item.origin, clientId: asker.client_id, agent: "Other" },
-				dedupeKey: `newer-${i}`,
-				createdAt: item.createdAt + (i + 1) * 1000,
-			});
-	});
+	// Enough large newer posts by another agent to spend the picker's read
+	// budget push the delegate out of it.
+	for (let batch = 0; batch < 10; batch++)
+		await t.run(async (ctx) => {
+			const item = await ctx.db.get(own.item.id);
+			if (!item || item.origin.type !== "mcp") throw new Error("missing item");
+			const { _id, _creationTime, ...fields } = item;
+			for (let k = 0; k < 20; k++) {
+				const i = batch * 20 + k;
+				await ctx.db.insert("items", {
+					...fields,
+					details: "€".repeat(20000),
+					summary: "€".repeat(4000),
+					origin: { ...item.origin, clientId: asker.client_id, agent: "Other" },
+					dedupeKey: `newer-${i}`,
+					createdAt: item.createdAt + (i + 1) * 1000,
+				});
+			}
+		});
 	const { agents } = await owner.query(rules.options, {});
 	expect(agents.map((a) => a.clientId)).not.toContain(delegate.client_id);
 	await expect(owner.action(rules.save, draft)).rejects.toMatchObject(

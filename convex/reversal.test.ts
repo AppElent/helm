@@ -878,6 +878,24 @@ it("holds the replacement's delivery until the reversed answer's attempt is back
 	});
 	if (!result.answer) throw new Error("no replacement");
 	const [replacement] = await deliveriesOf(result.answer.id);
+	// The route moved to another connection that reaches the same place: the
+	// replacement still waits behind the old attempt.
+	await t.run(async (ctx) => {
+		const moved = await ctx.db.insert("connections", {
+			owner: old.owner,
+			kind: "issues",
+			provider: "linear",
+			auth: "oauth",
+			name: "Linear",
+			status: "active",
+			createdAt: 0,
+			updatedAt: 0,
+		});
+		await ctx.db.patch(replacement._id, {
+			connectionId: moved,
+			itemCallback: false,
+		});
+	});
 	// The old attempt is still out: the replacement waits behind it.
 	expect(
 		await t.mutation(internal.deliveries.claim, {
@@ -944,8 +962,8 @@ it("fills Namens jou past newer answers that were plainly reopened", async () =>
 	const f = await fixture();
 	const { t, owner } = f;
 	const { item, answer } = await delegated(f);
-	// More plainly reopened answers than one page, all newer.
-	await behalfCopies(t, item.id, 60, answer.at, () => ({
+	// Far more plainly reopened answers than one page, all newer.
+	await behalfCopies(t, item.id, 300, answer.at, () => ({
 		supersededAt: answer.at + 500_000,
 	}));
 	const rows = await owner.query(api.answers.listBehalf, {});
@@ -956,8 +974,9 @@ it("fills the Namens jou filter of one section past newer items of others", asyn
 	const f = await fixture();
 	const { t, owner } = f;
 	const { item, answer } = await delegated(f);
-	// More than a page of newer answers on the user's behalf, in another section.
-	await behalfCopies(t, item.id, 52, answer.at, () => ({}), {
+	// Far more than a page of newer answers on the user's behalf, in another
+	// section.
+	await behalfCopies(t, item.id, 300, answer.at, () => ({}), {
 		section: "design",
 	});
 	const choice = await owner.query(api.items.listAnswered, {

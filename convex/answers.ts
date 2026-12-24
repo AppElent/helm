@@ -18,12 +18,7 @@ import {
 	withdrawAnswer,
 } from "./items";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
-import {
-	BEHALF_CHUNK,
-	BEHALF_VIA,
-	behalfAnswers,
-	byAnswerAt,
-} from "./lib/behalf";
+import { BEHALF_VIA, behalfAnswers, byAnswerAt } from "./lib/behalf";
 import { appError } from "./lib/errors";
 import {
 	actorOf,
@@ -38,18 +33,15 @@ import {
 	text,
 } from "./lib/items";
 import { assertCanReopen, isPosted } from "./lib/limits";
-import { mergeDesc } from "./lib/merge";
+import { mergeDesc, ReadBudget } from "./lib/merge";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { ackOutcomeValidator } from "./lib/validators";
 
 /**
- * Answers on the user's behalf `listBehalf` returns: each reads its item
- * (about 110 KB at most) and its newest answer, about 6.4 MB in all.
+ * Answers on the user's behalf `listBehalf` returns. Rows are read until the
+ * page is full or the read budget (`ReadBudget`, APP-2120) is spent.
  */
 const BEHALF_PAGE = 50;
-
-/** Behalf answers `listBehalf` reads per call: about 1.8 MB at most. */
-const BEHALF_ANSWER_READS = 100;
 
 /** At most this many answers are read per call; filters work within it. */
 const MAX_SCAN = 500;
@@ -239,24 +231,24 @@ export const listBehalf = query({
 		const caller = await requireAppCaller(ctx);
 		const since = Date.now() - REVERSE_WINDOW_MS;
 		// Reads on past plainly reopened answers until the page is full
-		// (APP-2120), within a read budget: at most `BEHALF_ANSWER_READS`
-		// answers, and per row its item and newest answer.
+		// (APP-2120), counting every answer and item read.
+		const budget = new ReadBudget();
 		const rows = mergeDesc(
-			BEHALF_VIA.map((via) => behalfAnswers(ctx, caller.userId, via, since)),
+			BEHALF_VIA.map((via) =>
+				behalfAnswers(ctx, caller.userId, via, since, budget),
+			),
 			byAnswerAt,
 		);
 		const out = [];
-		// Each stream reads one chunk past what it yielded.
-		let left = BEHALF_ANSWER_READS - BEHALF_VIA.length * BEHALF_CHUNK;
 		for await (const answer of rows) {
-			if (--left < 0) break;
+			if (budget.spent) break;
 			// A plain reopen withdrew it without reversing: nothing to show.
 			if (answer.supersededAt !== undefined && answer.reversedAt === undefined)
 				continue;
-			const item = await ctx.db.get(answer.itemId);
+			const item = budget.one(await ctx.db.get(answer.itemId));
 			if (!item) continue;
 			const replacement = answer.reversedAt
-				? await replacementOf(ctx, answer, item)
+				? await replacementOf(ctx, answer, item, budget)
 				: null;
 			out.push({
 				answer: await publicAnswer(ctx, answer),
@@ -278,9 +270,10 @@ async function replacementOf(
 	ctx: QueryCtx,
 	answer: Doc<"answers">,
 	item: Doc<"items">,
+	budget: ReadBudget,
 ) {
 	if (item.status !== "answered") return null;
-	const current = await currentAnswer(ctx, item._id);
+	const current = await currentAnswer(ctx, item._id, budget);
 	return current && current._creationTime > answer._creationTime
 		? current
 		: null;

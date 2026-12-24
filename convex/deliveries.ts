@@ -65,11 +65,14 @@ const WAIT_BEHIND_MS = 15_000;
 
 /**
  * The end of the latest claim held by a withdrawn earlier answer of the same
- * item on the same action and connection, while that attempt is still out;
+ * item on the same action, while that attempt is still out;
  * otherwise undefined. A later answer waits behind it, whether it reverses
  * that answer directly or came after "Later beslissen" or a reopen, so the
  * withdrawn choice never lands last (APP-2120). An item has a handful of
- * answers (`USER_LIMITS.answersPerItem`), so this reads little.
+ * answers (`USER_LIMITS.answersPerItem`), so this reads little. Any
+ * connection counts: a route moved to another connection can reach the same
+ * Linear issue or agent, and waiting behind an unrelated one costs at most one
+ * claim window.
  */
 async function attemptAhead(
 	ctx: MutationCtx,
@@ -95,9 +98,7 @@ async function attemptAhead(
 			if (
 				d.state === "pending" &&
 				(d.claimedUntil ?? 0) > now &&
-				d.action === delivery.action &&
-				d.connectionId === delivery.connectionId &&
-				d.itemCallback === delivery.itemCallback
+				d.action === delivery.action
 			)
 				until = Math.max(until ?? 0, d.claimedUntil ?? 0);
 	}
@@ -136,7 +137,7 @@ export const claim = internalMutation({
 			return null;
 		}
 		// A replacement waits behind the reversed answer's attempt that is
-		// still out on the same channel, so a late comment of the withdrawn
+		// still out on the same action, so a late comment of the withdrawn
 		// choice never lands after it (APP-2120).
 		const ahead = await attemptAhead(ctx, delivery, answer, now);
 		if (ahead !== undefined) {

@@ -14,12 +14,15 @@ import type { Doc, Id } from "./_generated/dataModel";
 
 /**
  * Worst-case rows against Convex's real transaction limits (APP-2120): items
- * of about 105 KB, answers with 4,000-character notes and 2,000-character
+ * of about 170 KB (every text field full, twelve links and twelve refs with
+ * the longest URL a normalized URL may be, an encrypted callback), answers with 4,000-character notes and 2,000-character
  * results in three-byte characters, long runs of equal timestamps.
  */
 const asker = agent("helm:write");
 const delegate = agent("helm:write", ERIC.subject, "client_delegate");
 const WIDE = "€"; // Three bytes in UTF-8.
+/** The longest URL `webUrl` keeps: 2,048 characters after normalization. */
+const LONG_URL = `https://a.com/${"a".repeat(2048 - "https://a.com/".length)}`;
 const START = new Date("2026-12-21T09:00:00Z").getTime();
 
 beforeEach(() => {
@@ -65,6 +68,18 @@ async function bigItems(
 							label: `${k} ${WIDE.repeat(58)}`,
 							consequence: WIDE.repeat(300),
 						})),
+						links: Array.from({ length: 12 }, () => ({
+							label: WIDE.repeat(200),
+							url: LONG_URL,
+						})),
+						refs: Array.from({ length: 12 }, () => ({
+							kind: "issue" as const,
+							provider: WIDE.repeat(40),
+							externalId: WIDE.repeat(200),
+							url: LONG_URL,
+							headSha: "f".repeat(40),
+						})),
+						callback: { urlCipher: "c".repeat(2900), host: "a.com" },
 						...fields(i),
 					}),
 				);
@@ -125,8 +140,9 @@ it("keeps Beantwoord, its section filter and Namens jou under the read limit", a
 it("reads through a long run of equal timestamps within the limit", async () => {
 	const t = setup(true);
 	const source = await base(t);
-	// 70 large items posted by an agent and closed in the same millisecond.
-	await bigItems(t, source, 70, () => ({
+	// 130 large items posted by an agent and closed in the same millisecond:
+	// more than the agent picker reads.
+	await bigItems(t, source, 130, () => ({
 		status: "answered",
 		createdAt: START + 1,
 		updatedAt: START + 1,

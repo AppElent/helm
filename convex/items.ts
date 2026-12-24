@@ -27,12 +27,7 @@ import {
 } from "./_generated/server";
 import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
-import {
-	BEHALF_CHUNK,
-	BEHALF_VIA,
-	behalfAnswers,
-	byAnswerAt,
-} from "./lib/behalf";
+import { BEHALF_VIA, behalfAnswers, byAnswerAt } from "./lib/behalf";
 import { storedCallbackOf } from "./lib/callbackUrl";
 import {
 	canonicalJson,
@@ -70,7 +65,7 @@ import {
 	isPosted,
 	openedPost,
 } from "./lib/limits";
-import { type Cursor, chunkedDesc, mergeDesc } from "./lib/merge";
+import { type Cursor, chunkedDesc, mergeDesc, ReadBudget } from "./lib/merge";
 import { notesOf, publicNote, publicNoteValidator } from "./lib/notes";
 import { queuePushes } from "./lib/push";
 import { requireRecentSignIn } from "./lib/recentSignIn";
@@ -989,25 +984,16 @@ export const listOpen = query({
 });
 
 /**
- * Beantwoord's read budget (APP-2120). Convex allows 16 MiB per query; a
- * worst-case item is about 110 KB, its newest answer about 18 KB and its
- * deliveries under 100 KB. Items read: at most `ANSWERED_ITEM_READS`
- * (about 7.7 MB), plus per row one answer and its deliveries (under 6 MB).
- * A rarely matching section filter can come back short rather than fail.
+ * Beantwoord's page size, and its largest. Rows are read until the page is
+ * full or the read budget (`ReadBudget`, APP-2120) is spent: with worst-case
+ * items of about 160 KB that is some 60 rows read, with ordinary items of a
+ * few KB thousands, so a rarely matching filter comes back short rather than
+ * fail.
  */
-const ANSWERED_ITEM_READS = 70;
-
-/** Beantwoord's page size, and its largest. */
 const ANSWERED_PAGE = 50;
 
 /** Items read per index range while merging Beantwoord's statuses. */
 const ANSWERED_CHUNK = 5;
-
-/** Behalf answers read per call (about 18 KB each at most: 1.8 MB). */
-const BEHALF_ANSWER_READS = 100;
-
-/** Items the Namens jou filter reads per call (about 6.2 MB). */
-const BEHALF_ITEM_READS = 56;
 
 const byUpdated = (item: Doc<"items">): Cursor => ({
 	value: item.updatedAt,
@@ -1024,27 +1010,25 @@ async function behalfItems(
 	owner: string,
 	limit: number,
 	section: Section | undefined,
+	budget: ReadBudget,
 ) {
 	const answers = mergeDesc(
-		BEHALF_VIA.map((via) => behalfAnswers(ctx, owner, via, 0)),
+		BEHALF_VIA.map((via) => behalfAnswers(ctx, owner, via, 0, budget)),
 		byAnswerAt,
 	);
 	const seen = new Set<Id<"items">>();
-	const items: Doc<"items">[] = [];
-	// Each stream reads one chunk past what it yielded.
-	let answersLeft = BEHALF_ANSWER_READS - BEHALF_VIA.length * BEHALF_CHUNK;
+	const rows: AnsweredRow[] = [];
 	for await (const answer of answers) {
-		if (--answersLeft < 0) break;
+		if (budget.spent) break;
 		if (seen.has(answer.itemId)) continue;
-		if (seen.size >= BEHALF_ITEM_READS) break;
 		seen.add(answer.itemId);
-		const item = await ctx.db.get(answer.itemId);
+		const item = budget.one(await ctx.db.get(answer.itemId));
 		if (!item || item.status === "open") continue;
 		if (section && item.section !== section) continue;
-		items.push(item);
-		if (items.length >= limit) break;
+		rows.push(await answeredRow(ctx, item, budget));
+		if (rows.length >= limit) break;
 	}
-	return items;
+	return rows;
 }
 
 /**
@@ -1056,6 +1040,7 @@ async function closedItems(
 	owner: string,
 	limit: number,
 	section: Section | undefined,
+	budget: ReadBudget,
 ) {
 	const closedStatuses = ITEM_STATUSES.filter(
 		(status): status is Exclude<ItemStatus, "open"> => status !== "open",
@@ -1097,18 +1082,41 @@ async function closedItems(
 			},
 			byUpdated,
 			ANSWERED_CHUNK,
+			budget,
 		);
 	});
-	// Each stream reads at most one chunk past the rows it yielded.
-	let left = ANSWERED_ITEM_READS - streams.length * ANSWERED_CHUNK;
-	const items: Doc<"items">[] = [];
+	const rows: AnsweredRow[] = [];
 	for await (const item of mergeDesc(streams, byUpdated)) {
-		if (--left < 0) break;
+		if (budget.spent) break;
 		if (section && item.section !== section) continue;
-		items.push(item);
-		if (items.length >= limit) break;
+		rows.push(await answeredRow(ctx, item, budget));
+		if (rows.length >= limit) break;
 	}
-	return items;
+	return rows;
+}
+
+type AnsweredRow = {
+	item: Doc<"items">;
+	current: Doc<"answers"> | null;
+	deliveries: Doc<"deliveries">[];
+};
+
+/** A Beantwoord row's own reads, counted in `budget`. */
+async function answeredRow(
+	ctx: QueryCtx,
+	item: Doc<"items">,
+	budget: ReadBudget,
+): Promise<AnsweredRow> {
+	const current = await currentAnswer(ctx, item._id, budget);
+	const deliveries = current
+		? budget.count(
+				await ctx.db
+					.query("deliveries")
+					.withIndex("by_answer", (q) => q.eq("answerId", current._id))
+					.collect(),
+			)
+		: [];
+	return { item, current, deliveries };
 }
 
 /**
@@ -1144,25 +1152,19 @@ export const listAnswered = query({
 			Math.max(1, Math.floor(args.limit ?? ANSWERED_PAGE)),
 			ANSWERED_PAGE,
 		);
+		const budget = new ReadBudget();
 		const rows = args.behalf
-			? await behalfItems(ctx, caller.userId, limit, args.section)
-			: await closedItems(ctx, caller.userId, limit, args.section);
+			? await behalfItems(ctx, caller.userId, limit, args.section, budget)
+			: await closedItems(ctx, caller.userId, limit, args.section, budget);
 		return await Promise.all(
-			rows.map(async (item) => {
-				const current = await currentAnswer(ctx, item._id);
-				let state: "done" | "pending" | "failed" | "closed" = "closed";
-				let deliveries: Doc<"deliveries">[] = [];
-				if (current) {
-					deliveries = await ctx.db
-						.query("deliveries")
-						.withIndex("by_answer", (q) => q.eq("answerId", current._id))
-						.collect();
-					state = deliveries.some((d) => d.state === "failed")
+			rows.map(async ({ item, current, deliveries }) => {
+				const state: "done" | "pending" | "failed" | "closed" = !current
+					? "closed"
+					: deliveries.some((d) => d.state === "failed")
 						? "failed"
 						: deliveries.some((d) => d.state === "pending")
 							? "pending"
 							: "done";
-				}
 				return {
 					item: publicItem(item),
 					answer: current ? await publicAnswer(ctx, current) : null,

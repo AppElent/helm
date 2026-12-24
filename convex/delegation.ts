@@ -42,7 +42,7 @@ import {
 	requiredText,
 } from "./lib/items";
 import { assertCanAddRule } from "./lib/limits";
-import { type Cursor, chunkedDesc, mergeDesc } from "./lib/merge";
+import { type Cursor, chunkedDesc, mergeDesc, ReadBudget } from "./lib/merge";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { delegateValidator, ruleFields, ruleRecord } from "./lib/validators";
 
@@ -71,14 +71,13 @@ export const list = query({
 });
 
 /**
- * Posted items the picker reads, newest first across statuses (APP-2120). A
- * worst-case item is about 110 KB, so this stays near 11 MB, under Convex's
- * 16 MiB transaction read limit, also inside `save`. Agents seen only
- * before these posts stay known through their rules and, in `save`,
- * through an answered post; an agent with only older unanswered posts
- * drops out of the picker until it posts again.
+ * The picker reads posted items newest first across statuses until its read
+ * budget (`ReadBudget`, APP-2120) is spent: thousands of ordinary items,
+ * some 70 worst-case ones, also inside `save`. Agents seen only before
+ * these posts stay known through their rules and, in `save`, through an
+ * answered post; an agent with only older unanswered posts drops out of the
+ * picker until it posts again.
  */
-const CHOICE_ITEM_READS = 100;
 const CHOICE_CHUNK = 10;
 
 const byCreated = (item: Doc<"items">): Cursor => ({
@@ -90,6 +89,7 @@ const byCreated = (item: Doc<"items">): Cursor => ({
 async function choices(ctx: QueryCtx, owner: string) {
 	const agents = new Map<string, string>();
 	const apps = new Set<string>();
+	const budget = new ReadBudget();
 	const streams = ITEM_STATUSES.map((status) =>
 		chunkedDesc(
 			{
@@ -132,12 +132,11 @@ async function choices(ctx: QueryCtx, owner: string) {
 			},
 			byCreated,
 			CHOICE_CHUNK,
+			budget,
 		),
 	);
-	// Each stream reads at most one chunk past what it yielded.
-	let budget = CHOICE_ITEM_READS - streams.length * CHOICE_CHUNK;
 	for await (const { origin, appKey } of mergeDesc(streams, byCreated)) {
-		if (--budget < 0) break;
+		if (budget.spent) break;
 		if (origin.type !== "mcp") continue;
 		if (!agents.has(origin.clientId))
 			agents.set(origin.clientId, origin.agent ?? origin.clientId);
