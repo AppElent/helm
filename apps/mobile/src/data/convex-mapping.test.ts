@@ -222,6 +222,31 @@ describe("devices, connections and routes", () => {
 		expect(unreachableProvider(connections)).toBe("Linear");
 	});
 
+	it("keeps a callback's allowed agents on without the offered list", () => {
+		const callback = connections.connections[0];
+		if (!callback) throw new Error("no callback");
+		const allowed = { clientId: "client_1", name: "T3" };
+		const row = { ...callback, cleanupAgents: [allowed] };
+		const [shown] = toConnections(
+			{ ...connections, connections: [row] },
+			[],
+			"https://helm.example/mcp",
+		).connections;
+		expect(shown?.cleanup).toEqual([{ ...allowed, label: "T3", on: true }]);
+		const [offered] = toConnections(
+			{ ...connections, connections: [row] },
+			[],
+			"https://helm.example/mcp",
+			[{ clientId: "client_2", name: "OpenBot" }, allowed],
+		).connections;
+		expect(
+			offered?.cleanup?.map((agent) => [agent.clientId, agent.on]),
+		).toEqual([
+			["client_2", false],
+			["client_1", true],
+		]);
+	});
+
 	it("names callbacks on one host by their own name", () => {
 		const callback = connections.connections[0];
 		if (!callback) throw new Error("no callback");

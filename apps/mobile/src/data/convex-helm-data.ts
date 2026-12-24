@@ -6,7 +6,7 @@ import { useAction, useConvex, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Id } from "../convex/api";
-import { useQuery } from "../convex/query-cache";
+import { useOptionalQuery, useQuery } from "../convex/query-cache";
 import {
 	getInstallationId,
 	signConfirmation,
@@ -426,8 +426,12 @@ export const convexHelmData: HelmData = {
 	},
 	useConnections() {
 		const connections = useQuery(api.connections.list, NO_ARGS);
-		// An extra, not a gate: until it loads, a callback shows only its allowed agents.
-		const cleanupAgents = useQuery(api.connections.cleanupAgents, NO_ARGS);
+		// An extra, not a gate: while it loads or when it fails, a callback
+		// shows only the agents it allows.
+		const cleanupAgents = useOptionalQuery(
+			api.connections.cleanupAgents,
+			NO_ARGS,
+		);
 		const open = useOpenItems();
 		return useMemo(
 			() =>

@@ -102,6 +102,21 @@ describe("connections.setCleanupAgent", () => {
 		]);
 	});
 
+	it("lists the agents for the Helm app only, never for an agent", async () => {
+		const t = setup();
+		await knownOperator(t);
+		await expect(
+			t.query(api.connections.cleanupAgents, {}),
+		).rejects.toMatchObject({ data: { code: "signInRequired" } });
+		await expect(
+			t.withIdentity(ERIC_OPERATOR).query(api.connections.cleanupAgents, {}),
+		).rejects.toMatchObject({ data: { code: "connectedAppRefused" } });
+		// Anna sees none of Eric's agents.
+		expect(
+			await t.withIdentity(ANNA).query(api.connections.cleanupAgents, {}),
+		).toEqual([]);
+	});
+
 	it("is for the Helm app only, never for an agent", async () => {
 		const t = setup();
 		const id = await callback(t, "Factory");
