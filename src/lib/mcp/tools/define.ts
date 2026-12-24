@@ -19,6 +19,7 @@ import type {
 import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { MCP_SCOPES, type McpAccess } from "../auth";
+import { reportMcpFault } from "../report";
 import { type ViewName, viewUri } from "../views/types";
 
 /** The Convex calls tools make, as the signed-in user. ConvexHttpClient fits. */
@@ -138,7 +139,7 @@ export function registerTools(
 				if (isTaskResult(value)) return value as never;
 				return toolResult(value, tool.summary?.(value as never));
 			} catch (error) {
-				return toolError(error);
+				return toolError(error, tool.name);
 			}
 		};
 		if (tool.view || tool.visibility) {
@@ -200,10 +201,11 @@ export function toolResult(value: unknown, summary?: string): CallToolResult {
  * refusing on purpose: the agent reads its English text and the code. A
  * malformed id is one of those refusals: the Convex functions take ids as
  * text and refuse them themselves, because production hides argument
- * validation errors (APP-1778). Anything else is a fault, logged, and the
- * agent hears only that it failed.
+ * validation errors (APP-1778). Anything else is a fault, such as Convex
+ * being down (APP-2159): it goes to Sentry once, and the agent gets a tool
+ * error it can read, never an HTTP 500 for the whole request.
  */
-export function toolError(error: unknown): CallToolResult {
+export function toolError(error: unknown, tool?: string): CallToolResult {
 	if (error instanceof ConvexError) {
 		const data = error.data as { code?: unknown } | undefined;
 		const code = data && typeof data === "object" ? data.code : undefined;
@@ -211,7 +213,7 @@ export function toolError(error: unknown): CallToolResult {
 			return errorResult(`${MESSAGES.en.serverErrors[code]} (${code})`, code);
 		return errorResult("Helm refused this.");
 	}
-	console.error("Helm MCP tool failed", error);
+	reportMcpFault(error, "tool", tool);
 	return errorResult("The Helm tool failed.");
 }
 

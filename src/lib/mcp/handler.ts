@@ -4,6 +4,7 @@ import {
 	type ClientCapabilities,
 	createMcpHandler,
 	isLegacyRequest,
+	type McpServer,
 	readRequestBody,
 	WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
@@ -18,6 +19,7 @@ import {
 	mcpResourceUrl,
 	parseBearerToken,
 } from "./auth";
+import { reportMcpFault } from "./report";
 import { createHelmMcpServer } from "./server";
 import type { HelmBackend } from "./tools/define";
 
@@ -194,8 +196,35 @@ export async function handleHelmMcpRequest(
 				(options.fetchUserInfo ?? ((a) => fetchUserInfo(issuer, a)))(access),
 		});
 	let response: Response;
-	// 2025-era clients get the stateless JSON transport; 2026-07-28 clients
-	// (per-request envelope) get the SDK's handler, where skills live.
+	try {
+		response = await serve(request, parsedBody, factory);
+	} catch (error) {
+		// Building the server threw (APP-2159): Sentry gets the fault once,
+		// and the client a JSON-RPC error it can read instead of an HTTP 500.
+		// A notification expects no answer: it is accepted with an empty 202.
+		reportMcpFault(error, "request");
+		response = isRequest(parsedBody)
+			? Response.json({
+					jsonrpc: "2.0",
+					id: (parsedBody as { id: string | number }).id,
+					error: { code: -32603, message: "Helm is unavailable right now." },
+				})
+			: new Response(null, { status: 202 });
+	}
+	return withHeaders(response, corsHeaders(request));
+}
+
+/**
+ * 2025-era clients get the stateless JSON transport; 2026-07-28 clients
+ * (per-request envelope) get the SDK's handler, where skills live. The SDK
+ * builds the server only for a request it accepts, and turns a failure to
+ * build it into its own HTTP 500: that failure is thrown here instead.
+ */
+async function serve(
+	request: Request,
+	parsedBody: unknown,
+	factory: () => Promise<McpServer>,
+): Promise<Response> {
 	if (await isLegacyRequest(request, parsedBody)) {
 		const server = await factory();
 		const transport = new WebStandardStreamableHTTPServerTransport({
@@ -204,14 +233,31 @@ export async function handleHelmMcpRequest(
 			maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
 		});
 		await server.connect(transport);
-		response = await transport.handleRequest(request, { parsedBody });
-	} else {
-		response = await createMcpHandler(factory, {
-			legacy: "reject",
-			maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
-		}).fetch(request, { parsedBody });
+		return await transport.handleRequest(request, { parsedBody });
 	}
-	return withHeaders(response, corsHeaders(request));
+	let failure: { error: unknown } | undefined;
+	const guarded = async () => {
+		try {
+			return await factory();
+		} catch (error) {
+			failure = { error };
+			throw error;
+		}
+	};
+	const response = await createMcpHandler(guarded, {
+		legacy: "reject",
+		maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
+	}).fetch(request, { parsedBody });
+	if (failure) throw failure.error;
+	return response;
+}
+
+/** A JSON-RPC request, which has an id; a notification has none. */
+function isRequest(body: unknown): boolean {
+	if (typeof body !== "object" || body === null || Array.isArray(body))
+		return false;
+	const id = (body as { id?: unknown }).id;
+	return typeof id === "string" || typeof id === "number";
 }
 
 /**
