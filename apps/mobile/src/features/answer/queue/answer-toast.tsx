@@ -43,7 +43,9 @@ export function AnswerToast({
 				: fmt(t.behalf.undoTitle, { answer: entry.choice })
 			: fmt(t.answer.toast, { option: entry.choice, id: name });
 	const subtitle = reverse
-		? fmt(t.behalf.undoBody, { agent: reverse.agent })
+		? fmt(reverse.later ? t.behalf.undoLaterBody : t.behalf.undoBody, {
+				agent: reverse.agent,
+			})
 		: entry.input.note
 			? `“${entry.input.note}”`
 			: t.answer.tapForNote;

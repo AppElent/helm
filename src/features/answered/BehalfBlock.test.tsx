@@ -18,7 +18,7 @@ import {
 	useDefaultRule,
 } from "../item/DefaultAnswer";
 import { Answered, ReversedGroup } from "./Answered";
-import { BehalfBlock, ReversedAnswer, useReversed } from "./BehalfAnswer";
+import { BehalfBlock } from "./BehalfAnswer";
 
 vi.mock("@tanstack/react-router", () => ({
 	Link: ({ children, to }: { children: ReactNode; to?: string }) => (
@@ -54,16 +54,6 @@ function Block({ itemId }: { itemId: string }) {
 function Reversed() {
 	const rows = useHelm()?.behalf.filter((row) => row.answer.reversed);
 	return rows ? <ReversedGroup rows={rows} /> : null;
-}
-
-/** As the detail views do: the history loads without a `reverses`. */
-function History({ itemId }: { itemId: string }) {
-	const snapshot = useHelm();
-	const answer = snapshot?.answers.find((a) => a.itemId === itemId);
-	const reversed = useReversed(itemId, answer !== undefined);
-	return answer && reversed.length > 0 ? (
-		<ReversedAnswer answer={answer} reversed={reversed} />
-	) : null;
 }
 
 function Running({ item }: { item: Item }) {
@@ -164,13 +154,21 @@ function pastPagesApi(): HelmApi {
 	return api;
 }
 
-function AnsweredAt({ api, a }: { api: HelmApi; a?: string }) {
+function AnsweredAt({
+	api,
+	a,
+	behalf = true,
+}: {
+	api: HelmApi;
+	a?: string;
+	behalf?: boolean;
+}) {
 	return (
 		<LocaleProvider config={i18nConfig} initialLocale="nl">
 			<SessionProvider value={stubSession()}>
 				<HelmDataProvider api={api}>
 					<AnswerQueueProvider>
-						<Answered behalf a={a} />
+						<Answered behalf={behalf || undefined} a={a} />
 					</AnswerQueueProvider>
 				</HelmDataProvider>
 			</SessionProvider>
@@ -260,9 +258,41 @@ describe("reversing an answer given on your behalf", () => {
 			);
 		});
 		expect(screen.getByText(/^Terug in Nu · /)).toBeInTheDocument();
+		// Its own text: no answer goes to the agent.
+		expect(
+			screen.getByText(
+				"Over 5 s · OpenBot · Head of Engineering krijgt geen nieuw antwoord",
+			),
+		).toBeInTheDocument();
 		await act(async () => vi.advanceTimersByTime(UNDO_MS));
 		expect(reverse).toHaveBeenCalledWith(
 			expect.objectContaining({ answerId: "ans-beh-units", later: true }),
+		);
+	});
+
+	it("sends no note with Later beslissen, and says so before", async () => {
+		const { reverse } = setup(<Block itemId="beh-units" />);
+		const dialog = await openReverse();
+		expect(within(dialog).queryByText(/Je notitie gaat niet mee/)).toBeNull();
+		vi.useFakeTimers();
+		act(() => {
+			fireEvent.change(within(dialog).getByRole("textbox"), {
+				target: { value: "Liever later" },
+			});
+		});
+		expect(
+			within(dialog).getByText(
+				"Het item komt terug in Nu. Je notitie gaat niet mee.",
+			),
+		).toBeInTheDocument();
+		act(() => {
+			fireEvent.click(
+				within(dialog).getByRole("button", { name: "Later beslissen" }),
+			);
+		});
+		await act(async () => vi.advanceTimersByTime(UNDO_MS));
+		expect(reverse).toHaveBeenCalledWith(
+			expect.objectContaining({ later: true, note: undefined }),
 		);
 	});
 
@@ -277,14 +307,56 @@ describe("reversing an answer given on your behalf", () => {
 			later: true,
 		});
 		await api.answer({ itemId: item.id, optionId: item.options[0]?.id ?? "" });
-		render(
-			<LocaleProvider config={i18nConfig} initialLocale="nl">
-				<HelmDataProvider api={api}>
-					<History itemId={item.id} />
-				</HelmDataProvider>
-			</LocaleProvider>,
-		);
-		expect(await screen.findByText("teruggedraaid")).toBeInTheDocument();
+		const own = api
+			.getSnapshot()
+			?.answers.find((a) => a.itemId === item.id && !a.reversed);
+		if (!own) throw new Error("Missing the own answer");
+		// The detail must find the history through `items.get`, not `reverses`.
+		expect(own.reverses).toBeUndefined();
+		render(<AnsweredAt api={api} a={own.id} behalf={false} />);
+		const detail = await screen.findByRole("article");
+		expect(
+			await within(detail).findByText("teruggedraaid"),
+		).toBeInTheDocument();
+	});
+
+	it("shows no plain answer while the reversal history loads", async () => {
+		const now = Date.now();
+		const state = behalfScenario(demoState(now), now);
+		const fake = createFakeHelm(state, { latencyMs: 0, deliveryMs: 0 });
+		const item = state.items.find((i) => i.id === "beh-units") as Item;
+		await fake.reverse({
+			answerId: "ans-beh-units",
+			itemVersion: item.version,
+			later: true,
+		});
+		await fake.answer({ itemId: item.id, optionId: item.options[0]?.id ?? "" });
+		const own = fake
+			.getSnapshot()
+			?.answers.find((a) => a.itemId === item.id && !a.reversed);
+		if (!own) throw new Error("Missing the own answer");
+		let release = () => {};
+		const api: HelmApi = {
+			...fake,
+			watchReversed: (itemId, listener) => {
+				let stop = () => {};
+				release = () => {
+					stop = fake.watchReversed(itemId, listener);
+				};
+				return () => stop();
+			},
+		};
+		render(<AnsweredAt api={api} a={own.id} behalf={false} />);
+		const detail = await screen.findByRole("article");
+		expect(
+			within(detail).getByRole("status", { name: "Items laden" }),
+		).toBeInTheDocument();
+		expect(within(detail).queryByText("Jouw antwoord")).toBeNull();
+		act(() => release());
+		expect(
+			await within(detail).findByText("teruggedraaid"),
+		).toBeInTheDocument();
+		expect(within(detail).queryByRole("status")).toBeNull();
 	});
 
 	it("opens what replaced a reversal as an answer, a Later one as the item", async () => {
@@ -321,6 +393,36 @@ describe("reversing an answer given on your behalf", () => {
 		expect(
 			await screen.findByRole("button", { name: "Opnieuw versturen" }),
 		).toBeInTheDocument();
+	});
+
+	it("waits for such a replacement in the detail pane only, keeping the list", async () => {
+		const base = pastPagesApi();
+		let release = () => {};
+		const api: HelmApi = {
+			...base,
+			watchItemAnswer: (itemId, listener) => {
+				let stop = () => {};
+				release = () => {
+					stop = base.watchItemAnswer(itemId, listener);
+				};
+				return () => stop();
+			},
+		};
+		render(<AnsweredAt api={api} a="ans-beh-sort-2" />);
+		const group = await screen.findByRole("region", { name: "Teruggedraaid" });
+		const status = screen.getByRole("status", { name: "Items laden" });
+		// The list keeps its rows (and so its scroll); only the detail waits.
+		expect(group).toBeInTheDocument();
+		expect(screen.getAllByRole("status", { name: "Items laden" })).toHaveLength(
+			1,
+		);
+		expect(group.closest("div.min-w-0")).toHaveClass("hidden", "xl:block");
+		expect(status.closest("div.min-w-0")).not.toHaveClass("hidden");
+		act(() => release());
+		expect(
+			await screen.findByRole("button", { name: "Opnieuw versturen" }),
+		).toBeInTheDocument();
+		expect(screen.queryByRole("status", { name: "Items laden" })).toBeNull();
 	});
 
 	it("offers no Resend for such a replacement until it loads again", async () => {

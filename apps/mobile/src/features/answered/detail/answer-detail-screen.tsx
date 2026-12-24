@@ -139,7 +139,7 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 					onReverse={() =>
 						router.push({
 							pathname: "/terugdraaien/[id]",
-							params: { id: answer.id },
+							params: { id: answer.id, itemId: answer.itemId },
 						})
 					}
 				/>

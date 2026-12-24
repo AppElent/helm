@@ -197,6 +197,55 @@ describe("the reverse sheet (N4)", () => {
 		expect(reverse.mock.calls[0]).not.toHaveProperty("0.choiceIndex");
 	});
 
+	it("says Decide later sends no note, and names no agent getting an answer", async () => {
+		jest.useFakeTimers();
+		const { helm, reverse } = source();
+		await show(helm, <ReverseSheetScreen answerId="an_behalf_export" />);
+		expect(screen.queryByText(/Your note is not sent with it/)).toBeNull();
+		await fireEvent.changeText(
+			screen.getByLabelText("Note for the agent (optional)"),
+			"Gaat niet mee",
+		);
+		expect(
+			screen.getByText(
+				"The item returns to Now. Your note is not sent with it.",
+			),
+		).toBeTruthy();
+		const later = screen.getAllByRole("button", { name: "Choose" }).at(-1);
+		if (!later) throw new Error("Missing later");
+		await fireEvent.press(later);
+		expect(screen.getByText(/gets no new answer$/)).toBeTruthy();
+		await act(async () => {
+			jest.advanceTimersByTime(6_000);
+		});
+		expect(reverse).toHaveBeenCalledWith(
+			expect.objectContaining({ later: true, note: undefined }),
+		);
+	});
+
+	it("finds an answer on neither list through its item", async () => {
+		const { data } = source();
+		const helm: HelmData = {
+			...data,
+			// Older than Beantwoord's 50 and Namens jou's 50, within 24 hours.
+			useAnswers: () => [],
+			useBehalf: () => [],
+		};
+		const itemId = data
+			.getState()
+			.answers.find((answer) => answer.id === "an_behalf_export")?.itemId;
+		await show(
+			helm,
+			<ReverseSheetScreen answerId="an_behalf_export" itemId={itemId} />,
+		);
+		expect(screen.getByTestId("reverse-sheet")).toBeTruthy();
+		expect(screen.getAllByRole("button", { name: "Choose" })).toHaveLength(2);
+
+		await screen.unmount();
+		await show(helm, <ReverseSheetScreen answerId="an_behalf_export" />);
+		expect(screen.queryByTestId("reverse-sheet")).toBeNull();
+	});
+
 	it("cannot reverse offline (N7)", async () => {
 		mockConnected = false;
 		const { helm } = source();
@@ -215,7 +264,7 @@ describe("the answer block (N3, N5, N6)", () => {
 		await fireEvent.press(screen.getByRole("button", { name: "Reverse" }));
 		expect(mockRouter.push).toHaveBeenCalledWith({
 			pathname: "/terugdraaien/[id]",
-			params: { id: "an_behalf_merge" },
+			params: { id: "an_behalf_merge", itemId: expect.any(String) },
 		});
 	});
 

@@ -156,7 +156,9 @@ export function ReverseDialog({
 							{copy.decideLater}
 						</span>
 						<span className="text-[13px] leading-5 text-ink-2">
-							{copy.laterHint}
+							{note.trim()
+								? `${copy.laterHint} ${copy.laterNoNote}`
+								: copy.laterHint}
 						</span>
 					</span>
 					<Button

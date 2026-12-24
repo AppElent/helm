@@ -140,7 +140,49 @@ describe("the answering flow", () => {
 		await act(async () => vi.advanceTimersByTime(UNDO_MS));
 		expect(reverse).not.toHaveBeenCalled();
 		expect(answer).toHaveBeenCalledTimes(1);
-		expect(queue.notice?.message).toMatch(/Terugdraaien niet verstuurd/);
+		expect(queue.notice?.message).toMatch(
+			/^Terugdraaien van APP-219 niet verstuurd/,
+		);
+	});
+
+	it("clears the reversal's not-sent notice once a new reversal starts", async () => {
+		const { api } = setup();
+		const reverse = vi.spyOn(api, "reverse").mockResolvedValue();
+		const reversal: Choice = {
+			kind: "reverse",
+			itemId: "app-219",
+			answerId: "an_1",
+			label: "APP-219",
+			name: "APP-219",
+			agent: "Claude",
+			section: "test",
+		};
+		act(() => queue.choose(reversal));
+		await act(async () => queue.choose(TEST));
+		expect(queue.notice?.message).toMatch(/^Terugdraaien van APP-219/);
+		// Reverse it again within 5 s: the old notice may not show after it.
+		act(() => queue.choose(reversal));
+		expect(queue.notice).toBeNull();
+		await act(async () => vi.advanceTimersByTime(UNDO_MS));
+		expect(reverse).toHaveBeenCalledTimes(1);
+		expect(queue.notice).toBeNull();
+	});
+
+	it("keeps another notice when a reversal starts", () => {
+		setup();
+		act(() => queue.notify("Opnieuw verstuurd"));
+		act(() =>
+			queue.choose({
+				kind: "reverse",
+				itemId: "app-219",
+				answerId: "an_1",
+				label: "APP-219",
+				name: "APP-219",
+				agent: "Claude",
+				section: "test",
+			}),
+		);
+		expect(queue.notice?.message).toBe("Opnieuw verstuurd");
 	});
 
 	it("asks for a recent sign-in before a merge, and starts once confirmed", async () => {

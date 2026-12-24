@@ -57,7 +57,8 @@ export function queueReverse(
 			itemId: answer.itemId,
 			choiceIndex: later ? -1 : pick,
 			itemVersion: answer.item.version ?? 0,
-			note: note?.trim() ? note.trim() : undefined,
+			// "Later beslissen" creates no answer, so it carries no note.
+			note: !later && note?.trim() ? note.trim() : undefined,
 			headSha: later
 				? undefined
 				: answer.item.refs.find((ref) => ref.kind === "pr" && ref.headSha)
@@ -138,6 +139,14 @@ export function commitAll(queue: QueuedAnswer[], now: number): QueuedAnswer[] {
 		if (entry.reverse && (entry.paused || now < entry.deadline)) return [];
 		return [{ ...entry, deadline: 0, paused: false }];
 	});
+}
+
+/** The reversals `commitAll` drops: still in their 5 s window, or paused. */
+export function droppedOnCommit(
+	queue: QueuedAnswer[],
+	now: number,
+): QueuedAnswer[] {
+	return queue.filter((entry) => commitAll([entry], now).length === 0);
 }
 
 /** Seconds left on the toast's countdown, rounded up. */

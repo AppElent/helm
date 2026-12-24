@@ -27,6 +27,7 @@ import {
 import {
 	commitAll,
 	confirmationStale,
+	droppedOnCommit,
 	isDue,
 	type QueuedAnswer,
 	queueAnswer,
@@ -93,6 +94,9 @@ const FINAL_REVERSE_ERRORS = new Set([
 	"invalidOption",
 	"headMoved",
 	"notFound",
+	// Per-account limits: waiting does not lift them, and a retry is refused again.
+	"reopenLimit",
+	"openItemsLimit",
 ]);
 
 /**
@@ -143,6 +147,46 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				}),
 			),
 		[mutate],
+	);
+
+	/**
+	 * Reversals dropped before their 5 s ran out (APP-1623): the typed note
+	 * comes back as the draft, as after undo, and a notice says why.
+	 */
+	const dropReversals = useCallback(
+		(dropped: QueuedAnswer[], why: "replaced" | "left") => {
+			for (const entry of dropped) {
+				const { itemId, note } = entry.input;
+				setDrafts(({ [itemId]: _, ...rest }) =>
+					note ? { ...rest, [itemId]: note } : rest,
+				);
+				Alert.alert(
+					fmt(
+						why === "left" ? t.behalf.reverseLeft : t.behalf.reverseCancelled,
+						{ name: itemName(entry.subject, t.issueRefs) },
+					),
+				);
+			}
+		},
+		[t],
+	);
+
+	/**
+	 * Queues a new answer or reversal; only the newest toast shows. Another
+	 * entry for the same item is replaced; an earlier answer in its window
+	 * commits now, and an earlier reversal in its window is dropped. `now` is
+	 * read at the tap.
+	 */
+	const enqueue = useCallback(
+		(entry: QueuedAnswer, now: number) => {
+			const others = queueRef.current.filter(
+				(queued) => queued.input.itemId !== entry.input.itemId,
+			);
+			dropReversals(droppedOnCommit(others, now), "replaced");
+			mutate(() => [...commitAll(others, now), entry]);
+			void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+		},
+		[mutate, dropReversals],
 	);
 
 	/**
@@ -276,13 +320,14 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 		const subscription = AppState.addEventListener("change", (next) => {
 			if (next !== "background") return;
 			const now = Date.now();
+			dropReversals(droppedOnCommit(queueRef.current, now), "left");
 			mutate((current) => commitAll(current, now));
 			for (const entry of queueRef.current) {
 				if (isDue(entry, now, onlineRef.current)) void send(entry);
 			}
 		});
 		return () => subscription.remove();
-	}, [send, mutate]);
+	}, [send, mutate, dropReversals]);
 
 	// Commit what is due: once a second, and right away when back online.
 	useEffect(() => {
@@ -340,23 +385,13 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					`q${sequence}`,
 					confirmation,
 				);
-				// Only the newest toast shows: an earlier answer in its window commits now.
-				// The clock is read at the tap, so a reversal still in its window is dropped.
-				const now = Date.now();
-				mutate((current) => [
-					...commitAll(
-						current.filter((queued) => queued.input.itemId !== item.id),
-						now,
-					),
-					entry,
-				]);
-				void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+				enqueue(entry, Date.now());
 				return true;
 			} finally {
 				busy.current.delete(item.id);
 			}
 		},
-		[sign, mutate],
+		[sign, enqueue],
 	);
 
 	const reverse = useCallback(
@@ -394,35 +429,32 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 						deadline: Date.now() + UNDO_MS,
 					};
 				}
-				const queuedEntry = entry;
-				const now = Date.now();
-				mutate((current) => [
-					...commitAll(
-						current.filter((other) => other.input.itemId !== answer.itemId),
-						now,
-					),
-					queuedEntry,
-				]);
-				void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+				enqueue(entry, Date.now());
 				return true;
 			} finally {
 				busy.current.delete(answer.itemId);
 			}
 		},
-		[sign, mutate],
+		[sign, enqueue],
 	);
 
 	const current = queue.at(-1);
 
-	const undo = useCallback(() => {
-		if (current?.phase !== "undo" && current?.phase !== "failed") return;
-		update(current.key, () => null);
-		// The note as queued comes back when the item is opened again (empty clears it).
-		const { itemId, note } = current.input;
-		setDrafts(({ [itemId]: _, ...rest }) =>
-			note ? { ...rest, [itemId]: note } : rest,
-		);
-	}, [current, update]);
+	// The toast names the entry; its phase comes from the queue itself, which
+	// may be ahead of this render (the tick started sending it).
+	const undo = useCallback(
+		(key: string) => {
+			const entry = queueRef.current.find((queued) => queued.key === key);
+			if (entry?.phase !== "undo" && entry?.phase !== "failed") return;
+			update(entry.key, () => null);
+			// The note as queued comes back when the item is opened again (empty clears it).
+			const { itemId, note } = entry.input;
+			setDrafts(({ [itemId]: _, ...rest }) =>
+				note ? { ...rest, [itemId]: note } : rest,
+			);
+		},
+		[update],
+	);
 
 	const retry = useCallback(async () => {
 		if (current?.phase !== "failed") return;
@@ -529,7 +561,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			{current ? (
 				<AnswerToast
 					entry={current}
-					onUndo={undo}
+					onUndo={() => undo(current.key)}
 					onRetry={() => void retry()}
 					onNote={editNote}
 				/>

@@ -10,6 +10,7 @@ import { ArrowLeft, Check, CircleAlert, Clock } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import {
 	Button,
+	CardSkeleton,
 	Chip,
 	cx,
 	Icon,
@@ -98,9 +99,10 @@ export function Answered({
 	const itemAnswer = useItemAnswer(pastPages);
 	const selected = listed ?? (itemAnswer?.id === a ? itemAnswer : undefined);
 	const loading =
-		!snapshot ||
-		(mode === "behalf" && behalfAnswers === undefined) ||
-		(pastPages !== undefined && itemAnswer === undefined);
+		!snapshot || (mode === "behalf" && behalfAnswers === undefined);
+	// Only the detail pane waits for it: the list keeps its rows and scroll.
+	const detailLoading = pastPages !== undefined && itemAnswer === undefined;
+	const opened = selected !== undefined || detailLoading;
 
 	const list = (
 		<div className="pb-24">
@@ -184,7 +186,7 @@ export function Answered({
 			<div
 				className={cx(
 					"min-w-0 xl:overflow-y-auto xl:border-r xl:border-line",
-					selected && "hidden xl:block",
+					opened && "hidden xl:block",
 				)}
 			>
 				{list}
@@ -192,11 +194,15 @@ export function Answered({
 			<div
 				className={cx(
 					"min-w-0 xl:overflow-y-auto",
-					!selected && "hidden xl:block",
+					!opened && "hidden xl:block",
 				)}
 			>
 				{selected ? (
 					<AnswerDetail key={selected.id} answer={selected} />
+				) : detailLoading ? (
+					<div className="mx-auto grid max-w-[760px] gap-6 px-4 pt-5 pb-28 sm:px-8">
+						<CardSkeleton lines={3} label={messages.states.loading} />
+					</div>
 				) : (
 					<div className="grid h-full min-h-60 place-items-center px-8 text-center text-sm text-ink-3">
 						{messages.item.pickOne}
@@ -559,6 +565,10 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 					answer={answer}
 					item={item?.status === "answered" ? item : undefined}
 				/>
+			) : reversed === undefined ? (
+				// Its history loads on its own: wait, rather than switch from the
+				// plain answer to the history card.
+				<CardSkeleton label={messages.states.loading} />
 			) : answer.reverses || reversed.length > 0 ? (
 				<ReversedAnswer answer={answer} reversed={reversed} />
 			) : (

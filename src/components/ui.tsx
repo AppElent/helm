@@ -437,6 +437,33 @@ export function RowSkeleton({
 	);
 }
 
+/** Card-shaped loading placeholder: a block of a detail page that loads on its own. */
+export function CardSkeleton({
+	lines = 2,
+	label,
+}: {
+	lines?: number;
+	label: string;
+}) {
+	return (
+		<div
+			role="status"
+			aria-busy="true"
+			aria-label={label}
+			className="grid gap-2 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3"
+		>
+			<span className="h-3.5 w-2/5 animate-pulse rounded bg-surface-2" />
+			{Array.from({ length: lines }, (_, i) => (
+				<span
+					// biome-ignore lint/suspicious/noArrayIndexKey: static placeholders
+					key={i}
+					className="h-3 w-4/5 animate-pulse rounded bg-surface-2"
+				/>
+			))}
+		</div>
+	);
+}
+
 /** A modal on the native dialog element: focus trap, Esc and backdrop. */
 export function Modal({
 	open,

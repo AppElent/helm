@@ -185,7 +185,8 @@ export function BehalfBlock({ answer, item }: { answer: Answer; item?: Item }) {
 			label: option ? option.label : itemName(item, messages.issueRefs),
 			name: itemName(item, messages.issueRefs),
 			agent: receivingAgent(item, messages),
-			note: note.trim() || undefined,
+			// "Later beslissen" creates no answer, so it carries no note.
+			note: option ? note.trim() || undefined : undefined,
 			section: item.section,
 			version: item.version,
 			headSha: option && item.kind === "merge" ? prHead(item) : undefined,
@@ -250,18 +251,27 @@ export function BehalfBlock({ answer, item }: { answer: Answer; item?: Item }) {
 	);
 }
 
-/** The answers the user reversed on one item, oldest first; `[]` when none. */
-export function useReversed(itemId: string, enabled: boolean): Answer[] {
+const NO_ANSWERS: Answer[] = [];
+
+/**
+ * The answers the user reversed on one item, oldest first; `[]` when none or
+ * not `enabled`, `undefined` while loading, so the detail can wait for it
+ * instead of switching from the plain answer to the history card.
+ */
+export function useReversed(
+	itemId: string,
+	enabled: boolean,
+): Answer[] | undefined {
 	const api = useHelmApi();
-	const [reversed, setReversed] = useState<Answer[]>([]);
+	const [result, setResult] = useState<{ itemId: string; answers: Answer[] }>();
 	useEffect(() => {
-		if (!enabled) {
-			setReversed([]);
-			return;
-		}
-		return api.watchReversed(itemId, setReversed);
+		if (!enabled) return;
+		return api.watchReversed(itemId, (answers) =>
+			setResult({ itemId, answers }),
+		);
 	}, [api, itemId, enabled]);
-	return reversed;
+	if (!enabled) return NO_ANSWERS;
+	return result?.itemId === itemId ? result.answers : undefined;
 }
 
 /**

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
 	commitAll,
 	confirmationStale,
+	droppedOnCommit,
 	isDue,
 	queueAnswer,
 	queueReverse,
@@ -210,6 +211,20 @@ describe("queueReverse (APP-1623)", () => {
 		expect(isDue(committed[0] as typeof waiting, 1, true)).toBe(true);
 		// Paused for a note: its window has not run out either.
 		expect(commitAll([{ ...reversing, paused: true }], UNDO_MS)).toEqual([]);
+	});
+
+	it("names the reversals a commit drops, and only those", () => {
+		const reversing = queueReverse(answer, 1, "x", "Claude", 0, "q7");
+		const waiting = queueAnswer(item, 0, undefined, 0, "q8");
+		expect(
+			droppedOnCommit([reversing, waiting], UNDO_MS - 1).map((e) => e.key),
+		).toEqual(["q7"]);
+		expect(droppedOnCommit([reversing, waiting], UNDO_MS + 1)).toEqual([]);
+	});
+
+	it("sends no note with Decide later", () => {
+		const later = queueReverse(answer, "later", "x", "Claude", 0, "q9");
+		expect(later.input.note).toBeUndefined();
 	});
 
 	it("keeps a reversal whose window ended while offline, due", () => {

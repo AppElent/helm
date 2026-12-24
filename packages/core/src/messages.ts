@@ -168,19 +168,23 @@ const en = {
 		choose: "Choose",
 		decideLater: "Decide later",
 		laterHint: "The item returns to Now.",
+		laterNoNote: "Your note is not sent with it.",
 		note: "Note for the agent (optional)",
 		acted:
 			"The agent already acted: {ack} at {time}. Reversing does not undo that; the agent gets your answer to act on.",
 		undoTitle: "Reversed · {answer}",
 		undoLaterTitle: "Back to Now · {title}",
 		undoBody: "Goes to {agent} in 5 s",
+		undoLaterBody: "In 5 s · {agent} gets no new answer",
 		undo: "Undo",
 		yourAnswer: "Your answer",
 		theAgent: "the agent",
 		helm: "Helm",
 		offline: "You are offline. Reversing works again once you are back online.",
 		reverseCancelled:
-			"Reversal not sent: you chose something else within 5 s. The answer on your behalf stays.",
+			"Reversal of {name} not sent: you chose something else within 5 s. The answer on your behalf stays.",
+		reverseLeft:
+			"Reversal of {name} not sent: you left the app within 5 s. The answer on your behalf stays.",
 		defaultRunning:
 			"Helm picks “{answer}” at {time} unless you answer first (in {left}). Rule: {rule}.",
 		defaultAuto: "Recommendation · automatic at {time}",
@@ -560,19 +564,23 @@ const nl = {
 		choose: "Kies",
 		decideLater: "Later beslissen",
 		laterHint: "Het item komt terug in Nu.",
+		laterNoNote: "Je notitie gaat niet mee.",
 		note: "Notitie voor de agent (mag leeg)",
 		acted:
 			"De agent heeft al gehandeld: {ack} om {time}. Terugdraaien maakt dat niet ongedaan; de agent krijgt je antwoord om op te handelen.",
 		undoTitle: "Teruggedraaid · {answer}",
 		undoLaterTitle: "Terug in Nu · {title}",
 		undoBody: "Gaat over 5 s naar {agent}",
+		undoLaterBody: "Over 5 s · {agent} krijgt geen nieuw antwoord",
 		undo: "Ongedaan",
 		yourAnswer: "Jouw antwoord",
 		theAgent: "de agent",
 		helm: "Helm",
 		offline: "Je bent offline. Terugdraaien kan weer zodra je online bent.",
 		reverseCancelled:
-			"Terugdraaien niet verstuurd: je koos binnen 5 s iets anders. Het antwoord namens jou blijft staan.",
+			"Terugdraaien van {name} niet verstuurd: je koos binnen 5 s iets anders. Het antwoord namens jou blijft staan.",
+		reverseLeft:
+			"Terugdraaien van {name} niet verstuurd: je verliet de app binnen 5 s. Het antwoord namens jou blijft staan.",
 		defaultRunning:
 			"Helm kiest “{answer}” om {time} als jij niet eerder antwoordt (over {left}). Regel: {rule}.",
 		defaultAuto: "Advies · automatisch om {time}",
