@@ -111,6 +111,44 @@ describe("sanitizeFeedbackEvent", () => {
 		});
 	});
 
+	it("redacts an email in the page URL, plain or encoded, everywhere it is sent", () => {
+		const event = sanitizeFeedbackEvent({
+			type: "feedback",
+			contexts: {
+				feedback: { url: "https://helm.appelent.nl/i/alice%40example.com#x" },
+			},
+			request: {
+				method: "GET",
+				url: "https://helm.appelent.nl/i/bob@example.com?from=now",
+			},
+		});
+		expect(event.contexts?.feedback).toMatchObject({
+			url: "https://helm.appelent.nl/i/[Filtered]",
+		});
+		expect(event.request?.url).toBe("https://helm.appelent.nl/i/[Filtered]");
+	});
+
+	it("drops a path segment that will not decode", () => {
+		const event = sanitizeFeedbackEvent({
+			type: "feedback",
+			contexts: {
+				feedback: {
+					url: "https://helm.appelent.nl/i/alice%40example%2Eorg%FF",
+				},
+			},
+			request: {
+				method: "GET",
+				url: "https://helm.appelent.nl/x/%E0%A4%A/a%40b.nl",
+			},
+		});
+		expect(event.contexts?.feedback).toMatchObject({
+			url: "https://helm.appelent.nl/i/[Filtered]",
+		});
+		expect(event.request?.url).toBe(
+			"https://helm.appelent.nl/x/[Filtered]/[Filtered]",
+		);
+	});
+
 	it("leaves non-feedback events to the error hooks", () => {
 		const event = {
 			message: "Bearer abc123",

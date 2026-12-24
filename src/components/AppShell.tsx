@@ -5,10 +5,12 @@ import {
 	ListChecks,
 	ListFilter,
 	Menu,
+	MessageSquareWarning,
 	Settings,
 	X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { useReport } from "../features/feedback/ReportDialog";
 import { useListView } from "../features/inbox/filter-store";
 import type { ListSource } from "../features/inbox/rows";
 import type { HelmSnapshot } from "../lib/helm";
@@ -25,6 +27,10 @@ const navLinkActive = "bg-selected text-ink";
 export function AppShell({ children }: { children: ReactNode }) {
 	const { nav, app } = useMessages();
 	const [menuOpen, setMenuOpen] = useState(false);
+	// Melden (APP-1834). Its dialog sits outside the navigation, which is
+	// hidden on a phone once the menu closes; the menu closes only when the
+	// form opens, so the form and its screenshot show the page itself.
+	const report = useReport("menu", () => setMenuOpen(false));
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
 
 	// A navigation closes the menu.
@@ -58,8 +64,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 				<div className="mb-4 hidden px-2.5 lg:block">
 					<Brand name={app.name} />
 				</div>
-				<Navigation />
+				<Navigation onReport={report.start} />
 			</nav>
+			{report.dialog}
 			<main className="min-w-0">{children}</main>
 		</div>
 	);
@@ -112,7 +119,7 @@ function useLaneCount(snapshot: HelmSnapshot | undefined, lane: ListSource) {
 	return { value: rows.length, filtered };
 }
 
-function Navigation() {
+function Navigation({ onReport }: { onReport: () => void }) {
 	const messages = useMessages();
 	const snapshot = useHelm();
 	const actions = useLaneCount(snapshot ?? undefined, "actions");
@@ -148,6 +155,7 @@ function Navigation() {
 				<Icon icon={History} />
 				{messages.nav.answered}
 			</Link>
+			<ReportEntry onReport={onReport} />
 			<Link
 				to="/instellingen"
 				className={navLink}
@@ -157,5 +165,20 @@ function Navigation() {
 				{messages.nav.settings}
 			</Link>
 		</>
+	);
+}
+
+/** Melden (APP-1834): report a problem or an idea from every signed-in page. */
+function ReportEntry({ onReport }: { onReport: () => void }) {
+	const { feedback } = useMessages();
+	return (
+		<button
+			type="button"
+			onClick={onReport}
+			className={cx(navLink, "w-full text-left")}
+		>
+			<Icon icon={MessageSquareWarning} />
+			{feedback.entry}
+		</button>
 	);
 }

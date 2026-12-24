@@ -10,6 +10,7 @@ import {
 } from "@helm/core/observability";
 import * as Sentry from "@sentry/react";
 import { sentryOptions, withoutConsole } from "./lib/observability/config";
+import { feedbackTagger } from "./lib/observability/feedback";
 
 const options = sentryOptions();
 
@@ -20,7 +21,8 @@ Sentry.init({
 	tracePropagationTargets: [/^\/(?!\/)/],
 	integrations: (defaults) => [
 		...withoutConsole(defaults),
-		// Opened from Settings → Report a problem (src/lib/observability/feedback.ts).
+		// Opened from Melden in the navigation and from Settings
+		// (src/features/feedback/ReportDialog.tsx).
 		Sentry.feedbackIntegration({
 			autoInject: false,
 			showName: false,
@@ -35,4 +37,9 @@ Sentry.init({
 
 // Feedback events skip beforeSend; redact what a person typed separately.
 Sentry.addEventProcessor(sanitizeFeedbackEvent);
+// Each report's kind, page and item, on that feedback event only (APP-1834).
+// The hook runs synchronously inside captureFeedback, before any processor.
+Sentry.getClient()?.on("beforeSendFeedback", (event) =>
+	feedbackTagger.tag(event),
+);
 Sentry.setTag("app", SENTRY_SURFACES.web);

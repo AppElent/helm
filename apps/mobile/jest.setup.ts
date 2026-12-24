@@ -11,7 +11,10 @@ jest.mock("@sentry/react-native", () => ({
 	addEventProcessor: jest.fn(),
 	showFeedbackForm: jest.fn(),
 	enableFeedbackOnShake: jest.fn(),
-	getClient: jest.fn(() => ({ getIntegrationByName: () => ({}) })),
+	getClient: jest.fn(() => ({
+		getIntegrationByName: () => ({}),
+		on: jest.fn(),
+	})),
 	disableFeedbackOnShake: jest.fn(),
 	expoRouterIntegration: jest.fn(() => ({ name: "ExpoRouter" })),
 	feedbackIntegration: jest.fn(() => ({
@@ -19,6 +22,20 @@ jest.mock("@sentry/react-native", () => ({
 		options: {},
 		screenshotButtonOptions: {},
 	})),
+}));
+
+jest.mock("@sentry/react-native/dist/js/feedback/FeedbackFormManager", () => ({
+	SLIDE_ANIMATION_DURATION: 200,
+	BACKGROUND_ANIMATION_DURATION: 200,
+	FeedbackFormManager: {
+		isFormVisible: jest.fn(() => false),
+		show: jest.fn(),
+		hide: jest.fn(),
+	},
+	ScreenshotButtonManager: {
+		isFormVisible: jest.fn(() => false),
+		hide: jest.fn(),
+	},
 }));
 
 jest.mock("expo-updates", () => ({

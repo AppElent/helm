@@ -117,8 +117,24 @@ export function sanitizeText(value: string): string {
 		);
 }
 
-function sanitizeUrl(url: string): string {
-	return sanitizeText(url.split("?")[0] ?? url);
+/**
+ * Without query or hash, each path segment decoded first, so `%40` or
+ * `%2E` cannot hide an email. A segment that will not decode is dropped
+ * whole: what it hides cannot be checked.
+ */
+export function sanitizeUrl(url: string): string {
+	const bare = url.split(/[?#]/)[0] ?? url;
+	const decoded = bare
+		.split("/")
+		.map((segment) => {
+			try {
+				return decodeURIComponent(segment);
+			} catch {
+				return "[Filtered]";
+			}
+		})
+		.join("/");
+	return sanitizeText(decoded);
 }
 
 export function sanitizeBreadcrumb<T extends ReportBreadcrumb>(
