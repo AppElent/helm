@@ -22,9 +22,10 @@ same forwarding rules to Gather, Foundry, Fairway and Arcade Club.
 | Convex platform errors, such as a disabled deployment | The same: they are failed executions too |
 
 What never leaves: arguments, return values, log lines and the caller's identity
-or IP address. The message is sanitized first: the `Object:` and `Value:` lines
-of a validation error, email addresses, Bearer tokens, JWTs and secret query
-parameters become `[Filtered]` (`sanitizeText` in Developer Home's
+or IP address. The message is sanitized first: the `Object:`, `Value:` and
+`Path:` lines of a validation error, everything a validator line quotes (an
+extra field's key, a mismatched ID or literal), email addresses, Bearer tokens,
+JWTs and secret query parameters become `[Filtered]` (`sanitizeText` in Developer Home's
 `toolkit/standards/sentry-monitoring/examples/convex-sentry.mjs`).
 
 A refusal (`ConvexError`) a client received is not forwarded, matching the
