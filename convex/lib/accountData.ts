@@ -192,12 +192,6 @@ export const ACCOUNT_TABLES = {
 		excluded:
 			"The deletion marker itself: written when deletion is done, removed by profiles.restart.",
 	},
-	jobFailureCursor: {
-		excluded: "Job-failure bookkeeping (APP-1082): no owner, no user data.",
-	},
-	jobFailureWatch: {
-		excluded: "Job-failure bookkeeping (APP-1082): no owner, no user data.",
-	},
 } satisfies { [T in TableNames]: Treatment<T> };
 
 export type AccountTable = {

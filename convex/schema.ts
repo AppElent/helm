@@ -529,17 +529,4 @@ export default defineSchema({
 	})
 		.index("by_owner_at", ["owner", "at"])
 		.index("by_item", ["itemId"]),
-
-	// Bookkeeping of `jobFailures.ts`, which reports failed crons and scheduled
-	// jobs to Sentry (APP-1082, approved by Eric on 1 Dec 2026). No user data
-	// and no owner: only internal functions read or write these two tables, the
-	// one exception to the owner rule above. Keep them out of account export
-	// and deletion.
-	/** At most one row: how far `_scheduled_functions` has been scanned. */
-	jobFailureCursor: defineTable({
-		scannedThrough: v.number(),
-		reportFailedAfter: v.number(),
-	}),
-	/** A job that has not succeeded yet, or failed and is not yet delivered. */
-	jobFailureWatch: defineTable({ jobId: v.id("_scheduled_functions") }),
 });

@@ -8,7 +8,7 @@
  * batch Expo did not take (no answer, too many requests, a server error) is
  * posted again three times over about ten minutes. Any other refusal (bad
  * credentials, a malformed answer) and a batch still refused after the last
- * try fail the job, so `jobFailures` reports it to Sentry.
+ * try fail the job, so the incident inbox forwards it to Sentry.
  */
 
 import { fmt } from "@helm/core/i18n";
@@ -221,8 +221,8 @@ export const send = internalAction({
 					attempt: attempt + 1,
 				});
 		}
-		// A failed job is what `jobFailures` reports to Sentry: an expired
-		// APNs key would otherwise leave every phone silent unseen.
+		// A failed job is what reaches Sentry: an expired APNs key would
+		// otherwise leave every phone silent unseen.
 		if (failures.size) throw new Error([...failures].sort().join("; "));
 		return null;
 	},

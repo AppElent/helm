@@ -317,8 +317,8 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 		startedAt: now,
 	});
 	// The rows and lastError are saved; failing the job reports it to
-	// Sentry through jobFailures (function name and error class only),
-	// once per source when it starts failing, not every 5 minutes.
+	// Sentry through the incident inbox's forwarder, once per source when
+	// it starts failing, not every 5 minutes.
 	if (newFailures.length) throw new SourceSyncFailed(newFailures);
 }
 

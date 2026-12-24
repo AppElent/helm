@@ -1,20 +1,19 @@
 import { SOURCE_SYNC_MINUTES } from "@helm/core/sources";
 import { cronJobs } from "convex/server";
 import { internal } from "./_generated/api";
-import { viaScheduler } from "./jobFailures";
 
 const crons = cronJobs();
 
-// Every cron but `report` runs its target through `runCron`, so a failed run
-// is a scheduled job that `report` sends to Sentry (APP-1082).
+// A failed run reaches Sentry through the incident inbox's log forwarder
+// (APP-2171, docs/runbooks/sentry.md).
 
 // Deliveries whose scheduled attempt was lost (APP-1048 safety net). Hourly
-// and idempotent, so safe outside the cron's skip-while-running guard.
+// and idempotent.
 crons.interval(
 	"deliveries safety net",
 	{ hours: 1 },
-	internal.jobFailures.runCron,
-	viaScheduler(internal.deliveries.sweep, {}),
+	internal.deliveries.sweep,
+	{},
 );
 
 // Issue sources fill Nieuw and Triaged (APP-1096). Each run replaces the
@@ -22,8 +21,8 @@ crons.interval(
 crons.interval(
 	"pull issue sources",
 	{ minutes: SOURCE_SYNC_MINUTES },
-	internal.jobFailures.runCron,
-	viaScheduler(internal.sync.tick, {}),
+	internal.sync.tick,
+	{},
 );
 
 // Claude Code prompts whose session is gone (APP-1898): closed a day after
@@ -31,14 +30,7 @@ crons.interval(
 crons.interval(
 	"close stale Claude Code prompts",
 	{ hours: 1 },
-	internal.jobFailures.runCron,
-	viaScheduler(internal.prompts.sweep, {}),
-);
-
-crons.interval(
-	"report failed jobs to Sentry",
-	{ minutes: 60 },
-	internal.jobFailures.report,
+	internal.prompts.sweep,
 	{},
 );
 

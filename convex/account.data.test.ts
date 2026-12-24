@@ -291,7 +291,7 @@ describe("account.exportPage", () => {
 		await expect(
 			t.withIdentity(ERIC).query(api.account.exportPage, {
 				expectedSubject: ERIC.subject,
-				cursor: { table: "jobFailureWatch", cursor: null },
+				cursor: { table: "accountDeletions", cursor: null },
 			}),
 		).rejects.toMatchObject({ data: { code: "invalidInput" } });
 	});
