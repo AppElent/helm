@@ -481,6 +481,24 @@ describe("send", () => {
 			}),
 		).rejects.toThrow(/^Expo push ticket InvalidCredentials$/);
 		expect(await pushTokens(t)).toEqual([TOKEN]);
+		// Text Expo puts where a code belongs never reaches the message.
+		stubExpo([
+			Response.json({
+				data: [
+					{
+						status: "error",
+						details: { error: "ExponentPushToken[abc] for Anna" },
+					},
+				],
+			}),
+		]);
+		await expect(
+			t.action(internal.push.send, {
+				owner: ERIC.subject,
+				messages: [message(TOKEN)],
+				attempt: 0,
+			}),
+		).rejects.toThrow(/^Expo push ticket unknown$/);
 	});
 
 	it("forgets a phone a receipt says is gone, and reports other receipt errors", async () => {

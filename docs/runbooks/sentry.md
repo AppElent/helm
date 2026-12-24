@@ -38,10 +38,15 @@ The Sentry poll of the same service files each new `helm-convex` issue in Linear
 
 - Delivery is best effort and kept in memory. While the Mac or the service is
   down, failures are lost except the last 100 log entries, which it replays on
-  restart.
-- Each failure is sent once. `convex/jobFailures.ts`, the in-deployment reporter
-  for crons and scheduled jobs, was removed when the forwarder took over, so
-  jobs are not reported twice.
+  restart. A failure Sentry rejects is not sent again.
+- In steady state each failure is sent once: one reader per deployment, and an
+  event ID derived from the execution, so a replayed entry is not a new event.
+  `convex/jobFailures.ts`, the in-deployment reporter for crons and scheduled
+  jobs, was removed when the forwarder took over (APP-2171).
+- At that cutover a job that failed shortly before can appear twice: once from
+  the old reporter (`ScheduledJobFailed: … (message withheld)`) and once from
+  the forwarder's replay. A job that failed earlier than the replayed entries
+  and was not yet reported by the old reporter is not sent at all.
 - Convex's managed exception reporting (Dashboard → Settings → Integrations)
   stays off. It cannot leave out refusals, and it sends the full message, the
   user's token identifier and the client IP address.
