@@ -26,6 +26,20 @@ it("answers a JSON-RPC error, not an HTTP 500, when the server cannot be built (
 		});
 	}
 	expect(sentry.captureException).toHaveBeenCalledTimes(2);
+	const notification = new Request(rpc("tools/list").url, {
+		method: "POST",
+		headers: rpc("tools/list").headers,
+		body: JSON.stringify({
+			jsonrpc: "2.0",
+			method: "notifications/initialized",
+		}),
+	});
+	const accepted = await handleHelmMcpRequest(
+		notification,
+		options(fakeBackend()),
+	);
+	expect(accepted.status).toBe(202);
+	expect(await accepted.text()).toBe("");
 	expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
 		tags: { mcp_step: "request" },
 	});

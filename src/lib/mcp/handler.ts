@@ -199,32 +199,34 @@ export async function handleHelmMcpRequest(
 	try {
 		response = await serve(request, parsedBody, factory);
 	} catch (error) {
-		// Building the server or serving it threw (APP-2159): the client gets
-		// a JSON-RPC error it can read, Sentry gets the fault once, and the
-		// Worker answers no 500 for it.
+		// Building the server threw (APP-2159): Sentry gets the fault once,
+		// and the client a JSON-RPC error it can read instead of an HTTP 500.
+		// A notification expects no answer: it is accepted with an empty 202.
 		reportMcpFault(error, "request");
-		response = Response.json({
-			jsonrpc: "2.0",
-			id: requestIdOf(parsedBody),
-			error: { code: -32603, message: "Helm is unavailable right now." },
-		});
+		response = isRequest(parsedBody)
+			? Response.json({
+					jsonrpc: "2.0",
+					id: (parsedBody as { id: string | number }).id,
+					error: { code: -32603, message: "Helm is unavailable right now." },
+				})
+			: new Response(null, { status: 202 });
 	}
 	return withHeaders(response, corsHeaders(request));
 }
 
 /**
  * 2025-era clients get the stateless JSON transport; 2026-07-28 clients
- * (per-request envelope) get the SDK's handler, where skills live. The server
- * is built here first either way, so a failure to build it throws to the
- * caller instead of becoming the SDK's own HTTP 500.
+ * (per-request envelope) get the SDK's handler, where skills live. The SDK
+ * builds the server only for a request it accepts, and turns a failure to
+ * build it into its own HTTP 500: that failure is thrown here instead.
  */
 async function serve(
 	request: Request,
 	parsedBody: unknown,
 	factory: () => Promise<McpServer>,
 ): Promise<Response> {
-	const server = await factory();
 	if (await isLegacyRequest(request, parsedBody)) {
+		const server = await factory();
 		const transport = new WebStandardStreamableHTTPServerTransport({
 			sessionIdGenerator: undefined,
 			enableJsonResponse: true,
@@ -233,24 +235,29 @@ async function serve(
 		await server.connect(transport);
 		return await transport.handleRequest(request, { parsedBody });
 	}
-	let built: McpServer | undefined = server;
-	const once = async () => {
-		const next = built ?? (await factory());
-		built = undefined;
-		return next;
+	let failure: { error: unknown } | undefined;
+	const guarded = async () => {
+		try {
+			return await factory();
+		} catch (error) {
+			failure = { error };
+			throw error;
+		}
 	};
-	return await createMcpHandler(once, {
+	const response = await createMcpHandler(guarded, {
 		legacy: "reject",
 		maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
 	}).fetch(request, { parsedBody });
+	if (failure) throw failure.error;
+	return response;
 }
 
-/** The JSON-RPC id to answer an error on: the request's own, else null. */
-function requestIdOf(body: unknown): string | number | null {
+/** A JSON-RPC request, which has an id; a notification has none. */
+function isRequest(body: unknown): boolean {
 	if (typeof body !== "object" || body === null || Array.isArray(body))
-		return null;
+		return false;
 	const id = (body as { id?: unknown }).id;
-	return typeof id === "string" || typeof id === "number" ? id : null;
+	return typeof id === "string" || typeof id === "number";
 }
 
 /**

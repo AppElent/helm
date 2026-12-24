@@ -1,4 +1,6 @@
 // @vitest-environment node
+
+import { MESSAGES } from "@helm/core/messages";
 import { ConvexError } from "convex/values";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -697,72 +699,103 @@ describe("OAuth discovery", () => {
 });
 
 describe("Convex down (APP-2159)", () => {
-	/** Every call fails as it did while Convex disabled the deployment. */
-	function down(): HelmBackend {
+	const private_ = "Private item title: salary review";
+
+	/** Every call fails as the Convex HTTP client did, body in the message. */
+	function down(
+		error: () => Error = () =>
+			new Error(
+				`[Request ID: 8139e98696d8cd20] Server Error: You have exceeded the free plan limits. ${private_}`,
+			),
+	): HelmBackend & { calls: number } {
+		const backend = {
+			calls: 0,
+			query: undefined as never,
+			mutation: undefined as never,
+			action: undefined as never,
+		};
 		const fail = async () => {
-			throw new Error(
-				"You have exceeded the free plan limits, so your deployments have been disabled.",
-			);
+			backend.calls += 1;
+			throw error();
 		};
-		return {
-			query: fail as never,
-			mutation: fail as never,
-			action: fail as never,
-		};
+		backend.query = fail as never;
+		backend.mutation = fail as never;
+		backend.action = fail as never;
+		return backend;
 	}
 
 	const calls = [
 		["list_open_items", {}],
 		["post_item", { dedupeKey: "k", kind: "choice", title: "t" }],
+		["update_item", { itemId: "item_1", status: "open" }],
 	] as const;
 
 	for (const [name, args] of calls) {
-		it(`answers ${name} with a tool error and reports it once, on both transports`, async () => {
-			const legacy = await callTool(down(), name, args);
-			expect(legacy).toMatchObject({ isError: true });
-			expect(legacy.content[0]?.text).toBe("The Helm tool failed.");
+		for (const transport of ["legacy", "modern"] as const) {
+			it(`answers ${name} with a tool error and reports it once (${transport})`, async () => {
+				const reply =
+					transport === "legacy"
+						? await callTool(down(), name, args)
+						: (
+								await send<ToolResult>(
+									modern("tools/call", { name, arguments: args }),
+									down(),
+								)
+							).result;
+				expect(reply).toMatchObject({ isError: true });
+				expect(reply?.content[0]?.text).toBe("The Helm tool failed.");
+				expect(sentry.captureException).toHaveBeenCalledTimes(1);
+				expect(sentry.captureException).toHaveBeenCalledWith(
+					expect.any(Error),
+					{ tags: { mcp_step: "tool", mcp_tool: name } },
+				);
+			});
+		}
+	}
 
-			const reply = await send<ToolResult>(
-				modern("tools/call", { name, arguments: args }),
-				down(),
+	it("sends Sentry the stack and Convex request id, never the response body", async () => {
+		await callTool(down(), "list_open_items", {});
+		const [sent] = sentry.captureException.mock.calls[0] as [Error];
+		expect(sent.message).toBe(
+			"Helm MCP tool failed (Error, Convex request 8139e98696d8cd20)",
+		);
+		expect(sent.stack).not.toContain(private_);
+		expect(sent.stack).toMatch(/\n\s+at /);
+	});
+
+	for (const transport of ["legacy", "modern"] as const) {
+		it(`still lists and gets prompts, in English, and reports once (${transport})`, async () => {
+			const request =
+				transport === "legacy"
+					? rpc("prompts/get", { name: "whats-open" })
+					: modern("prompts/get", { name: "whats-open" });
+			const got = await send<{
+				messages: { content: { text: string } }[];
+			}>(request, down());
+			expect(got.result?.messages[0]?.content.text).toBe(
+				MESSAGES.en.mcpPrompts.whatsOpen.text,
 			);
-			expect(reply.result).toMatchObject({ isError: true });
-
-			expect(sentry.captureException).toHaveBeenCalledTimes(2);
+			expect(sentry.captureException).toHaveBeenCalledTimes(1);
 			expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
-				tags: { mcp_step: "tool", mcp_tool: name },
+				tags: { mcp_step: "prompts" },
 			});
 		});
 	}
 
-	it("still lists and gets prompts, in English, on both transports", async () => {
-		const listed = await result<{ prompts: { name: string }[] }>(
-			await handleHelmMcpRequest(rpc("prompts/list"), options(down())),
-		);
-		expect(listed.prompts.map((p) => p.name)).toContain("whats-open");
-
-		const got = await send<{ messages: unknown[] }>(
-			modern("prompts/get", { name: "whats-open" }),
-			down(),
-		);
-		expect(got.result?.messages).toHaveLength(1);
-
-		expect(sentry.captureException).toHaveBeenCalledTimes(2);
-		expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
-			tags: { mcp_step: "prompts" },
-		});
+	it("does not report Helm's own refusals, in tools or prompts", async () => {
+		const refusal = () => new ConvexError({ code: "signInRequired" });
+		await callTool(down(refusal), "list_open_items", {});
+		await send(modern("prompts/list"), down(refusal));
+		expect(sentry.captureException).not.toHaveBeenCalled();
 	});
 
-	it("does not report Helm's own refusals", async () => {
-		await callTool(
-			fakeBackend({
-				"items:post": () => {
-					throw new ConvexError({ code: "dedupeKeyConflict" });
-				},
-			}),
-			"post_item",
-			{ dedupeKey: "k", kind: "choice", title: "t" },
-		);
+	it("reads nothing for a modern request the SDK refuses before serving it", async () => {
+		const backend = down();
+		const request = modern("prompts/list");
+		request.headers.delete("mcp-method");
+		const response = await handleHelmMcpRequest(request, options(backend));
+		expect(response.status).toBe(400);
+		expect(backend.calls).toBe(0);
 		expect(sentry.captureException).not.toHaveBeenCalled();
 	});
 });
