@@ -135,6 +135,13 @@ describe("oneTapOptions", () => {
 		).toBeNull();
 	});
 
+	it("opens a setup proposal and a weekly rule suggestion", () => {
+		expect(oneTapOptions(makeItem({ kind: "setup" }))).toBeNull();
+		expect(
+			oneTapOptions(makeItem({ section: "choice", kind: "ruleReview" })),
+		).toBeNull();
+	});
+
 	it("opens the item when there is no recommendation", () => {
 		expect(oneTapOptions(makeItem({ recommended: undefined }))).toBeNull();
 	});

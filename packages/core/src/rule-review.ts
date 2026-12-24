@@ -301,3 +301,119 @@ export function ruleReviewDeviceArgs(args: {
 		decision: args.decision,
 	};
 }
+
+/** The weekly card as the apps read it (`ruleReviews.forItem`). */
+export type RuleReviewView = {
+	itemId: string;
+	ruleId: string;
+	/** The rule now; null once deleted. */
+	rule: { name: string; enabled: boolean; match: RuleMatch } | null;
+	week: string;
+	stats: { answered: number; reversed: number; quietWeeks: number };
+	before: RuleMatch;
+	proposal: RuleProposal;
+	state: "open" | "applied" | "kept" | "disabled" | "obsolete";
+	stale: boolean;
+	ruleUpdatedAt?: number;
+	createdAt: number;
+	updatedAt: number;
+};
+
+/** What a decision on the card does, by option position. */
+export type RuleReviewDecision = "apply" | "keep" | "disable";
+
+/** The decisions in option order: the proposal first, unless it is "turn off". */
+export function reviewDecisions(
+	proposal: Pick<RuleProposal, "op">,
+): readonly RuleReviewDecision[] {
+	return proposal.op === "disable"
+		? ["keep", "disable"]
+		: ["apply", "keep", "disable"];
+}
+
+/** Whether applying this card needs the recent sign-in or Face ID. */
+export function reviewNeedsConfirmation(view: RuleReviewView): boolean {
+	return (
+		view.proposal.op !== "disable" &&
+		addsSensitive(view.before, view.proposal.match)
+	);
+}
+
+/** The text the card needs from the catalog (`Messages["ruleReview"]` and names). */
+export type ReviewCopy = ChangeCopy & {
+	fieldTier: string;
+	fieldSections: string;
+	fieldApps: string;
+	allApps: string;
+	highMergeStays: string;
+	widenReason: string;
+	narrowReasonApp: string;
+	narrowReasonSection: string;
+	narrowReasonTier: string;
+	disableReason: string;
+};
+
+/** The change card's row: the field, what it was (struck through) and what it becomes. */
+export type ReviewChangeRow = { field: string; was: string; becomes: string };
+
+function tierText(tier: Tier, copy: ChangeCopy) {
+	return tier === "low"
+		? copy.lowOnly
+		: fill(copy.upToTier, { tier: copy.tiers[tier] });
+}
+
+/** The one changed field of a widen or narrow proposal, for the change card. */
+export function reviewChangeRow(
+	view: Pick<RuleReviewView, "before" | "proposal">,
+	copy: ReviewCopy,
+): ReviewChangeRow | null {
+	const { before, proposal } = view;
+	if (proposal.op === "disable") return null;
+	const after = proposal.match;
+	if (after.maxTier !== before.maxTier)
+		return {
+			field: copy.fieldTier,
+			was: tierText(before.maxTier, copy),
+			becomes: tierText(after.maxTier, copy),
+		};
+	const names = (m: RuleMatch) =>
+		m.sections.map((s) => copy.sections[s]).join(", ");
+	if (after.sections.join() !== before.sections.join())
+		return {
+			field: copy.fieldSections,
+			was: names(before),
+			becomes: names(after),
+		};
+	return {
+		field: copy.fieldApps,
+		was: before.apps?.join(", ") ?? copy.allApps,
+		becomes: after.apps?.join(", ") ?? copy.allApps,
+	};
+}
+
+/** The card's one line of reason under the change. */
+export function reviewReason(
+	view: Pick<RuleReviewView, "before" | "proposal" | "stats">,
+	copy: ReviewCopy,
+): string {
+	const { proposal, stats } = view;
+	const total = String(stats.answered);
+	if (proposal.op === "disable")
+		return fill(copy.disableReason, {
+			n: String(proposal.reason.count),
+			total,
+		});
+	if (proposal.op === "widen")
+		return proposal.match.sections.includes("merge")
+			? copy.highMergeStays
+			: fill(copy.widenReason, { n: total });
+	const { by, name, count } = proposal.reason;
+	const n = String(count);
+	if (by === "app") return fill(copy.narrowReasonApp, { n, name: name ?? "" });
+	if (by === "section")
+		return fill(copy.narrowReasonSection, {
+			n,
+			name: copy.sections[name as Section] ?? name ?? "",
+		});
+	return fill(copy.narrowReasonTier, { n, total });
+}

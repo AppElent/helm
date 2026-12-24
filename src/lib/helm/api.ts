@@ -1,6 +1,10 @@
 import type { ExportCursor, ExportPage } from "@helm/core/account";
 import type { Locale } from "@helm/core/i18n";
 import type { RefPreview } from "@helm/core/ref-preview";
+import type {
+	RuleReviewDecision,
+	RuleReviewView,
+} from "@helm/core/rule-review";
 import type { SetupProposal, SetupSecret } from "@helm/core/setup";
 import type {
 	SourceCatalog,
@@ -108,7 +112,27 @@ export type Rule = Pick<
 	| "updatedAt"
 	| "createdAt"
 	| "disabledAt"
->;
+> & { stats: RuleStats };
+/** A rule's answers and reversals over the last 4 owner-local weeks, this week last (APP-1624). */
+export type RuleStats = {
+	weeks: { label: string; start: number; answered: number; reversed: number }[];
+	answered: number;
+	reversed: number;
+	/** More than the count shows: "1000+". */
+	capped: boolean;
+};
+/** "Laatste antwoorden" on the rule detail (V4). */
+export type RuleRecentAnswer = {
+	id: string;
+	itemId: string;
+	title: string;
+	choice: string;
+	via: Answer["via"];
+	at: number;
+	reversed: boolean;
+	/** The user's own choice that replaced it; absent when sent back to Nu. */
+	replacement?: string;
+};
 export type RuleDraft = Pick<
 	Rule,
 	"name" | "answerer" | "match" | "allowHighMerge"
@@ -129,6 +153,27 @@ export type HelmApi = {
 		sessionToken?: string,
 	): Promise<void>;
 	removeRule(rule: Rule): Promise<void>;
+	/** The rule's newest answers, for its detail; null on a failed read. */
+	watchRuleAnswers(
+		ruleId: string,
+		listener: (answers: RuleRecentAnswer[] | null) => void,
+	): () => void;
+	/**
+	 * One item's weekly rule suggestion (APP-1624), read by item id:
+	 * `undefined` while it loads, `null` when the item has none.
+	 */
+	getRuleReview(itemId: string): RuleReviewView | null | undefined;
+	watchRuleReview(itemId: string, listener: () => void): () => void;
+	/**
+	 * Answers a weekly suggestion directly, for the apply that adds Mergen:
+	 * it needs `sessionToken`. Other choices go through `answer`.
+	 */
+	decideRuleReview(args: {
+		itemId: string;
+		itemVersion: number;
+		decision: RuleReviewDecision;
+		sessionToken?: string;
+	}): Promise<void>;
 	subscribe(listener: () => void): () => void;
 	/** `undefined` until the first load. */
 	getSnapshot(): HelmSnapshot | undefined;

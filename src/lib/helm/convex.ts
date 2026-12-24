@@ -1,6 +1,10 @@
 import { providerName } from "@helm/core/connections";
 import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
+import {
+	type RuleReviewDecision,
+	reviewDecisions,
+} from "@helm/core/rule-review";
 import type { SetupSecret } from "@helm/core/setup";
 import {
 	appEditable,
@@ -564,6 +568,33 @@ export function createConvexHelm(
 		}
 		return watch;
 	};
+	const reviewWatches = new Map<
+		string,
+		ReturnType<typeof client.watchQuery<typeof api.ruleReviews.forItem>>
+	>();
+	const reviewWatch = (itemId: string) => {
+		let watch = reviewWatches.get(itemId);
+		if (!watch) {
+			watch = client.watchQuery(api.ruleReviews.forItem, {
+				itemId: itemId as Id<"items">,
+			});
+			reviewWatches.set(itemId, watch);
+		}
+		return watch;
+	};
+	const decideReview = async (args: {
+		itemId: string;
+		itemVersion: number;
+		decision: RuleReviewDecision;
+		comment?: string;
+		sessionToken?: string;
+	}) => {
+		const answer = await client.action(api.ruleReviews.decide, {
+			...args,
+			itemId: args.itemId as Id<"items">,
+		});
+		return answer.id;
+	};
 
 	let unsubscribers: (() => void)[] = [];
 	const start = () => {
@@ -689,6 +720,29 @@ export function createConvexHelm(
 			call(async () => {
 				await client.mutation(api.delegation.remove, { id });
 			}),
+		watchRuleAnswers(ruleId, listener) {
+			const watch = client.watchQuery(api.delegation.recentAnswers, {
+				id: ruleId as Id<"delegationRules">,
+			});
+			const refresh = () => {
+				try {
+					const rows = watch.localQueryResult();
+					if (rows) listener(rows);
+				} catch {
+					listener(null);
+				}
+			};
+			const stop = watch.onUpdate(refresh);
+			refresh();
+			return stop;
+		},
+		getRuleReview: (itemId) => read(reviewWatch(itemId)),
+		watchRuleReview: (itemId, listener) =>
+			reviewWatch(itemId).onUpdate(listener),
+		decideRuleReview: (args) =>
+			call(async () => {
+				await decideReview(args);
+			}),
 		setOffline(value) {
 			offline = value;
 		},
@@ -804,6 +858,19 @@ export function createConvexHelm(
 			call(async () => {
 				const item = openItem(itemId);
 				if (!item) fail("itemClosed");
+				if (item.kind === "ruleReview") {
+					const review = read(reviewWatch(item.id));
+					const decision =
+						review && reviewDecisions(review.proposal)[optionIndex(optionId)];
+					if (!decision) fail("invalidOption");
+					return decideReview({
+						itemId: item.id,
+						itemVersion: itemVersion ?? item.updatedAt,
+						decision,
+						comment: note?.trim() || undefined,
+						sessionToken,
+					});
+				}
 				if (item.kind === "setup") {
 					const comment = note?.trim() || undefined;
 					if (optionIndex(optionId) !== 0) {

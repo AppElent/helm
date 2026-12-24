@@ -3,6 +3,7 @@ import {
 	createCatalogCache,
 } from "@helm/core/catalog-cache";
 import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
+import type { RuleReviewView } from "@helm/core/rule-review";
 import type { SetupProposal } from "@helm/core/setup";
 import type { SourceCatalog } from "@helm/core/sources";
 import type { Item, ItemNote } from "@helm/core/view";
@@ -140,6 +141,24 @@ export function useItemNotes(itemId: string): ItemNote[] | undefined {
  * The setup proposal of one item (APP-1176), read by item id: `undefined`
  * while it loads, `null` when the item is not a setup item or has none.
  */
+/** A weekly rule suggestion's live state (APP-1624); null on other kinds. */
+export function useRuleReview(
+	item: Pick<Item, "id" | "kind">,
+): RuleReviewView | null | undefined {
+	const api = useHelmApi();
+	const itemId = item.kind === "ruleReview" ? item.id : undefined;
+	const subscribe = useCallback(
+		(listener: () => void) =>
+			itemId ? api.watchRuleReview(itemId, listener) : () => undefined,
+		[api, itemId],
+	);
+	return useSyncExternalStore(
+		subscribe,
+		() => (itemId ? api.getRuleReview(itemId) : null),
+		() => undefined,
+	);
+}
+
 export function useSetupProposal(
 	item: Pick<Item, "id" | "kind">,
 ): SetupProposal | null | undefined {

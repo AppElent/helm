@@ -14,6 +14,7 @@ import { Button, Icon, Modal } from "../../components/ui";
 import { useHelmApi } from "../../lib/helm";
 import type { Delegation, Rule, RuleDraft } from "../../lib/helm/api";
 import { useI18n } from "../../lib/i18n";
+import { RuleStatsPanel } from "./RuleStats";
 import { sensitiveSection, useRuleAction } from "./useRuleAction";
 
 const input =
@@ -192,6 +193,7 @@ export function RuleEditor({
 						<Icon icon={X} />
 					</Button>
 				</div>
+				{rule ? <RuleStatsPanel rule={rule} /> : null}
 				<form
 					onSubmit={(event) => {
 						event.preventDefault();

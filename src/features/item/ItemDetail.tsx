@@ -5,6 +5,10 @@ import { acceptsNotes, PROMPT_OPTIONS } from "@helm/core/model";
 import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
+import {
+	reviewDecisions,
+	reviewNeedsConfirmation,
+} from "@helm/core/rule-review";
 import { type Item, prHead, type Ref } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -30,7 +34,13 @@ import {
 	formatWait,
 	useNow,
 } from "../../lib/format";
-import { type HelmSnapshot, useHelm, useSetupProposal } from "../../lib/helm";
+import {
+	type HelmSnapshot,
+	useHelm,
+	useHelmApi,
+	useRuleReview,
+	useSetupProposal,
+} from "../../lib/helm";
 import { type Messages, useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
 import {
@@ -44,6 +54,7 @@ import { useAnswerQueue } from "../answering/answer-queue";
 import { ConfirmCallout } from "../answering/confirm";
 import { useListView } from "../inbox/filter-store";
 import { isInbox, type ListSource } from "../inbox/rows";
+import { useRuleAction } from "../settings/useRuleAction";
 import { Outcome, SetupCard } from "../setup/SetupCard";
 import {
 	DefaultFootnote,
@@ -62,6 +73,7 @@ import {
 	planApprovedText,
 } from "./PromptBody";
 import { RefPreviewPopover } from "./RefPreviewPopover";
+import { RuleReviewCard } from "./RuleReviewCard";
 import { InlineText, Line, RichText } from "./rich-text";
 
 /**
@@ -136,6 +148,18 @@ function Detail({
 	const setupBlocked =
 		item.kind === "setup" &&
 		(proposal?.state !== "open" || proposal.stale != null);
+	// A weekly suggestion (APP-1624) is answered from its loaded, open state;
+	// a stale one, or one whose rule is gone, can still be kept or turned off.
+	const review = useRuleReview(item);
+	const reviewApply = review ? reviewDecisions(review.proposal)[0] : undefined;
+	const reviewBlocked = (i: number) =>
+		item.kind === "ruleReview" &&
+		(review?.state !== "open" ||
+			(i === 0 &&
+				reviewApply === "apply" &&
+				(review.stale || review.rule === null)));
+	const helmApi = useHelmApi();
+	const ruleAction = useRuleAction();
 
 	// Position in the list this item was opened from (K and J), in the order
 	// the list shows it. It follows the list's filters and search (APP-1943);
@@ -414,6 +438,7 @@ function Detail({
 			) : null}
 
 			{proposal ? <SetupCard proposal={proposal} /> : null}
+			{review ? <RuleReviewCard review={review} /> : null}
 
 			{item.details && item.kind === "hands" ? (
 				<section className="grid gap-2">
@@ -442,7 +467,16 @@ function Detail({
 								blockedApprove ||
 								(needsNote && i > 0) ||
 								noteSending ||
+								reviewBlocked(i) ||
+								ruleAction.busy ||
 								queue.isSending(item.id);
+							// Applying a suggestion that adds Mergen confirms it is
+							// you first, then applies at once (no undo toast).
+							const confirmApply =
+								review &&
+								i === 0 &&
+								reviewApply === "apply" &&
+								reviewNeedsConfirmation(review);
 							return (
 								<button
 									key={option.id}
@@ -451,16 +485,28 @@ function Detail({
 									data-option-key={i < 4 ? i + 1 : undefined}
 									aria-keyshortcuts={i < 4 ? String(i + 1) : undefined}
 									onClick={() =>
-										queue.choose({
-											kind: "item",
-											itemId: item.id,
-											optionId: option.id,
-											label: option.label,
-											name: itemName(item, messages.issueRefs),
-											section: item.section,
-											version: item.version,
-											headSha: prHead(item),
-										})
+										confirmApply
+											? void ruleAction.start({
+													run: async (token) => {
+														await helmApi.decideRuleReview({
+															itemId: item.id,
+															itemVersion: item.version ?? item.createdAt,
+															decision: "apply",
+															sessionToken: token,
+														});
+													},
+													confirmation: messages.ruleReview.confirmMerge,
+												})
+											: queue.choose({
+													kind: "item",
+													itemId: item.id,
+													optionId: option.id,
+													label: option.label,
+													name: itemName(item, messages.issueRefs),
+													section: item.section,
+													version: item.version,
+													headSha: prHead(item),
+												})
 									}
 									className={cx(
 										"flex w-full items-start gap-3 rounded-[var(--radius-card)] border bg-surface px-4 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-surface",
@@ -500,38 +546,49 @@ function Detail({
 							);
 						})}
 					</div>
+					{ruleAction.error ? (
+						<p role="alert" className="m-0 text-sm text-danger">
+							{ruleAction.error}
+						</p>
+					) : null}
+					{ruleAction.dialog}
 					{item.defaultAnswer?.ignored === "noRule" ? (
 						<DefaultFootnote afterMinutes={item.defaultAnswer.afterMinutes} />
 					) : null}
-					<label htmlFor="item-note" className="sr-only">
-						{messages.item.noteLabel}
-					</label>
-					<textarea
-						id="item-note"
-						ref={noteRef}
-						rows={2}
-						value={note}
-						onChange={(event) => queue.setNote(item.id, event.target.value)}
-						placeholder={
-							prompt
-								? messages.prompt.notePlaceholder
-								: messages.item.notePlaceholder
-						}
-						className="min-h-16 w-full resize-y rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
-					/>
-					{/* Not while an answer to this item waits, asks for a sign-in or
-					    is sent: the note would leave that answer to commit later. */}
-					{acceptsNotes(item) &&
-					!queue.isBusy(item.id) &&
-					queue.confirming?.itemId !== item.id ? (
-						<SendNoteOnly
-							itemId={item.id}
-							text={note}
-							sending={noteSending}
-							onSendingChange={(on) => queue.setNoteSending(item.id, on)}
-							onSent={(sent) => queue.clearNote(item.id, sent)}
-						/>
-					) : null}
+					{/* Helm's own suggestion has no agent to read a note. */}
+					{item.kind === "ruleReview" ? null : (
+						<>
+							<label htmlFor="item-note" className="sr-only">
+								{messages.item.noteLabel}
+							</label>
+							<textarea
+								id="item-note"
+								ref={noteRef}
+								rows={2}
+								value={note}
+								onChange={(event) => queue.setNote(item.id, event.target.value)}
+								placeholder={
+									prompt
+										? messages.prompt.notePlaceholder
+										: messages.item.notePlaceholder
+								}
+								className="min-h-16 w-full resize-y rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
+							/>
+							{/* Not while an answer to this item waits, asks for a sign-in or
+							    is sent: the note would leave that answer to commit later. */}
+							{acceptsNotes(item) &&
+							!queue.isBusy(item.id) &&
+							queue.confirming?.itemId !== item.id ? (
+								<SendNoteOnly
+									itemId={item.id}
+									text={note}
+									sending={noteSending}
+									onSendingChange={(on) => queue.setNoteSending(item.id, on)}
+									onSent={(sent) => queue.clearNote(item.id, sent)}
+								/>
+							) : null}
+						</>
+					)}
 				</section>
 			) : proposal?.state === "rejected" && answer ? (
 				<Outcome
@@ -542,7 +599,8 @@ function Detail({
 						time: formatTime(answer.at, locale),
 					})}
 				/>
-			) : proposal?.state === "applied" ? null : item.kind === "plan" &&
+			) : proposal?.state === "applied" ||
+				(review && review.state !== "open") ? null : item.kind === "plan" &&
 				answer &&
 				answer.choiceIndex === PROMPT_OPTIONS.plan.approve ? (
 				<Outcome
