@@ -1206,14 +1206,28 @@ describe("items.listOpen app filter", () => {
 			});
 			return row._id;
 		});
+		// Helm's own weekly suggestion, posted after the provider rows.
+		const helmItem = await t.run(async (ctx) => {
+			const doc = await ctx.db.get(last.id);
+			if (!doc) throw Error("missing");
+			const { _id, _creationTime, ...row } = doc;
+			return ctx.db.insert("items", {
+				...row,
+				kind: "ruleReview",
+				dedupeKey: "helm-review",
+				origin: { type: "helm" },
+				createdAt: now + 1,
+				updatedAt: now + 1,
+			});
+		});
 		const client = t.withIdentity(ERIC);
-		expect(
-			(
-				await client.query(api.items.listOpen, {
-					limit: 3,
-				})
-			).map((i) => i.id),
-		).toEqual([first.id, last.id, uncertain]);
+		const listed = (await client.query(api.items.listOpen, { limit: 4 })).map(
+			(i) => i.id,
+		);
+		expect(listed).toHaveLength(4);
+		expect(listed).toEqual(
+			expect.arrayContaining([first.id, last.id, uncertain, helmItem]),
+		);
 		expect(
 			(await t.withIdentity(READ).query(api.items.listOpen, { limit: 2 })).map(
 				(i) => i.id,

@@ -665,3 +665,19 @@ it("does not widen past a reversal among more answers than the cap", async () =>
 	const [listed] = await listedWithStats(owner);
 	expect(listed?.stats).toMatchObject({ capped: true, reversed: 1 });
 });
+
+it("does not narrow on a share it could not count", async () => {
+	const { t } = await fixture();
+	const id = await rule(t, { maxTier: "med" });
+	// More answers than the cap and more reversals than their cap, last week.
+	await seed(
+		t,
+		id,
+		Array.from({ length: 1001 }, (_, i) => ({
+			at: LAST_WEEK + DAY + i * 1000,
+			reversed: i < 250,
+		})),
+	);
+	await runCron(t);
+	expect(await reviews(t)).toHaveLength(0);
+});

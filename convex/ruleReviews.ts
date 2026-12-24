@@ -147,7 +147,8 @@ export const postOne = internalMutation({
 		const lastWeek = counts[counts.length - 1];
 		if (!lastWeek?.answered) return null;
 		let quietWeeks = 0;
-		for (let i = weeks.length - 1; i >= 0; i--) {
+		// Past the reversal cap a quiet week may have lost its reversals.
+		for (let i = weeks.length - 1; i >= 0 && !counted.reversalsCapped; i--) {
 			const week = weeks[i];
 			// A week before the rule existed proves nothing.
 			if (!week || week.end <= rule.createdAt || counts[i]?.reversed) break;

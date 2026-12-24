@@ -86,6 +86,8 @@ export async function ruleWeekCounts(
 		.withIndex("by_owner_rule_reversedAt", (q) =>
 			q.eq("owner", owner).eq("ruleId", ruleId).gte("reversedAt", first.start),
 		)
+		// Newest first: past the cap, the current weeks stay right.
+		.order("desc")
 		.take(REVERSALS_CAP + 1);
 	const reversalsCapped = reversalRows.length > REVERSALS_CAP;
 	const reversals = reversalRows
