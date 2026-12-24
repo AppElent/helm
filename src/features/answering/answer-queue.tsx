@@ -76,6 +76,8 @@ type AnswerQueue = {
 	isBusy(itemId: string): boolean;
 	note(itemId: string): string;
 	setNote(itemId: string, text: string): void;
+	/** Clears the item's note only while it still holds `text`: a newer draft stays. */
+	clearNote(itemId: string, text: string): void;
 	choose(choice: Choice): void;
 	confirm(): Promise<void>;
 	cancelConfirm(): void;
@@ -220,6 +222,10 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			note: (itemId) => notes[itemId] ?? "",
 			setNote: (itemId, text) =>
 				setNotes((all) => ({ ...all, [itemId]: text })),
+			clearNote: (itemId, text) =>
+				setNotes((all) =>
+					all[itemId] === text ? { ...all, [itemId]: "" } : all,
+				),
 			choose(choice) {
 				// A new answer to an item withdraws its waiting and failed ones at
 				// once, also while the new one still asks for a sign-in.

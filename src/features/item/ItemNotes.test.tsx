@@ -14,6 +14,7 @@ if (!item) throw new Error("seed has no open item");
 
 function Field({ itemId }: { itemId: string }) {
 	const [text, setText] = useState("");
+	const [sending, setSending] = useState(false);
 	return (
 		<>
 			<textarea
@@ -21,7 +22,13 @@ function Field({ itemId }: { itemId: string }) {
 				value={text}
 				onChange={(event) => setText(event.target.value)}
 			/>
-			<SendNoteOnly itemId={itemId} text={text} onSent={() => setText("")} />
+			<SendNoteOnly
+				itemId={itemId}
+				text={text}
+				sending={sending}
+				onSendingChange={setSending}
+				onSent={(sent) => setText((now) => (now === sent ? "" : now))}
+			/>
 			<NoteHistory itemId={itemId} />
 		</>
 	);
@@ -104,4 +111,31 @@ it("shows the agent's reply under a handled note", () => {
 	const history = screen.getByRole("region", { name: "Notities" });
 	expect(history.textContent).toContain("Afgehandeld door agent");
 	expect(history.textContent).toContain("Agent: X toegevoegd aan de details");
+});
+
+it("keeps a newer draft typed while a slow note was on its way", async () => {
+	const api = createFakeHelm(state, { latencyMs: 0, now: () => NOW });
+	const add = api.addNote.bind(api);
+	let release = () => {};
+	api.addNote = (input) =>
+		new Promise((resolve, reject) => {
+			release = () => {
+				add(input).then(resolve, reject);
+			};
+		});
+	view(api);
+	const field = screen.getByLabelText("note") as HTMLTextAreaElement;
+	const send = screen.getByRole("button", { name: "Alleen notitie sturen" });
+	fireEvent.change(field, { target: { value: "Eerste" } });
+	await act(async () => {
+		fireEvent.click(send);
+	});
+	// Sending: the button waits, and a second note can be typed meanwhile.
+	expect((send as HTMLButtonElement).disabled).toBe(true);
+	fireEvent.change(field, { target: { value: "Tweede" } });
+	await act(async () => {
+		release();
+	});
+	expect(field.value).toBe("Tweede");
+	expect((send as HTMLButtonElement).disabled).toBe(false);
 });

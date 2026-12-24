@@ -1,5 +1,5 @@
 import { USER_LIMITS } from "@helm/core/model";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	ANNA,
 	agent,
@@ -96,7 +96,7 @@ describe("notes without an answer (APP-1833)", () => {
 		// Once only.
 		await expect(
 			agentT.mutation(api.notes.ack, { noteId: first.id }),
-		).rejects.toMatchObject({ data: { code: "answerNotDone" } });
+		).rejects.toMatchObject({ data: { code: "noteDone" } });
 		// The history keeps both, with the reply.
 		const notes = await eric.query(api.notes.forItem, { itemId: item.id });
 		expect(notes.map((n) => [n.text, n.waiting, n.ack?.result])).toEqual([
@@ -120,9 +120,44 @@ describe("notes without an answer (APP-1833)", () => {
 		await expect(
 			t.withIdentity(ANNA).mutation(api.notes.ack, { noteId: note.id }),
 		).rejects.toMatchObject({ data: { code: "notFound" } });
+		// The user's own Helm session cannot reply as if an agent did.
+		await expect(
+			t.withIdentity(ERIC).mutation(api.notes.ack, {
+				noteId: note.id,
+				result: "Gedaan",
+			}),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
 		await expect(
 			t.withIdentity(WRITE).mutation(api.notes.ack, { noteId: "nope" }),
 		).rejects.toMatchObject({ data: { code: "notFound" } });
+		// Acknowledging leaves the item open and unanswered.
+		await t.withIdentity(WRITE).mutation(api.notes.ack, { noteId: note.id });
+		const read = await t
+			.withIdentity(WRITE)
+			.query(api.items.get, { itemId: item.id });
+		expect(read.item.status).toBe("open");
+		expect(read.answer).toBeNull();
+	});
+
+	it("shows an item's notes and marks them fetched only for its owner", async () => {
+		const t = setup();
+		const { item } = await postAs(t, WRITE);
+		const note = await t
+			.withIdentity(ERIC)
+			.mutation(api.notes.add, { itemId: item.id, text: "Alleen voor Eric" });
+		await expect(
+			t.withIdentity(ANNA).query(api.notes.forItem, { itemId: item.id }),
+		).rejects.toMatchObject({ data: { code: "notFound" } });
+		await t
+			.withIdentity(ANNA)
+			.mutation(api.notes.markFetched, { noteIds: [note.id] });
+		await expect(
+			t.withIdentity(READ).mutation(api.notes.markFetched, {
+				noteIds: [note.id],
+			}),
+		).rejects.toMatchObject({ data: { code: "connectedAppReadOnly" } });
+		const stored = await t.run((ctx) => ctx.db.get(note.id));
+		expect(stored?.fetchedAt).toBeUndefined();
 	});
 
 	it("refuses notes from agents, on closed items, empty ones and past the limit", async () => {
@@ -186,5 +221,43 @@ describe("notes without an answer (APP-1833)", () => {
 		expect(answers.map((row) => row.answer.comment)).toEqual([
 			"Probleem met de naam",
 		]);
+	});
+
+	it("lets the cleanup operator acknowledge another agent's note only with evidence", async () => {
+		const t = setup();
+		const client = "https://operator.test/client.json";
+		const operator = t.withIdentity(
+			agent("helm:read helm:write", ERIC.subject, client),
+		);
+		const connectionId = await t.run((ctx) =>
+			ctx.db.insert("connections", {
+				owner: ERIC.subject,
+				kind: "callback",
+				provider: "webhook",
+				auth: "signingSecret",
+				name: "Factory",
+				status: "active",
+				createdAt: 0,
+				updatedAt: 0,
+			}),
+		);
+		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${connectionId}:${client}`);
+		try {
+			const { item } = await postAs(t, WRITE, { callback: { connectionId } });
+			const note = await t
+				.withIdentity(ERIC)
+				.mutation(api.notes.add, { itemId: item.id, text: "Klopt dit?" });
+			await expect(
+				operator.mutation(api.notes.ack, { noteId: note.id }),
+			).rejects.toMatchObject({ data: { code: "invalidInput" } });
+			const acked = await operator.mutation(api.notes.ack, {
+				noteId: note.id,
+				result: "Beantwoord in APP-1",
+			});
+			expect(acked.ack?.result).toBe("Beantwoord in APP-1");
+		} finally {
+			vi.unstubAllEnvs();
+			setupEnv();
+		}
 	});
 });

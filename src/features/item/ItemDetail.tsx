@@ -162,6 +162,8 @@ function Detail({
 		? undefined
 		: leadSummary(summary, item.details, item.kind);
 	const note = queue.note(item.id);
+	// A note without an answer on its way: the answer buttons wait for it.
+	const [noteSending, setNoteSending] = useState(false);
 	// A plan's "Pas aan" and "Vraag terug" are the note (APP-1170).
 	const needsNote = item.kind === "plan" && !note.trim();
 	const previews = extractVisualPreviews(item);
@@ -410,6 +412,7 @@ function Detail({
 								(moved && isMergeOption(item, option)) ||
 								blockedApprove ||
 								(needsNote && i > 0) ||
+								noteSending ||
 								queue.isSending(item.id);
 							return (
 								<button
@@ -478,11 +481,17 @@ function Detail({
 						}
 						className="min-h-16 w-full resize-y rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
 					/>
-					{acceptsNotes(item) ? (
+					{/* Not while an answer to this item waits, asks for a sign-in or
+					    is sent: the note would leave that answer to commit later. */}
+					{acceptsNotes(item) &&
+					!queue.isBusy(item.id) &&
+					queue.confirming?.itemId !== item.id ? (
 						<SendNoteOnly
 							itemId={item.id}
 							text={note}
-							onSent={() => queue.setNote(item.id, "")}
+							sending={noteSending}
+							onSendingChange={setNoteSending}
+							onSent={(sent) => queue.clearNote(item.id, sent)}
 						/>
 					) : null}
 				</section>

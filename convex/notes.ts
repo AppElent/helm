@@ -154,8 +154,9 @@ export const markFetched = mutation({
 /**
  * The agent reports it acted on a note (MCP `ack_note`), with an optional
  * short reply the user reads under the note. Once per note; a later call
- * fails with `answerNotDone`. Only the app that posted the item may
- * acknowledge, or a cleanup operator with the evidence in `result`.
+ * fails with `noteDone`. Only the connected app that posted the item may
+ * acknowledge, or a cleanup operator with the evidence in `result`: never
+ * the user's own Helm session, so a reply always comes from an agent.
  */
 export const ack = mutation({
 	args: {
@@ -174,9 +175,10 @@ export const ack = mutation({
 		if (await isCleanupOperator(ctx, caller, item)) {
 			if (!args.result?.trim()) throw appError("invalidInput");
 		} else {
+			if (!caller.clientId) throw appError("notFound");
 			requirePostedByCaller(caller, item);
 		}
-		if (note.ack) throw appError("answerNotDone");
+		if (note.ack) throw appError("noteDone");
 		const now = Date.now();
 		await ctx.db.patch(note._id, {
 			fetchedAt: note.fetchedAt ?? now,

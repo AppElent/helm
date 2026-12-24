@@ -37,7 +37,7 @@ it. The rules every AppElent MCP server follows are in
 | `propose_setup` | write | yes | Propose callbacks and routes as one `setup` item the user approves in the Helm app; refuses anything else with `setupNotAllowed` (APP-1176) |
 | `post_prompt` | write | yes | For the Helm plugin for Claude Code only: post a `plan` or `permission` prompt whose title, question and options Helm writes in the owner's language. `post_item` and `update_item` refuse both kinds with `promptNotAllowed`; only the Helm app answers them, never a rule (APP-1170) |
 | `ack_answer` | write | yes | Report back on an answer, plus scoped cleanup below |
-| `ack_note` | write | yes | Report back on a note without an answer, once, with an optional reply the user reads under it; same authority as `ack_answer` (APP-1833) |
+| `ack_note` | write | yes | Report back on a note without an answer, once, with an optional reply the user reads under it; only the posting app or the cleanup operator, never the user's session (APP-1833) |
 | `attach_thread` | write | yes | The "Prepare in T3" task writes back the idle thread and prompt of a manual item; needs the webhook's `requestId` (APP-1099) |
 | `ask_item` | write | yes | Ask an item's question as a form (elicitation) |
 | `answer_for_user` | write | yes | Answer another agent's question under the user's delegation rule |

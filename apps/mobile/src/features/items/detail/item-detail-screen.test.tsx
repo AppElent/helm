@@ -1,5 +1,6 @@
 import type { Item } from "@helm/core/items";
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -24,12 +25,13 @@ jest.mock("./open-in-t3-card", () => ({
 }));
 jest.mock("../../answer/queue/answer-queue", () => ({
 	useAnswerQueue: () => ({
-		pendingFor: () => undefined,
+		pendingFor: () => mockPending,
 		draftFor: () => undefined,
 		submit: jest.fn(),
 	}),
 }));
 
+let mockPending: unknown;
 const THREAD = { id: "thr_1", url: "t3-thread://v2/env/thr_1" };
 const mockItem = {
 	id: "item_1",
@@ -644,6 +646,45 @@ describe("a note without an answer (APP-1833)", () => {
 		} finally {
 			mockNotes = [];
 		}
+	});
+
+	it("offers no note-only button while an answer to the item waits", async () => {
+		mockPending = { phase: "undo", input: { choiceIndex: 0 } };
+		try {
+			await view();
+			expect(
+				screen.queryByRole("button", { name: "Send note only" }),
+			).toBeNull();
+		} finally {
+			mockPending = undefined;
+		}
+	});
+
+	it("keeps a newer draft and locks the answers while a slow note is on its way", async () => {
+		let release = () => {};
+		mockAddNote.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		);
+		await view();
+		const field = () => screen.getByPlaceholderText("Note (optional)");
+		await fireEvent.changeText(field(), "Eerste");
+		await fireEvent.press(
+			screen.getByRole("button", { name: "Send note only" }),
+		);
+		expect(
+			screen.getByRole("button", { name: "Gedaan" }).props.accessibilityState
+				?.disabled,
+		).toBe(true);
+		await fireEvent.changeText(field(), "Tweede");
+		await act(async () => release());
+		expect(field().props.value).toBe("Tweede");
+		expect(
+			screen.getByRole("button", { name: "Gedaan" }).props.accessibilityState
+				?.disabled,
+		).toBe(false);
 	});
 
 	it("offers no note-only button on a pulled issue", async () => {

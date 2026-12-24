@@ -123,6 +123,8 @@ function ItemDetail({ item }: { item: Item }) {
 		item.kind === "setup" &&
 		(proposal?.state !== "open" || proposal.stale !== null);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
+	// A note without an answer on its way: the answer buttons wait for it.
+	const [noteSending, setNoteSending] = useState(false);
 	const [showDetails, setShowDetails] = useState(false);
 	const [copied, setCopied] = useState<number | null>(null);
 	const moved = headMoved(item);
@@ -363,6 +365,7 @@ function ItemDetail({ item }: { item: Item }) {
 		const enabled =
 			optionEnabled(item, index) &&
 			!pending &&
+			!noteSending &&
 			!(setupBlocked && index === 0) &&
 			!(needsNote && index > 0);
 		return { option, index, recommended, enabled };
@@ -609,11 +612,17 @@ function ItemDetail({ item }: { item: Item }) {
 							},
 						]}
 					/>
-					{acceptsNotes(item) ? (
+					{/* Not while an answer to this item waits or is sent: its
+					    note already travels with that answer. */}
+					{acceptsNotes(item) && !pending ? (
 						<SendNoteOnly
 							itemId={item.id}
 							text={note}
-							onSent={() => setNote("")}
+							sending={noteSending}
+							onSendingChange={setNoteSending}
+							onSent={(sent) =>
+								setNote((current) => (current === sent ? "" : current))
+							}
 						/>
 					) : null}
 					{item.kind === "hands" ? (

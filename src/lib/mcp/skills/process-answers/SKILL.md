@@ -21,17 +21,24 @@ metadata:
    abc123"), or `failed` with why. The user sees it in Helm. Each answer is
    acknowledged once. A read-only connection cannot acknowledge; tell the
    user what you did instead.
-4. Handle each note in `notes` (from `list_answers` or `get_item`), oldest
-   first. A note is a remark the user sent without choosing an option: a
-   question, disagreement with what you asked, or extra context. It is not an
-   answer: the item stays open, and nothing was merged or approved.
-   - Respond in the item: change it with `update_item` (answer the question
-     in `details` or `summary`, adjust the options, or rewrite the request),
-     or do the work the note asks for first.
+4. Handle each waiting note, oldest first. `list_answers` returns them as
+   `notes: [{ note, item }]` and only lists notes still waiting; `get_item`
+   returns the item's whole history as `notes`, so there handle only those
+   with `waiting: true` and skip the acknowledged ones. A note is a remark
+   the user sent without choosing an option: a question, disagreement with
+   what you asked, or extra context. It is not an answer: nothing was merged
+   or approved.
+   - Check the item's `status` first. While it is `open`, respond in the
+     item: change it with `update_item` (answer the question in `details` or
+     `summary`, adjust the options, or rewrite the request), or do the work
+     the note asks for first.
+   - When the item was answered or closed since, do not update or resolve
+     it: take the note into account while you act on the answer.
    - Then call `ack_note` with the note's id and a one-line `result`, such
      as "Antwoord in de details gezet". The user reads it under the note.
-   - When the note says the item is wrong altogether, resolve or withdraw it
-     with `resolve_item` and acknowledge the note.
+     Each note is acknowledged once.
+   - When the note says the open item is wrong altogether, resolve or
+     withdraw it with `resolve_item` and acknowledge the note.
 
 ## Rules
 

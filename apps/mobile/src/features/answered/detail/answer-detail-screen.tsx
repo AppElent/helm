@@ -16,6 +16,7 @@ import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { PrimaryButton } from "../../../ui/primary-button";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
+import { NoteHistory } from "../../items/detail/item-notes";
 import { SetupCard } from "../../items/detail/setup-card";
 import { SetupOutcome } from "../../items/detail/setup-outcome";
 import { RowIssues } from "../../items/row/row-issues";
@@ -142,6 +143,9 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 					{answer.note ? <GroupedRow title={answer.note} /> : null}
 				</GroupedSection>
 			)}
+
+			{/* The notes sent before the answer stay part of its history. */}
+			<NoteHistory itemId={answer.itemId} />
 
 			<GroupedSection
 				header={fmt(t.answered.whatHelmDid, {

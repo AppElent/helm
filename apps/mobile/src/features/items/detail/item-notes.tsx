@@ -12,35 +12,41 @@ import { radius, useColors } from "../../../ui/theme";
 
 /**
  * "Alleen notitie sturen" (APP-1833, designs/item/notes_final.md): sends the
- * note field's text without an answer. The item stays open; the field
- * clears once the note is saved and keeps its text when sending fails.
+ * note field's text without an answer. The item stays open. The parent owns
+ * the draft and the sending state: it locks the answer buttons while the
+ * note is on its way, and clears the field only if it still holds the sent
+ * text. When sending fails, the text stays.
  */
 export function SendNoteOnly({
 	itemId,
 	text,
+	sending,
+	onSendingChange,
 	onSent,
 }: {
 	itemId: string;
 	text: string;
-	onSent: () => void;
+	sending: boolean;
+	onSendingChange: (sending: boolean) => void;
+	onSent: (sentText: string) => void;
 }) {
 	const actions = useHelmActions();
 	const { messages } = useI18n();
 	const t = messages.item.notes;
-	const [sending, setSending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const send = async () => {
-		setSending(true);
+		const sent = text;
+		onSendingChange(true);
 		setError(null);
 		try {
-			await actions.addNote({ itemId, text });
-			onSent();
+			await actions.addNote({ itemId, text: sent });
+			onSent(sent);
 			AccessibilityInfo.announceForAccessibility(t.sent);
 		} catch (caught) {
 			const code = serverErrorCode(caught);
 			setError(code ? messages.serverErrors[code] : t.failed);
 		} finally {
-			setSending(false);
+			onSendingChange(false);
 		}
 	};
 	return (
