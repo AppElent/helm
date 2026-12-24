@@ -297,6 +297,20 @@ describe("the answer queue provider", () => {
 		},
 	);
 
+	it("keeps the note of a reversal refused for good as the draft", async () => {
+		const { reverse, behalfAnswer } = await setup();
+		reverse.mockRejectedValueOnce(refusal("reopenLimit"));
+		const reversed = behalfAnswer("an_behalf_export");
+		await act(async () => {
+			await queue?.reverse(reversed, 0, "Toch CSV", "Claude");
+		});
+		await act(async () => {
+			jest.advanceTimersByTime(UNDO_MS + 250);
+		});
+		expect(queue?.pendingFor(reversed.itemId)).toBeUndefined();
+		expect(queue?.draftFor(reversed.itemId)).toBe("Toch CSV");
+	});
+
 	it("sends no note with Decide later", async () => {
 		const { reverse, behalfAnswer } = await setup();
 		const reversed = behalfAnswer("an_behalf_export");

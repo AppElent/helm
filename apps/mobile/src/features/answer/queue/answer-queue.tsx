@@ -222,14 +222,18 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 
 	const deliver = useCallback(
 		async (first: QueuedAnswer) => {
-			const fail = (entry: QueuedAnswer) => {
-				update(entry.key, (current) => ({ ...current, phase: "failed" }));
+			// What the user typed outlives a send that did not go through.
+			const keepNote = (entry: QueuedAnswer) => {
 				if (entry.input.note) {
 					setDrafts((current) => ({
 						...current,
 						[entry.input.itemId]: entry.input.note ?? "",
 					}));
 				}
+			};
+			const fail = (entry: QueuedAnswer) => {
+				update(entry.key, (current) => ({ ...current, phase: "failed" }));
+				keepNote(entry);
 			};
 			// The server would refuse it without a fresh Face ID: let Opnieuw sign again.
 			if (confirmationStale(first, Date.now(), lastConfirmedAt.current)) {
@@ -253,6 +257,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					const code = serverErrorCode(error);
 					if (entry.reverse && code && FINAL_REVERSE_ERRORS.has(code)) {
 						update(entry.key, () => null);
+						keepNote(entry);
 						Alert.alert(t.serverErrors[code as keyof typeof t.serverErrors]);
 						return;
 					}
