@@ -8,6 +8,7 @@ import {
 	type ActionCtx,
 	internalAction,
 	internalMutation,
+	type MutationCtx,
 	mutation,
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
@@ -59,6 +60,37 @@ const WITHDRAWN = "Cancelled: the answer was withdrawn.";
 /** How long a claimed attempt is reserved for its run: over the timeout. */
 const CLAIM_MS = 11 * 60_000; // Past Convex's 10-minute action limit.
 
+/** How long a replacement waits before it looks again at the attempt ahead. */
+const WAIT_BEHIND_MS = 15_000;
+
+/**
+ * When the answer replaces a reversed one (`reverses`), the end of the
+ * reversed answer's claim on the same action and connection, while that
+ * attempt is still out; otherwise undefined.
+ */
+async function attemptAhead(
+	ctx: MutationCtx,
+	delivery: Doc<"deliveries">,
+	answer: Doc<"answers">,
+	now: number,
+): Promise<number | undefined> {
+	if (!answer.reverses) return undefined;
+	const reversedId = answer.reverses;
+	const earlier = await ctx.db
+		.query("deliveries")
+		.withIndex("by_answer", (q) => q.eq("answerId", reversedId))
+		.collect();
+	const out = earlier.find(
+		(d) =>
+			d.state === "pending" &&
+			(d.claimedUntil ?? 0) > now &&
+			d.action === delivery.action &&
+			d.connectionId === delivery.connectionId &&
+			d.itemCallback === delivery.itemCallback,
+	);
+	return out?.claimedUntil;
+}
+
 /**
  * Claims one attempt for one run and returns what it needs. Only the run
  * scheduled for this attempt number gets it, and only while no other run
@@ -87,6 +119,19 @@ export const claim = internalMutation({
 				claimedUntil: undefined,
 				claimId: undefined,
 				updatedAt: now,
+			});
+			return null;
+		}
+		// A replacement waits behind the reversed answer's attempt that is
+		// still out on the same channel, so a late comment of the withdrawn
+		// choice never lands after it (APP-2120).
+		const ahead = await attemptAhead(ctx, delivery, answer, now);
+		if (ahead !== undefined) {
+			const next = Math.min(ahead, now + WAIT_BEHIND_MS);
+			await ctx.db.patch(delivery._id, { nextAttemptAt: next, updatedAt: now });
+			await ctx.scheduler.runAt(next, internal.deliveries.run, {
+				deliveryId: delivery._id,
+				attempt,
 			});
 			return null;
 		}

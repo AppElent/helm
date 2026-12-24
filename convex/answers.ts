@@ -32,6 +32,7 @@ import {
 	text,
 } from "./lib/items";
 import { assertCanReopen, isPosted } from "./lib/limits";
+import { mergeDesc } from "./lib/merge";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { ackOutcomeValidator } from "./lib/validators";
 
@@ -231,25 +232,27 @@ export const listBehalf = query({
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
 		const since = Date.now() - REVERSE_WINDOW_MS;
-		const batches = await Promise.all(
+		// Answers are small rows, so streaming them costs little; each kept
+		// one reads its item. Reads on past plainly reopened answers until
+		// the page is full (APP-2120), within `MAX_SCAN` answers.
+		const rows = mergeDesc(
 			BEHALF_VIA.map((via) =>
 				ctx.db
 					.query("answers")
 					.withIndex("by_owner_via_at", (q) =>
 						q.eq("owner", caller.userId).eq("via", via).gte("at", since),
 					)
-					.order("desc")
-					.take(BEHALF_PAGE),
+					.order("desc"),
 			),
+			(answer) => answer.at,
 		);
-		const rows = batches
-			.flat()
-			// A plain reopen withdrew it without reversing: nothing to show.
-			.filter((a) => a.supersededAt === undefined || a.reversedAt !== undefined)
-			.sort((a, b) => b.at - a.at)
-			.slice(0, BEHALF_PAGE);
 		const out = [];
-		for (const answer of rows) {
+		let scanned = 0;
+		for await (const answer of rows) {
+			if (++scanned > MAX_SCAN) break;
+			// A plain reopen withdrew it without reversing: nothing to show.
+			if (answer.supersededAt !== undefined && answer.reversedAt === undefined)
+				continue;
 			const item = await ctx.db.get(answer.itemId);
 			if (!item) continue;
 			const replacement = answer.reversedAt
@@ -260,6 +263,7 @@ export const listBehalf = query({
 				item: publicItem(item),
 				replacement: replacement ? await publicAnswer(ctx, replacement) : null,
 			});
+			if (out.length >= BEHALF_PAGE) break;
 		}
 		return out;
 	},
@@ -405,7 +409,13 @@ async function reverseAnswer(
 			throw appError("headMoved");
 		if (needsRecentSignIn(item.kind)) via = await confirm(item, choiceIndex);
 	}
-	await assertCanReopen(ctx, caller.userId, item._id, later && isPosted(item));
+	await assertCanReopen(
+		ctx,
+		caller.userId,
+		item._id,
+		later && isPosted(item),
+		true,
+	);
 	await withdrawAnswer(
 		ctx,
 		answer,

@@ -1,4 +1,4 @@
-import { REVERSE_WINDOW_MS, type Section } from "@helm/core/model";
+import { REVERSE_WINDOW_MS, type Section, USER_LIMITS } from "@helm/core/model";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
 	ANNA,
@@ -13,7 +13,7 @@ import {
 	type T,
 } from "../test/helm";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 
 const asker = agent("helm:write");
 const delegate = agent("helm:write", ERIC.subject, "client_delegate");
@@ -785,4 +785,195 @@ it("needs a recent sign-in to reverse a merge into merging", async () => {
 		headSha,
 		reverses: answer.id,
 	});
+});
+
+/** Earlier answers to the item that no longer count, straight in the table. */
+async function earlierAnswers(t: T, itemId: Id<"items">, count: number) {
+	await t.run(async (ctx) => {
+		const item = await ctx.db.get(itemId);
+		if (!item) throw new Error("missing item");
+		for (let i = 0; i < count; i++)
+			await ctx.db.insert("answers", {
+				owner: item.owner,
+				itemId,
+				choice: item.options[0]?.label ?? "",
+				choiceIndex: 0,
+				via: "app",
+				at: START - (i + 1) * MIN,
+				supersededAt: START,
+				waiting: false,
+			});
+	});
+}
+
+it("reverses an item's tenth answer, given on the user's behalf, but no further", async () => {
+	const f = await fixture();
+	const { t, owner, client } = f;
+	await owner.action(api.delegation.save, agentRule);
+	for (const later of [false, true]) {
+		const { item } = await postAs(t, asker, { dedupeKey: `ten-${later}` });
+		await earlierAnswers(t, item.id, USER_LIMITS.answersPerItem - 1);
+		const tenth = await client.action(api.delegation.answerForUser, {
+			itemId: item.id,
+			itemVersion: await version(t, item.id),
+			choiceIndex: 0,
+			reason: "Fits.",
+		});
+		const result = await owner.mutation(api.answers.reverse, {
+			answerId: tenth.id,
+			itemVersion: await version(t, item.id),
+			...(later ? { later: true } : { choiceIndex: 1 }),
+		});
+		expect(result.item.status).toBe(later ? "open" : "answered");
+	}
+	// An eleventh answer on the user's behalf cannot be reversed: the cap
+	// allows the one reversal past it, never a loop.
+	const { item } = await postAs(t, asker, { dedupeKey: "eleven" });
+	await earlierAnswers(t, item.id, USER_LIMITS.answersPerItem);
+	const eleventh = await client.action(api.delegation.answerForUser, {
+		itemId: item.id,
+		itemVersion: await version(t, item.id),
+		choiceIndex: 0,
+		reason: "Fits.",
+	});
+	await expect(
+		owner.mutation(api.answers.reverse, {
+			answerId: eleventh.id,
+			itemVersion: await version(t, item.id),
+			choiceIndex: 1,
+		}),
+	).rejects.toMatchObject(error("reopenLimit"));
+});
+
+it("holds the replacement's delivery until the reversed answer's attempt is back", async () => {
+	const { t, owner, client } = await fixture();
+	await owner.action(api.delegation.save, agentRule);
+	const { item } = await postAs(t, asker, {
+		dedupeKey: "order",
+		callback: { url: "https://hooks.example.com/helm" },
+	});
+	const answer = await client.action(api.delegation.answerForUser, {
+		itemId: item.id,
+		itemVersion: item.updatedAt,
+		choiceIndex: 0,
+		reason: "Fits.",
+	});
+	const deliveriesOf = (answerId: Id<"answers">) =>
+		t.run((ctx) =>
+			ctx.db
+				.query("deliveries")
+				.withIndex("by_answer", (q) => q.eq("answerId", answerId))
+				.collect(),
+		);
+	const [old] = await deliveriesOf(answer.id);
+	const claimed = await t.mutation(internal.deliveries.claim, {
+		deliveryId: old._id,
+		attempt: 0,
+	});
+	if (!claimed) throw new Error("not claimed");
+	const result = await owner.mutation(api.answers.reverse, {
+		answerId: answer.id,
+		itemVersion: await version(t, item.id),
+		choiceIndex: 1,
+	});
+	if (!result.answer) throw new Error("no replacement");
+	const [replacement] = await deliveriesOf(result.answer.id);
+	// The old attempt is still out: the replacement waits behind it.
+	expect(
+		await t.mutation(internal.deliveries.claim, {
+			deliveryId: replacement._id,
+			attempt: 0,
+		}),
+	).toBeNull();
+	const waiting = await t.run((ctx) => ctx.db.get(replacement._id));
+	expect(waiting).toMatchObject({ state: "pending", attempts: 0 });
+	expect(waiting?.nextAttemptAt).toBeGreaterThan(Date.now());
+	expect(waiting?.claimId).toBeUndefined();
+	await t.mutation(internal.deliveries.record, {
+		deliveryId: old._id,
+		attempt: 0,
+		claimId: claimed.claimId,
+		ok: true,
+		result: "HTTP 200",
+	});
+	// Back: the replacement goes now.
+	expect(
+		await t.mutation(internal.deliveries.claim, {
+			deliveryId: replacement._id,
+			attempt: 0,
+		}),
+	).not.toBeNull();
+});
+
+/** Copies of an item, answered on the user's behalf, newer than `after`. */
+async function behalfCopies(
+	t: T,
+	source: Id<"items">,
+	count: number,
+	after: number,
+	patch: (i: number) => Partial<Doc<"answers">>,
+	itemPatch: Partial<Doc<"items">> = {},
+) {
+	await t.run(async (ctx) => {
+		const item = await ctx.db.get(source);
+		if (!item) throw new Error("missing item");
+		const { _id, _creationTime, ...fields } = item;
+		for (let i = 0; i < count; i++) {
+			const at = after + (i + 1) * 1000;
+			const itemId = await ctx.db.insert("items", {
+				...fields,
+				...itemPatch,
+				status: "answered",
+				updatedAt: at,
+			});
+			await ctx.db.insert("answers", {
+				owner: item.owner,
+				itemId,
+				choice: item.options[0]?.label ?? "",
+				choiceIndex: 0,
+				via: "delegate",
+				at,
+				waiting: false,
+				...patch(i),
+			});
+		}
+	});
+}
+
+it("fills Namens jou past newer answers that were plainly reopened", async () => {
+	const f = await fixture();
+	const { t, owner } = f;
+	const { item, answer } = await delegated(f);
+	// More plainly reopened answers than one page per via, all newer.
+	await behalfCopies(t, item.id, 120, answer.at, () => ({
+		supersededAt: answer.at + 500_000,
+	}));
+	const rows = await owner.query(api.answers.listBehalf, {});
+	expect(rows.map((row) => row.answer.id)).toEqual([answer.id]);
+});
+
+it("fills the Namens jou filter of one section past newer items of others", async () => {
+	const f = await fixture();
+	const { t, owner } = f;
+	const { item, answer } = await delegated(f);
+	// More than a page of newer answers on the user's behalf, in another section.
+	await behalfCopies(t, item.id, 60, answer.at, () => ({}), {
+		section: "design",
+	});
+	const choice = await owner.query(api.items.listAnswered, {
+		behalf: true,
+		section: "choice",
+	});
+	expect(choice.map((row) => row.item.id)).toEqual([item.id]);
+	const all = await owner.query(api.items.listAnswered, { behalf: true });
+	expect(all).toHaveLength(50);
+	// Beantwoord itself finds it past the newer rows too.
+	const answered = await owner.query(api.items.listAnswered, {
+		section: "choice",
+	});
+	expect(answered.map((row) => row.item.id)).toContain(item.id);
+	// Its page is never larger than 50.
+	expect(
+		await owner.query(api.items.listAnswered, { limit: 100 }),
+	).toHaveLength(50);
 });

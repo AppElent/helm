@@ -42,6 +42,7 @@ import {
 	requiredText,
 } from "./lib/items";
 import { assertCanAddRule } from "./lib/limits";
+import { chunkedDesc, mergeDesc } from "./lib/merge";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { delegateValidator, ruleFields, ruleRecord } from "./lib/validators";
 
@@ -69,24 +70,43 @@ export const list = query({
 	},
 });
 
+/**
+ * Posted items the picker reads, newest first across statuses. A worst-case
+ * item is about 100 KB, so this stays near 10 MB, under Convex's 16 MiB
+ * transaction read limit (APP-2120), also inside `save`.
+ */
+const CHOICE_ITEM_READS = 100;
+const CHOICE_CHUNK = 10;
+
 // Keep the picker bounded even when a source imports a large issue history.
 async function choices(ctx: QueryCtx, owner: string) {
 	const agents = new Map<string, string>();
 	const apps = new Set<string>();
-	const groups = await Promise.all(
-		ITEM_STATUSES.map((status) =>
-			ctx.db
-				.query("items")
-				.withIndex("by_owner_status_origin_created", (q) =>
-					q.eq("owner", owner).eq("status", status).eq("origin.type", "mcp"),
-				)
-				.order("desc")
-				.take(100),
+	const streams = ITEM_STATUSES.map((status) =>
+		chunkedDesc(
+			(bound, n) =>
+				ctx.db
+					.query("items")
+					.withIndex("by_owner_status_origin_created", (q) => {
+						const range = q
+							.eq("owner", owner)
+							.eq("status", status)
+							.eq("origin.type", "mcp");
+						return bound === undefined ? range : range.lte("createdAt", bound);
+					})
+					.order("desc")
+					.take(n),
+			(item) => item.createdAt,
+			CHOICE_CHUNK,
 		),
 	);
-	for (const { origin, appKey } of groups
-		.flat()
-		.sort((a, b) => b.createdAt - a.createdAt)) {
+	// Each stream reads at most one chunk past what it yielded.
+	let budget = CHOICE_ITEM_READS - streams.length * CHOICE_CHUNK;
+	for await (const { origin, appKey } of mergeDesc(
+		streams,
+		(item) => item.createdAt,
+	)) {
+		if (--budget < 0) break;
 		if (origin.type !== "mcp") continue;
 		if (!agents.has(origin.clientId))
 			agents.set(origin.clientId, origin.agent ?? origin.clientId);
@@ -241,11 +261,22 @@ async function validate(
 	const known = new Set(
 		(await choices(ctx, owner)).agents.map((a) => a.clientId),
 	);
-	if (
-		(answerer.type === "agent" && !known.has(answerer.clientId)) ||
-		match.askers?.some((a) => !known.has(a))
-	)
-		throw appError("invalidInput");
+	// Past the picker's newest posts, an agent whose post was ever answered
+	// is still known: one small answer row says so.
+	const isKnown = async (clientId: string) =>
+		known.has(clientId) ||
+		(await ctx.db
+			.query("answers")
+			.withIndex("by_owner_client_at", (q) =>
+				q.eq("owner", owner).eq("clientId", clientId),
+			)
+			.first()) !== null;
+	const named = [
+		...(answerer.type === "agent" ? [answerer.clientId] : []),
+		...(match.askers ?? []),
+	];
+	for (const clientId of named)
+		if (!(await isKnown(clientId))) throw appError("invalidInput");
 	for await (const rule of rules(ctx, owner)) {
 		if (rule._id !== args.id && rule.name.toLowerCase() === name.toLowerCase())
 			throw appError("nameTaken");
