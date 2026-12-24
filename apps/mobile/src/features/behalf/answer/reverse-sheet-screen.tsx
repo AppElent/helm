@@ -34,8 +34,15 @@ export function chosenIndex(
  * one made on their behalf, or "Later beslissen". Picking closes the sheet
  * and starts the 5 s undo toast; Face ID first for a merge or release.
  */
-export function ReverseSheetScreen({ answerId }: { answerId: string }) {
-	const answer = useAnswer(answerId);
+export function ReverseSheetScreen({
+	answerId,
+	itemId,
+}: {
+	answerId: string;
+	/** Finds an answer on neither list (older than both, within 24 hours). */
+	itemId?: string;
+}) {
+	const answer = useAnswer(answerId, itemId);
 	if (!answer) return null;
 	return <ReverseSheet answer={answer} />;
 }
@@ -47,18 +54,19 @@ function ReverseSheet({ answer }: { answer: Answer }) {
 	const queue = useAnswerQueue();
 	const network = useNetworkState();
 	const item = useItem(answer.itemId);
-	const [note, setNote] = useState("");
-	const [busy, setBusy] = useState(false);
+	// A reversal dropped within its undo window left its note here.
+	const [note, setNote] = useState(() => queue.draftFor(answer.itemId) ?? "");
+	const [busy, setBusy] = useState<ReversePick | null>(null);
 
 	const asker = item?.origin.type === "mcp" ? item.origin.client : undefined;
 	const agent = recipientName(asker, t);
 	const offline = network.isConnected === false;
 	const open = canReverse(answer, Date.now());
-	const disabled = offline || !open || busy;
+	const disabled = offline || !open || busy !== null;
 	const chosen = chosenIndex(answer);
 
 	const pick = async (choice: ReversePick) => {
-		setBusy(true);
+		setBusy(choice);
 		try {
 			const queued = await queue.reverse(
 				answer,
@@ -68,7 +76,7 @@ function ReverseSheet({ answer }: { answer: Answer }) {
 			);
 			if (queued) router.back();
 		} finally {
-			setBusy(false);
+			setBusy(null);
 		}
 	};
 
@@ -128,7 +136,11 @@ function ReverseSheet({ answer }: { answer: Answer }) {
 				)}
 				<GroupedRow
 					title={t.behalf.decideLater}
-					subtitle={t.behalf.laterHint}
+					subtitle={
+						note.trim()
+							? `${t.behalf.laterHint} ${t.behalf.laterNoNote}`
+							: t.behalf.laterHint
+					}
 					accessory={
 						<SmallButton
 							label={t.behalf.choose}
@@ -141,6 +153,8 @@ function ReverseSheet({ answer }: { answer: Answer }) {
 			<TextInput
 				value={note}
 				onChangeText={setNote}
+				// "Later beslissen" sends no note.
+				editable={busy !== "later"}
 				placeholder={t.behalf.note}
 				accessibilityLabel={t.behalf.note}
 				placeholderTextColor={colors.text3}

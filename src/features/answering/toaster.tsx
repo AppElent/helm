@@ -38,7 +38,12 @@ export function Toaster() {
 							: fmt(behalf.undoTitle, { answer: pending.label })}
 					</span>
 					<span className="text-[12.5px] text-[#aab2bd]">
-						{fmt(behalf.undoBody, { agent: pending.agent })}
+						{fmt(
+							pending.optionId === undefined
+								? behalf.undoLaterBody
+								: behalf.undoBody,
+							{ agent: pending.agent },
+						)}
 					</span>
 				</span>
 				<button

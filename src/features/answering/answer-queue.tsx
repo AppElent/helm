@@ -1,4 +1,5 @@
 import { errorMessage } from "@helm/core/errors";
+import { fmt } from "@helm/core/i18n";
 import { needsRecentSignIn } from "@helm/core/inbox";
 import type { SectionKey } from "@helm/core/view";
 import {
@@ -140,6 +141,12 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const [notice, setNotice] = useState<Notice | null>(null);
 	// Unique even for two notices in the same millisecond.
 	const noticeId = useRef(0);
+	const nextNoticeId = useCallback(() => {
+		noticeId.current = Math.max(noticeId.current + 1, Date.now());
+		return noticeId.current;
+	}, []);
+	// The "Terugdraaien niet verstuurd" notice, while it is the current one.
+	const cancelledNotice = useRef<number | null>(null);
 	const [notes, setNotes] = useState<Record<string, string>>({});
 	const [noteSending, setNoteSendingIds] = useState<string[]>([]);
 	const noteSendingRef = useRef(noteSending);
@@ -250,15 +257,25 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			// sent before its 5 s pass: it is cancelled instead, and the answer
 			// given on the user's behalf stays (APP-1623).
 			const earlier = pendingRef.current;
+			// A new reversal makes an earlier one's "not sent" notice stale.
+			if (choice.kind === "reverse" && cancelledNotice.current !== null) {
+				const stale = cancelledNotice.current;
+				cancelledNotice.current = null;
+				setNotice((current) => (current?.id === stale ? null : current));
+			}
 			if (earlier?.itemId === choice.itemId) {
 				clearTimeout(timer.current);
 				pendingRef.current = null;
 			} else if (earlier?.kind === "reverse") {
 				clearTimeout(timer.current);
 				pendingRef.current = null;
+				const id = nextNoticeId();
+				cancelledNotice.current = id;
 				setNotice({
-					id: Date.now(),
-					message: messages.behalf.reverseCancelled,
+					id,
+					message: fmt(messages.behalf.reverseCancelled, {
+						name: earlier.name,
+					}),
 				});
 			} else {
 				commitPending();
@@ -268,7 +285,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			setPending(next);
 			timer.current = setTimeout(commitPending, UNDO_MS);
 		},
-		[commitPending, messages],
+		[commitPending, messages, nextNoticeId],
 	);
 
 	useEffect(() => () => clearTimeout(timer.current), []);
@@ -329,7 +346,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				if (ok) start(choice);
 				else
 					setNotice({
-						id: Date.now(),
+						id: nextNoticeId(),
 						message: messages.answering.confirmFailed,
 					});
 			},
@@ -350,8 +367,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			dismissFailed: () =>
 				setFailures((all) => all.filter((f) => f !== failed)),
 			notify(message, action) {
-				noticeId.current = Math.max(noticeId.current + 1, Date.now());
-				setNotice({ id: noticeId.current, message, action });
+				setNotice({ id: nextNoticeId(), message, action });
 			},
 			dismissNotice: () => setNotice(null),
 			addNote() {
@@ -381,6 +397,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			askConfirm,
 			messages,
 			noteFocusFor,
+			nextNoticeId,
 		],
 	);
 

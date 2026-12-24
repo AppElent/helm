@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
 	AppDot,
 	buttonClass,
+	CardSkeleton,
 	Chip,
 	cx,
 	Icon,
@@ -555,8 +556,12 @@ function Detail({
 					answer={answer}
 					item={item.status === "answered" ? item : undefined}
 				/>
-			) : answer && (answer.reverses || reversed.length > 0) ? (
-				<ReversedAnswer answer={answer} reversed={reversed} />
+			) : answer && reversed === undefined ? (
+				// Its history loads on its own: wait, rather than switch from the
+				// plain answer to the history card.
+				<CardSkeleton label={messages.states.loading} />
+			) : answer && (answer.reverses || (reversed?.length ?? 0) > 0) ? (
+				<ReversedAnswer answer={answer} reversed={reversed ?? []} />
 			) : answer ? (
 				<p className="m-0 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3 text-sm">
 					{fmt(messages.item.answeredAt, {

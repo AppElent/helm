@@ -60,7 +60,8 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 	const setup = proposal && proposal.state !== "open" ? proposal : null;
 	const via = behalfVia(answer);
 	const behalf = isBehalf(via);
-	const history = reversed ?? [];
+	// A reversed answer is in its item's history too: show it once.
+	const history = (reversed ?? []).filter((old) => old.id !== answer.id);
 	const reversible = canReverse({ ...answer, via }, now);
 	const at = (time: number) =>
 		new Date(time).toLocaleString(locale, {
@@ -139,7 +140,7 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 					onReverse={() =>
 						router.push({
 							pathname: "/terugdraaien/[id]",
-							params: { id: answer.id },
+							params: { id: answer.id, itemId: answer.itemId },
 						})
 					}
 				/>
