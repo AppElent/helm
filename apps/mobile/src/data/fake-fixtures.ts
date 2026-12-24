@@ -1535,6 +1535,7 @@ function rulesState(
 		kind: "ruleReview",
 		title: `Weekvoorstel: ${RULE_HOE.name}`,
 		question: "Deze regel houden, verruimen of inperken?",
+		why: "Met deze regel antwoorden agents namens jou. Alleen jij past hem aan.",
 		options: [
 			{ label: "Verruim: tot risico middel" },
 			{ label: "Houden", consequence: "Er verandert niets." },

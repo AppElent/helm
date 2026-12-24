@@ -1745,6 +1745,7 @@ export function rulesScenario(demo: HelmState, now: number): HelmState {
 		kind: "ruleReview",
 		title: `Weekvoorstel: ${rule.name}`,
 		question: "Wat doe je met deze regel?",
+		why: "Met deze regel antwoorden agents namens jou. Alleen jij past hem aan.",
 		options: [
 			{ id: "0", label },
 			{

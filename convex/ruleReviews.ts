@@ -182,6 +182,7 @@ export const postOne = internalMutation({
 			section: "choice",
 			title: fmt(copy.title, { rule: rule.name }).slice(0, LIMITS.title),
 			question: copy.question,
+			why: copy.why,
 			summary: [
 				fmt(copy.answered, { n: stats.answered }),
 				fmt(copy.reversed, { n: stats.reversed }),
