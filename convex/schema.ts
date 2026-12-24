@@ -100,7 +100,10 @@ export default defineSchema({
 		 * it until this time. The first good run clears it.
 		 */
 		backoffUntil: v.optional(v.number()),
-		/** The last back-off's length, doubled on the next one (max 1 hour). */
+		/**
+		 * The last doubled back-off (one without Linear's own retry time),
+		 * doubled on the next such one, up to an hour.
+		 */
 		backoffMs: v.optional(v.number()),
 		/**
 		 * Set on the one callback that receives "Prepare in T3" start requests

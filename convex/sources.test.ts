@@ -894,6 +894,23 @@ describe("Linear rate limits (APP-1197)", () => {
 		expect(await failedRuns(t)).toBe(failedBefore + 1);
 	});
 
+	it("starts the doubled wait at 10 minutes after a wait Linear set", async () => {
+		const t = setup();
+		stubLinear(() => []);
+		const connectionId = await connectLinear(t);
+		await t.mutation(internal.sync.markRateLimited, {
+			connectionId,
+			retryAt: NOW + 3 * HOUR,
+		});
+		expect(await backoff(t, connectionId)).toEqual({
+			until: NOW + 3 * HOUR,
+			ms: undefined,
+		});
+		vi.setSystemTime(NOW + 3 * HOUR + MIN);
+		await t.mutation(internal.sync.markRateLimited, { connectionId });
+		expect((await backoff(t, connectionId)).ms).toBe(BACKOFF_BASE_MS);
+	});
+
 	it("clears only the back-off a good run saw", async () => {
 		const t = setup();
 		stubLinear(() => []);

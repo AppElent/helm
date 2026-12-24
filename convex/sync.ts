@@ -183,7 +183,8 @@ export const markRateLimited = internalMutation({
 			return null;
 		await ctx.db.patch(row._id, {
 			backoffUntil: now + delay,
-			backoffMs: delay,
+			// Only a doubled wait sets the next one; Linear's own time does not.
+			...(retryAt === undefined ? { backoffMs: delay } : {}),
 		});
 		return null;
 	},
@@ -238,7 +239,7 @@ export const enabledSources = internalQuery({
 			/** Until when the connection waits after a rate limit. */
 			backoffUntil: backoff.get(source.connectionId)?.until,
 			/** Whether the connection was rate-limited since its last good run. */
-			backedOff: backoff.get(source.connectionId)?.ms !== undefined,
+			backedOff: backoff.get(source.connectionId)?.until !== undefined,
 			id: source._id,
 			connectionId: source.connectionId,
 			kind: source.kind,
