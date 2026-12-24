@@ -23,7 +23,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
 	Image,
 	Pressable,
@@ -59,7 +59,7 @@ import { HandsSteps } from "./hands-steps";
 import { ImageViewer } from "./image-viewer";
 import { IssueRefs } from "./issue-refs";
 import { ItemMenu } from "./item-menu";
-import { SendNoteOnly } from "./item-notes";
+import { SendNoteOnly, useNoteAboveKeyboard } from "./item-notes";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { SetupCard } from "./setup-card";
 
@@ -131,6 +131,8 @@ function ItemDetail({ item }: { item: Item }) {
 		item.kind === "setup" &&
 		(proposal?.state !== "open" || proposal.stale !== null);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
+	const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+	const noteKeyboard = useNoteAboveKeyboard(scroll);
 	// A note without an answer on its way: the answer buttons wait for it.
 	const noteSending = queue.isNoteSending(item.id);
 	// A note sent from an earlier visit to this item, still on its way when
@@ -396,7 +398,9 @@ function ItemDetail({ item }: { item: Item }) {
 
 	return (
 		<ScrollView
+			ref={scroll}
 			contentInsetAdjustmentBehavior="automatic"
+			automaticallyAdjustKeyboardInsets
 			keyboardDismissMode="interactive"
 			keyboardShouldPersistTaps="handled"
 			style={{ backgroundColor: colors.bg }}
@@ -626,39 +630,42 @@ function ItemDetail({ item }: { item: Item }) {
 					<AppText variant="footnote" tone="text2" style={styles.inset}>
 						{t.item.answer.toUpperCase()}
 					</AppText>
-					<TextInput
-						value={note}
-						onChangeText={setNote}
-						placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
-						placeholderTextColor={colors.text3}
-						multiline
-						style={[
-							type.body,
-							styles.note,
-							{
-								color: colors.text,
-								backgroundColor: colors.surface,
-								borderColor: colors.line,
-							},
-						]}
-					/>
-					{/* Not while an answer to this item waits or is sent: its
-					    note already travels with that answer. */}
-					{acceptsNotes(item) && !pending ? (
-						<SendNoteOnly
-							itemId={item.id}
-							text={note}
-							sending={noteSending}
-							onSendingChange={(on) => queue.setNoteSending(item.id, on)}
-							onSent={(sent) => {
-								setNote((current) => (current === sent ? "" : current));
-								// The kept draft went out: it must not come back or ride
-								// along with a later answer.
-								queue.clearDraft(item.id, sent);
-							}}
-							onFailed={(sent) => queue.keepDraft(item.id, sent)}
+					<View ref={noteKeyboard.block} style={styles.block}>
+						<TextInput
+							{...noteKeyboard.input}
+							value={note}
+							onChangeText={setNote}
+							placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
+							placeholderTextColor={colors.text3}
+							multiline
+							style={[
+								type.body,
+								styles.note,
+								{
+									color: colors.text,
+									backgroundColor: colors.surface,
+									borderColor: colors.line,
+								},
+							]}
 						/>
-					) : null}
+						{/* Not while an answer to this item waits or is sent: its
+					    note already travels with that answer. */}
+						{acceptsNotes(item) && !pending ? (
+							<SendNoteOnly
+								itemId={item.id}
+								text={note}
+								sending={noteSending}
+								onSendingChange={(on) => queue.setNoteSending(item.id, on)}
+								onSent={(sent) => {
+									setNote((current) => (current === sent ? "" : current));
+									// The kept draft went out: it must not come back or ride
+									// along with a later answer.
+									queue.clearDraft(item.id, sent);
+								}}
+								onFailed={(sent) => queue.keepDraft(item.id, sent)}
+							/>
+						) : null}
+					</View>
 					{item.kind === "hands" ? (
 						<View style={styles.grid}>
 							{options.map(({ option, index, recommended, enabled }) => (
