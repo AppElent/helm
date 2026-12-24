@@ -1,21 +1,33 @@
 // @vitest-environment node
 import { ConvexError } from "convex/values";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	callTool,
 	fakeBackend,
+	modern,
 	ORIGIN,
 	options,
 	READ,
 	READ_WRITE,
 	result,
 	rpc,
+	send,
+	type ToolResult,
 	toolNames,
 } from "../../../test/mcp";
 import { handleHelmMcpRequest, MAX_REQUEST_BODY_BYTES } from "./handler";
 import { HELM_MCP_TOOLS } from "./server";
 import { skillCatalogFor } from "./skills";
+import type { HelmBackend } from "./tools/define";
 import { handleWellKnownRequest } from "./wellKnown";
+
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock("@sentry/cloudflare", () => sentry);
+
+beforeEach(() => {
+	sentry.captureException.mockClear();
+	vi.spyOn(console, "error").mockImplementation(() => {});
+});
 
 describe("Helm MCP endpoint", () => {
 	it("challenges an unauthenticated request with resource metadata", async () => {
@@ -681,5 +693,76 @@ describe("OAuth discovery", () => {
 			authorization_servers: ["https://clerk.example"],
 			scopes_supported: expect.arrayContaining(["helm:read", "helm:write"]),
 		});
+	});
+});
+
+describe("Convex down (APP-2159)", () => {
+	/** Every call fails as it did while Convex disabled the deployment. */
+	function down(): HelmBackend {
+		const fail = async () => {
+			throw new Error(
+				"You have exceeded the free plan limits, so your deployments have been disabled.",
+			);
+		};
+		return {
+			query: fail as never,
+			mutation: fail as never,
+			action: fail as never,
+		};
+	}
+
+	const calls = [
+		["list_open_items", {}],
+		["post_item", { dedupeKey: "k", kind: "choice", title: "t" }],
+	] as const;
+
+	for (const [name, args] of calls) {
+		it(`answers ${name} with a tool error and reports it once, on both transports`, async () => {
+			const legacy = await callTool(down(), name, args);
+			expect(legacy).toMatchObject({ isError: true });
+			expect(legacy.content[0]?.text).toBe("The Helm tool failed.");
+
+			const reply = await send<ToolResult>(
+				modern("tools/call", { name, arguments: args }),
+				down(),
+			);
+			expect(reply.result).toMatchObject({ isError: true });
+
+			expect(sentry.captureException).toHaveBeenCalledTimes(2);
+			expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
+				tags: { mcp_step: "tool", mcp_tool: name },
+			});
+		});
+	}
+
+	it("still lists and gets prompts, in English, on both transports", async () => {
+		const listed = await result<{ prompts: { name: string }[] }>(
+			await handleHelmMcpRequest(rpc("prompts/list"), options(down())),
+		);
+		expect(listed.prompts.map((p) => p.name)).toContain("whats-open");
+
+		const got = await send<{ messages: unknown[] }>(
+			modern("prompts/get", { name: "whats-open" }),
+			down(),
+		);
+		expect(got.result?.messages).toHaveLength(1);
+
+		expect(sentry.captureException).toHaveBeenCalledTimes(2);
+		expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
+			tags: { mcp_step: "prompts" },
+		});
+	});
+
+	it("does not report Helm's own refusals", async () => {
+		await callTool(
+			fakeBackend({
+				"items:post": () => {
+					throw new ConvexError({ code: "dedupeKeyConflict" });
+				},
+			}),
+			"post_item",
+			{ dedupeKey: "k", kind: "choice", title: "t" },
+		);
+		expect(sentry.captureException).not.toHaveBeenCalled();
 	});
 });

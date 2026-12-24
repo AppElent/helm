@@ -4,6 +4,7 @@ import {
 	type ClientCapabilities,
 	createMcpHandler,
 	isLegacyRequest,
+	type McpServer,
 	readRequestBody,
 	WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
@@ -18,6 +19,7 @@ import {
 	mcpResourceUrl,
 	parseBearerToken,
 } from "./auth";
+import { reportMcpFault } from "./report";
 import { createHelmMcpServer } from "./server";
 import type { HelmBackend } from "./tools/define";
 
@@ -194,24 +196,61 @@ export async function handleHelmMcpRequest(
 				(options.fetchUserInfo ?? ((a) => fetchUserInfo(issuer, a)))(access),
 		});
 	let response: Response;
-	// 2025-era clients get the stateless JSON transport; 2026-07-28 clients
-	// (per-request envelope) get the SDK's handler, where skills live.
+	try {
+		response = await serve(request, parsedBody, factory);
+	} catch (error) {
+		// Building the server or serving it threw (APP-2159): the client gets
+		// a JSON-RPC error it can read, Sentry gets the fault once, and the
+		// Worker answers no 500 for it.
+		reportMcpFault(error, "request");
+		response = Response.json({
+			jsonrpc: "2.0",
+			id: requestIdOf(parsedBody),
+			error: { code: -32603, message: "Helm is unavailable right now." },
+		});
+	}
+	return withHeaders(response, corsHeaders(request));
+}
+
+/**
+ * 2025-era clients get the stateless JSON transport; 2026-07-28 clients
+ * (per-request envelope) get the SDK's handler, where skills live. The server
+ * is built here first either way, so a failure to build it throws to the
+ * caller instead of becoming the SDK's own HTTP 500.
+ */
+async function serve(
+	request: Request,
+	parsedBody: unknown,
+	factory: () => Promise<McpServer>,
+): Promise<Response> {
+	const server = await factory();
 	if (await isLegacyRequest(request, parsedBody)) {
-		const server = await factory();
 		const transport = new WebStandardStreamableHTTPServerTransport({
 			sessionIdGenerator: undefined,
 			enableJsonResponse: true,
 			maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
 		});
 		await server.connect(transport);
-		response = await transport.handleRequest(request, { parsedBody });
-	} else {
-		response = await createMcpHandler(factory, {
-			legacy: "reject",
-			maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
-		}).fetch(request, { parsedBody });
+		return await transport.handleRequest(request, { parsedBody });
 	}
-	return withHeaders(response, corsHeaders(request));
+	let built: McpServer | undefined = server;
+	const once = async () => {
+		const next = built ?? (await factory());
+		built = undefined;
+		return next;
+	};
+	return await createMcpHandler(once, {
+		legacy: "reject",
+		maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
+	}).fetch(request, { parsedBody });
+}
+
+/** The JSON-RPC id to answer an error on: the request's own, else null. */
+function requestIdOf(body: unknown): string | number | null {
+	if (typeof body !== "object" || body === null || Array.isArray(body))
+		return null;
+	const id = (body as { id?: unknown }).id;
+	return typeof id === "string" || typeof id === "number" ? id : null;
 }
 
 /**

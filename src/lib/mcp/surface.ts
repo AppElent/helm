@@ -9,6 +9,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { api } from "../../../convex/_generated/api";
+import { reportMcpFault } from "./report";
 import { agentShape, isNotFound, type ToolContext } from "./tools/define";
 import { viewerProfile } from "./tools/profile";
 
@@ -149,6 +150,15 @@ export function registerResources(server: McpServer, context: ToolContext) {
 	);
 }
 
+async function promptLocale(context: ToolContext) {
+	try {
+		return (await viewerProfile(context)).locale;
+	} catch (error) {
+		reportMcpFault(error, "prompts");
+		return "en";
+	}
+}
+
 function userText(text: string) {
 	return {
 		messages: [
@@ -160,11 +170,13 @@ function userText(text: string) {
 /**
  * Prompts in the user's Helm language. Only a `prompts/*` request reads the
  * profile for it; every other request (completions too) registers them in
- * English, which no client shows.
+ * English, which no client shows. Clients list prompts on every connect, so
+ * a failed profile read falls back to English instead of failing the whole
+ * request (APP-2159).
  */
 export async function registerPrompts(server: McpServer, context: ToolContext) {
 	const locale = context.method?.startsWith("prompts/")
-		? (await viewerProfile(context)).locale
+		? await promptLocale(context)
 		: "en";
 	const m = MESSAGES[locale].mcpPrompts;
 
