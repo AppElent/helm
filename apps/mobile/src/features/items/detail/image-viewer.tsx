@@ -3,6 +3,7 @@ import { type ImagePreview, stepImage } from "@helm/core/rich-text";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
 import {
+	AccessibilityInfo,
 	Image,
 	Modal,
 	type NativeScrollEvent,
@@ -69,16 +70,31 @@ function Viewer({
 	const insets = useSafeAreaInsets();
 	const pager = useRef<ComponentRef<typeof ScrollView>>(null);
 	const count = images.length;
-	const [current, setCurrent] = useState(() => stepImage(start, 0, count));
+	const [picked, setCurrent] = useState(() => stepImage(start, 0, count));
 	const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
-	const image = images[current];
+	// The item can lose images while the viewer is open; stay on the last one
+	// left, so the viewer and its close button never disappear.
+	const current = stepImage(picked, 0, count);
+	const image = images[current] ?? images[0];
 
-	// Open at the tapped image, and keep it in view when the phone turns.
+	// Open at the tapped image, and keep it in view when the phone turns or
+	// the list of images changes.
 	const shown = useRef(current);
 	shown.current = current;
 	useEffect(() => {
-		pager.current?.scrollTo({ x: shown.current * width, animated: false });
-	}, [width]);
+		const page = stepImage(shown.current, 0, count);
+		pager.current?.scrollTo({ x: page * width, animated: false });
+	}, [width, count]);
+
+	// VoiceOver does not read live regions on iOS: say the new page out loud.
+	const label = image?.alt || t.item.preview;
+	const position = fmt(t.item.imagePosition, { index: current + 1, count });
+	const announced = useRef(current);
+	useEffect(() => {
+		if (announced.current === current) return;
+		announced.current = current;
+		AccessibilityInfo.announceForAccessibility(`${label}, ${position}`);
+	}, [current, label, position]);
 
 	const settle = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
 		const page = Math.round(event.nativeEvent.contentOffset.x / width);
@@ -91,7 +107,6 @@ function Viewer({
 	};
 
 	if (!image) return null;
-	const label = image.alt || t.item.preview;
 	return (
 		<View style={styles.screen} accessibilityViewIsModal testID="image-viewer">
 			<ScrollView
@@ -138,6 +153,8 @@ function Viewer({
 						) : (
 							<Image
 								source={{ uri: page.url }}
+								accessible
+								accessibilityRole="image"
 								accessibilityLabel={page.alt || t.item.preview}
 								resizeMode="contain"
 								onError={() => setFailed((prev) => new Set(prev).add(page.url))}
@@ -171,7 +188,7 @@ function Viewer({
 							style={{ color: DIM }}
 							accessibilityLiveRegion="polite"
 						>
-							{fmt(t.item.imagePosition, { index: current + 1, count })}
+							{position}
 						</AppText>
 					) : null}
 				</View>

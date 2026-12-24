@@ -1,6 +1,6 @@
 import type { ImagePreview } from "@helm/core/rich-text";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { Dimensions, Linking } from "react-native";
+import { AccessibilityInfo, Dimensions, Linking } from "react-native";
 import { i18nConfig, LocaleProvider } from "../../../i18n";
 import { ImageViewer } from "./image-viewer";
 
@@ -89,4 +89,35 @@ it("offers the original when an image fails", async () => {
 		screen.getByRole("link", { name: /Open original|Open origineel/ }),
 	);
 	expect(openURL).toHaveBeenCalledWith(IMAGES[0]?.url);
+});
+
+it("stays open and closable when images go away while it is open", async () => {
+	const onClose = jest.fn();
+	const view = await show(IMAGES, 2, onClose);
+	expect(screen.getByText(position(3, 3))).toBeTruthy();
+	await view.rerender(
+		<LocaleProvider config={i18nConfig}>
+			<ImageViewer images={IMAGES.slice(0, 2)} index={2} onClose={onClose} />
+		</LocaleProvider>,
+	);
+	expect(screen.getByText(position(2, 2))).toBeTruthy();
+	await fireEvent.press(
+		screen.getByRole("button", { name: /^(Close|Sluiten)$/ }),
+	);
+	expect(onClose).toHaveBeenCalled();
+});
+
+it("tells VoiceOver which image is on screen after a move", async () => {
+	const announce = jest
+		.spyOn(AccessibilityInfo, "announceForAccessibility")
+		.mockImplementation(() => undefined);
+	// jest-expo's mock keeps the calls of earlier tests.
+	announce.mockClear();
+	await show(IMAGES, 0);
+	expect(announce).not.toHaveBeenCalled();
+	await fireEvent.press(next());
+	expect(announce).toHaveBeenCalledWith(
+		expect.stringMatching(/^Na, (Image|Afbeelding) 2 (of|van) 3$/),
+	);
+	announce.mockRestore();
 });

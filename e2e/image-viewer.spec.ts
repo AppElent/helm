@@ -41,6 +41,7 @@ test("steps through an item's screenshots with the keyboard", async ({
 	await expect(viewer(page)).toBeVisible();
 	await expect(viewer(page)).toContainText("Afbeelding 2 van 4");
 	expect(await shown(page)).toContain("after-light.png");
+	await expect(page.getByRole("button", { name: "Sluiten" })).toBeFocused();
 	await page.screenshot({
 		path: `e2e/screenshots/${info.project.name}-image-viewer-open.png`,
 	});
@@ -75,8 +76,15 @@ test("closes with the close button and with a click beside the image", async ({
 	await serveImages(page);
 	await page.goto("/i/merge-screens?seed=images&from=merge");
 	await page.getByRole("button", { name: "Bekijk Voor, licht" }).click();
-	await page.getByRole("button", { name: "Volgende afbeelding" }).click();
+	const previous = page.getByRole("button", { name: "Vorige afbeelding" });
+	const next = page.getByRole("button", { name: "Volgende afbeelding" });
+	await next.click();
 	await expect(viewer(page)).toContainText("Afbeelding 2 van 4");
+	// At an end the focused button turns off; focus stays in the viewer.
+	await previous.focus();
+	await page.keyboard.press("Enter");
+	await expect(previous).toBeDisabled();
+	await expect(next).toBeFocused();
 	await page.getByRole("button", { name: "Sluiten" }).click();
 	await expect(viewer(page)).toBeHidden();
 

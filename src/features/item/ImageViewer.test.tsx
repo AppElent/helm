@@ -1,4 +1,5 @@
 import type { ImagePreview } from "@helm/core/rich-text";
+import type { Item } from "@helm/core/view";
 import {
 	act,
 	cleanup,
@@ -9,6 +10,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { ImageViewer, useImageViewer } from "./ImageViewer";
+import { PromptBody } from "./PromptBody";
 import { RichText } from "./rich-text";
 
 const IMAGES: ImagePreview[] = [
@@ -160,5 +162,66 @@ describe("image viewer (APP-1836)", () => {
 		const button = screen.getByRole("button", { name: "Bekijk Voor" });
 		fireEvent.click(button);
 		expect(onImage).toHaveBeenCalledWith(IMAGES[0]?.url, button);
+	});
+
+	it("starts on the close button", () => {
+		render(<Gallery images={IMAGES} />);
+		fireEvent.click(screen.getByText(`thumb ${IMAGES[1]?.url}`));
+		expect(document.activeElement).toBe(
+			screen.getByRole("button", { name: "Sluiten" }),
+		);
+	});
+
+	it("keeps focus in the viewer when a side button turns off at an end", () => {
+		render(<Gallery images={IMAGES} />);
+		fireEvent.click(screen.getByText(`thumb ${IMAGES[1]?.url}`));
+		const previous = screen.getByRole("button", { name: "Vorige afbeelding" });
+		const next = screen.getByRole("button", { name: "Volgende afbeelding" });
+		next.focus();
+		fireEvent.click(next);
+		expect(next).toHaveProperty("disabled", true);
+		expect(document.activeElement).toBe(previous);
+		previous.focus();
+		fireEvent.click(previous);
+		fireEvent.click(previous);
+		expect(document.activeElement).toBe(next);
+	});
+
+	it("tries a failed image again when it opens again", () => {
+		render(<Gallery images={IMAGES} />);
+		const thumb = screen.getByText(`thumb ${IMAGES[0]?.url}`);
+		fireEvent.click(thumb);
+		fireEvent.error(screen.getByRole("img"));
+		expect(screen.getByText("Deze afbeelding laadt niet.")).toBeTruthy();
+		fireEvent.click(screen.getByRole("button", { name: "Sluiten" }));
+		fireEvent.click(thumb);
+		expect(screen.queryByText("Deze afbeelding laadt niet.")).toBe(null);
+		expect(shown()).toBe(IMAGES[0]?.url);
+	});
+
+	it("closes on a click beside the image, not on the image", () => {
+		render(<Gallery images={IMAGES} />);
+		fireEvent.click(screen.getByText(`thumb ${IMAGES[0]?.url}`));
+		fireEvent.click(screen.getByRole("img"));
+		expect(dialog().open).toBe(true);
+		const stage = screen.getByRole("img").parentElement as HTMLElement;
+		fireEvent.click(stage);
+		expect(dialog().open).toBe(false);
+	});
+
+	it("opens from an image in a plan", () => {
+		const onImage = vi.fn();
+		const plan = {
+			kind: "plan",
+			details: `Plan:\n![Na](${IMAGES[1]?.url})`,
+		} as Item;
+		render(
+			<LocaleProvider config={i18nConfig} initialLocale="nl">
+				<PromptBody item={plan} onImage={onImage} />
+			</LocaleProvider>,
+		);
+		const button = screen.getByRole("button", { name: "Bekijk Na" });
+		fireEvent.click(button);
+		expect(onImage).toHaveBeenCalledWith(IMAGES[1]?.url, button);
 	});
 });

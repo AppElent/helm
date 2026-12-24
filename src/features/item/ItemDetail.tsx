@@ -294,7 +294,7 @@ function Detail({
 			{prompt ? null : <IssueRefs item={item} snapshot={snapshot} />}
 
 			{prompt ? <PromptClosed item={item} /> : null}
-			{prompt ? <PromptBody item={item} /> : null}
+			{prompt ? <PromptBody item={item} onImage={viewer.show} /> : null}
 
 			{moved && pr ? (
 				<div

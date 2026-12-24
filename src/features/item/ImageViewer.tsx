@@ -34,6 +34,10 @@ export function ImageViewer({
 }) {
 	const { messages } = useI18n();
 	const ref = useRef<HTMLDialogElement>(null);
+	const stageRef = useRef<HTMLDivElement>(null);
+	const closeRef = useRef<HTMLButtonElement>(null);
+	const prevRef = useRef<HTMLButtonElement>(null);
+	const nextRef = useRef<HTMLButtonElement>(null);
 	const titleId = useId();
 	const open = index !== null && images.length > 0;
 	const current = open ? Math.min(index, images.length - 1) : 0;
@@ -44,9 +48,35 @@ export function ImageViewer({
 	useEffect(() => {
 		const dialog = ref.current;
 		if (!dialog) return;
-		if (open && !dialog.open) dialog.showModal?.();
+		if (open && !dialog.open) {
+			// A new opening starts fresh: an image that failed before may load now.
+			setFailed(null);
+			dialog.showModal?.();
+			// The dialog focuses its first control (Open original); a modal
+			// starts on its close button.
+			closeRef.current?.focus();
+		}
 		if (!open && dialog.open) dialog.close();
 	}, [open]);
+
+	// Stepping to an end disables the focused side button, and stepping away
+	// from a failed image removes its link; either drops focus to the page.
+	// Keep it on a control in the viewer instead. This runs after every
+	// render, since a step, a failed image or new images can each cause it.
+	useEffect(() => {
+		const dialog = ref.current;
+		if (!open || !dialog?.open) return;
+		const active = document.activeElement;
+		const lost =
+			!active ||
+			!dialog.contains(active) ||
+			(active instanceof HTMLButtonElement && active.disabled);
+		if (!lost) return;
+		const next = [nextRef.current, prevRef.current, closeRef.current].find(
+			(control) => control && !control.disabled,
+		);
+		next?.focus();
+	});
 
 	const step = useCallback(
 		(delta: number) => onIndex(stepImage(current, delta, count)),
@@ -71,6 +101,11 @@ export function ImageViewer({
 			onCancel={(event) => {
 				event.preventDefault();
 				onClose();
+			}}
+			onClick={(event) => {
+				// A click beside the image closes the viewer; the keyboard has Esc.
+				if (event.target === stageRef.current || event.target === ref.current)
+					onClose();
 			}}
 			onKeyDown={(event) => {
 				if (event.key === "ArrowLeft") {
@@ -108,9 +143,8 @@ export function ImageViewer({
 						</a>
 						<button
 							type="button"
+							ref={closeRef}
 							onClick={onClose}
-							// biome-ignore lint/a11y/noAutofocus: a modal starts on its close button
-							autoFocus
 							title={messages.item.closeViewer}
 							aria-label={messages.item.closeViewer}
 							className={barButton}
@@ -118,14 +152,9 @@ export function ImageViewer({
 							<Icon icon={X} size={20} />
 						</button>
 					</header>
-					{/* A click beside the image closes the viewer; the keyboard has Esc. */}
-					{/* biome-ignore lint/a11y/noStaticElementInteractions: backdrop click, Esc is the keyboard way */}
-					{/* biome-ignore lint/a11y/useKeyWithClickEvents: Esc closes the dialog */}
 					<div
+						ref={stageRef}
 						className="relative grid min-h-0 place-items-center px-4 sm:px-16"
-						onClick={(event) => {
-							if (event.target === event.currentTarget) onClose();
-						}}
 					>
 						{failed === image.url ? (
 							<div className="grid max-w-sm justify-items-center gap-3 rounded-[var(--radius-card)] bg-white/10 px-6 py-5 text-center text-sm">
@@ -154,6 +183,7 @@ export function ImageViewer({
 							<>
 								<button
 									type="button"
+									ref={prevRef}
 									onClick={() => step(-1)}
 									disabled={current === 0}
 									aria-label={messages.item.previousImage}
@@ -164,6 +194,7 @@ export function ImageViewer({
 								</button>
 								<button
 									type="button"
+									ref={nextRef}
 									onClick={() => step(1)}
 									disabled={current === count - 1}
 									aria-label={messages.item.nextImage}

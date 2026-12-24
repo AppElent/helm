@@ -31,13 +31,20 @@ export function PromptChip({ item }: { item: Item }) {
  * (designs/item/plan-permission_final.md, choice 3A): the command with its
  * tool and folder, or the plan. Shown above the answer buttons.
  */
-export function PromptBody({ item }: { item: Item }) {
+export function PromptBody({
+	item,
+	onImage,
+}: {
+	item: Item;
+	/** Opens an inline plan image in the item's viewer (APP-1836). */
+	onImage?: (url: string, from: HTMLElement) => void;
+}) {
 	const { messages } = useI18n();
 	const body = item.details ?? "";
 	if (item.kind === "plan") {
 		return (
 			<div className="rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3 text-sm leading-6 text-ink">
-				<RichText source={body} />
+				<RichText source={body} onImage={onImage} />
 			</div>
 		);
 	}
