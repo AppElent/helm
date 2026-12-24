@@ -28,11 +28,18 @@ import { renderComment } from "./deliveries";
 import { encryptSecret } from "./lib/crypto";
 import {
 	linearIssueFilter,
+	linearRequest,
 	QUERY_LIMITS,
+	type RateGate,
 	rateLimitRetryAt,
 } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
-import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, backoffDelay } from "./sync";
+import {
+	BACKOFF_BASE_MS,
+	BACKOFF_HEADER_MAX_MS,
+	BACKOFF_MAX_MS,
+	backoffDelay,
+} from "./sync";
 
 const WRITE = agent("helm:read helm:write");
 
@@ -825,6 +832,99 @@ describe("Linear rate limits (APP-1197)", () => {
 		expect(await failedRuns(t)).toBe(1);
 	});
 
+	it("keeps the latest retry time when requests in flight are refused in any order", async () => {
+		for (const order of [
+			["reset", "none"],
+			["none", "reset"],
+		]) {
+			const answers = order.map((kind) =>
+				Response.json(
+					{
+						errors: [{ message: "slow", extensions: { code: "RATELIMITED" } }],
+					},
+					{
+						status: 429,
+						headers:
+							kind === "reset"
+								? { "X-RateLimit-Complexity-Reset": String(NOW + 40 * MIN) }
+								: {},
+					},
+				),
+			);
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => answers.shift()),
+			);
+			const gate: RateGate = {};
+			await Promise.allSettled([
+				linearRequest("token", "query A", {}, gate),
+				linearRequest("token", "query B", {}, gate),
+			]);
+			expect(gate.limited?.retryAt).toBe(NOW + 40 * MIN);
+		}
+	});
+
+	it("reports one failure when a skipped run follows a partly refused one", async () => {
+		const t = setup();
+		const linear = stubLinear(() => []);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Onlangs getriaged",
+			section: "triaged",
+			filter: { states: ["type:started"] },
+		});
+		await settle(t);
+		const failedBefore = await failedRuns(t);
+		// One source's only request goes through, the other's is refused.
+		linear.rateLimit = { status: 429, after: 1 };
+		await run(t, NOW + 5 * MIN);
+		const errors = (await t.withIdentity(ERIC).query(api.sources.list, {})).map(
+			(source) => source.lastError,
+		);
+		expect(errors.filter((e) => e === "rateLimited")).toHaveLength(1);
+		expect(await failedRuns(t)).toBe(failedBefore + 1);
+		// The next run asks nothing and adds no Sentry event.
+		linear.calls.length = 0;
+		await run(t, NOW + 10 * MIN);
+		expect(linear.calls).toHaveLength(0);
+		expect(await failedRuns(t)).toBe(failedBefore + 1);
+	});
+
+	it("clears only the back-off a good run saw", async () => {
+		const t = setup();
+		stubLinear(() => []);
+		const connectionId = await connectLinear(t);
+		await t.mutation(internal.sync.markRateLimited, { connectionId });
+		const first = await backoff(t, connectionId);
+		// A newer run's longer wait is kept, not shortened or cleared.
+		await t.mutation(internal.sync.markRateLimited, {
+			connectionId,
+			retryAt: NOW + 50 * MIN,
+		});
+		await t.mutation(internal.sync.markRateLimited, {
+			connectionId,
+			retryAt: NOW + 5 * MIN,
+		});
+		expect((await backoff(t, connectionId)).until).toBe(NOW + 50 * MIN);
+		await t.mutation(internal.sync.clearBackoff, {
+			connectionId,
+			sawUntil: first.until,
+		});
+		expect((await backoff(t, connectionId)).until).toBe(NOW + 50 * MIN);
+		await t.mutation(internal.sync.clearBackoff, {
+			connectionId,
+			sawUntil: NOW + 50 * MIN,
+		});
+		expect(await backoff(t, connectionId)).toEqual({
+			until: undefined,
+			ms: undefined,
+		});
+	});
+
 	it("reads Linear's wait from Retry-After or a reset header, within bounds", () => {
 		const headers = (h: Record<string, string>) => new Headers(h);
 		expect(rateLimitRetryAt(headers({ "Retry-After": "120" }), NOW)).toBe(
@@ -845,7 +945,17 @@ describe("Linear rate limits (APP-1197)", () => {
 				NOW,
 			),
 		).toBeUndefined();
-		expect(backoffDelay(NOW, NOW + 3 * HOUR, undefined)).toBe(BACKOFF_MAX_MS);
+		expect(
+			rateLimitRetryAt(
+				headers({ "Retry-After": new Date(NOW + 2 * MIN).toUTCString() }),
+				NOW,
+			),
+		).toBe(NOW + 2 * MIN);
+		// Linear's own time stands, also past an hour; only a bad value is cut.
+		expect(backoffDelay(NOW, NOW + 3 * HOUR, undefined)).toBe(3 * HOUR);
+		expect(backoffDelay(NOW, NOW + 30 * HOUR, undefined)).toBe(
+			BACKOFF_HEADER_MAX_MS,
+		);
 		expect(backoffDelay(NOW, NOW + 1000, undefined)).toBe(MIN);
 		expect(backoffDelay(NOW, undefined, undefined)).toBe(BACKOFF_BASE_MS);
 		expect(backoffDelay(NOW, undefined, 40 * MIN)).toBe(BACKOFF_MAX_MS);

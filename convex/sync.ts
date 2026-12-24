@@ -141,26 +141,28 @@ export const tick = internalMutation({
 
 /** The first back-off after a rate limit without a reset time. */
 export const BACKOFF_BASE_MS = 10 * 60_000;
-/** The longest back-off: Linear's budget window is one hour. */
+/** The longest doubled back-off: Linear's budget window is one hour. */
 export const BACKOFF_MAX_MS = 60 * 60_000;
+/** The longest wait Helm takes from Linear's headers, against a bad value. */
+export const BACKOFF_HEADER_MAX_MS = 6 * 60 * 60_000;
 const BACKOFF_MIN_MS = 60_000;
 
 /**
- * How long a rate-limited connection waits (APP-1197): until Linear's reset
- * time when it sent one, else double the last wait, from 10 minutes up to
- * an hour.
+ * How long a rate-limited connection waits (APP-1197): until Linear's
+ * retry or reset time when it sent one, else double the last wait, from 10
+ * minutes up to an hour.
  */
 export function backoffDelay(
 	now: number,
 	retryAt: number | undefined,
 	lastMs: number | undefined,
 ): number {
-	const delay =
-		retryAt !== undefined
-			? retryAt - now
-			: lastMs
-				? lastMs * 2
-				: BACKOFF_BASE_MS;
+	if (retryAt !== undefined)
+		return Math.min(
+			BACKOFF_HEADER_MAX_MS,
+			Math.max(BACKOFF_MIN_MS, retryAt - now),
+		);
+	const delay = lastMs ? lastMs * 2 : BACKOFF_BASE_MS;
 	return Math.min(BACKOFF_MAX_MS, Math.max(BACKOFF_MIN_MS, delay));
 }
 
@@ -176,6 +178,9 @@ export const markRateLimited = internalMutation({
 		if (row?.kind !== "issues") return null;
 		const now = Date.now();
 		const delay = backoffDelay(now, retryAt, row.backoffMs);
+		// An overlapping run may already wait longer: the later time stands.
+		if (row.backoffUntil !== undefined && row.backoffUntil >= now + delay)
+			return null;
 		await ctx.db.patch(row._id, {
 			backoffUntil: now + delay,
 			backoffMs: delay,
@@ -184,13 +189,23 @@ export const markRateLimited = internalMutation({
 	},
 });
 
-/** A good run after a rate limit: the next back-off starts short again. */
+/**
+ * A good run after a rate limit: the next back-off starts short again.
+ * Only the back-off the run saw: one an overlapping run set since stays.
+ */
 export const clearBackoff = internalMutation({
-	args: { connectionId: v.id("connections") },
+	args: {
+		connectionId: v.id("connections"),
+		sawUntil: v.optional(v.number()),
+	},
 	returns: v.null(),
-	handler: async (ctx, { connectionId }) => {
+	handler: async (ctx, { connectionId, sawUntil }) => {
 		const row = await ctx.db.get(connectionId);
-		if (!row || (row.backoffUntil === undefined && row.backoffMs === undefined))
+		if (
+			!row ||
+			(row.backoffUntil === undefined && row.backoffMs === undefined) ||
+			row.backoffUntil !== sawUntil
+		)
 			return null;
 		await ctx.db.patch(row._id, {
 			backoffUntil: undefined,
@@ -265,6 +280,11 @@ const resultValidator = v.object({
 	closeRows: v.optional(v.boolean()),
 	/** The source's `updatedAt` the run read its rule at. */
 	sourceVersion: v.optional(v.number()),
+	/**
+	 * With `error`: the run did not ask the provider (its connection waits
+	 * after a rate limit), so it reports no new failure.
+	 */
+	skipped: v.optional(v.boolean()),
 });
 type Result = Infer<typeof resultValidator>;
 
@@ -364,6 +384,7 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 					error: "rateLimited",
 					rows: [],
 					sourceVersion: source.version,
+					skipped: true,
 				};
 			try {
 				const connection = await tokenFor(source.connectionId);
@@ -414,7 +435,7 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 				retryAt: gate.limited.retryAt,
 			});
 	// The first good run after a rate limit clears the back-off.
-	const recovered = new Set(
+	const recovered = new Map(
 		sources
 			.filter(
 				(source, i) =>
@@ -422,10 +443,13 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 					!results[i]?.error &&
 					!gates.get(source.connectionId)?.limited,
 			)
-			.map((source) => source.connectionId),
+			.map((source) => [source.connectionId, source.backoffUntil]),
 	);
-	for (const connectionId of recovered)
-		await ctx.runMutation(internal.sync.clearBackoff, { connectionId });
+	for (const [connectionId, sawUntil] of recovered)
+		await ctx.runMutation(internal.sync.clearBackoff, {
+			connectionId,
+			sawUntil,
+		});
 	const { newFailures } = await ctx.runMutation(internal.sync.apply, {
 		owner,
 		results,
@@ -539,7 +563,8 @@ export const apply = internalMutation({
 				if (
 					source.lastError === undefined &&
 					error !== "revoked" &&
-					!result.closeRows
+					!result.closeRows &&
+					!result.skipped
 				)
 					newFailures.push(error);
 				await ctx.db.patch(source._id, {

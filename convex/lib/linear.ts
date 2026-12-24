@@ -84,26 +84,39 @@ export function rateLimitRetryAt(
 	headers: Headers,
 	now: number,
 ): number | undefined {
-	const after = Number(headers.get("retry-after"));
-	if (
-		headers.get("retry-after") !== null &&
-		Number.isFinite(after) &&
-		after > 0
-	)
-		return now + after * 1000;
+	const header = headers.get("retry-after")?.trim();
+	if (header) {
+		// Seconds, or an HTTP date (RFC 9110 § 10.2.3).
+		const at = /^\d+$/.test(header)
+			? now + Number(header) * 1000
+			: Date.parse(header);
+		if (Number.isFinite(at) && at > now) return at;
+	}
 	const resets = RESET_HEADERS.map((name) => Number(headers.get(name))).filter(
 		(at) => Number.isFinite(at) && at > now,
 	);
 	return resets.length ? Math.max(...resets) : undefined;
 }
 
-function rateLimited(response: Response): ProviderError {
-	return new ProviderError(
+/**
+ * Records a rate limit on the run's gate. Requests already on their way can
+ * be refused too; the latest retry time any of them named stands.
+ */
+function limit(gate: RateGate | undefined, response: Response): ProviderError {
+	const retryAt = rateLimitRetryAt(response.headers, Date.now());
+	const known = gate?.limited?.retryAt;
+	const error = new ProviderError(
 		"rateLimited",
 		undefined,
 		undefined,
-		rateLimitRetryAt(response.headers, Date.now()),
+		known === undefined
+			? retryAt
+			: retryAt === undefined
+				? known
+				: Math.max(known, retryAt),
 	);
+	if (gate) gate.limited = error;
+	return error;
 }
 
 function normalizedErrorType(extensions?: GraphQLErrorExtensions): string {
@@ -156,21 +169,14 @@ export async function linearRequest<T>(
 	}
 	// Only a dead token is "revoked": a 403 or FORBIDDEN on one query means
 	// the rule asks for something this user may not see.
-	if (response.status === 429) {
-		const error = rateLimited(response);
-		if (gate) gate.limited = error;
-		throw error;
-	}
+	if (response.status === 429) throw limit(gate, response);
 	if (response.status === 401) throw new ProviderError("revoked");
 	if (response.status === 403)
 		throw new ProviderError("invalidRule", undefined, "forbidden");
 	const body = (await response.json().catch(() => ({}))) as GraphQLResponse<T>;
 	const errors = body.errors ?? [];
-	if (errors.some((e) => e.extensions?.code === "RATELIMITED")) {
-		const error = rateLimited(response);
-		if (gate) gate.limited = error;
-		throw error;
-	}
+	if (errors.some((e) => e.extensions?.code === "RATELIMITED"))
+		throw limit(gate, response);
 	if (
 		errors.some(
 			(e) =>
