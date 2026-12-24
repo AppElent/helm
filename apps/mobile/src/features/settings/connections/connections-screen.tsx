@@ -232,7 +232,8 @@ function CleanupRow({
 	return (
 		<GroupedRow
 			symbol="cpu"
-			title={agent.label}
+			// Every line: two agents of one name differ only in their client id.
+			title={<AppText>{agent.label}</AppText>}
 			subtitle={t.connections.cleanupSubtitle}
 			accessory={
 				<Switch

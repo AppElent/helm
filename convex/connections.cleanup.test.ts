@@ -78,8 +78,9 @@ describe("connections.setCleanupAgent", () => {
 		const t = setup();
 		const id = await callback(t, "Factory");
 		await knownOperator(t);
-		const listed = await t.withIdentity(ERIC).query(api.connections.list, {});
-		expect(listed.agents).toEqual([{ clientId: OPERATOR, name: "Operator" }]);
+		expect(
+			await t.withIdentity(ERIC).query(api.connections.cleanupAgents, {}),
+		).toEqual([{ clientId: OPERATOR, name: "Operator" }]);
 
 		const on = await allow(t, id);
 		expect(on.cleanupAgents).toEqual([
@@ -215,8 +216,10 @@ describe("cleaning up with a grant from Verbindingen", () => {
 		await knownOperator(t);
 		vi.stubEnv("HELM_CLEANUP_OPERATOR", ` other:x, ${id}:${OPERATOR} ,${id}:`);
 		const listed = await t.withIdentity(ERIC).query(api.connections.list, {});
+		// `list` names a deprecated grant by its client id; the switch takes
+		// Helm's name for the agent from `cleanupAgents`.
 		expect(listed.connections[0]?.cleanupAgents).toEqual([
-			{ clientId: OPERATOR, name: "Operator" },
+			{ clientId: OPERATOR, name: OPERATOR },
 		]);
 		const args = await request(t, id);
 		const off = await allow(t, id, OPERATOR, false);
@@ -273,32 +276,88 @@ describe("cleaning up with a grant from Verbindingen", () => {
 });
 
 describe("a large history", () => {
-	it("keeps Verbindingen and the switches within Convex's read limit", async () => {
+	/** Copies of `template` with `status` and the given fields, ten per write. */
+	async function copies(
+		t: T,
+		template: Id<"items">,
+		count: number,
+		status: "open" | "answered" | "resolved" | "withdrawn",
+		fields: (i: number) => Record<string, unknown> = () => ({}),
+	) {
+		for (let from = 0; from < count; from += 10)
+			await t.run(async (ctx) => {
+				const row = await ctx.db.get(template);
+				if (!row) throw new Error("no template");
+				const { _id, _creationTime, ...rest } = row;
+				for (let i = from; i < Math.min(count, from + 10); i++)
+					await ctx.db.insert("items", {
+						...rest,
+						dedupeKey: `${status}-${i}`,
+						status,
+						createdAt: rest.createdAt - count + i,
+						...fields(i),
+					});
+			});
+	}
+	// 20,000 CJK characters are 60 KB, the summary another 12 KB.
+	const large = () => ({
+		details: "答".repeat(20_000),
+		summary: "问".repeat(4_000),
+	});
+
+	it("keeps Verbindingen, the switches and the picker within Convex's read limit", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		const id = await callback(t, "Factory");
 		await knownOperator(t);
 		const { item } = await postAs(t, POSTER, { dedupeKey: "template" });
-		// 20,000 CJK characters are 60 KB per item: 300 closed items are 18 MB.
-		const details = "答".repeat(20_000);
+		// About 13 MB open and 4 MB of each closed status.
+		await copies(t, item.id, 181, "open", large);
 		for (const status of ["answered", "resolved", "withdrawn"] as const)
-			for (let batch = 0; batch < 10; batch++)
-				await t.run(async (ctx) => {
-					const template = await ctx.db.get(item.id);
-					if (!template) throw new Error("no template");
-					const { _id, _creationTime, ...fields } = template;
-					for (let i = 0; i < 10; i++)
-						await ctx.db.insert("items", {
-							...fields,
-							dedupeKey: `${status}-${batch}-${i}`,
-							status,
-							details,
-						});
-				});
-		const listed = await t.withIdentity(ERIC).query(api.connections.list, {});
-		expect(listed.agents.map((agent) => agent.clientId)).toContain(OPERATOR);
-		expect((await allow(t, id)).cleanupAgents).toHaveLength(1);
+			await copies(t, item.id, 60, status, large);
+		const eric = t.withIdentity(ERIC);
 		expect(
-			await t.withIdentity(ERIC).query(api.delegation.options, {}),
-		).toMatchObject({ agents: expect.any(Array) });
+			(await eric.query(api.connections.list, {})).connections,
+		).toHaveLength(1);
+		expect(
+			(await eric.query(api.connections.cleanupAgents, {})).map(
+				(agent) => agent.clientId,
+			),
+		).toContain(OPERATOR);
+		expect((await allow(t, id)).cleanupAgents).toHaveLength(1);
+		expect(await eric.query(api.delegation.options, {})).toMatchObject({
+			agents: expect.any(Array),
+		});
+	}, 120_000);
+
+	it("lets every agent the switches offer be allowed", async () => {
+		const t = setup();
+		const id = await callback(t, "Factory");
+		const { item } = await postAs(t, POSTER, { dedupeKey: "template" });
+		// The oldest of 101 open posts is the only one from this client.
+		await copies(t, item.id, 101, "open", (i) =>
+			i === 0
+				? { origin: { type: "mcp", clientId: "client_old", agent: "Old" } }
+				: {},
+		);
+		const offered = await t
+			.withIdentity(ERIC)
+			.query(api.connections.cleanupAgents, {});
+		for (const { clientId } of offered)
+			expect(
+				(await allow(t, id, clientId)).cleanupAgents?.map((a) => a.clientId),
+			).toContain(clientId);
+	});
+
+	it("keeps an agent whose only post was just resolved in the picker", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		const { item } = await postAs(t, POSTER, { dedupeKey: "template" });
+		await copies(t, item.id, 70, "open", large);
+		await copies(t, item.id, 1, "resolved", () => ({
+			origin: { type: "mcp", clientId: "client_done", agent: "Done" },
+		}));
+		const { agents } = await t
+			.withIdentity(ERIC)
+			.query(api.delegation.options, {});
+		expect(agents.map((agent) => agent.clientId)).toContain("client_done");
 	}, 120_000);
 });

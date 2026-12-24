@@ -426,10 +426,15 @@ export const convexHelmData: HelmData = {
 	},
 	useConnections() {
 		const connections = useQuery(api.connections.list, NO_ARGS);
+		// An extra, not a gate: until it loads, a callback shows only its allowed agents.
+		const cleanupAgents = useQuery(api.connections.cleanupAgents, NO_ARGS);
 		const open = useOpenItems();
 		return useMemo(
-			() => connections && open && toConnections(connections, open, MCP_URL),
-			[connections, open],
+			() =>
+				connections &&
+				open &&
+				toConnections(connections, open, MCP_URL, cleanupAgents ?? []),
+			[connections, open, cleanupAgents],
 		);
 	},
 	useRules() {

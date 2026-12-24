@@ -15,7 +15,7 @@ import {
 	query,
 } from "./_generated/server";
 import { refuseIfDeleted } from "./lib/accountDeletion";
-import { agentsOf, recentAgents, recentMcpPosts } from "./lib/agents";
+import { recentAgents } from "./lib/agents";
 import { requireAppCaller, requireCaller } from "./lib/auth";
 import { callbackUrlOf } from "./lib/callbackUrl";
 import { linearConfinement } from "./lib/confine";
@@ -93,11 +93,6 @@ export const list = query({
 		connections: v.array(publicConnectionValidator),
 		/** Open items with their own callback ("{n} open items hebben een eigen callback"). */
 		openItemCallbacks: v.number(),
-		/**
-		 * The connected agents a callback's cleanup switches offer (APP-2173):
-		 * those that posted lately, as `setCleanupAgent` accepts them.
-		 */
-		agents: v.array(delegateValidator),
 	}),
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
@@ -121,21 +116,25 @@ export const list = query({
 		const open = (
 			await Promise.all([openPosted("mcp"), openPosted("app")])
 		).flat();
-		// The open posts are read already; the scan adds only closed ones.
-		const agents = agentsOf([
-			...open.filter((item) => item.origin.type === "mcp"),
-			...(await recentMcpPosts(ctx, caller.userId, [
-				"answered",
-				"resolved",
-				"withdrawn",
-			])),
-		]);
-		const names = new Map(agents.map((a) => [a.clientId, a.name]));
 		return {
-			connections: rows.map((row) => publicConnection(row, names)),
+			connections: rows.map((row) => publicConnection(row)),
 			openItemCallbacks: open.filter((item) => item.callback?.urlCipher).length,
-			agents,
 		};
+	},
+});
+
+/**
+ * The connected agents a callback's cleanup switches offer (APP-2173): those
+ * that posted lately, exactly as `setCleanupAgent` accepts them. Apart from
+ * `list`, so its bounded scan never adds to the reads Verbindingen and every
+ * web snapshot need.
+ */
+export const cleanupAgents = query({
+	args: {},
+	returns: v.array(delegateValidator),
+	handler: async (ctx) => {
+		const caller = await requireAppCaller(ctx);
+		return recentAgents(ctx, caller.userId);
 	},
 });
 

@@ -77,6 +77,9 @@ type ServerRoute = ServerRoutes[number];
 type ServerSources = FunctionReturnType<typeof api.sources.list>;
 type ServerSetup = FunctionReturnType<typeof api.setupProposals.list>;
 type ServerBehalf = FunctionReturnType<typeof api.answers.listBehalf>;
+type ServerCleanupAgents = FunctionReturnType<
+	typeof api.connections.cleanupAgents
+>;
 type ServerAnswer = ServerBehalf[number]["answer"];
 
 /** The raw query results the snapshot is built from. */
@@ -90,6 +93,8 @@ export type ServerState = {
 	sources: ServerSources;
 	setup: ServerSetup;
 	behalf: ServerBehalf;
+	/** The agents a callback's cleanup switches offer (APP-2173). */
+	cleanupAgents: ServerCleanupAgents;
 };
 
 /** A failure shaped like a ConvexError, so the UI handles both the same way. */
@@ -270,7 +275,7 @@ function accountOf(row: Pick<ServerConnection, "kind" | "account" | "name">) {
 export function toViewConnection(
 	row: ServerConnection,
 	sources: SourceView[],
-	offered: ServerConnections["agents"] = [],
+	offered: ServerCleanupAgents = [],
 ): Connection {
 	return {
 		id: row.id,
@@ -454,7 +459,7 @@ export function toSnapshot(
 		answers,
 		dismissedFailures,
 		connections: connections.map((row) =>
-			toViewConnection(row, sources, state.connections.agents),
+			toViewConnection(row, sources, state.cleanupAgents),
 		),
 		agents: toAgents([...state.open, ...state.answered.map((r) => r.item)]),
 		routes: toViewRoutes(state.routes, connections),
@@ -509,6 +514,7 @@ export function createConvexHelm(
 		sources: client.watchQuery(api.sources.list, {}),
 		setup: client.watchQuery(api.setupProposals.list, {}),
 		behalf: client.watchQuery(api.answers.listBehalf, {}),
+		cleanupAgents: client.watchQuery(api.connections.cleanupAgents, {}),
 	};
 
 	const read = <T>(watch: { localQueryResult(): T | undefined }) => {
@@ -533,6 +539,8 @@ export function createConvexHelm(
 			setup: read(watches.setup),
 			// An extra, not a gate: a failing behalf query only hides the quiet row.
 			behalf: read(watches.behalf) ?? [],
+			// An extra too: until it loads, a callback shows only its allowed agents.
+			cleanupAgents: read(watches.cleanupAgents) ?? [],
 		};
 		state = Object.values(next).every((value) => value !== undefined)
 			? (next as ServerState)

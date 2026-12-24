@@ -313,7 +313,8 @@ function CleanupSwitches({ connection }: { connection: Connection }) {
 					key={agent.clientId}
 					className="flex min-h-8 items-center justify-between gap-3"
 				>
-					<span className="min-w-0 truncate text-[13.5px] text-ink">
+					{/* Wraps, never truncates: two agents of one name differ only in their client id. */}
+					<span className="min-w-0 text-[13.5px] text-ink [overflow-wrap:anywhere]">
 						{agent.label}
 					</span>
 					<Switch

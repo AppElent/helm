@@ -306,7 +306,7 @@ function accountOf(
 
 function toConnection(
 	row: ServerConnection,
-	offered: ServerConnections["agents"] = [],
+	offered: readonly { clientId: string; name: string }[] = [],
 ): Connection {
 	return {
 		id: row.id,
@@ -343,10 +343,11 @@ export function toConnections(
 	server: ServerConnections,
 	openItems: readonly ServerItem[],
 	mcpUrl: string,
+	cleanupAgents: readonly { clientId: string; name: string }[] = [],
 ): ConnectionsOverview {
 	return {
 		connections: server.connections.map((row) =>
-			toConnection(row, server.agents),
+			toConnection(row, cleanupAgents),
 		),
 		agents: agents(openItems),
 		perItemCallbacks: server.openItemCallbacks,
