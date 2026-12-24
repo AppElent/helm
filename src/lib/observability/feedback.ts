@@ -56,6 +56,14 @@ export async function openFeedbackForm(
 		successMessageText: text.success,
 		isRequiredLabel: text.required,
 		errorGenericText: text.error,
+		errorEmptyMessageText: text.empty,
+		errorTimeoutText: text.timeout,
+		errorForbiddenText: text.forbidden,
+		errorNoClientText: text.unavailable,
+		highlightToolText: text.highlight,
+		hideToolText: text.hide,
+		removeHighlightText: text.removeHighlight,
+		confirmButtonLabel: text.confirm,
 		// The dialog stays in the DOM after it closes; drop it, so the next
 		// report opens in the language of that moment.
 		onFormClose: () => {

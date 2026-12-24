@@ -1,9 +1,12 @@
+import { SUPPORTED_LOCALES } from "@helm/core/i18n";
+import { MESSAGES } from "@helm/core/messages";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import {
 	feedbackFormOpen,
 	feedbackTagger,
+	openFeedbackForm,
 } from "../../lib/observability/feedback";
 import { useReport } from "./ReportDialog";
 
@@ -240,3 +243,59 @@ it("shows the fallback when opening the form fails", async () => {
 		"Melden kan hier niet.",
 	);
 });
+
+it("puts the screenshot editor's tools in Dutch", async () => {
+	await openFeedbackForm(MESSAGES.nl.feedback, {
+		kind: "problem",
+		entry: "menu",
+	});
+	expect(sentry.createForm.mock.calls[0]?.[0]).toMatchObject({
+		highlightToolText: "Markeren",
+		hideToolText: "Verbergen",
+		removeHighlightText: "Verwijderen",
+		confirmButtonLabel: "Bevestigen",
+	});
+});
+
+it.each(SUPPORTED_LOCALES)(
+	"takes every label and message of the form from Helm's %s text",
+	async (locale) => {
+		const text = MESSAGES[locale].feedback;
+		await openFeedbackForm(text, { kind: "improvement", entry: "menu" });
+		const options: Record<string, unknown> =
+			sentry.createForm.mock.calls[0]?.[0];
+		const shown = Object.entries(options).filter(
+			([key, value]) =>
+				typeof value === "string" &&
+				/(Text|Label|Placeholder|Title)$/.test(key),
+		);
+		// The 18 options Sentry shows in this form; name, email and the
+		// trigger stay out (Helm opens the form from its own entry).
+		expect(shown.map(([key]) => key).sort()).toEqual(
+			[
+				"formTitle",
+				"messageLabel",
+				"messagePlaceholder",
+				"submitButtonLabel",
+				"cancelButtonLabel",
+				"confirmButtonLabel",
+				"addScreenshotButtonLabel",
+				"removeScreenshotButtonLabel",
+				"highlightToolText",
+				"hideToolText",
+				"removeHighlightText",
+				"successMessageText",
+				"isRequiredLabel",
+				"errorGenericText",
+				"errorEmptyMessageText",
+				"errorTimeoutText",
+				"errorForbiddenText",
+				"errorNoClientText",
+			].sort(),
+		);
+		const helmText = new Set<unknown>(Object.values(text));
+		for (const [key, value] of shown) {
+			expect(helmText.has(value), key).toBe(true);
+		}
+	},
+);
