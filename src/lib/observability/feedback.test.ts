@@ -96,3 +96,14 @@ it("leaves the page scrolling when the second form closed before the late callba
 	forms[0]?.submitted();
 	expect(scrolls()).toBe(true);
 });
+
+it("leaves the page scrolling when the second form fails to open", async () => {
+	await open();
+	sentry.getFeedback.mockReturnValueOnce({
+		createForm: () => Promise.reject(new Error("Unavailable")),
+	});
+	await expect(open()).rejects.toThrow("Unavailable");
+	expect(feedbackFormOpen()).toBe(false);
+	forms[0]?.submitted();
+	expect(scrolls()).toBe(true);
+});

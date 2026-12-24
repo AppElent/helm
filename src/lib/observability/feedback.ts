@@ -44,6 +44,7 @@ export async function openFeedbackForm(
 	// A dialog left after a submit (or a close we missed) never piles up.
 	current?.removeFromDom();
 	current = undefined;
+	formOpen = false;
 	const copy = feedbackFormCopy(text, context.kind);
 	const form = await feedback.createForm({
 		formTitle: copy.title,
@@ -76,7 +77,7 @@ export async function openFeedbackForm(
 			// lock it for the open one (APP-2139). That form restores the
 			// page itself when it closes or is submitted.
 			if (current !== form) {
-				if (formOpen) document.body.style.overflow = "hidden";
+				if (current && formOpen) document.body.style.overflow = "hidden";
 				return;
 			}
 			formOpen = false;
