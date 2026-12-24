@@ -1,5 +1,5 @@
 import { MESSAGES } from "@helm/core/messages";
-import { isDeliverableAction, LIMITS } from "@helm/core/model";
+import { isDeliverableAction, LIMITS, USER_LIMITS } from "@helm/core/model";
 import type { FunctionReturnType } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -64,9 +64,12 @@ const CLAIM_MS = 11 * 60_000; // Past Convex's 10-minute action limit.
 const WAIT_BEHIND_MS = 15_000;
 
 /**
- * When the answer replaces a reversed one (`reverses`), the end of the
- * reversed answer's claim on the same action and connection, while that
- * attempt is still out; otherwise undefined.
+ * The end of the latest claim held by a withdrawn earlier answer of the same
+ * item on the same action and connection, while that attempt is still out;
+ * otherwise undefined. A later answer waits behind it, whether it reverses
+ * that answer directly or came after "Later beslissen" or a reopen, so the
+ * withdrawn choice never lands last (APP-2120). An item has a handful of
+ * answers (`USER_LIMITS.answersPerItem`), so this reads little.
  */
 async function attemptAhead(
 	ctx: MutationCtx,
@@ -74,21 +77,31 @@ async function attemptAhead(
 	answer: Doc<"answers">,
 	now: number,
 ): Promise<number | undefined> {
-	if (!answer.reverses) return undefined;
-	const reversedId = answer.reverses;
 	const earlier = await ctx.db
-		.query("deliveries")
-		.withIndex("by_answer", (q) => q.eq("answerId", reversedId))
-		.collect();
-	const out = earlier.find(
-		(d) =>
-			d.state === "pending" &&
-			(d.claimedUntil ?? 0) > now &&
-			d.action === delivery.action &&
-			d.connectionId === delivery.connectionId &&
-			d.itemCallback === delivery.itemCallback,
-	);
-	return out?.claimedUntil;
+		.query("answers")
+		.withIndex("by_item", (q) =>
+			q.eq("itemId", answer.itemId).lt("_creationTime", answer._creationTime),
+		)
+		.order("desc")
+		.take(USER_LIMITS.answersPerItem + 1);
+	let until: number | undefined;
+	for (const withdrawn of earlier) {
+		if (withdrawn.supersededAt === undefined) continue;
+		const out = await ctx.db
+			.query("deliveries")
+			.withIndex("by_answer", (q) => q.eq("answerId", withdrawn._id))
+			.collect();
+		for (const d of out)
+			if (
+				d.state === "pending" &&
+				(d.claimedUntil ?? 0) > now &&
+				d.action === delivery.action &&
+				d.connectionId === delivery.connectionId &&
+				d.itemCallback === delivery.itemCallback
+			)
+				until = Math.max(until ?? 0, d.claimedUntil ?? 0);
+	}
+	return until;
 }
 
 /**

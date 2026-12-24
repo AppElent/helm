@@ -18,6 +18,12 @@ import {
 	withdrawAnswer,
 } from "./items";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
+import {
+	BEHALF_CHUNK,
+	BEHALF_VIA,
+	behalfAnswers,
+	byAnswerAt,
+} from "./lib/behalf";
 import { appError } from "./lib/errors";
 import {
 	actorOf,
@@ -37,10 +43,13 @@ import { requireRecentSignIn } from "./lib/recentSignIn";
 import { ackOutcomeValidator } from "./lib/validators";
 
 /**
- * Answers on the user's behalf `listBehalf` returns: each reads its item, so
- * this stays far below the transaction read limit with large items.
+ * Answers on the user's behalf `listBehalf` returns: each reads its item
+ * (about 110 KB at most) and its newest answer, about 6.4 MB in all.
  */
 const BEHALF_PAGE = 50;
+
+/** Behalf answers `listBehalf` reads per call: about 1.8 MB at most. */
+const BEHALF_ANSWER_READS = 100;
 
 /** At most this many answers are read per call; filters work within it. */
 const MAX_SCAN = 500;
@@ -201,9 +210,6 @@ export const ack = mutation({
 	},
 });
 
-/** Answers given on the user's behalf: by a delegate, or by default. */
-const BEHALF_VIA = ["delegate", "default"] as const;
-
 /** Whether the user may still reverse this answer (choice 3A, inclusive). */
 export function reversible(answer: Doc<"answers">, now: number) {
 	return (
@@ -232,24 +238,18 @@ export const listBehalf = query({
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
 		const since = Date.now() - REVERSE_WINDOW_MS;
-		// Answers are small rows, so streaming them costs little; each kept
-		// one reads its item. Reads on past plainly reopened answers until
-		// the page is full (APP-2120), within `MAX_SCAN` answers.
+		// Reads on past plainly reopened answers until the page is full
+		// (APP-2120), within a read budget: at most `BEHALF_ANSWER_READS`
+		// answers, and per row its item and newest answer.
 		const rows = mergeDesc(
-			BEHALF_VIA.map((via) =>
-				ctx.db
-					.query("answers")
-					.withIndex("by_owner_via_at", (q) =>
-						q.eq("owner", caller.userId).eq("via", via).gte("at", since),
-					)
-					.order("desc"),
-			),
-			(answer) => answer.at,
+			BEHALF_VIA.map((via) => behalfAnswers(ctx, caller.userId, via, since)),
+			byAnswerAt,
 		);
 		const out = [];
-		let scanned = 0;
+		// Each stream reads one chunk past what it yielded.
+		let left = BEHALF_ANSWER_READS - BEHALF_VIA.length * BEHALF_CHUNK;
 		for await (const answer of rows) {
-			if (++scanned > MAX_SCAN) break;
+			if (--left < 0) break;
 			// A plain reopen withdrew it without reversing: nothing to show.
 			if (answer.supersededAt !== undefined && answer.reversedAt === undefined)
 				continue;
@@ -270,21 +270,15 @@ export const listBehalf = query({
 });
 
 /**
- * What replaced a reversed answer: the user's answer with `reverses`, else
- * (after "Later beslissen") the item's later answer, when it has one.
+ * What replaced a reversed answer: the item's current answer, when it came
+ * after it. That is the user's answer with `reverses`, or after "Later
+ * beslissen" or a reopen the item's later answer. Reads one answer.
  */
 async function replacementOf(
 	ctx: QueryCtx,
 	answer: Doc<"answers">,
 	item: Doc<"items">,
 ) {
-	const direct = await ctx.db
-		.query("answers")
-		.withIndex("by_item", (q) => q.eq("itemId", item._id))
-		.filter((q) => q.eq(q.field("reverses"), answer._id))
-		.first();
-	// Reopened since: the item's later answer, if any, replaced it.
-	if (direct && direct.supersededAt === undefined) return direct;
 	if (item.status !== "answered") return null;
 	const current = await currentAnswer(ctx, item._id);
 	return current && current._creationTime > answer._creationTime

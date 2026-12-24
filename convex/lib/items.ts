@@ -118,11 +118,15 @@ export async function currentAnswer(
 	ctx: QueryCtx | MutationCtx,
 	itemId: Id<"items">,
 ): Promise<Doc<"answers"> | null> {
-	const answers = await ctx.db
+	// Only the newest answer can count: every new answer comes after the
+	// earlier one was superseded (reopen, reversal). One row read, however
+	// long the history (APP-2120).
+	const newest = await ctx.db
 		.query("answers")
 		.withIndex("by_item", (q) => q.eq("itemId", itemId))
-		.collect();
-	return answers.find((answer) => answer.supersededAt === undefined) ?? null;
+		.order("desc")
+		.first();
+	return newest && newest.supersededAt === undefined ? newest : null;
 }
 
 export function actorOf(caller: Pick<Caller, "clientId">): string {

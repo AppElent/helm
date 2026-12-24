@@ -944,8 +944,8 @@ it("fills Namens jou past newer answers that were plainly reopened", async () =>
 	const f = await fixture();
 	const { t, owner } = f;
 	const { item, answer } = await delegated(f);
-	// More plainly reopened answers than one page per via, all newer.
-	await behalfCopies(t, item.id, 120, answer.at, () => ({
+	// More plainly reopened answers than one page, all newer.
+	await behalfCopies(t, item.id, 60, answer.at, () => ({
 		supersededAt: answer.at + 500_000,
 	}));
 	const rows = await owner.query(api.answers.listBehalf, {});
@@ -957,7 +957,7 @@ it("fills the Namens jou filter of one section past newer items of others", asyn
 	const { t, owner } = f;
 	const { item, answer } = await delegated(f);
 	// More than a page of newer answers on the user's behalf, in another section.
-	await behalfCopies(t, item.id, 60, answer.at, () => ({}), {
+	await behalfCopies(t, item.id, 52, answer.at, () => ({}), {
 		section: "design",
 	});
 	const choice = await owner.query(api.items.listAnswered, {
@@ -976,4 +976,75 @@ it("fills the Namens jou filter of one section past newer items of others", asyn
 	expect(
 		await owner.query(api.items.listAnswered, { limit: 100 }),
 	).toHaveLength(50);
+});
+
+it("holds a later answer behind a withdrawn answer's attempt: after later, and after reopening the replacement", async () => {
+	const { t, owner, client } = await fixture();
+	await owner.action(api.delegation.save, agentRule);
+	const deliveriesOf = (answerId: Id<"answers">) =>
+		t.run((ctx) =>
+			ctx.db
+				.query("deliveries")
+				.withIndex("by_answer", (q) => q.eq("answerId", answerId))
+				.collect(),
+		);
+	for (const path of ["later", "reopen"] as const) {
+		const { item } = await postAs(t, asker, {
+			dedupeKey: `seq-${path}`,
+			callback: { url: "https://hooks.example.com/helm" },
+		});
+		const answer = await client.action(api.delegation.answerForUser, {
+			itemId: item.id,
+			itemVersion: item.updatedAt,
+			choiceIndex: 0,
+			reason: "Fits.",
+		});
+		const [old] = await deliveriesOf(answer.id);
+		const claimed = await t.mutation(internal.deliveries.claim, {
+			deliveryId: old._id,
+			attempt: 0,
+		});
+		if (!claimed) throw new Error("not claimed");
+		if (path === "later") {
+			await owner.mutation(api.answers.reverse, {
+				answerId: answer.id,
+				itemVersion: await version(t, item.id),
+				later: true,
+			});
+		} else {
+			await owner.mutation(api.answers.reverse, {
+				answerId: answer.id,
+				itemVersion: await version(t, item.id),
+				choiceIndex: 1,
+			});
+			await owner.mutation(api.items.reopen, { itemId: item.id });
+		}
+		// The user's next answer carries no `reverses`.
+		const next = await owner.mutation(api.items.answer, {
+			itemId: item.id,
+			itemVersion: await version(t, item.id),
+			choiceIndex: 0,
+		});
+		expect(next.reverses).toBeUndefined();
+		const [pending] = await deliveriesOf(next.id);
+		expect(
+			await t.mutation(internal.deliveries.claim, {
+				deliveryId: pending._id,
+				attempt: 0,
+			}),
+		).toBeNull();
+		await t.mutation(internal.deliveries.record, {
+			deliveryId: old._id,
+			attempt: 0,
+			claimId: claimed.claimId,
+			ok: true,
+			result: "HTTP 200",
+		});
+		expect(
+			await t.mutation(internal.deliveries.claim, {
+				deliveryId: pending._id,
+				attempt: 0,
+			}),
+		).not.toBeNull();
+	}
 });

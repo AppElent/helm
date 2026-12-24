@@ -21,6 +21,7 @@ import type * as jobFailures from "../jobFailures.js";
 import type * as lib_accountData from "../lib/accountData.js";
 import type * as lib_accountDeletion from "../lib/accountDeletion.js";
 import type * as lib_auth from "../lib/auth.js";
+import type * as lib_behalf from "../lib/behalf.js";
 import type * as lib_callbackUrl from "../lib/callbackUrl.js";
 import type * as lib_confine from "../lib/confine.js";
 import type * as lib_crypto from "../lib/crypto.js";
@@ -76,6 +77,7 @@ declare const fullApi: ApiFromModules<{
   "lib/accountData": typeof lib_accountData;
   "lib/accountDeletion": typeof lib_accountDeletion;
   "lib/auth": typeof lib_auth;
+  "lib/behalf": typeof lib_behalf;
   "lib/callbackUrl": typeof lib_callbackUrl;
   "lib/confine": typeof lib_confine;
   "lib/crypto": typeof lib_crypto;

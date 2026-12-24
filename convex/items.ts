@@ -27,6 +27,12 @@ import {
 } from "./_generated/server";
 import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
+import {
+	BEHALF_CHUNK,
+	BEHALF_VIA,
+	behalfAnswers,
+	byAnswerAt,
+} from "./lib/behalf";
 import { storedCallbackOf } from "./lib/callbackUrl";
 import {
 	canonicalJson,
@@ -64,7 +70,7 @@ import {
 	isPosted,
 	openedPost,
 } from "./lib/limits";
-import { chunkedDesc, mergeDesc } from "./lib/merge";
+import { type Cursor, chunkedDesc, mergeDesc } from "./lib/merge";
 import { notesOf, publicNote, publicNoteValidator } from "./lib/notes";
 import { queuePushes } from "./lib/push";
 import { requireRecentSignIn } from "./lib/recentSignIn";
@@ -983,26 +989,35 @@ export const listOpen = query({
 });
 
 /**
- * Beantwoord reads at most this many items per call. A worst-case item is
- * about 100 KB, so this keeps every page near 10 MB, well under Convex's
- * 16 MiB transaction read limit (APP-2120); a rarely matching section
- * filter can then come back short rather than fail.
+ * Beantwoord's read budget (APP-2120). Convex allows 16 MiB per query; a
+ * worst-case item is about 110 KB, its newest answer about 18 KB and its
+ * deliveries under 100 KB. Items read: at most `ANSWERED_ITEM_READS`
+ * (about 7.7 MB), plus per row one answer and its deliveries (under 6 MB).
+ * A rarely matching section filter can come back short rather than fail.
  */
-const ANSWERED_ITEM_READS = 100;
+const ANSWERED_ITEM_READS = 70;
 
 /** Beantwoord's page size, and its largest. */
 const ANSWERED_PAGE = 50;
 
 /** Items read per index range while merging Beantwoord's statuses. */
-const ANSWERED_CHUNK = 10;
+const ANSWERED_CHUNK = 5;
 
-/** Answers read per call while looking for items answered on the owner's behalf. */
-const BEHALF_ANSWER_SCAN = 500;
+/** Behalf answers read per call (about 18 KB each at most: 1.8 MB). */
+const BEHALF_ANSWER_READS = 100;
+
+/** Items the Namens jou filter reads per call (about 6.2 MB). */
+const BEHALF_ITEM_READS = 56;
+
+const byUpdated = (item: Doc<"items">): Cursor => ({
+	value: item.updatedAt,
+	creation: item._creationTime,
+});
 
 /**
  * The items an agent or the recommendation answered on the owner's behalf,
- * newest answer first, whatever happened after (reversed, reopened). Reads
- * on until `limit` items fit (APP-2120), within the item read budget.
+ * newest such answer first, whatever happened after (reversed, reopened).
+ * Reads on until `limit` items fit (APP-2120), within the read budget.
  */
 async function behalfItems(
 	ctx: QueryCtx,
@@ -1010,26 +1025,18 @@ async function behalfItems(
 	limit: number,
 	section: Section | undefined,
 ) {
-	// Answers are small rows: streaming them costs little; items are read
-	// one by one, so the budget counts exactly what was read.
 	const answers = mergeDesc(
-		(["delegate", "default"] as const).map((via) =>
-			ctx.db
-				.query("answers")
-				.withIndex("by_owner_via_at", (q) =>
-					q.eq("owner", owner).eq("via", via),
-				)
-				.order("desc"),
-		),
-		(answer) => answer.at,
+		BEHALF_VIA.map((via) => behalfAnswers(ctx, owner, via, 0)),
+		byAnswerAt,
 	);
 	const seen = new Set<Id<"items">>();
 	const items: Doc<"items">[] = [];
-	let scanned = 0;
+	// Each stream reads one chunk past what it yielded.
+	let answersLeft = BEHALF_ANSWER_READS - BEHALF_VIA.length * BEHALF_CHUNK;
 	for await (const answer of answers) {
-		if (++scanned > BEHALF_ANSWER_SCAN) break;
+		if (--answersLeft < 0) break;
 		if (seen.has(answer.itemId)) continue;
-		if (seen.size >= ANSWERED_ITEM_READS) break;
+		if (seen.size >= BEHALF_ITEM_READS) break;
 		seen.add(answer.itemId);
 		const item = await ctx.db.get(answer.itemId);
 		if (!item || item.status === "open") continue;
@@ -1053,40 +1060,62 @@ async function closedItems(
 	const closedStatuses = ITEM_STATUSES.filter(
 		(status): status is Exclude<ItemStatus, "open"> => status !== "open",
 	);
-	const streams = closedStatuses.map((status) =>
-		chunkedDesc(
-			(bound, n) =>
-				ctx.db
-					.query("items")
-					.withIndex("by_owner_status_updated", (q) => {
-						const range = q.eq("owner", owner).eq("status", status);
-						return bound === undefined ? range : range.lte("updatedAt", bound);
-					})
-					.order("desc")
-					.take(n),
-			(item) => item.updatedAt,
+	const streams = closedStatuses.map((status) => {
+		return chunkedDesc(
+			{
+				first: (n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_updated", (q) =>
+							q.eq("owner", owner).eq("status", status),
+						)
+						.order("desc")
+						.take(n),
+				ties: (after, n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_updated", (q) =>
+							q
+								.eq("owner", owner)
+								.eq("status", status)
+								.eq("updatedAt", after.value)
+								.lt("_creationTime", after.creation),
+						)
+						.order("desc")
+						.take(n),
+				older: (after, n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_updated", (q) =>
+							q
+								.eq("owner", owner)
+								.eq("status", status)
+								.lt("updatedAt", after.value),
+						)
+						.order("desc")
+						.take(n),
+			},
+			byUpdated,
 			ANSWERED_CHUNK,
-		),
-	);
-	// Each stream reads at most one chunk (plus boundary ties) past the rows
-	// it yielded, so the rows looked at stay within the budget less that.
-	const budget = ANSWERED_ITEM_READS - streams.length * ANSWERED_CHUNK;
+		);
+	});
+	// Each stream reads at most one chunk past the rows it yielded.
+	let left = ANSWERED_ITEM_READS - streams.length * ANSWERED_CHUNK;
 	const items: Doc<"items">[] = [];
-	let looked = 0;
-	for await (const item of mergeDesc(streams, (row) => row.updatedAt)) {
-		if (!section || item.section === section) {
-			items.push(item);
-			if (items.length >= limit) break;
-		}
-		if (++looked >= budget) break;
+	for await (const item of mergeDesc(streams, byUpdated)) {
+		if (--left < 0) break;
+		if (section && item.section !== section) continue;
+		items.push(item);
+		if (items.length >= limit) break;
 	}
 	return items;
 }
 
 /**
  * Items the caller answered or that closed, newest first (Beantwoord), each
- * with its current answer and how its deliveries went. At most
- * `ANSWERED_PAGE` rows, to stay within the read limit with large items.
+ * with its current answer and how its deliveries went. "Namens jou" orders
+ * by the answer given on the user's behalf. At most `ANSWERED_PAGE` rows, so
+ * a smaller page is always the start of a larger one.
  */
 export const listAnswered = query({
 	args: {
@@ -1115,15 +1144,9 @@ export const listAnswered = query({
 			Math.max(1, Math.floor(args.limit ?? ANSWERED_PAGE)),
 			ANSWERED_PAGE,
 		);
-		const found = args.behalf
+		const rows = args.behalf
 			? await behalfItems(ctx, caller.userId, limit, args.section)
 			: await closedItems(ctx, caller.userId, limit, args.section);
-		const rows = found
-			.sort(
-				(a, b) =>
-					b.updatedAt - a.updatedAt || b._creationTime - a._creationTime,
-			)
-			.slice(0, limit);
 		return await Promise.all(
 			rows.map(async (item) => {
 				const current = await currentAnswer(ctx, item._id);

@@ -42,7 +42,7 @@ import {
 	requiredText,
 } from "./lib/items";
 import { assertCanAddRule } from "./lib/limits";
-import { chunkedDesc, mergeDesc } from "./lib/merge";
+import { type Cursor, chunkedDesc, mergeDesc } from "./lib/merge";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { delegateValidator, ruleFields, ruleRecord } from "./lib/validators";
 
@@ -71,12 +71,20 @@ export const list = query({
 });
 
 /**
- * Posted items the picker reads, newest first across statuses. A worst-case
- * item is about 100 KB, so this stays near 10 MB, under Convex's 16 MiB
- * transaction read limit (APP-2120), also inside `save`.
+ * Posted items the picker reads, newest first across statuses (APP-2120). A
+ * worst-case item is about 110 KB, so this stays near 11 MB, under Convex's
+ * 16 MiB transaction read limit, also inside `save`. Agents seen only
+ * before these posts stay known through their rules and, in `save`,
+ * through an answered post; an agent with only older unanswered posts
+ * drops out of the picker until it posts again.
  */
 const CHOICE_ITEM_READS = 100;
 const CHOICE_CHUNK = 10;
+
+const byCreated = (item: Doc<"items">): Cursor => ({
+	value: item.createdAt,
+	creation: item._creationTime,
+});
 
 // Keep the picker bounded even when a source imports a large issue history.
 async function choices(ctx: QueryCtx, owner: string) {
@@ -84,28 +92,51 @@ async function choices(ctx: QueryCtx, owner: string) {
 	const apps = new Set<string>();
 	const streams = ITEM_STATUSES.map((status) =>
 		chunkedDesc(
-			(bound, n) =>
-				ctx.db
-					.query("items")
-					.withIndex("by_owner_status_origin_created", (q) => {
-						const range = q
-							.eq("owner", owner)
-							.eq("status", status)
-							.eq("origin.type", "mcp");
-						return bound === undefined ? range : range.lte("createdAt", bound);
-					})
-					.order("desc")
-					.take(n),
-			(item) => item.createdAt,
+			{
+				first: (n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_origin_created", (q) =>
+							q
+								.eq("owner", owner)
+								.eq("status", status)
+								.eq("origin.type", "mcp"),
+						)
+						.order("desc")
+						.take(n),
+				ties: (after, n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_origin_created", (q) =>
+							q
+								.eq("owner", owner)
+								.eq("status", status)
+								.eq("origin.type", "mcp")
+								.eq("createdAt", after.value)
+								.lt("_creationTime", after.creation),
+						)
+						.order("desc")
+						.take(n),
+				older: (after, n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_origin_created", (q) =>
+							q
+								.eq("owner", owner)
+								.eq("status", status)
+								.eq("origin.type", "mcp")
+								.lt("createdAt", after.value),
+						)
+						.order("desc")
+						.take(n),
+			},
+			byCreated,
 			CHOICE_CHUNK,
 		),
 	);
 	// Each stream reads at most one chunk past what it yielded.
 	let budget = CHOICE_ITEM_READS - streams.length * CHOICE_CHUNK;
-	for await (const { origin, appKey } of mergeDesc(
-		streams,
-		(item) => item.createdAt,
-	)) {
+	for await (const { origin, appKey } of mergeDesc(streams, byCreated)) {
 		if (--budget < 0) break;
 		if (origin.type !== "mcp") continue;
 		if (!agents.has(origin.clientId))

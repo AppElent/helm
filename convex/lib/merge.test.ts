@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { chunkedDesc, mergeDesc } from "./merge";
+import { type ChunkReads, type Cursor, chunkedDesc, mergeDesc } from "./merge";
 
-type Row = { _id: string; at: number };
+type Row = { _id: string; at: number; created: number };
+const key = (row: Row): Cursor => ({ value: row.at, creation: row.created });
 
 async function* from<T>(rows: T[]) {
 	for (const row of rows) yield row;
@@ -13,86 +14,100 @@ async function all<T>(stream: AsyncIterable<T>) {
 	return out;
 }
 
-/** A fake index read over rows sorted newest first, counting rows read. */
-function reader(rows: Row[]) {
-	const sorted = [...rows].sort((a, b) => b.at - a.at);
-	const reads: number[] = [];
-	const read = async (bound: number | undefined, n: number) => {
-		const page = sorted
-			.filter((row) => bound === undefined || row.at <= bound)
-			.slice(0, n);
-		reads.push(page.length);
-		return page;
+/** A fake index ordered by (at, created) newest first, counting rows read. */
+function index(rows: Row[]): ChunkReads<Row> & { read: number[] } {
+	const sorted = [...rows].sort((a, b) => b.at - a.at || b.created - a.created);
+	const read: number[] = [];
+	const take = (keep: (row: Row) => boolean, n: number) => {
+		const page = sorted.filter(keep).slice(0, n);
+		read.push(page.length);
+		return Promise.resolve(page);
 	};
-	return { read, reads };
+	return {
+		read,
+		first: (n) => take(() => true, n),
+		ties: (after, n) =>
+			take((r) => r.at === after.value && r.created < after.creation, n),
+		older: (after, n) => take((r) => r.at < after.value, n),
+	};
 }
 
+const rows = (count: number, at: (i: number) => number): Row[] =>
+	Array.from({ length: count }, (_, i) => ({
+		_id: `r${i}`,
+		at: at(i),
+		created: i,
+	}));
+
 describe("mergeDesc", () => {
-	it("merges newest first and handles empty streams", async () => {
+	it("merges newest first, ties by creation, and handles empty streams", async () => {
 		const merged = await all(
-			mergeDesc([from([9, 4, 1]), from<number>([]), from([8, 7, 2])], (n) => n),
+			mergeDesc(
+				[
+					from([
+						{ _id: "a", at: 9, created: 1 },
+						{ _id: "b", at: 4, created: 2 },
+					]),
+					from<Row>([]),
+					from([
+						{ _id: "c", at: 9, created: 3 },
+						{ _id: "d", at: 2, created: 4 },
+					]),
+				],
+				key,
+			),
 		);
-		expect(merged).toEqual([9, 8, 7, 4, 2, 1]);
+		expect(merged.map((r) => r._id)).toEqual(["c", "a", "b", "d"]);
 	});
 
-	it("reads only one row ahead per stream when the caller stops", async () => {
+	it("pulls only one row ahead per stream when the caller stops", async () => {
 		let pulled = 0;
-		async function* counted(rows: number[]) {
-			for (const row of rows) {
+		async function* counted(list: Row[]) {
+			for (const row of list) {
 				pulled++;
 				yield row;
 			}
 		}
-		for await (const n of mergeDesc(
-			[counted([10, 9, 8, 7]), counted([6, 5, 4])],
-			(n) => n,
+		for await (const row of mergeDesc(
+			[counted(rows(4, (i) => 10 - i)), counted(rows(3, (i) => 6 - i))],
+			key,
 		))
-			if (n === 9) break;
-		// 10 and 9 read on the first stream, 6 ahead on the second; 8 never.
+			if (row.at === 9) break;
+		// 10 and 9 on the first stream, 6 ahead on the second; 8 never.
 		expect(pulled).toBe(3);
 	});
 });
 
 describe("chunkedDesc", () => {
-	it("streams every row once, in order, across chunks", async () => {
-		const rows = Array.from({ length: 25 }, (_, i) => ({
-			_id: `r${i}`,
-			at: i,
-		}));
-		const { read, reads } = reader(rows);
-		const out = await all(chunkedDesc(read, (row) => row.at, 10));
-		expect(out.map((row) => row.at)).toEqual(
+	it("streams every row once, in order, reading exactly what it yields", async () => {
+		const reads = index(rows(25, (i) => i));
+		const out = await all(chunkedDesc(reads, key, 10));
+		expect(out.map((r) => r.at)).toEqual(
 			Array.from({ length: 25 }, (_, i) => 24 - i),
 		);
-		// 10, then 10 + the boundary row again, then what is left.
-		expect(reads).toEqual([10, 11, 6]);
+		// First chunk, then ties (none) and older rows per later chunk.
+		expect(reads.read).toEqual([10, 0, 10, 0, 5]);
+		expect(reads.read.reduce((a, b) => a + b)).toBe(25);
 	});
 
-	it("neither loses nor repeats rows that tie on the boundary", async () => {
-		const rows = [
-			...Array.from({ length: 5 }, (_, i) => ({ _id: `a${i}`, at: 50 })),
-			...Array.from({ length: 4 }, (_, i) => ({ _id: `b${i}`, at: 40 })),
-			{ _id: "c", at: 10 },
-		];
-		const { read } = reader(rows);
-		const out = await all(chunkedDesc(read, (row) => row.at, 3));
-		expect(out.map((row) => row._id).sort()).toEqual(
-			rows.map((row) => row._id).sort(),
-		);
-		expect(new Set(out.map((row) => row._id)).size).toBe(rows.length);
-		expect(out.map((row) => row.at)).toEqual([
-			50, 50, 50, 50, 50, 40, 40, 40, 40, 10,
+	it("moves through a long run of equal timestamps in fixed chunks", async () => {
+		const reads = index([
+			...rows(70, () => 50),
+			{ _id: "old", at: 10, created: 99 },
 		]);
+		const out = await all(chunkedDesc(reads, key, 10));
+		expect(out).toHaveLength(71);
+		expect(new Set(out.map((r) => r._id)).size).toBe(71);
+		expect(out.at(-1)?._id).toBe("old");
+		// Never more than one chunk per read, and every row read once.
+		expect(Math.max(...reads.read)).toBeLessThanOrEqual(10);
+		expect(reads.read.reduce((a, b) => a + b)).toBe(71);
 	});
 
 	it("reads no further chunk once the caller stops", async () => {
-		const rows = Array.from({ length: 100 }, (_, i) => ({
-			_id: `r${i}`,
-			at: i,
-		}));
-		const { read, reads } = reader(rows);
-		for await (const row of chunkedDesc(read, (r) => r.at, 10))
+		const reads = index(rows(100, (i) => i));
+		for await (const row of chunkedDesc(reads, key, 10))
 			if (row.at === 95) break;
-		expect(reads).toEqual([10]);
+		expect(reads.read).toEqual([10]);
 	});
 });
