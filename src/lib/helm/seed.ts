@@ -1060,7 +1060,8 @@ export function emptyState(): HelmState {
  * `prompts` adds Claude Code prompts (APP-1838): two open, and one the
  * terminal answered first. `hands` adds a hands item whose steps name values
  * in their sentences, short and long (APP-1941). `code` adds a choice whose
- * summary and details hold commands to copy (APP-1995).
+ * summary and details hold commands to copy (APP-1995). `images` adds a
+ * merge with four screenshots, one that fails to load (APP-1836).
  */
 export function sourceScenario(
 	name: string,
@@ -1123,6 +1124,8 @@ export function sourceScenario(
 		return { ...demo, items: [spotifyItem(now), ...demo.items] };
 	if (name === "code")
 		return { ...demo, items: [codeItem(now), ...demo.items] };
+	if (name === "images")
+		return { ...demo, items: [imagesItem(now), ...demo.items] };
 	if (name === "behalf") return behalfScenario(demo, now);
 	if (name === "linear-revoked")
 		return {
@@ -1205,6 +1208,45 @@ function codeItem(now: number): Item {
 		blocksWork: false,
 		status: "open",
 		createdAt: now - 35 * 60_000,
+	};
+}
+
+/**
+ * A PR hand-off with before and after screenshots, for the `images` scenario
+ * (APP-1836). The e2e spec serves the example.com images; `missing.png`
+ * never loads.
+ */
+function imagesItem(now: number): Item {
+	return {
+		id: "merge-screens",
+		origin: { type: "mcp", client: "T3" },
+		section: "merge",
+		kind: "merge",
+		title: "Nieuwe inboxkaart mergen",
+		app: "Helm",
+		why: "De kaart verandert wat je elke dag ziet.",
+		question: "Mergen?",
+		summary: "De inboxkaart toont nu de wachttijd en het aantal issues.",
+		details: [
+			"Voor en na, licht en donker:",
+			"![Voor, licht](https://example.com/helm/before-light.png)",
+			"![Na, licht](https://example.com/helm/after-light.png)",
+			"![Na, donker](https://example.com/helm/after-dark.png)",
+		].join("\n"),
+		options: [
+			{ id: "merge", label: "Mergen" },
+			{ id: "later", label: "Niet nu" },
+		],
+		recommended: "merge",
+		links: [
+			{ label: "Telefoon", url: "https://example.com/helm/missing.png" },
+			{ label: "PR #42", url: "https://github.com/AppElent/helm/pull/42" },
+		],
+		refs: [],
+		hasCallback: false,
+		blocksWork: false,
+		status: "open",
+		createdAt: now - 25 * 60_000,
 	};
 }
 

@@ -967,7 +967,8 @@ export type FakeScenario =
 	| "sourceRevoked"
 	| "prompts"
 	| "code"
-	| "behalf";
+	| "behalf"
+	| "images";
 
 export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"default",
@@ -977,6 +978,7 @@ export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"prompts",
 	"code",
 	"behalf",
+	"images",
 ];
 
 /**
@@ -1011,6 +1013,38 @@ function codeItem(now: number): Item {
 		blocksWork: false,
 		status: "open",
 		createdAt: now - 35 * 60_000,
+		version: 1,
+		origin: { type: "mcp", client: "T3" },
+	};
+}
+
+/**
+ * A PR hand-off with screenshots (APP-1836), for the image viewer: three
+ * that load and one image link that never does.
+ */
+function imagesItem(now: number): Item {
+	return {
+		id: "merge-screens",
+		displayId: "m3rg3s",
+		section: "merge",
+		kind: "merge",
+		title: "Nieuwe inboxkaart mergen",
+		question: "Mergen?",
+		why: "De kaart verandert wat je elke dag ziet.",
+		summary: "De inboxkaart toont nu de wachttijd en het aantal issues.",
+		details: [
+			"Voor en na:",
+			"![Voor](https://picsum.photos/id/1015/1200/800)",
+			"![Na, licht](https://picsum.photos/id/1016/800/1600)",
+			"![Na, donker](https://picsum.photos/id/1018/1200/800)",
+		].join("\n"),
+		options: [{ label: "Mergen" }, { label: "Niet nu" }],
+		links: [{ label: "Telefoon", url: "https://example.com/helm/missing.png" }],
+		app: "helm",
+		refs: [],
+		blocksWork: false,
+		status: "open",
+		createdAt: now - 25 * 60_000,
 		version: 1,
 		origin: { type: "mcp", client: "T3" },
 	};
@@ -1174,6 +1208,8 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 		return { ...base, items: [...promptItems(now), ...base.items] };
 	if (scenario === "code")
 		return { ...base, items: [codeItem(now), ...base.items] };
+	if (scenario === "images")
+		return { ...base, items: [imagesItem(now), ...base.items] };
 	if (scenario === "behalf") {
 		const behalf = behalfState(now);
 		return {

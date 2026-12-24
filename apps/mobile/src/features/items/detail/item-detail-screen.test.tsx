@@ -17,6 +17,9 @@ jest.mock("expo-router", () => ({
 jest.mock("expo-network", () => ({
 	useNetworkState: () => ({ isConnected: true }),
 }));
+jest.mock("react-native-safe-area-context", () => ({
+	useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 const mockCard = jest.fn((_props: { factory: boolean }) => null);
 jest.mock("./open-in-t3-card", () => ({
@@ -569,4 +572,33 @@ describe("inline code in a question (APP-2013)", () => {
 		expect(screen.getByText("Bestaande notities komen in")).toBeOnTheScreen();
 		expect(screen.queryByText(".")).toBeNull();
 	});
+});
+
+it("opens a tapped preview image in the viewer, not the browser (APP-1836)", async () => {
+	const openURL = jest
+		.spyOn(Linking, "openURL")
+		.mockClear()
+		.mockResolvedValue(undefined);
+	mockCurrent = {
+		...mockItem,
+		kind: "merge",
+		details:
+			"Voor en na:\n![Voor](https://github.com/user-attachments/assets/a)\n![Na](https://github.com/user-attachments/assets/b)",
+	} as unknown as Item;
+	try {
+		await render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+		expect(screen.queryByTestId("image-viewer")).toBeNull();
+		await fireEvent.press(
+			screen.getByRole("imagebutton", { name: /(View|Bekijk) Na/ }),
+		);
+		expect(screen.getByTestId("image-viewer")).toBeTruthy();
+		expect(screen.getByText(/(Image|Afbeelding) 2 (of|van) 2/)).toBeTruthy();
+		expect(openURL).not.toHaveBeenCalled();
+	} finally {
+		mockCurrent = mockItem;
+	}
 });
