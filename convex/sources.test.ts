@@ -23,10 +23,23 @@ import {
 	stubLinear,
 } from "../test/linear";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { renderComment } from "./deliveries";
 import { encryptSecret } from "./lib/crypto";
-import { linearIssueFilter, QUERY_LIMITS } from "./lib/linear";
+import {
+	linearIssueFilter,
+	linearRequest,
+	QUERY_LIMITS,
+	type RateGate,
+	rateLimitRetryAt,
+} from "./lib/linear";
 import { pulledRow } from "./lib/pull";
+import {
+	BACKOFF_BASE_MS,
+	BACKOFF_HEADER_MAX_MS,
+	BACKOFF_MAX_MS,
+	backoffDelay,
+} from "./sync";
 
 const WRITE = agent("helm:read helm:write");
 
@@ -692,6 +705,277 @@ describe("sync limits and races", () => {
 				note: "costs $$5 and $& here",
 			}),
 		).toBe("[Helm] Eric: Ja. costs $$5 and $& here");
+	});
+});
+
+describe("Linear rate limits (APP-1197)", () => {
+	const MIN = 60_000;
+
+	async function backoff(t: T, connectionId: Id<"connections">) {
+		const row = await t.run((ctx) => ctx.db.get(connectionId));
+		return { until: row?.backoffUntil, ms: row?.backoffMs };
+	}
+
+	async function failedRuns(t: T) {
+		const jobs = await t.run((ctx) =>
+			ctx.db.system.query("_scheduled_functions").collect(),
+		);
+		return jobs.filter(
+			(job) => job.name.includes("runOwner") && job.state.kind === "failed",
+		).length;
+	}
+
+	async function run(t: T, at: number) {
+		vi.setSystemTime(at);
+		await t.mutation(internal.sync.tick, {});
+		await settle(t);
+	}
+
+	it("stops calling Linear, keeps the rows and waits until Linear's reset time", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1), issue(2), issue(3)]);
+		linear.pageSize = 1;
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		expect(await openRows(t)).toHaveLength(3);
+
+		const reset = NOW + 25 * MIN;
+		linear.rateLimit = {
+			status: 429,
+			after: 1,
+			headers: { "X-RateLimit-Complexity-Reset": String(reset) },
+		};
+		linear.calls.length = 0;
+		await run(t, NOW + 5 * MIN);
+		// One page went through, the next was refused, and the run stopped:
+		// no third page and no detail request.
+		expect(linear.calls).toHaveLength(2);
+		expect(await openRows(t)).toHaveLength(3);
+		const [source] = await t.withIdentity(ERIC).query(api.sources.list, {});
+		expect(source?.lastError).toBe("rateLimited");
+		expect(source?.lastSyncAt).toBeLessThan(NOW + 5 * MIN);
+		expect((await backoff(t, connectionId)).until).toBe(reset);
+		expect(await failedRuns(t)).toBe(1);
+
+		// Until the reset time, runs do not ask Linear and report no new failure.
+		linear.calls.length = 0;
+		await run(t, NOW + 10 * MIN);
+		await run(t, NOW + 20 * MIN);
+		expect(linear.calls).toHaveLength(0);
+		expect(await openRows(t)).toHaveLength(3);
+		expect(await failedRuns(t)).toBe(1);
+
+		// The first good run after it clears the error and the back-off.
+		linear.rateLimit = undefined;
+		await run(t, NOW + 30 * MIN);
+		expect(linear.calls.length).toBeGreaterThan(0);
+		const [after] = await t.withIdentity(ERIC).query(api.sources.list, {});
+		expect(after?.lastError).toBeUndefined();
+		expect(after?.lastSyncAt).toBeGreaterThanOrEqual(NOW + 30 * MIN);
+		expect(await backoff(t, connectionId)).toEqual({
+			until: undefined,
+			ms: undefined,
+		});
+	});
+
+	it("stops the connection's other sources in the same run", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Onlangs getriaged",
+			section: "triaged",
+			filter: { states: ["type:started"] },
+		});
+		await settle(t);
+		// One source's id page goes through, the other source's is refused;
+		// the first then skips its detail request.
+		linear.rateLimit = { status: 400, after: 1 };
+		linear.calls.length = 0;
+		await run(t, NOW + 5 * MIN);
+		const sources = await t.withIdentity(ERIC).query(api.sources.list, {});
+		expect(sources.map((source) => source.lastError)).toEqual([
+			"rateLimited",
+			"rateLimited",
+		]);
+		expect(linear.calls).toHaveLength(2);
+		expect(linear.calls.some((c) => c.query.includes("SourceIssues"))).toBe(
+			false,
+		);
+	});
+
+	it("doubles the wait without a reset time, up to an hour", async () => {
+		const t = setup();
+		const linear = stubLinear(() => [issue(1)]);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await settle(t);
+		linear.rateLimit = { status: 400 };
+		let at = NOW + 5 * MIN;
+		const waits: (number | undefined)[] = [];
+		for (let i = 0; i < 4; i++) {
+			await run(t, at);
+			const { until, ms } = await backoff(t, connectionId);
+			waits.push(ms);
+			at = (until ?? at) + MIN;
+		}
+		expect(waits).toEqual([10 * MIN, 20 * MIN, 40 * MIN, 60 * MIN]);
+		expect(await failedRuns(t)).toBe(1);
+	});
+
+	it("keeps the latest retry time when requests in flight are refused in any order", async () => {
+		for (const order of [
+			["reset", "none"],
+			["none", "reset"],
+		]) {
+			const answers = order.map((kind) =>
+				Response.json(
+					{
+						errors: [{ message: "slow", extensions: { code: "RATELIMITED" } }],
+					},
+					{
+						status: 429,
+						headers:
+							kind === "reset"
+								? { "X-RateLimit-Complexity-Reset": String(NOW + 40 * MIN) }
+								: {},
+					},
+				),
+			);
+			vi.stubGlobal(
+				"fetch",
+				vi.fn(async () => answers.shift()),
+			);
+			const gate: RateGate = {};
+			await Promise.allSettled([
+				linearRequest("token", "query A", {}, gate),
+				linearRequest("token", "query B", {}, gate),
+			]);
+			expect(gate.limited?.retryAt).toBe(NOW + 40 * MIN);
+		}
+	});
+
+	it("reports one failure when a skipped run follows a partly refused one", async () => {
+		const t = setup();
+		const linear = stubLinear(() => []);
+		const connectionId = await connectLinear(t);
+		await t
+			.withIdentity(ERIC)
+			.mutation(api.sources.save, { connectionId, ...NIEUW });
+		await t.withIdentity(ERIC).mutation(api.sources.save, {
+			connectionId,
+			name: "Onlangs getriaged",
+			section: "triaged",
+			filter: { states: ["type:started"] },
+		});
+		await settle(t);
+		const failedBefore = await failedRuns(t);
+		// One source's only request goes through, the other's is refused.
+		linear.rateLimit = { status: 429, after: 1 };
+		await run(t, NOW + 5 * MIN);
+		const errors = (await t.withIdentity(ERIC).query(api.sources.list, {})).map(
+			(source) => source.lastError,
+		);
+		expect(errors.filter((e) => e === "rateLimited")).toHaveLength(1);
+		expect(await failedRuns(t)).toBe(failedBefore + 1);
+		// The next run asks nothing and adds no Sentry event.
+		linear.calls.length = 0;
+		await run(t, NOW + 10 * MIN);
+		expect(linear.calls).toHaveLength(0);
+		expect(await failedRuns(t)).toBe(failedBefore + 1);
+	});
+
+	it("starts the doubled wait at 10 minutes after a wait Linear set", async () => {
+		const t = setup();
+		stubLinear(() => []);
+		const connectionId = await connectLinear(t);
+		await t.mutation(internal.sync.markRateLimited, {
+			connectionId,
+			retryAt: NOW + 3 * HOUR,
+		});
+		expect(await backoff(t, connectionId)).toEqual({
+			until: NOW + 3 * HOUR,
+			ms: undefined,
+		});
+		vi.setSystemTime(NOW + 3 * HOUR + MIN);
+		await t.mutation(internal.sync.markRateLimited, { connectionId });
+		expect((await backoff(t, connectionId)).ms).toBe(BACKOFF_BASE_MS);
+	});
+
+	it("clears only the back-off a good run saw", async () => {
+		const t = setup();
+		stubLinear(() => []);
+		const connectionId = await connectLinear(t);
+		await t.mutation(internal.sync.markRateLimited, { connectionId });
+		const first = await backoff(t, connectionId);
+		// A newer run's longer wait is kept, not shortened or cleared.
+		await t.mutation(internal.sync.markRateLimited, {
+			connectionId,
+			retryAt: NOW + 50 * MIN,
+		});
+		await t.mutation(internal.sync.markRateLimited, {
+			connectionId,
+			retryAt: NOW + 5 * MIN,
+		});
+		expect((await backoff(t, connectionId)).until).toBe(NOW + 50 * MIN);
+		await t.mutation(internal.sync.clearBackoff, {
+			connectionId,
+			sawUntil: first.until,
+		});
+		expect((await backoff(t, connectionId)).until).toBe(NOW + 50 * MIN);
+		await t.mutation(internal.sync.clearBackoff, {
+			connectionId,
+			sawUntil: NOW + 50 * MIN,
+		});
+		expect(await backoff(t, connectionId)).toEqual({
+			until: undefined,
+			ms: undefined,
+		});
+	});
+
+	it("reads Linear's wait from Retry-After or a reset header, within bounds", () => {
+		const headers = (h: Record<string, string>) => new Headers(h);
+		expect(rateLimitRetryAt(headers({ "Retry-After": "120" }), NOW)).toBe(
+			NOW + 120_000,
+		);
+		expect(
+			rateLimitRetryAt(
+				headers({
+					"X-RateLimit-Requests-Reset": String(NOW + 5 * MIN),
+					"X-RateLimit-Complexity-Reset": String(NOW + 9 * MIN),
+				}),
+				NOW,
+			),
+		).toBe(NOW + 9 * MIN);
+		expect(
+			rateLimitRetryAt(
+				headers({ "X-RateLimit-Requests-Reset": String(NOW - MIN) }),
+				NOW,
+			),
+		).toBeUndefined();
+		expect(
+			rateLimitRetryAt(
+				headers({ "Retry-After": new Date(NOW + 2 * MIN).toUTCString() }),
+				NOW,
+			),
+		).toBe(NOW + 2 * MIN);
+		// Linear's own time stands, also past an hour; only a bad value is cut.
+		expect(backoffDelay(NOW, NOW + 3 * HOUR, undefined)).toBe(3 * HOUR);
+		expect(backoffDelay(NOW, NOW + 30 * HOUR, undefined)).toBe(
+			BACKOFF_HEADER_MAX_MS,
+		);
+		expect(backoffDelay(NOW, NOW + 1000, undefined)).toBe(MIN);
+		expect(backoffDelay(NOW, undefined, undefined)).toBe(BACKOFF_BASE_MS);
+		expect(backoffDelay(NOW, undefined, 40 * MIN)).toBe(BACKOFF_MAX_MS);
 	});
 });
 

@@ -37,7 +37,7 @@ import {
 } from "./lib/edits";
 import { audit } from "./lib/items";
 import { beginSyncRun, finishSyncRun, requestSync } from "./lib/limits";
-import { ProviderError, searchIssues } from "./lib/linear";
+import { ProviderError, type RateGate, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
 import { queuePushes } from "./lib/push";
 import { closePulled, nextVersion, openPulledItems } from "./lib/sources";
@@ -139,6 +139,83 @@ export const tick = internalMutation({
 	},
 });
 
+/** The first back-off after a rate limit without a reset time. */
+export const BACKOFF_BASE_MS = 10 * 60_000;
+/** The longest doubled back-off: Linear's budget window is one hour. */
+export const BACKOFF_MAX_MS = 60 * 60_000;
+/** The longest wait Helm takes from Linear's headers, against a bad value. */
+export const BACKOFF_HEADER_MAX_MS = 6 * 60 * 60_000;
+const BACKOFF_MIN_MS = 60_000;
+
+/**
+ * How long a rate-limited connection waits (APP-1197): until Linear's
+ * retry or reset time when it sent one, else double the last wait, from 10
+ * minutes up to an hour.
+ */
+export function backoffDelay(
+	now: number,
+	retryAt: number | undefined,
+	lastMs: number | undefined,
+): number {
+	if (retryAt !== undefined)
+		return Math.min(
+			BACKOFF_HEADER_MAX_MS,
+			Math.max(BACKOFF_MIN_MS, retryAt - now),
+		);
+	const delay = lastMs ? lastMs * 2 : BACKOFF_BASE_MS;
+	return Math.min(BACKOFF_MAX_MS, Math.max(BACKOFF_MIN_MS, delay));
+}
+
+/** Linear rate-limited the connection: runs skip it for a while. */
+export const markRateLimited = internalMutation({
+	args: {
+		connectionId: v.id("connections"),
+		retryAt: v.optional(v.number()),
+	},
+	returns: v.null(),
+	handler: async (ctx, { connectionId, retryAt }) => {
+		const row = await ctx.db.get(connectionId);
+		if (row?.kind !== "issues") return null;
+		const now = Date.now();
+		const delay = backoffDelay(now, retryAt, row.backoffMs);
+		// An overlapping run may already wait longer: the later time stands.
+		if (row.backoffUntil !== undefined && row.backoffUntil >= now + delay)
+			return null;
+		await ctx.db.patch(row._id, {
+			backoffUntil: now + delay,
+			// Only a doubled wait sets the next one; Linear's own time does not.
+			...(retryAt === undefined ? { backoffMs: delay } : {}),
+		});
+		return null;
+	},
+});
+
+/**
+ * A good run after a rate limit: the next back-off starts short again.
+ * Only the back-off the run saw: one an overlapping run set since stays.
+ */
+export const clearBackoff = internalMutation({
+	args: {
+		connectionId: v.id("connections"),
+		sawUntil: v.optional(v.number()),
+	},
+	returns: v.null(),
+	handler: async (ctx, { connectionId, sawUntil }) => {
+		const row = await ctx.db.get(connectionId);
+		if (
+			!row ||
+			(row.backoffUntil === undefined && row.backoffMs === undefined) ||
+			row.backoffUntil !== sawUntil
+		)
+			return null;
+		await ctx.db.patch(row._id, {
+			backoffUntil: undefined,
+			backoffMs: undefined,
+		});
+		return null;
+	},
+});
+
 /** The user's enabled sources, with what a run needs of each. */
 export const enabledSources = internalQuery({
 	args: { owner: v.string() },
@@ -149,7 +226,20 @@ export const enabledSources = internalQuery({
 				q.eq("owner", owner).eq("enabled", true),
 			)
 			.collect();
+		const backoff = new Map<string, { until?: number; ms?: number }>();
+		for (const source of sources)
+			if (!backoff.has(source.connectionId)) {
+				const connection = await ctx.db.get(source.connectionId);
+				backoff.set(source.connectionId, {
+					until: connection?.backoffUntil,
+					ms: connection?.backoffMs,
+				});
+			}
 		return sources.map((source) => ({
+			/** Until when the connection waits after a rate limit. */
+			backoffUntil: backoff.get(source.connectionId)?.until,
+			/** Whether the connection was rate-limited since its last good run. */
+			backedOff: backoff.get(source.connectionId)?.until !== undefined,
 			id: source._id,
 			connectionId: source.connectionId,
 			kind: source.kind,
@@ -191,6 +281,11 @@ const resultValidator = v.object({
 	closeRows: v.optional(v.boolean()),
 	/** The source's `updatedAt` the run read its rule at. */
 	sourceVersion: v.optional(v.number()),
+	/**
+	 * With `error`: the run did not ask the provider (its connection waits
+	 * after a rate limit), so it reports no new failure.
+	 */
+	skipped: v.optional(v.boolean()),
 });
 type Result = Infer<typeof resultValidator>;
 
@@ -255,6 +350,17 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 		return token;
 	};
 	const now = Date.now();
+	// One gate per connection: after a rate limit, its other sources stop
+	// calling Linear for the rest of this run (APP-1197).
+	const gates = new Map<Id<"connections">, RateGate>();
+	const gateFor = (connectionId: Id<"connections">) => {
+		let gate = gates.get(connectionId);
+		if (!gate) {
+			gate = {};
+			gates.set(connectionId, gate);
+		}
+		return gate;
+	};
 	// The dev test identity pulls only its test team (`lib/confine.ts`),
 	// also from a source saved before the limit was set.
 	const confinement = linearConfinement(owner);
@@ -269,6 +375,17 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 					rows: [],
 					closeRows: true,
 					sourceVersion: source.version,
+				};
+			// Still waiting after a rate limit: Linear is not asked, and the
+			// rows already shown stay.
+			if (source.backoffUntil !== undefined && source.backoffUntil > now)
+				return {
+					sourceId: source.id,
+					provider,
+					error: "rateLimited",
+					rows: [],
+					sourceVersion: source.version,
+					skipped: true,
 				};
 			try {
 				const connection = await tokenFor(source.connectionId);
@@ -285,6 +402,7 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 					source.filter,
 					now,
 					confinement?.teamId ?? undefined,
+					gateFor(source.connectionId),
 				);
 				return {
 					sourceId: source.id,
@@ -311,6 +429,28 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 	);
 	for (const connectionId of revoked)
 		await ctx.runMutation(internal.sync.markRevoked, { connectionId });
+	for (const [connectionId, gate] of gates)
+		if (gate.limited)
+			await ctx.runMutation(internal.sync.markRateLimited, {
+				connectionId,
+				retryAt: gate.limited.retryAt,
+			});
+	// The first good run after a rate limit clears the back-off.
+	const recovered = new Map(
+		sources
+			.filter(
+				(source, i) =>
+					source.backedOff &&
+					!results[i]?.error &&
+					!gates.get(source.connectionId)?.limited,
+			)
+			.map((source) => [source.connectionId, source.backoffUntil]),
+	);
+	for (const [connectionId, sawUntil] of recovered)
+		await ctx.runMutation(internal.sync.clearBackoff, {
+			connectionId,
+			sawUntil,
+		});
 	const { newFailures } = await ctx.runMutation(internal.sync.apply, {
 		owner,
 		results,
@@ -424,7 +564,8 @@ export const apply = internalMutation({
 				if (
 					source.lastError === undefined &&
 					error !== "revoked" &&
-					!result.closeRows
+					!result.closeRows &&
+					!result.skipped
 				)
 					newFailures.push(error);
 				await ctx.db.patch(source._id, {

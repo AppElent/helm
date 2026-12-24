@@ -47,6 +47,16 @@ export type Linear = {
 	/** Issues per GraphQL filter, keyed by the filter's JSON. */
 	answer: (filter: unknown) => LinearIssue[] | "fail";
 	status?: number;
+	/**
+	 * Linear's rate limit (APP-1197): GraphQL requests answer RATELIMITED
+	 * with this HTTP status (429, or 400) and headers, after `after` more
+	 * requests went through.
+	 */
+	rateLimit?: {
+		status: number;
+		headers?: Record<string, string>;
+		after?: number;
+	};
 	/** Ids per page of the counting query (Linear's is 250). */
 	pageSize?: number;
 	/** What the token endpoint answers; a fresh pair when unset. */
@@ -313,6 +323,20 @@ export function stubLinear(answer: Linear["answer"] = () => []): Linear {
 				auth: headers.Authorization ?? "",
 			});
 			if (linear.status) return new Response("no", { status: linear.status });
+			const limit = linear.rateLimit;
+			if (limit && (limit.after ?? 0) > 0) limit.after = (limit.after ?? 0) - 1;
+			else if (limit)
+				return Response.json(
+					{
+						errors: [
+							{
+								message: "Rate limit exceeded",
+								extensions: { code: "RATELIMITED" },
+							},
+						],
+					},
+					{ status: limit.status, headers: limit.headers },
+				);
 			const response = graphql(query, variables);
 			if (linear.dropAnswers) {
 				linear.dropAnswers--;

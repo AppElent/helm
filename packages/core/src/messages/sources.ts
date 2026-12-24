@@ -217,6 +217,7 @@ const en = {
 			revoked: "access to {provider} was revoked",
 			invalidRule: "{provider} does not accept the rule any more",
 			unsupported: "Helm cannot read this provider yet",
+			rateLimited: "{provider} asks Helm to slow down; Helm tries again later",
 		} satisfies Record<SourceError, string>,
 		linearWrite: {
 			denied: "This account may not write to Linear.",
@@ -485,6 +486,8 @@ const nl = {
 			revoked: "toegang tot {provider} is ingetrokken",
 			invalidRule: "{provider} accepteert de regel niet meer",
 			unsupported: "Helm kan deze aanbieder nog niet lezen",
+			rateLimited:
+				"{provider} vraagt Helm even te wachten; Helm probeert het later opnieuw",
 		},
 		linearWrite: {
 			denied: "Dit account mag geen wijzigingen aanbrengen in Linear.",

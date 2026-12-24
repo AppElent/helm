@@ -45,7 +45,8 @@ describe("sources", () => {
 		expect(sourceErrorOf(undefined)).toBeUndefined();
 		expect(sourceErrorOf(null)).toBeUndefined();
 		expect(sourceErrorOf("revoked")).toBe("revoked");
-		expect(sourceErrorOf("rateLimited")).toBe("unreachable");
+		expect(sourceErrorOf("rateLimited")).toBe("rateLimited");
+		expect(sourceErrorOf("slowDown")).toBe("unreachable");
 	});
 
 	it("knows when no enabled source fills a section", () => {

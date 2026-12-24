@@ -337,6 +337,8 @@ export const SOURCE_ERRORS = [
 	"revoked",
 	"invalidRule",
 	"unsupported",
+	/** Linear's RATELIMITED: the connection waits before the next call (APP-1197). */
+	"rateLimited",
 ] as const;
 export type SourceError = (typeof SOURCE_ERRORS)[number];
 
