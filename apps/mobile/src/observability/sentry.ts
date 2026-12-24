@@ -133,7 +133,6 @@ export function setFeedbackScreen(segments: string[], pathname: string) {
  */
 const CAPTURE_TIMEOUT_MS = 5000;
 let captureUntil = 0;
-let hideScreenshotButton: () => void = () => {};
 
 /**
  * Follows the screenshot Sentry takes for a report. The form hides, a
@@ -145,15 +144,18 @@ function watchScreenshotCapture() {
 	try {
 		const hide = ScreenshotButtonManager.hide.bind(ScreenshotButtonManager);
 		const show = FeedbackFormManager.show.bind(FeedbackFormManager);
-		hideScreenshotButton = hide;
 		ScreenshotButtonManager.hide = () => {
 			if (ScreenshotButtonManager.isFormVisible()) {
 				captureUntil = Date.now() + CAPTURE_TIMEOUT_MS;
 			}
 			hide();
 		};
+		// However the form shows again (the capture, a shake, the item menu
+		// or Settings), a screenshot button still waiting goes: left behind,
+		// it would keep the next shake on this report's tags.
 		FeedbackFormManager.show = () => {
 			captureUntil = 0;
+			if (ScreenshotButtonManager.isFormVisible()) hide();
 			show();
 		};
 	} catch {
@@ -163,16 +165,16 @@ function watchScreenshotCapture() {
 
 /**
  * Whether a report is in progress: its form is on screen, its screenshot
- * button waits for a tap, or its screenshot is being captured. A waiting
- * button is hidden, because the shake shows the form again over it.
+ * button waits for a tap, or its screenshot is being captured. The shake
+ * then shows the form again, which also hides a waiting button.
  */
 function reportInProgress(): boolean {
 	try {
-		if (ScreenshotButtonManager.isFormVisible()) {
-			hideScreenshotButton();
-			return true;
-		}
-		return FeedbackFormManager.isFormVisible() || Date.now() < captureUntil;
+		return (
+			FeedbackFormManager.isFormVisible() ||
+			ScreenshotButtonManager.isFormVisible() ||
+			Date.now() < captureUntil
+		);
 	} catch {
 		return false;
 	}

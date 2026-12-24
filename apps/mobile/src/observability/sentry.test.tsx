@@ -211,11 +211,15 @@ describe("Sentry init in a release build", () => {
 			hooks.beforeSendFeedback?.(event);
 			return event.tags;
 		};
-		// So does a shake while its screenshot button waits; the button goes,
-		// as the shake shows the form again over it.
+		// So does a shake while its screenshot button waits.
 		button.isFormVisible.mockReturnValueOnce(true);
 		emitter.emit(shake.SHAKE_EVENT);
 		expect(tagsNow()).toMatchObject({ feedback_kind: "improvement" });
+		// However the form shows again over a waiting button (that shake, the
+		// item menu, Settings), the button goes, so it never keeps a later
+		// shake on this report.
+		button.isFormVisible.mockReturnValueOnce(true);
+		managers.FeedbackFormManager.show();
 		expect(hideButton).toHaveBeenCalledTimes(1);
 		// And a shake in the gap after the tap, with the button and form both
 		// hidden while Sentry captures.
