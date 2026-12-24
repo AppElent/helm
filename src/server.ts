@@ -1,12 +1,14 @@
 /**
  * The Worker entry (wrangler.jsonc `main`): TanStack Start inside Sentry's
  * Cloudflare wrapper, except for local requests, which Wrangler serves with
- * production bindings too and which must never report.
+ * production bindings too and which must never report. `GET /version` is
+ * answered first (src/lib/release/version.ts).
  */
 import { isLocalReportingUrl, SENTRY_SURFACES } from "@helm/core/observability";
 import * as Sentry from "@sentry/cloudflare";
 import handler from "@tanstack/react-start/server-entry";
 import { sentryOptions, withoutConsole } from "./lib/observability/config";
+import { versionResponse } from "./lib/release/version";
 
 /** The Worker's bindings and context; Helm reads neither here. */
 export type Env = Record<string, unknown>;
@@ -40,6 +42,9 @@ const instrumented = Sentry.withSentry(
 
 export default {
 	fetch(request: Request, env: Env, ctx: ExecutionContext) {
+		// Answered before the app router, which would serve the HTML shell.
+		const version = versionResponse(request);
+		if (version) return Promise.resolve(version);
 		if (isLocalReportingUrl(request.url)) return handler.fetch(request);
 		return instrumented.fetch(request, env, ctx);
 	},

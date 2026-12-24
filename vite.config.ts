@@ -48,11 +48,16 @@ export default defineConfig(({ command, mode }) => {
 	if (command === "build" && mode === "e2e") {
 		throw new Error("--mode e2e is for the Playwright dev server only.");
 	}
+	const version = appVersion();
+	const sha = commit();
 	const release =
-		process.env.SENTRY_RELEASE ||
-		`helm@${appVersion()}+${commit().slice(0, 7)}`;
+		process.env.SENTRY_RELEASE || `helm@${version}+${sha.slice(0, 7)}`;
 	return {
 		define: {
+			// Read by GET /version (src/lib/release/version.ts).
+			"import.meta.env.VITE_APP_VERSION": JSON.stringify(version),
+			"import.meta.env.VITE_GIT_COMMIT": JSON.stringify(sha),
+			"import.meta.env.VITE_BUILT_AT": JSON.stringify(new Date().toISOString()),
 			"import.meta.env.VITE_SENTRY_RELEASE": JSON.stringify(release),
 			"import.meta.env.VITE_SENTRY_ENVIRONMENT": JSON.stringify(
 				sentryEnvironment(),

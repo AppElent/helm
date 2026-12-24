@@ -41,3 +41,17 @@ it("sends a deployed request through the Sentry wrapper", async () => {
 	expect(mocks.sentryFetch).toHaveBeenCalledWith(request, env, ctx);
 	expect(mocks.startFetch).not.toHaveBeenCalled();
 });
+
+it("answers /version before the app and Sentry", async () => {
+	const request = new Request("https://helm.appelent.nl/version");
+
+	const response = await server.fetch(
+		request,
+		{} as Env,
+		{} as ExecutionContext,
+	);
+	expect(response.headers.get("content-type")).toContain("application/json");
+	expect(await response.json()).toMatchObject({ app: "helm" });
+	expect(mocks.startFetch).not.toHaveBeenCalled();
+	expect(mocks.sentryFetch).not.toHaveBeenCalled();
+});
