@@ -106,6 +106,10 @@ test("+ notitie keeps the item open, and the note goes with the answer", async (
 	const note = page.locator("#item-note");
 	await expect(note).toBeFocused();
 	await note.fill("Inloggen werkt op Safari");
+	// The paused answer would still commit later: no note on its own now.
+	await expect(
+		page.getByRole("button", { name: "Alleen notitie sturen" }),
+	).toHaveCount(0);
 	await page
 		.getByTestId("toast")
 		.getByRole("button", { name: "Versturen" })
@@ -117,6 +121,33 @@ test("+ notitie keeps the item open, and the note goes with the answer", async (
 		.getByRole("link", { name: "Fairway web: inloggen met testaccount" })
 		.click();
 	await expect(page.getByText("Inloggen werkt op Safari")).toBeVisible();
+});
+
+test("notes sent without an answer stay in the history once it is answered (APP-1833)", async ({
+	page,
+}) => {
+	const title = "App Store Connect en Apple-sleutels klaarzetten";
+	await page.goto("/i/app-19");
+	await expect(
+		page.getByRole("heading", { level: 1, name: title }),
+	).toBeVisible();
+	const asked = "Moet de sleutel bij het Admin- of het Developer-account?";
+	await expect(
+		page.getByRole("region", { name: "Notities" }).getByText(asked),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Gedaan" }).first().click();
+	await (await openNav(page))
+		.getByRole("link", { name: "Geschiedenis" })
+		.click();
+	// The answer is sent once its undo window ends.
+	const done = page.getByRole("link", { name: title });
+	await expect(done).toBeVisible({ timeout: 10_000 });
+	await done.click();
+	const history = page.getByRole("region", { name: "Notities" });
+	await expect(history.getByText(asked)).toBeVisible();
+	await expect(
+		history.getByText("Agent: Admin; staat nu bij stap 2 in de details."),
+	).toBeVisible();
 });
 
 test("a merge asks for a recent sign-in, then sends after the undo window", async ({

@@ -1,7 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import { displayOrder, headMoved, isMergeOption } from "@helm/core/inbox";
 import { issuesText, itemName } from "@helm/core/issue-refs";
-import { PROMPT_OPTIONS } from "@helm/core/model";
+import { acceptsNotes, PROMPT_OPTIONS } from "@helm/core/model";
 import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
@@ -52,6 +52,7 @@ import {
 } from "./DefaultAnswer";
 import { ImageViewer, useImageViewer } from "./ImageViewer";
 import { IssueRefs } from "./IssueRefs";
+import { NoteHistory, SendNoteOnly } from "./ItemNotes";
 import { OpenInT3 } from "./OpenInT3";
 import {
 	isPrompt,
@@ -183,6 +184,8 @@ function Detail({
 		? undefined
 		: leadSummary(summary, item.details, item.kind);
 	const note = queue.note(item.id);
+	// A note without an answer on its way: the answer buttons wait for it.
+	const noteSending = queue.isNoteSending(item.id);
 	// A plan's "Pas aan" and "Vraag terug" are the note (APP-1170).
 	const needsNote = item.kind === "plan" && !note.trim();
 	const previews = extractVisualPreviews(item);
@@ -438,6 +441,7 @@ function Detail({
 								(moved && isMergeOption(item, option)) ||
 								blockedApprove ||
 								(needsNote && i > 0) ||
+								noteSending ||
 								queue.isSending(item.id);
 							return (
 								<button
@@ -515,6 +519,19 @@ function Detail({
 						}
 						className="min-h-16 w-full resize-y rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
 					/>
+					{/* Not while an answer to this item waits, asks for a sign-in or
+					    is sent: the note would leave that answer to commit later. */}
+					{acceptsNotes(item) &&
+					!queue.isBusy(item.id) &&
+					queue.confirming?.itemId !== item.id ? (
+						<SendNoteOnly
+							itemId={item.id}
+							text={note}
+							sending={noteSending}
+							onSendingChange={(on) => queue.setNoteSending(item.id, on)}
+							onSent={(sent) => queue.clearNote(item.id, sent)}
+						/>
+					) : null}
 				</section>
 			) : proposal?.state === "rejected" && answer ? (
 				<Outcome
@@ -548,6 +565,8 @@ function Detail({
 					})}
 				</p>
 			) : null}
+
+			<NoteHistory itemId={item.id} />
 
 			{prompt ? null : <Links item={item} snapshot={snapshot} />}
 

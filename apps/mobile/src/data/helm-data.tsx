@@ -25,6 +25,7 @@ import type {
 	SourceTest,
 	SourceView,
 } from "@helm/core/sources";
+import type { ItemNote } from "@helm/core/view";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import type { Doc } from "../convex/api";
 
@@ -106,6 +107,8 @@ export type HelmActions = {
 	 * `setup-secrets`), the second rejects it.
 	 */
 	answer(input: AnswerInput): Promise<void>;
+	/** Sends a note without an answer (APP-1833); the item stays open. */
+	addNote(input: { itemId: string; text: string }): Promise<void>;
 	/**
 	 * Reverses an answer given on the user's behalf, after the undo window.
 	 * Refused with `reverseClosed`, `itemChanged`, `invalidOption`,
@@ -182,6 +185,11 @@ export type HelmData = {
 	useSetupProposal(
 		item: Pick<Item, "id" | "kind">,
 	): SetupProposal | null | undefined;
+	/**
+	 * One item's notes without an answer (APP-1833), oldest first:
+	 * `undefined` while loading.
+	 */
+	useItemNotes(itemId: string): ItemNote[] | undefined;
 	useActions(): HelmActions;
 	/** Name of the issue provider for banners ("Linear"), when one is unreachable. */
 	useUnreachableProvider(): string | null;
@@ -247,6 +255,10 @@ export function useSetupProposal(
 	item: Pick<Item, "id" | "kind">,
 ): SetupProposal | null | undefined {
 	return useHelmData().useSetupProposal(item);
+}
+
+export function useItemNotes(itemId: string): ItemNote[] | undefined {
+	return useHelmData().useItemNotes(itemId);
 }
 
 export function useItems() {

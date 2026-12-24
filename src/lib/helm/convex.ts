@@ -551,6 +551,20 @@ export function createConvexHelm(
 		return watch;
 	};
 
+	// The same for each item's notes without an answer (APP-1833).
+	const noteWatches = new Map<
+		string,
+		ReturnType<typeof client.watchQuery<typeof api.notes.forItem>>
+	>();
+	const noteWatch = (itemId: string) => {
+		let watch = noteWatches.get(itemId);
+		if (!watch) {
+			watch = client.watchQuery(api.notes.forItem, { itemId });
+			noteWatches.set(itemId, watch);
+		}
+		return watch;
+	};
+
 	let unsubscribers: (() => void)[] = [];
 	const start = () => {
 		unsubscribers = Object.values(watches).map((watch) =>
@@ -905,6 +919,12 @@ export function createConvexHelm(
 
 		getSetup: (itemId) => read(setupWatch(itemId)),
 		watchSetup: (itemId, listener) => setupWatch(itemId).onUpdate(listener),
+		getNotes: (itemId) => read(noteWatch(itemId)),
+		watchNotes: (itemId, listener) => noteWatch(itemId).onUpdate(listener),
+		addNote: ({ itemId, text }) =>
+			call(async () => {
+				await client.mutation(api.notes.add, { itemId, text });
+			}),
 
 		reopen: (answerId) =>
 			call(async () => {

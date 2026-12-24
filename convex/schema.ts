@@ -319,6 +319,37 @@ export default defineSchema({
 		.index("by_owner_client_waiting_at", ["owner", "clientId", "waiting", "at"])
 		.index("by_owner_client_at", ["owner", "clientId", "at"]),
 
+	/**
+	 * A note without an answer (APP-1833, designs/item/notes_final.md): the
+	 * user's remark on an open item. Apart from `answers`, so it never takes
+	 * the item's one current answer and never starts deliveries.
+	 */
+	notes: defineTable({
+		owner: v.string(),
+		itemId: v.id("items"),
+		text: v.string(),
+		at: v.number(),
+		/** Not acknowledged yet: what an agent still has to act on. */
+		waiting: v.boolean(),
+		/** The connected app that posted the item, for `list_answers` `mine`. */
+		clientId: v.optional(v.string()),
+		/** An agent read it through MCP. */
+		fetchedAt: v.optional(v.number()),
+		/** The agent's reply after acting on it (`ack_note`). */
+		ack: v.optional(
+			v.object({
+				result: v.optional(v.string()),
+				clientId: v.optional(v.string()),
+				at: v.number(),
+			}),
+		),
+	})
+		.index("by_item_at", ["itemId", "at"])
+		.index("by_owner_at", ["owner", "at"])
+		.index("by_owner_waiting_at", ["owner", "waiting", "at"])
+		.index("by_owner_client_waiting_at", ["owner", "clientId", "waiting", "at"])
+		.index("by_owner_client_at", ["owner", "clientId", "at"]),
+
 	/** One route action or callback for one answer. */
 	deliveries: defineTable({
 		owner: v.string(),

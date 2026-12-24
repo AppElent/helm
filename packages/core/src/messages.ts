@@ -387,6 +387,9 @@ const en = {
 			"You can have at most 50 rules for On your behalf. Delete one first.",
 		reopenLimit:
 			"This item was answered 10 times already, so it can't be reopened. Ask the agent to post a new item.",
+		notesLimit:
+			"This item holds at most 20 notes. Wait for the agent, or answer it.",
+		noteDone: "The agent already handled this note.",
 	},
 };
 
@@ -775,6 +778,9 @@ const nl = {
 			"Je kunt hoogstens 50 regels voor Namens jou hebben. Verwijder er eerst een.",
 		reopenLimit:
 			"Dit item is al 10 keer beantwoord en kan niet meer heropend worden. Vraag de agent om een nieuw item.",
+		notesLimit:
+			"Dit item heeft al 20 notities. Wacht op de agent, of geef antwoord.",
+		noteDone: "De agent heeft deze notitie al afgehandeld.",
 	},
 } satisfies typeof en;
 

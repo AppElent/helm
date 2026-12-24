@@ -24,6 +24,7 @@ import { useNow } from "../../../ui/use-now";
 import { BehalfAnswerBlock } from "../../behalf/answer/behalf-answer-block";
 import { behalfVia } from "../../behalf/behalf-text";
 import { BehalfMark, ReversedChip } from "../../behalf/components/behalf-mark";
+import { NoteHistory } from "../../items/components/note-history";
 import { SetupCard } from "../../items/detail/setup-card";
 import { SetupOutcome } from "../../items/detail/setup-outcome";
 import { RowIssues } from "../../items/row/row-issues";
@@ -155,6 +156,9 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 					{answer.note ? <GroupedRow title={answer.note} /> : null}
 				</GroupedSection>
 			)}
+
+			{/* The notes sent before the answer stay part of its history. */}
+			<NoteHistory itemId={answer.itemId} />
 
 			<GroupedSection
 				header={fmt(t.answered.whatHelmDid, {

@@ -118,6 +118,7 @@ describe("Helm MCP endpoint", () => {
 		expect(names).toEqual(HELM_MCP_TOOLS.map((t) => t.name).sort());
 		expect(names).toEqual([
 			"ack_answer",
+			"ack_note",
 			"answer_for_user",
 			"answer_item",
 			"ask_item",
@@ -378,7 +379,7 @@ describe("Helm MCP endpoint", () => {
 		]);
 	});
 
-	it("marks listed answers fetched with a write grant, not with read only", async () => {
+	it("marks listed answers and notes fetched with a write grant, not with read only", async () => {
 		const writer = fakeBackend();
 		const out = await callTool(writer, "list_answers", {
 			mine: true,
@@ -386,19 +387,60 @@ describe("Helm MCP endpoint", () => {
 		});
 		expect(writer.calls.map((c) => c.name)).toEqual([
 			"answers:list",
+			"notes:list",
 			"answers:markFetched",
+			"notes:markFetched",
 		]);
-		expect(writer.calls[0]?.args).toEqual({
-			mine: true,
-			since: Date.parse("2026-11-30T00:00:00Z"),
-		});
-		expect(writer.calls[1]?.args).toEqual({ answerIds: ["answer_1"] });
+		const args = { mine: true, since: Date.parse("2026-11-30T00:00:00Z") };
+		expect(writer.calls[0]?.args).toEqual(args);
+		expect(writer.calls[1]?.args).toEqual(args);
+		expect(writer.calls[2]?.args).toEqual({ answerIds: ["answer_1"] });
+		expect(writer.calls[3]?.args).toEqual({ noteIds: ["note_1"] });
 		expect(out.structuredContent).toMatchObject({
 			answers: [{ answer: { at: "2026-11-30T11:00:00.000Z" } }],
+			notes: [
+				{
+					note: { id: "note_1", waiting: true, at: "2026-11-30T10:30:00.000Z" },
+					item: { id: "item_1" },
+				},
+			],
 		});
 		const reader = fakeBackend();
 		await callTool(reader, "list_answers", {}, READ);
-		expect(reader.calls.map((c) => c.name)).toEqual(["answers:list"]);
+		expect(reader.calls.map((c) => c.name)).toEqual([
+			"answers:list",
+			"notes:list",
+		]);
+	});
+
+	it("marks waiting notes read by get_item fetched, with a write grant only", async () => {
+		const writer = fakeBackend();
+		await callTool(writer, "get_item", { itemId: "item_1" });
+		expect(writer.calls.map((c) => [c.name, c.args])).toEqual([
+			["items:get", { itemId: "item_1" }],
+			["notes:markFetched", { noteIds: ["note_1"] }],
+		]);
+		const reader = fakeBackend();
+		await callTool(reader, "get_item", { itemId: "item_1" }, READ);
+		expect(reader.calls.map((c) => c.name)).toEqual(["items:get"]);
+	});
+
+	it("acknowledges a note with its reply", async () => {
+		const backend = fakeBackend();
+		const out = await callTool(backend, "ack_note", {
+			noteId: "note_1",
+			result: "Antwoord in de details gezet",
+		});
+		expect(backend.calls).toEqual([
+			{
+				kind: "mutation",
+				name: "notes:ack",
+				args: { noteId: "note_1", result: "Antwoord in de details gezet" },
+			},
+		]);
+		expect(out.structuredContent).toMatchObject({
+			note: { id: "note_1", waiting: false },
+		});
 	});
 
 	it("refuses a write tool for a read-only token", async () => {

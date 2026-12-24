@@ -4,6 +4,8 @@
  * shared catalog; the web's areas of the same name live in the other
  * `messages/` files until both apps share one view model.
  */
+import { item } from "./item.ts";
+
 const en = {
 	settings: {
 		title: "Settings",
@@ -125,6 +127,8 @@ const en = {
 		steps: "Steps",
 		answer: "Answer",
 		note: "Note (optional)",
+		/** The same text as the web (APP-1833). */
+		notes: item.en.item.notes,
 		recommended: "Recommended",
 		sending: "Sending…",
 		links: "Links",
@@ -484,6 +488,7 @@ const nl = {
 		steps: "Stappen",
 		answer: "Antwoord",
 		note: "Notitie (mag leeg)",
+		notes: item.nl.item.notes,
 		recommended: "Advies",
 		sending: "Versturen…",
 		links: "Links",

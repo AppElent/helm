@@ -30,11 +30,13 @@ jest.mock("../../../data/helm-data", () => ({
 	useAnswer: () => mockAnswer,
 	useHelmActions: () => ({}),
 	useSetupProposal: (item: unknown) => mockUseSetupProposal(item),
+	useItemNotes: () => mockNotes,
 	useReversed: () => [],
 }));
 jest.mock("expo-network", () => ({
 	useNetworkState: () => ({ isConnected: true }),
 }));
+let mockNotes: unknown[] = [];
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 
 const show = () =>
@@ -116,4 +118,29 @@ it("offers to resend, not to reopen, when a delivery failed", async () => {
 	await show();
 	expect(screen.getByRole("button", { name: "Send again" })).toBeTruthy();
 	expect(screen.queryByRole("button", { name: "Reopen item" })).toBeNull();
+});
+
+it("keeps the notes sent before the answer in its history (APP-1833)", async () => {
+	mockAnswer = {
+		...base,
+		item: { ...base.item, kind: "hands", section: "hands" },
+	} as Answer;
+	mockNotes = [
+		{
+			id: "n1",
+			itemId: base.itemId,
+			text: "Admin of Developer?",
+			at: AT - 1,
+			waiting: false,
+			ack: { result: "Admin", at: AT },
+		},
+	];
+	mockProposal = null;
+	try {
+		await show();
+		expect(screen.getByText("Admin of Developer?")).toBeTruthy();
+		expect(screen.getByText("Agent: Admin")).toBeTruthy();
+	} finally {
+		mockNotes = [];
+	}
 });

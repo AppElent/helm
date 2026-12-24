@@ -15,6 +15,7 @@ import type {
 	Connection,
 	ConnectionKind,
 	Delivery,
+	ItemNote,
 	Provider,
 	RouteActionType,
 	SectionKey,
@@ -32,6 +33,8 @@ type Options = {
 	deliveryMs?: number;
 	now?: () => number;
 };
+
+const NO_NOTES: ItemNote[] = [];
 
 /** A failure shaped like a ConvexError, so the UI handles both the same way. */
 function fail(code: string): never {
@@ -59,6 +62,10 @@ export function createFakeHelm(
 	const listeners = new Set<() => void>();
 
 	let secrets: SetupSecret[] = [];
+	let notesCache: {
+		source: ItemNote[];
+		byItem: Record<string, ItemNote[]>;
+	} = { source: NO_NOTES, byItem: {} };
 	const set = (next: HelmState) => {
 		state = next;
 		snapshot = toSnapshot(state, secrets, now());
@@ -655,6 +662,36 @@ export function createFakeHelm(
 			secrets = secrets.filter((s) => s.connectionId !== connectionId);
 			set(state);
 		},
+		getNotes: (itemId) => {
+			// A stable array per item until its notes change, as
+			// useSyncExternalStore needs.
+			const all = state.notes ?? NO_NOTES;
+			if (notesCache.source !== all) notesCache = { source: all, byItem: {} };
+			notesCache.byItem[itemId] ??= all.filter((n) => n.itemId === itemId);
+			return notesCache.byItem[itemId];
+		},
+		watchNotes: (_itemId, listener) => {
+			listeners.add(listener);
+			return () => {
+				listeners.delete(listener);
+			};
+		},
+		addNote: ({ itemId, text }) =>
+			call(() => {
+				const item = state.items.find((i) => i.id === itemId);
+				if (!item) fail("notFound");
+				if (item.status !== "open") fail("itemClosed");
+				const body = text.trim();
+				if (!body) fail("invalidInput");
+				const at = now();
+				set({
+					...state,
+					notes: [
+						...(state.notes ?? []),
+						{ id: `note-${at}`, itemId, text: body, at, waiting: true },
+					],
+				});
+			}),
 		getSetup: (itemId) => state.setup.find((p) => p.itemId === itemId) ?? null,
 		watchSetup: (_itemId, listener) => {
 			listeners.add(listener);

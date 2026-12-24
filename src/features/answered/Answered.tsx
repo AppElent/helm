@@ -28,6 +28,7 @@ import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import type { BehalfAnswer } from "../../lib/helm/api";
 import { useI18n } from "../../lib/i18n";
 import { useAnswerQueue } from "../answering/answer-queue";
+import { NoteHistory } from "../item/ItemNotes";
 import {
 	BehalfBlock,
 	BehalfMark,
@@ -580,6 +581,8 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 					</div>
 				</section>
 			)}
+			{/* The notes sent before the answer stay part of its history. */}
+			<NoteHistory itemId={answer.itemId} />
 			<section className="grid gap-2">
 				<SectionLabel>
 					{fmt(messages.answered.whatHelmDid, {

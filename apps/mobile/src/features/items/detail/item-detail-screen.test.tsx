@@ -1,5 +1,6 @@
 import type { Item } from "@helm/core/items";
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -27,13 +28,41 @@ jest.mock("./open-in-t3-card", () => ({
 	OpenInT3Card: (props: { factory: boolean }) => mockCard(props),
 }));
 jest.mock("../../answer/queue/answer-queue", () => ({
-	useAnswerQueue: () => ({
-		pendingFor: () => undefined,
-		draftFor: () => undefined,
-		submit: jest.fn(),
-	}),
+	useAnswerQueue: () => {
+		// The queue keeps the note's sending state, outside the screen.
+		const sending = require("react").useSyncExternalStore(
+			mockNoteStore.subscribe,
+			() => mockNoteStore.sending,
+		);
+		return {
+			pendingFor: () => mockPending,
+			draftFor: () => undefined,
+			clearDraft: mockClearDraft,
+			keepDraft: mockKeepDraft,
+			sentNoteFor: () => mockSentNote,
+			isNoteSending: () => sending,
+			setNoteSending: (_id: string, on: boolean) => mockNoteStore.set(on),
+			submit: jest.fn(),
+		};
+	},
 }));
+const mockNoteStore = {
+	sending: false,
+	listeners: new Set<() => void>(),
+	subscribe(listener: () => void) {
+		mockNoteStore.listeners.add(listener);
+		return () => mockNoteStore.listeners.delete(listener);
+	},
+	set(on: boolean) {
+		mockNoteStore.sending = on;
+		for (const listener of mockNoteStore.listeners) listener();
+	},
+};
 
+let mockPending: unknown;
+const mockClearDraft = jest.fn();
+const mockKeepDraft = jest.fn();
+let mockSentNote: { text: string; seq: number } | undefined;
 const THREAD = { id: "thr_1", url: "t3-thread://v2/env/thr_1" };
 const mockItem = {
 	id: "item_1",
@@ -65,13 +94,19 @@ const mockRefPreview = jest.fn(
 jest.mock("../../../data/helm-data", () => ({
 	useItem: () => mockCurrent,
 	useSetupProposal: () => null,
+	useItemNotes: () => mockNotes,
 	useSettings: () => mockSettings,
 	useConnections: () => ({ connections: mockConnections }),
 	useHelmActions: () => mockActions,
 	usePreviewCache: () => mockCache,
 	useHelmData: () => ({ useRules: () => [] }),
 }));
+let mockNotes: unknown[] = [];
+const mockAddNote = jest.fn(
+	async (_input: { itemId: string; text: string }): Promise<void> => {},
+);
 const mockActions = {
+	addNote: (input: { itemId: string; text: string }) => mockAddNote(input),
 	refPreview: (ref: { kind: string; url: string }) => mockRefPreview(ref),
 };
 const mockCache = {
@@ -572,6 +607,151 @@ describe("inline code in a question (APP-2013)", () => {
 		).toBeOnTheScreen();
 		expect(screen.getByText("Bestaande notities komen in")).toBeOnTheScreen();
 		expect(screen.queryByText(".")).toBeNull();
+	});
+});
+
+describe("a note without an answer (APP-1833)", () => {
+	const view = () =>
+		render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+
+	it("sends the note field without answering and clears it", async () => {
+		mockAddNote.mockClear();
+		await view();
+		const send = screen.getByRole("button", { name: "Send note only" });
+		expect(send.props.accessibilityState?.disabled).toBe(true);
+		await fireEvent.changeText(
+			screen.getByPlaceholderText("Note (optional)"),
+			"Waarom zo?",
+		);
+		await fireEvent.press(
+			screen.getByRole("button", { name: "Send note only" }),
+		);
+		expect(mockAddNote).toHaveBeenCalledWith({
+			itemId: "item_1",
+			text: "Waarom zo?",
+		});
+		expect(screen.getByPlaceholderText("Note (optional)").props.value).toBe("");
+		expect(mockClearDraft).toHaveBeenCalledWith("item_1", "Waarom zo?");
+	});
+
+	it("keeps the text and shows why when sending fails", async () => {
+		mockAddNote.mockRejectedValueOnce(
+			Object.assign(new Error("x"), { data: { code: "notesLimit" } }),
+		);
+		await view();
+		await fireEvent.changeText(
+			screen.getByPlaceholderText("Note (optional)"),
+			"Nog een",
+		);
+		await fireEvent.press(
+			screen.getByRole("button", { name: "Send note only" }),
+		);
+		expect(screen.getByText(/at most 20 notes/)).toBeTruthy();
+		// Kept in the queue too, so it survives going back.
+		expect(mockKeepDraft).toHaveBeenCalledWith("item_1", "Nog een");
+		expect(screen.getByPlaceholderText("Note (optional)").props.value).toBe(
+			"Nog een",
+		);
+	});
+
+	it("lists the notes with their state and the agent's reply", async () => {
+		mockNotes = [
+			{ id: "n1", itemId: "item_1", text: "Eerste", at: 1, waiting: true },
+			{
+				id: "n2",
+				itemId: "item_1",
+				text: "Tweede",
+				at: 2,
+				waiting: false,
+				fetchedAt: 3,
+				ack: { result: "Details aangepast", at: 4 },
+			},
+		];
+		try {
+			await view();
+			expect(screen.getByText("NOTES")).toBeTruthy();
+			expect(screen.getByText("Eerste")).toBeTruthy();
+			expect(screen.getByText("Waiting for the agent")).toBeTruthy();
+			expect(screen.getByText("Handled by the agent")).toBeTruthy();
+			expect(screen.getByText("Agent: Details aangepast")).toBeTruthy();
+		} finally {
+			mockNotes = [];
+		}
+	});
+
+	it("offers no note-only button while an answer to the item waits", async () => {
+		mockPending = { phase: "undo", input: { choiceIndex: 0 } };
+		try {
+			await view();
+			expect(
+				screen.queryByRole("button", { name: "Send note only" }),
+			).toBeNull();
+		} finally {
+			mockPending = undefined;
+		}
+	});
+
+	it("keeps a newer draft and locks the answers while a slow note is on its way", async () => {
+		let release = () => {};
+		mockAddNote.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		);
+		await view();
+		const field = () => screen.getByPlaceholderText("Note (optional)");
+		await fireEvent.changeText(field(), "Eerste");
+		await fireEvent.press(
+			screen.getByRole("button", { name: "Send note only" }),
+		);
+		expect(
+			screen.getByRole("button", { name: "Gedaan" }).props.accessibilityState
+				?.disabled,
+		).toBe(true);
+		await fireEvent.changeText(field(), "Tweede");
+		await act(async () => release());
+		expect(field().props.value).toBe("Tweede");
+		expect(
+			screen.getByRole("button", { name: "Gedaan" }).props.accessibilityState
+				?.disabled,
+		).toBe(false);
+	});
+
+	it("clears the field when a note sent on an earlier visit is saved", async () => {
+		const ui = await view();
+		const field = () => screen.getByPlaceholderText("Note (optional)");
+		await fireEvent.changeText(field(), "Eerder gestuurd");
+		mockSentNote = { text: "Eerder gestuurd", seq: 1 };
+		try {
+			await ui.rerender(
+				<LocaleProvider config={i18nConfig}>
+					<ItemDetailScreen id={mockItem.id} />
+				</LocaleProvider>,
+			);
+			expect(field().props.value).toBe("");
+		} finally {
+			mockSentNote = undefined;
+		}
+	});
+
+	it("offers no note-only button on a pulled issue", async () => {
+		mockCurrent = {
+			...mockItem,
+			origin: { type: "pull", provider: "Linear" },
+		} as unknown as Item;
+		try {
+			await view();
+			expect(
+				screen.queryByRole("button", { name: "Send note only" }),
+			).toBeNull();
+		} finally {
+			mockCurrent = mockItem;
+		}
 	});
 });
 

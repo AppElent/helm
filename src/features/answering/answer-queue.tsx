@@ -100,6 +100,15 @@ type AnswerQueue = {
 	isBusy(itemId: string): boolean;
 	note(itemId: string): string;
 	setNote(itemId: string, text: string): void;
+	/** Clears the item's note only while it still holds `text`: a newer draft stays. */
+	clearNote(itemId: string, text: string): void;
+	/**
+	 * A note without an answer is on its way (APP-1833). Kept here, not on the
+	 * page, so it survives leaving and reopening the item: no answer to the
+	 * item starts, from any list, and the note cannot be sent twice.
+	 */
+	isNoteSending(itemId: string): boolean;
+	setNoteSending(itemId: string, sending: boolean): void;
 	choose(choice: Choice): void;
 	confirm(): Promise<void>;
 	cancelConfirm(): void;
@@ -132,6 +141,9 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	// Unique even for two notices in the same millisecond.
 	const noticeId = useRef(0);
 	const [notes, setNotes] = useState<Record<string, string>>({});
+	const [noteSending, setNoteSendingIds] = useState<string[]>([]);
+	const noteSendingRef = useRef(noteSending);
+	noteSendingRef.current = noteSending;
 	const [noteFocusFor, setNoteFocusFor] = useState<string | null>(null);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	const notesRef = useRef(notes);
@@ -275,7 +287,19 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			note: (itemId) => notes[itemId] ?? "",
 			setNote: (itemId, text) =>
 				setNotes((all) => ({ ...all, [itemId]: text })),
+			isNoteSending: (itemId) => noteSending.includes(itemId),
+			setNoteSending: (itemId, on) => {
+				const others = noteSendingRef.current.filter((id) => id !== itemId);
+				noteSendingRef.current = on ? [...others, itemId] : others;
+				setNoteSendingIds(noteSendingRef.current);
+			},
+			clearNote: (itemId, text) =>
+				setNotes((all) =>
+					all[itemId] === text ? { ...all, [itemId]: "" } : all,
+				),
 			choose(choice) {
+				// Its note without an answer is still on its way: wait for it.
+				if (noteSendingRef.current.includes(choice.itemId)) return;
 				// A new answer to an item withdraws its waiting and failed ones at
 				// once, also while the new one still asks for a sign-in.
 				choiceCount.current.set(
@@ -318,6 +342,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			sendNow: commitPending,
 			retry() {
 				if (!failed?.retryable) return;
+				// Its note without an answer goes first: retry once it is saved.
+				if (noteSendingRef.current.includes(failed.itemId)) return;
 				const { message: _message, retryable: _retryable, ...choice } = failed;
 				void send(choice);
 			},
@@ -347,6 +373,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			confirming,
 			notice,
 			notes,
+			noteSending,
 			session,
 			start,
 			send,

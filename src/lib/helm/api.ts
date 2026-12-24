@@ -14,6 +14,7 @@ import type {
 	ConnectionKind,
 	Device,
 	Item,
+	ItemNote,
 	McpAgent,
 	Provider,
 	PrStatus,
@@ -140,6 +141,14 @@ export type HelmApi = {
 	 */
 	getSetup(itemId: string): SetupProposal | null | undefined;
 	watchSetup(itemId: string, listener: () => void): () => void;
+	/**
+	 * One item's notes without an answer (APP-1833), oldest first:
+	 * `undefined` while they load. `watchNotes` keeps them live.
+	 */
+	getNotes(itemId: string): ItemNote[] | undefined;
+	watchNotes(itemId: string, listener: () => void): () => void;
+	/** Send a note without an answer; the item stays open. */
+	addNote(args: { itemId: string; text: string }): Promise<void>;
 
 	/**
 	 * Answer an item. On a setup item the first option approves and applies

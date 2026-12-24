@@ -122,6 +122,11 @@ export const ACCOUNT_TABLES = {
 				.withIndex("by_owner_created", (q) => q.eq("owner", owner)),
 		clean: without("claimId", "claimedUntil"),
 	},
+	notes: {
+		owned: (db, owner) =>
+			db.query("notes").withIndex("by_owner_at", (q) => q.eq("owner", owner)),
+		clean: without(),
+	},
 	answers: {
 		owned: (db, owner) =>
 			db.query("answers").withIndex("by_owner_at", (q) => q.eq("owner", owner)),

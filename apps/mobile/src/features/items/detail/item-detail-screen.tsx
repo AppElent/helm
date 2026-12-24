@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item, ItemRef } from "@helm/core/items";
-import { isPromptKind, promptHeader } from "@helm/core/model";
+import { acceptsNotes, isPromptKind, promptHeader } from "@helm/core/model";
 import {
 	headMoved,
 	optionEnabled,
@@ -23,7 +23,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	Image,
 	Pressable,
@@ -53,11 +53,13 @@ import {
 	DefaultCallout,
 	DefaultIgnored,
 } from "../../behalf/default/default-callout";
+import { NoteHistory } from "../components/note-history";
 import { CopyValue } from "./copy-block";
 import { HandsSteps } from "./hands-steps";
 import { ImageViewer } from "./image-viewer";
 import { IssueRefs } from "./issue-refs";
 import { ItemMenu } from "./item-menu";
+import { SendNoteOnly } from "./item-notes";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { SetupCard } from "./setup-card";
 
@@ -129,6 +131,17 @@ function ItemDetail({ item }: { item: Item }) {
 		item.kind === "setup" &&
 		(proposal?.state !== "open" || proposal.stale !== null);
 	const [note, setNote] = useState(() => queue.draftFor(item.id) ?? "");
+	// A note without an answer on its way: the answer buttons wait for it.
+	const noteSending = queue.isNoteSending(item.id);
+	// A note sent from an earlier visit to this item, still on its way when
+	// this screen opened: once it is saved, its text leaves this field too.
+	const sentNote = queue.sentNoteFor(item.id);
+	const seenSent = useRef(sentNote?.seq);
+	useEffect(() => {
+		if (!sentNote || sentNote.seq === seenSent.current) return;
+		seenSent.current = sentNote.seq;
+		setNote((current) => (current === sentNote.text ? "" : current));
+	}, [sentNote]);
 	const [showDetails, setShowDetails] = useState(false);
 	const [copied, setCopied] = useState<number | null>(null);
 	// The image open in the viewer (APP-1836).
@@ -375,6 +388,7 @@ function ItemDetail({ item }: { item: Item }) {
 		const enabled =
 			optionEnabled(item, index) &&
 			!pending &&
+			!noteSending &&
 			!(setupBlocked && index === 0) &&
 			!(needsNote && index > 0);
 		return { option, index, recommended, enabled };
@@ -628,6 +642,23 @@ function ItemDetail({ item }: { item: Item }) {
 							},
 						]}
 					/>
+					{/* Not while an answer to this item waits or is sent: its
+					    note already travels with that answer. */}
+					{acceptsNotes(item) && !pending ? (
+						<SendNoteOnly
+							itemId={item.id}
+							text={note}
+							sending={noteSending}
+							onSendingChange={(on) => queue.setNoteSending(item.id, on)}
+							onSent={(sent) => {
+								setNote((current) => (current === sent ? "" : current));
+								// The kept draft went out: it must not come back or ride
+								// along with a later answer.
+								queue.clearDraft(item.id, sent);
+							}}
+							onFailed={(sent) => queue.keepDraft(item.id, sent)}
+						/>
+					) : null}
 					{item.kind === "hands" ? (
 						<View style={styles.grid}>
 							{options.map(({ option, index, recommended, enabled }) => (
@@ -703,6 +734,8 @@ function ItemDetail({ item }: { item: Item }) {
 					{t.prompt.plan.needNote}
 				</AppText>
 			) : null}
+
+			<NoteHistory itemId={item.id} />
 
 			{!prompt && (linkRefs.length > 0 || item.links?.length) ? (
 				<GroupedSection header={t.item.links}>

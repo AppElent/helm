@@ -57,6 +57,22 @@ type AnswerQueue = {
 	pendingFor(itemId: string): QueuedAnswer | undefined;
 	/** A note draft kept after a failed send. */
 	draftFor(itemId: string): string | undefined;
+	/** Drops the kept draft once it went out as a note without an answer (APP-1833). */
+	clearDraft(itemId: string, text: string): void;
+	/**
+	 * The last note sent on its own per item, numbered: a screen opened while
+	 * it was on its way clears its field when that field still holds it.
+	 */
+	sentNoteFor(itemId: string): { text: string; seq: number } | undefined;
+	/** Keeps a note that failed to send as the draft: the newest attempt wins. */
+	keepDraft(itemId: string, text: string): void;
+	/**
+	 * A note without an answer is on its way (APP-1833). Kept here, not on the
+	 * screen, so it survives going back and reopening the item: no answer to
+	 * the item starts meanwhile, and the note cannot be sent twice.
+	 */
+	isNoteSending(itemId: string): boolean;
+	setNoteSending(itemId: string, sending: boolean): void;
 };
 
 const Context = createContext<AnswerQueue | null>(null);
@@ -92,6 +108,13 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const online = network.isConnected !== false;
 	const [queue, setQueue] = useState<QueuedAnswer[]>([]);
 	const [drafts, setDrafts] = useState<Record<string, string>>({});
+	const [noteSending, setNoteSendingIds] = useState<string[]>([]);
+	const [sentNotes, setSentNotes] = useState<
+		Record<string, { text: string; seq: number }>
+	>({});
+	const sentSeq = useRef(0);
+	const noteSendingRef = useRef(noteSending);
+	noteSendingRef.current = noteSending;
 	const lastConfirmedAt = useRef<number | null>(null);
 	// The queue's source of truth: every change goes through `mutate`, which
 	// writes it at once, so the tick and AppState never act on a queue React
@@ -284,7 +307,13 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			const queued = queueRef.current.some(
 				(entry) => entry.input.itemId === item.id && entry.phase !== "failed",
 			);
-			if (queued || busy.current.has(item.id)) return false;
+			if (
+				queued ||
+				busy.current.has(item.id) ||
+				// Its note without an answer is still on its way: wait for it.
+				noteSendingRef.current.includes(item.id)
+			)
+				return false;
 			busy.current.add(item.id);
 			try {
 				let confirmation: QueuedAnswer["input"]["confirmation"];
@@ -398,8 +427,10 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const retry = useCallback(async () => {
 		if (current?.phase !== "failed") return;
 		const itemId = current.input.itemId;
-		// Same per-item lock as submit, held through Face ID.
-		if (busy.current.has(itemId)) return;
+		// Same per-item lock as submit, held through Face ID, and its note
+		// without an answer goes first.
+		if (busy.current.has(itemId) || noteSendingRef.current.includes(itemId))
+			return;
 		busy.current.add(itemId);
 		try {
 			let entry = current;
@@ -457,8 +488,39 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					(entry) => entry.input.itemId === itemId && entry.phase !== "failed",
 				),
 			draftFor: (itemId) => drafts[itemId],
+			sentNoteFor: (itemId) => sentNotes[itemId],
+			clearDraft: (itemId, text) => {
+				sentSeq.current += 1;
+				const seq = sentSeq.current;
+				setSentNotes((current) => ({ ...current, [itemId]: { text, seq } }));
+				setDrafts((current) => {
+					if (current[itemId] !== text) return current;
+					const { [itemId]: _, ...rest } = current;
+					return rest;
+				});
+				// A failed answer keeps its note for a retry: once that text went
+				// out as a note on its own, the retry must not send it again.
+				// Through `mutate`, so a later commit from the ref keeps it gone.
+				mutate((current) =>
+					current.map((entry) =>
+						entry.input.itemId === itemId &&
+						entry.phase === "failed" &&
+						entry.input.note === text.trim()
+							? withNote(entry, "")
+							: entry,
+					),
+				);
+			},
+			keepDraft: (itemId, text) =>
+				setDrafts((current) => ({ ...current, [itemId]: text })),
+			isNoteSending: (itemId) => noteSending.includes(itemId),
+			setNoteSending: (itemId, on) => {
+				const others = noteSendingRef.current.filter((id) => id !== itemId);
+				noteSendingRef.current = on ? [...others, itemId] : others;
+				setNoteSendingIds(noteSendingRef.current);
+			},
 		}),
-		[submit, reverse, queue, drafts],
+		[submit, reverse, mutate, queue, drafts, noteSending, sentNotes],
 	);
 
 	return (
