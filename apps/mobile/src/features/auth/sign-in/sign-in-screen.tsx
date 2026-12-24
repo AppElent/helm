@@ -13,7 +13,13 @@ import { useMessages } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { PrimaryButton } from "../../../ui/primary-button";
 import { radius, type, useColors } from "../../../ui/theme";
-import { CODE_LENGTH, isPlausibleEmail, normalizeCode } from "./sign-in-input";
+import {
+	CODE_LENGTH,
+	isPlausibleEmail,
+	normalizeCode,
+	PASSWORD_MIN_LENGTH,
+	PASSWORD_RULES,
+} from "./sign-in-input";
 import { SocialButtons } from "./social-buttons";
 import { useAutoFillField } from "./use-autofill-field";
 import { useEmailCodeSignIn } from "./use-email-code-sign-in";
@@ -21,15 +27,25 @@ import { useEmailCodeSignIn } from "./use-email-code-sign-in";
 /**
  * Email, then the code Clerk mailed; or Sign in with Apple or Microsoft under
  * the email form (APP-1084). All three land on the same Clerk user when the
- * provider returns the same verified email.
+ * provider returns the same verified email. An email without an account asks
+ * for a new password, then the code, and creates one (APP-2172).
  */
 export function SignInScreen() {
 	const t = useMessages();
 	const colors = useColors();
-	const { busy, error, setError, step, send, verify, startOver } =
-		useEmailCodeSignIn();
+	const {
+		busy,
+		error,
+		setError,
+		step,
+		send,
+		createAccount,
+		verify,
+		startOver,
+	} = useEmailCodeSignIn();
 	const [email, setEmail] = useState("");
 	const [code, setCode] = useState("");
+	const [password, setPassword] = useState("");
 
 	const field = [
 		styles.field,
@@ -60,7 +76,17 @@ export function SignInScreen() {
 		void verify(normalized);
 	}
 
+	function submitPassword(value: string) {
+		if (busy) return;
+		if (value.length < PASSWORD_MIN_LENGTH) {
+			setError("passwordTooShort");
+			return;
+		}
+		void createAccount(email, value);
+	}
+
 	const emailField = useAutoFillField(setEmail, submitEmail);
+	const passwordField = useAutoFillField(setPassword, submitPassword);
 	const codeField = useAutoFillField(
 		(value) => setCode(normalizeCode(value)),
 		submitCode,
@@ -73,15 +99,30 @@ export function SignInScreen() {
 	}, [step]);
 
 	async function onOtherEmail() {
+		setPassword("");
 		await startOver();
 	}
+
+	const otherEmailLink = (
+		<Pressable
+			accessibilityRole="button"
+			accessibilityState={{ disabled: busy }}
+			disabled={busy}
+			onPress={onOtherEmail}
+			style={styles.link}
+		>
+			<AppText tone="accentText">{t.auth.otherEmail}</AppText>
+		</Pressable>
+	);
 
 	const subtitle =
 		step.kind === "email"
 			? t.auth.subtitle
-			: step.kind === "code"
-				? fmt(t.auth.codeSent, { email: email.trim() })
-				: t.auth.secondFactor[step.strategy];
+			: step.kind === "newPassword"
+				? fmt(t.auth.newAccount.subtitle, { email: email.trim() })
+				: step.kind === "secondFactor"
+					? t.auth.secondFactor[step.strategy]
+					: fmt(t.auth.codeSent, { email: email.trim() });
 
 	return (
 		<SafeAreaView style={[styles.screen, { backgroundColor: colors.bg }]}>
@@ -110,6 +151,35 @@ export function SignInScreen() {
 						textContentType="username"
 						value={email}
 					/>
+				) : step.kind === "newPassword" ? (
+					<>
+						{/* The account the new password is for, so AutoFill saves it under this email. */}
+						<TextInput
+							accessibilityLabel={t.auth.email}
+							autoComplete="username"
+							editable={false}
+							style={[field, { color: colors.text2 }]}
+							textContentType="username"
+							value={email.trim()}
+						/>
+						<TextInput
+							accessibilityLabel={t.auth.newAccount.password}
+							autoCapitalize="none"
+							autoComplete="new-password"
+							autoCorrect={false}
+							autoFocus
+							onChangeText={setPassword}
+							{...passwordField.inputProps}
+							passwordRules={PASSWORD_RULES}
+							placeholder={t.auth.newAccount.password}
+							placeholderTextColor={colors.text3}
+							returnKeyType="go"
+							secureTextEntry
+							style={field}
+							textContentType="newPassword"
+							value={password}
+						/>
+					</>
 				) : (
 					<TextInput
 						key={step.kind}
@@ -143,6 +213,15 @@ export function SignInScreen() {
 						/>
 						<SocialButtons disabled={busy} />
 					</>
+				) : step.kind === "newPassword" ? (
+					<>
+						<PrimaryButton
+							label={t.auth.newAccount.create}
+							busy={busy}
+							onPress={() => passwordField.press(password)}
+						/>
+						{otherEmailLink}
+					</>
 				) : (
 					<>
 						<PrimaryButton
@@ -152,15 +231,7 @@ export function SignInScreen() {
 							disabled={code.length !== CODE_LENGTH && !codeField.focused}
 							onPress={() => codeField.press(code)}
 						/>
-						<Pressable
-							accessibilityRole="button"
-							accessibilityState={{ disabled: busy }}
-							disabled={busy}
-							onPress={onOtherEmail}
-							style={styles.link}
-						>
-							<AppText tone="accentText">{t.auth.otherEmail}</AppText>
-						</Pressable>
+						{otherEmailLink}
 					</>
 				)}
 

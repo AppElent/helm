@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
 	CODE_LENGTH,
+	clerkErrorCodes,
 	isPlausibleEmail,
+	isUnknownAccount,
 	normalizeCode,
 	pickSecondFactor,
+	signUpErrorKey,
 } from "./sign-in-input";
 
 describe("isPlausibleEmail", () => {
@@ -48,5 +51,60 @@ describe("pickSecondFactor", () => {
 	it("gives up when only a step the app cannot do is offered", () => {
 		expect(pickSecondFactor([{ strategy: "backup_code" }])).toBeNull();
 		expect(pickSecondFactor([])).toBeNull();
+	});
+});
+
+/** The shape of Clerk's `ClerkAPIResponseError`: codes under `errors`. */
+function apiError(...codes: string[]) {
+	return Object.assign(new Error("Clerk"), {
+		code: "api_response_error",
+		errors: codes.map((code) => ({ code })),
+	});
+}
+
+describe("clerkErrorCodes", () => {
+	it("reads each code and skips anything else", () => {
+		const error = { errors: [{ code: "a" }, { code: 1 }, null, { code: "b" }] };
+		expect(clerkErrorCodes(error)).toEqual(["a", "b"]);
+	});
+
+	it.each([null, undefined, "boom", new Error("plain"), { errors: "x" }])(
+		"has no codes for %j",
+		(error) => {
+			expect(clerkErrorCodes(error)).toEqual([]);
+		},
+	);
+});
+
+describe("isUnknownAccount", () => {
+	it("is true when Clerk finds no account for the email", () => {
+		expect(isUnknownAccount(apiError("form_identifier_not_found"))).toBe(true);
+	});
+
+	it("is false for other failures", () => {
+		expect(isUnknownAccount(apiError("too_many_requests"))).toBe(false);
+		expect(isUnknownAccount(new Error("network"))).toBe(false);
+	});
+});
+
+describe("signUpErrorKey", () => {
+	it("names a breached password", () => {
+		expect(signUpErrorKey(apiError("form_password_pwned"))).toBe(
+			"passwordPwned",
+		);
+	});
+
+	it.each([
+		"form_password_length_too_short",
+		"form_password_validation_failed",
+	])("asks for a longer password on %s", (code) => {
+		expect(signUpErrorKey(apiError(code))).toBe("passwordTooShort");
+	});
+
+	it("falls back to a general failure", () => {
+		expect(signUpErrorKey(apiError("form_identifier_exists"))).toBe(
+			"signUpFailed",
+		);
+		expect(signUpErrorKey(null)).toBe("signUpFailed");
 	});
 });

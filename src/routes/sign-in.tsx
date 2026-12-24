@@ -8,9 +8,10 @@ import { useMessages } from "../lib/i18n";
 export const Route = createFileRoute("/sign-in")({ component: SignInPage });
 
 /**
- * Clerk's own sign-in, on the shared AppElent instance. There is no sign-up
- * link: every AppElent account has its own Helm (APP-1946), and a first
- * sign-in lands on onboarding.
+ * Clerk's own sign-in, on the shared AppElent instance. Every AppElent
+ * account has its own Helm (APP-1946), so it also signs new people up
+ * (`withSignUp`, APP-2172): an unknown email continues into Clerk's sign-up,
+ * and a first sign-in lands on onboarding.
  */
 function SignInPage() {
 	const { app, privacy } = useMessages();
@@ -33,8 +34,9 @@ function SignInPage() {
 				</div>
 				<SignIn
 					routing="hash"
+					withSignUp
 					forceRedirectUrl="/"
-					appearance={{ elements: { footerAction: { display: "none" } } }}
+					signUpForceRedirectUrl="/"
 				/>
 				<Link
 					to={PRIVACY_PATH}
