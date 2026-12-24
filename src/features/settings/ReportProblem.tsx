@@ -1,33 +1,25 @@
-import { useState } from "react";
 import { Panel } from "../../components/ui";
 import { useI18n } from "../../lib/i18n";
-import { openFeedbackForm } from "../../lib/observability/feedback";
+import { useReport } from "../feedback/ReportDialog";
 
 /**
- * Report a problem (docs/standards/issue-reporting.md): opens Sentry's
- * feedback form; web has no shake, so this row is its only entry point.
+ * Report a problem or idea (docs/standards/issue-reporting.md): the Settings
+ * row next to Melden in the navigation (APP-1834). Both ask Probleem or
+ * Verbetering first, then open Sentry's feedback form.
  */
 export function ReportProblem() {
 	const { messages } = useI18n();
-	const [unavailable, setUnavailable] = useState(false);
-	const open = () => {
-		setUnavailable(false);
-		openFeedbackForm(messages.feedback).catch(() => setUnavailable(true));
-	};
+	const report = useReport("settings");
 	return (
 		<Panel>
 			<button
 				type="button"
-				onClick={open}
+				onClick={report.start}
 				className="flex min-h-12 w-full items-center px-4 py-2.5 text-left text-sm text-ink hover:bg-surface-2"
 			>
-				{messages.feedback.report}
+				{messages.feedback.row}
 			</button>
-			{unavailable ? (
-				<p role="alert" className="m-0 px-4 pb-3 text-[12.5px] text-danger">
-					{messages.feedback.unavailable}
-				</p>
-			) : null}
+			{report.dialog}
 		</Panel>
 	);
 }

@@ -270,12 +270,26 @@ const en = {
 			title: "Account",
 		},
 	},
-	/** Report a problem: the Settings row and Sentry's feedback form. */
+	/**
+	 * Report a problem or suggest an improvement (APP-1834): the Melden
+	 * entry, the Settings row, the item menu and Sentry's feedback form.
+	 */
 	feedback: {
+		entry: "Report",
+		row: "Report a problem or idea",
+		choose: "What would you like to report?",
+		problem: "Problem",
+		problemHint: "Something is broken or not right.",
+		improvement: "Improvement",
+		improvementHint: "An idea to make Helm better.",
+		more: "More",
 		report: "Report a problem",
-		hint: "Elsewhere in Helm, you can also shake your iPhone.",
+		hint: "You can also report from the ••• menu on an item, or by shaking your iPhone.",
 		message: "What went wrong?",
 		description: "Describe what you did and what you expected.",
+		suggest: "Suggest an improvement",
+		improvementMessage: "What could be better?",
+		improvementDescription: "Describe what you would like and why.",
 		submit: "Send report",
 		cancel: "Cancel",
 		add: "Add a screenshot",
@@ -284,8 +298,7 @@ const en = {
 		error: "Your report could not be sent. Please try again.",
 		success: "Thanks, your report was sent.",
 		required: "(required)",
-		unavailable:
-			"Reporting a problem is not available here. Please try again later.",
+		unavailable: "Reporting is not available here. Please try again later.",
 	},
 	/** The restart prompt once an over-the-air update has downloaded. */
 	appUpdate: {
@@ -651,10 +664,21 @@ const nl = {
 		},
 	},
 	feedback: {
+		entry: "Melden",
+		row: "Probleem of idee melden",
+		choose: "Wat wil je melden?",
+		problem: "Probleem",
+		problemHint: "Iets werkt niet of klopt niet.",
+		improvement: "Verbetering",
+		improvementHint: "Een idee om Helm beter te maken.",
+		more: "Meer",
 		report: "Probleem melden",
-		hint: "Buiten Instellingen kun je ook je iPhone schudden.",
+		hint: "Je kunt ook melden via het •••-menu op een item, of door je iPhone te schudden.",
 		message: "Wat ging er mis?",
 		description: "Beschrijf wat je deed en wat je verwachtte.",
+		suggest: "Verbetering voorstellen",
+		improvementMessage: "Wat kan er beter?",
+		improvementDescription: "Beschrijf wat je zou willen en waarom.",
 		submit: "Melding versturen",
 		cancel: "Annuleren",
 		add: "Screenshot toevoegen",
@@ -663,8 +687,7 @@ const nl = {
 		error: "Je melding kon niet worden verstuurd. Probeer het opnieuw.",
 		success: "Bedankt, je melding is verstuurd.",
 		required: "(verplicht)",
-		unavailable:
-			"Een probleem melden kan hier niet. Probeer het later opnieuw.",
+		unavailable: "Melden kan hier niet. Probeer het later opnieuw.",
 	},
 	appUpdate: {
 		title: "Update klaar",

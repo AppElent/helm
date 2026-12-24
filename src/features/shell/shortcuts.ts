@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { feedbackFormOpen } from "../../lib/observability/feedback";
 
 /**
  * Keyboard (designs/helm_final.md "Keyboard"): J and K move through the
@@ -14,12 +15,26 @@ export function useShortcuts() {
 		const onKey = (event: KeyboardEvent) => {
 			if (event.metaKey || event.ctrlKey || event.altKey) return;
 			if (event.defaultPrevented) return;
-			const target = event.target as HTMLElement | null;
+			// Sentry's feedback form lives in a shadow root, where `target` is
+			// only its host: the first element on the path is the real field.
+			const path = event.composedPath?.() ?? [];
+			const target = (
+				path[0] instanceof HTMLElement ? path[0] : event.target
+			) as HTMLElement | null;
 			const typing =
 				target?.closest("input, textarea, select, [contenteditable=true]") !==
 				null;
-			// A modal dialog or a popover such as the link preview owns the keys.
+			// A modal dialog or a popover such as the link preview owns the keys,
+			// and so does Sentry's feedback form (its host is #sentry-feedback).
 			if (document.querySelector("dialog[open], [data-shortcuts-off]")) return;
+			// It is not modal, so focus can leave it while it stays open.
+			if (
+				feedbackFormOpen() ||
+				path.some(
+					(node) => node instanceof HTMLElement && node.id === FEEDBACK_HOST,
+				)
+			)
+				return;
 			if (typing) {
 				if (event.key === "Escape") target?.blur();
 				return;
@@ -82,6 +97,9 @@ export function useShortcuts() {
 		return () => window.removeEventListener("keydown", onKey);
 	}, [router]);
 }
+
+/** The element Sentry's feedback form mounts its shadow root on. */
+const FEEDBACK_HOST = "sentry-feedback";
 
 const isShown = (element: HTMLElement) => element.getClientRects().length > 0;
 

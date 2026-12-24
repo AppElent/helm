@@ -1,11 +1,11 @@
 import { fmt } from "@helm/core/i18n";
-import * as Sentry from "@sentry/react-native";
 import { useRouter } from "expo-router";
 import { Alert, ScrollView, StyleSheet } from "react-native";
 import { DEMO_SCENARIO } from "../../../data/demo-mode";
 import { useHelmData } from "../../../data/helm-data";
 import { useMessages } from "../../../i18n";
-import { feedbackAvailable } from "../../../observability/sentry";
+import { chooseFeedbackKind } from "../../../observability/report";
+import { feedbackAvailable, showFeedback } from "../../../observability/sentry";
 import { whenNothingPresented } from "../../../observability/shake-to-report";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { useColors } from "../../../ui/theme";
@@ -22,12 +22,17 @@ export function SettingsOverviewScreen() {
 	// The form is a modal of its own and cannot present over Instellingen, so
 	// Instellingen closes first and the form opens once it has gone (its
 	// layout holds a shake blocker until then).
-	const reportProblem = () => {
+	// It asks Probleem or Verbetering first (APP-1834).
+	const reportProblem = async () => {
 		if (!feedbackAvailable()) {
 			Alert.alert(t.feedback.unavailable);
 			return;
 		}
-		whenNothingPresented(() => Sentry.showFeedbackForm());
+		const kind = await chooseFeedbackKind(t.feedback);
+		if (!kind) return;
+		whenNothingPresented(() =>
+			showFeedback({ kind, entry: "settings", route: "/instellingen" }),
+		);
 		router.back();
 	};
 
@@ -91,8 +96,8 @@ export function SettingsOverviewScreen() {
 			<GroupedSection footer={t.feedback.hint}>
 				<GroupedRow
 					symbol="exclamationmark.bubble"
-					title={t.feedback.report}
-					onPress={reportProblem}
+					title={t.feedback.row}
+					onPress={() => void reportProblem()}
 					chevron={false}
 				/>
 			</GroupedSection>

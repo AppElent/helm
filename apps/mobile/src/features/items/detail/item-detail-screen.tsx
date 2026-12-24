@@ -58,6 +58,7 @@ import { CopyValue } from "./copy-block";
 import { HandsSteps } from "./hands-steps";
 import { ImageViewer } from "./image-viewer";
 import { IssueRefs } from "./issue-refs";
+import { ItemMenu } from "./item-menu";
 import { SendNoteOnly } from "./item-notes";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { SetupCard } from "./setup-card";
@@ -401,6 +402,8 @@ function ItemDetail({ item }: { item: Item }) {
 			style={{ backgroundColor: colors.bg }}
 			contentContainerStyle={styles.content}
 		>
+			{/* The header's ••• menu: Melden (APP-1834). */}
+			<ItemMenu itemId={item.id} />
 			<View style={styles.block}>
 				<AppText variant="title" accessibilityRole="header">
 					{item.title}
