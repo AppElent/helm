@@ -80,19 +80,28 @@ export async function ruleWeekCounts(
 	);
 	const capped = rows.length > cap;
 	const kept = capped ? rows.slice(0, cap) : rows;
-	// A reversal comes after its answer, so every one in the window is here.
-	const reversalRows = await ctx.db
-		.query("answers")
-		.withIndex("by_owner_rule_reversedAt", (q) =>
-			q.eq("owner", owner).eq("ruleId", ruleId).gte("reversedAt", first.start),
-		)
-		// Newest first: past the cap, the current weeks stay right.
-		.order("desc")
-		.take(REVERSALS_CAP + 1);
-	const reversalsCapped = reversalRows.length > REVERSALS_CAP;
-	const reversals = reversalRows
-		.slice(0, REVERSALS_CAP)
-		.filter((a) => a.at >= first.start && a.at < last.end);
+	// Every answer read: each carries its own reversal, so the count is exact.
+	// Past the answer cap, read the reversals from their own index instead: a
+	// reversal comes after its answer, so every one in the window is there.
+	let reversals = kept.filter((a) => a.reversedAt !== undefined);
+	let reversalsCapped = false;
+	if (capped) {
+		const reversalRows = await ctx.db
+			.query("answers")
+			.withIndex("by_owner_rule_reversedAt", (q) =>
+				q
+					.eq("owner", owner)
+					.eq("ruleId", ruleId)
+					.gte("reversedAt", first.start),
+			)
+			// Newest first: past the cap, the current weeks stay right.
+			.order("desc")
+			.take(REVERSALS_CAP + 1);
+		reversalsCapped = reversalRows.length > REVERSALS_CAP;
+		reversals = reversalRows
+			.slice(0, REVERSALS_CAP)
+			.filter((a) => a.at >= first.start && a.at < last.end);
+	}
 	const answered = countRuleWeeks(
 		kept.map((a) => ({ at: a.at, reversed: false })),
 		weeks,
@@ -117,8 +126,11 @@ export async function ruleWeekCounts(
 		stats,
 		reversals,
 		reversalsCapped,
-		/** Weeks starting at or after this have every answer counted. */
-		completeFrom: capped ? (kept[kept.length - 1]?.at ?? last.end) : 0,
+		/**
+		 * Weeks starting at or after this have every answer counted: just past
+		 * the newest answer left out, so a tie at the cutoff counts as cut.
+		 */
+		completeFrom: capped ? (rows[cap]?.at ?? last.end) + 1 : 0,
 	};
 }
 

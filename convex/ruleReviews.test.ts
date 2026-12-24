@@ -681,3 +681,64 @@ it("does not narrow on a share it could not count", async () => {
 	await runCron(t);
 	expect(await reviews(t)).toHaveLength(0);
 });
+
+it("counts a reversal behind older answers reversed inside the window", async () => {
+	const { t } = await fixture();
+	const id = await rule(t, { maxTier: "low" });
+	const windowStart = LAST_WEEK - 3 * WEEK;
+	await seed(t, id, [
+		// Answered just before the window, reversed in it: more than the reversal cap.
+		...Array.from({ length: 201 }, () => ({
+			at: windowStart - HOUR,
+			reversed: true,
+		})),
+		...spread(LAST_WEEK - 3 * WEEK, 1),
+		...spread(LAST_WEEK - 2 * WEEK, 1),
+		...spread(LAST_WEEK - WEEK, 1),
+		...spread(LAST_WEEK, 4),
+		{ at: LAST_WEEK + 6 * DAY, reversed: true },
+	]);
+	await runCron(t);
+	expect(await reviews(t)).toEqual([]);
+});
+
+it("treats answers tied at the cap's cutoff as not all counted", async () => {
+	const { t } = await fixture();
+	const id = await rule(t, { maxTier: "med" });
+	await seed(t, id, [
+		// Two answers at the week's first instant, split by the cutoff.
+		{ at: LAST_WEEK },
+		{ at: LAST_WEEK },
+		...Array.from({ length: 999 }, (_, i) => ({
+			at: LAST_WEEK + DAY + i * 1000,
+			reversed: i < 200,
+		})),
+	]);
+	await runCron(t);
+	expect(await reviews(t)).toEqual([]);
+});
+
+it("finds the shared app across more than fifty reversals", async () => {
+	const { t } = await fixture();
+	const id = await rule(t, { maxTier: "low", apps: ["foundry", "gather"] });
+	await seed(t, id, [
+		...spread(LAST_WEEK, 60, { app: "foundry", reversed: true }),
+		...spread(LAST_WEEK, 40, { app: "gather" }),
+	]);
+	await runCron(t);
+	const [review] = await reviews(t);
+	expect(review?.row.proposal).toMatchObject({
+		op: "narrow",
+		match: { apps: ["gather"] },
+		reason: { by: "app", name: "foundry", count: 60 },
+	});
+});
+
+it("gives another owner's rule no stats", async () => {
+	const { t } = await fixture();
+	const id = await rule(t, { maxTier: "low" });
+	await seed(t, id, quietMonth(6));
+	expect(
+		await t.withIdentity(ANNA).query(api.delegation.stats, { id }),
+	).toBeNull();
+});

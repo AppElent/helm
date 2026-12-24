@@ -46,7 +46,7 @@ import {
 /** Enabled rules scheduled per sweep page. */
 const SWEEP_PAGE = 100;
 /** Reversed answers whose item is read to find what they share. */
-const REVERSALS_READ = 50;
+const REVERSALS_READ = 200;
 /**
  * From the Monday 07:00 UTC run back to Thursday 19:00 UTC: an instant in
  * the week just ended in every zone from UTC-12 to UTC+14. An owner west of
@@ -158,17 +158,19 @@ export const postOne = internalMutation({
 		// unknown: no narrowing on a guessed share.
 		const lastComplete = counted.completeFrom <= last.start;
 		const lastReversals = counted.reversals.filter((a) => a.at >= last.start);
-		// What the reversals share, only when every one of them is read.
+		// What the reversals share, read across all of them: when that cannot
+		// be told (too many, or an item gone), no suggestion this week rather
+		// than a broader one. A reversal already rules out widening.
 		const reversals = [];
-		if (!counted.reversalsCapped && lastReversals.length <= REVERSALS_READ)
+		if (lastComplete && lastReversals.length > 0) {
+			if (counted.reversalsCapped || lastReversals.length > REVERSALS_READ)
+				return null;
 			for (const answer of lastReversals) {
 				const item = await ctx.db.get(answer.itemId);
-				if (!item) {
-					reversals.length = 0;
-					break;
-				}
+				if (!item) return null;
 				reversals.push({ app: item.appKey, section: item.section });
 			}
+		}
 		const proposal = proposeRuleChange({
 			answerer: rule.answerer.type,
 			match: rule.match,
