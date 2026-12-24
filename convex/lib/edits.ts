@@ -22,9 +22,10 @@
  * the newest edit is in the row's `pullEdits` document, which a sync reads
  * only when an edit can outweigh its snapshot, so a full run reads little
  * more than the rows however many edits they had.
- * A row from before it has none yet: its order is read once from its whole
+ * A row from before it has none yet: its order is read from its whole
  * audit history ("edited" and "synced" rows, as APP-1198 wrote them), in
- * bounded parts ({@link settleClock}). A sync or edit reads within its own
+ * bounded parts ({@link settleClock}), and kept once something writes the
+ * row: a sync that leaves the row alone reads it again next time. A sync or edit reads within its own
  * budget; what is left `sync.migratePullClocks` reads in the background.
  * Until a row's history is read the sync leaves it as it shows (no update,
  * reopen or close) and an edit answer is only recorded.

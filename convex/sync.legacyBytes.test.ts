@@ -115,13 +115,26 @@ it.each(["refuse reopen", "refuse close", "defer reopen"])(
 						],
 					});
 		if (mode === "defer reopen") {
-			const jobs = await t.run((ctx) =>
-				ctx.db.system.query("_scheduled_functions").collect(),
-			);
-			for (const job of jobs)
-				if (job.name.includes("migratePullClocks")) {
+			// Every continuation runs, until each row keeps its order.
+			const done = new Set<string>();
+			for (let round = 0; round < 100; round++) {
+				const jobs = await t.run((ctx) =>
+					ctx.db.system.query("_scheduled_functions").collect(),
+				);
+				const todo = jobs.filter(
+					(job) => job.name.includes("migratePullClocks") && !done.has(job._id),
+				);
+				if (!todo.length) break;
+				for (const job of todo) {
+					done.add(job._id);
 					await t.mutation(internal.sync.migratePullClocks, job.args[0]);
 				}
+			}
+			const items = await t.run((ctx) => ctx.db.query("items").collect());
+			for (const item of items) {
+				expect(item.pullClock).toBeDefined();
+				expect(item.pullClock?.legacyAfter).toBeUndefined();
+			}
 		}
 		expect(result).toMatchObject({ updated: 0, closed: 0, inserted: 0 });
 	},
