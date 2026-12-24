@@ -176,6 +176,22 @@ describe("the answering flow", () => {
 		);
 	});
 
+	it("retries a failed answer only after the item's note is saved (APP-1833)", async () => {
+		const { api, answer } = setup();
+		api.setOffline(true);
+		act(() => queue.choose(TEST));
+		await act(async () => vi.advanceTimersByTime(UNDO_MS));
+		api.setOffline(false);
+		answer.mockClear();
+		act(() => queue.setNoteSending(TEST.itemId, true));
+		await act(async () => queue.retry());
+		expect(answer).not.toHaveBeenCalled();
+		expect(queue.failed?.itemId).toBe("app-505");
+		act(() => queue.setNoteSending(TEST.itemId, false));
+		await act(async () => queue.retry());
+		expect(answer).toHaveBeenCalledTimes(1);
+	});
+
 	it("sends the item version and head the user saw", async () => {
 		const { answer } = setup();
 		act(() => queue.choose({ ...TEST, version: 7, headSha: "abc" }));

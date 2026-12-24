@@ -291,6 +291,8 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			sendNow: commitPending,
 			retry() {
 				if (!failed?.retryable) return;
+				// Its note without an answer goes first: retry once it is saved.
+				if (noteSendingRef.current.includes(failed.itemId)) return;
 				const { message: _message, retryable: _retryable, ...choice } = failed;
 				void send(choice);
 			},

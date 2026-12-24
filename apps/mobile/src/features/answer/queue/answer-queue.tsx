@@ -318,8 +318,10 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const retry = useCallback(async () => {
 		if (current?.phase !== "failed") return;
 		const itemId = current.input.itemId;
-		// Same per-item lock as submit, held through Face ID.
-		if (busy.current.has(itemId)) return;
+		// Same per-item lock as submit, held through Face ID, and its note
+		// without an answer goes first.
+		if (busy.current.has(itemId) || noteSendingRef.current.includes(itemId))
+			return;
 		busy.current.add(itemId);
 		try {
 			let entry = current;
