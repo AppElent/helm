@@ -128,16 +128,25 @@ describe("sanitizeFeedbackEvent", () => {
 		expect(event.request?.url).toBe("https://helm.appelent.nl/i/[Filtered]");
 	});
 
-	it("keeps a URL that will not decode, still filtered", () => {
+	it("drops a path segment that will not decode", () => {
 		const event = sanitizeFeedbackEvent({
 			type: "feedback",
 			contexts: {
-				feedback: { url: "https://helm.appelent.nl/i/%E0%A4%A/a%40b.nl" },
+				feedback: {
+					url: "https://helm.appelent.nl/i/alice%40example%2Eorg%FF",
+				},
+			},
+			request: {
+				method: "GET",
+				url: "https://helm.appelent.nl/x/%E0%A4%A/a%40b.nl",
 			},
 		});
 		expect(event.contexts?.feedback).toMatchObject({
-			url: "https://helm.appelent.nl/i/%E0%A4%A/[Filtered]",
+			url: "https://helm.appelent.nl/i/[Filtered]",
 		});
+		expect(event.request?.url).toBe(
+			"https://helm.appelent.nl/x/[Filtered]/[Filtered]",
+		);
 	});
 
 	it("leaves non-feedback events to the error hooks", () => {

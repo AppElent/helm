@@ -22,7 +22,10 @@ import {
 } from "@helm/core/observability";
 import * as Sentry from "@sentry/react-native";
 // Not exported from the package root; the SDK's own shake handler uses it.
-import { FeedbackFormManager } from "@sentry/react-native/dist/js/feedback/FeedbackFormManager";
+import {
+	FeedbackFormManager,
+	ScreenshotButtonManager,
+} from "@sentry/react-native/dist/js/feedback/FeedbackFormManager";
 import { isRunningInExpoGo } from "expo";
 import * as ImagePicker from "expo-image-picker";
 import * as Updates from "expo-updates";
@@ -124,10 +127,16 @@ export function setFeedbackScreen(segments: string[], pathname: string) {
 	};
 }
 
-/** Whether Sentry's form is on screen; false if the SDK moved this. */
+/**
+ * Whether a report is in progress: the form is on screen, or hidden while
+ * the person takes a screenshot for it. False if the SDK moved this.
+ */
 function formVisible(): boolean {
 	try {
-		return FeedbackFormManager.isFormVisible();
+		return (
+			FeedbackFormManager.isFormVisible() ||
+			ScreenshotButtonManager.isFormVisible()
+		);
 	} catch {
 		return false;
 	}

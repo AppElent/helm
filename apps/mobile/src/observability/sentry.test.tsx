@@ -143,6 +143,7 @@ describe("Sentry init in a release build", () => {
 		let shake: typeof import("./shake-to-report") | undefined;
 		let emitter: typeof import("react-native").DeviceEventEmitter | undefined;
 		let formVisible: jest.Mock | undefined;
+		let capturing: jest.Mock | undefined;
 		const global = globalThis as { __DEV__?: boolean };
 		const previous = global.__DEV__;
 		// A release build: only there does shake report.
@@ -150,9 +151,9 @@ describe("Sentry init in a release build", () => {
 		try {
 			jest.isolateModules(() => {
 				emitter = require("react-native").DeviceEventEmitter;
-				formVisible =
-					require("@sentry/react-native/dist/js/feedback/FeedbackFormManager")
-						.FeedbackFormManager.isFormVisible;
+				const managers = require("@sentry/react-native/dist/js/feedback/FeedbackFormManager");
+				formVisible = managers.FeedbackFormManager.isFormVisible;
+				capturing = managers.ScreenshotButtonManager.isFormVisible;
 				shake = require("./shake-to-report");
 				shake?.resetShakeToReportForTests();
 				mod = require("./sentry");
@@ -188,6 +189,13 @@ describe("Sentry init in a release build", () => {
 			feedback_kind: "improvement",
 			feedback_entry: "item",
 		});
+		expect(integration.options.formTitle).toBe("Verbetering voorstellen");
+		// So does a shake while the form is hidden to take its screenshot.
+		capturing?.mockReturnValueOnce(true);
+		emitter.emit(shake.SHAKE_EVENT);
+		const capture: { tags?: object } = {};
+		hooks.beforeSendFeedback?.(capture);
+		expect(capture.tags).toMatchObject({ feedback_kind: "improvement" });
 		expect(integration.options.formTitle).toBe("Verbetering voorstellen");
 		shake.resetShakeToReportForTests();
 	});

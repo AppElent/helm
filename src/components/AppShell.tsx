@@ -27,6 +27,10 @@ const navLinkActive = "bg-selected text-ink";
 export function AppShell({ children }: { children: ReactNode }) {
 	const { nav, app } = useMessages();
 	const [menuOpen, setMenuOpen] = useState(false);
+	// Melden (APP-1834). Its dialog sits outside the navigation, which is
+	// hidden on a phone once the menu closes; the menu closes only when the
+	// form opens, so the form and its screenshot show the page itself.
+	const report = useReport("menu", () => setMenuOpen(false));
 	const pathname = useRouterState({ select: (s) => s.location.pathname });
 
 	// A navigation closes the menu.
@@ -60,8 +64,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 				<div className="mb-4 hidden px-2.5 lg:block">
 					<Brand name={app.name} />
 				</div>
-				<Navigation closeMenu={() => setMenuOpen(false)} />
+				<Navigation onReport={report.start} />
 			</nav>
+			{report.dialog}
 			<main className="min-w-0">{children}</main>
 		</div>
 	);
@@ -114,7 +119,7 @@ function useLaneCount(snapshot: HelmSnapshot | undefined, lane: ListSource) {
 	return { value: rows.length, filtered };
 }
 
-function Navigation({ closeMenu }: { closeMenu: () => void }) {
+function Navigation({ onReport }: { onReport: () => void }) {
 	const messages = useMessages();
 	const snapshot = useHelm();
 	const actions = useLaneCount(snapshot ?? undefined, "actions");
@@ -150,7 +155,7 @@ function Navigation({ closeMenu }: { closeMenu: () => void }) {
 				<Icon icon={History} />
 				{messages.nav.answered}
 			</Link>
-			<ReportEntry closeMenu={closeMenu} />
+			<ReportEntry onReport={onReport} />
 			<Link
 				to="/instellingen"
 				className={navLink}
@@ -164,22 +169,16 @@ function Navigation({ closeMenu }: { closeMenu: () => void }) {
 }
 
 /** Melden (APP-1834): report a problem or an idea from every signed-in page. */
-function ReportEntry({ closeMenu }: { closeMenu: () => void }) {
+function ReportEntry({ onReport }: { onReport: () => void }) {
 	const { feedback } = useMessages();
-	// The phone menu covers the page: close it before Sentry's form (and its
-	// screenshot) opens over the page being reported.
-	const report = useReport("menu", closeMenu);
 	return (
-		<>
-			<button
-				type="button"
-				onClick={report.start}
-				className={cx(navLink, "w-full text-left")}
-			>
-				<Icon icon={MessageSquareWarning} />
-				{feedback.entry}
-			</button>
-			{report.dialog}
-		</>
+		<button
+			type="button"
+			onClick={onReport}
+			className={cx(navLink, "w-full text-left")}
+		>
+			<Icon icon={MessageSquareWarning} />
+			{feedback.entry}
+		</button>
 	);
 }
