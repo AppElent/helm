@@ -25,7 +25,12 @@ import {
 	formatTime,
 	useNow,
 } from "../../lib/format";
-import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
+import {
+	type HelmSnapshot,
+	useHelm,
+	useHelmApi,
+	useItemNotes,
+} from "../../lib/helm";
 import type { BehalfAnswer } from "../../lib/helm/api";
 import { useI18n } from "../../lib/i18n";
 import { useAnswerQueue } from "../answering/answer-queue";
@@ -500,6 +505,8 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 	const item = itemOf(snapshot, answer);
 	// Also after "Later beslissen" and a later answer of the user's own.
 	const reversed = useReversed(answer.itemId, !onBehalf(answer));
+	// Read alongside the history, so both land before the body shows.
+	const notes = useItemNotes(answer.itemId);
 	const queue = useAnswerQueue();
 	const navigate = useNavigate();
 	const [busy, setBusy] = useState(false);
@@ -560,9 +567,10 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 					{answer.item.title}
 				</h1>
 			</header>
-			{!onBehalf(answer) && reversed === undefined ? (
-				// Its history loads on its own: hold the whole body, so neither
-				// the answer card nor what Helm did below it moves when it lands.
+			{notes === undefined || (!onBehalf(answer) && reversed === undefined) ? (
+				// Its history and notes load on their own: hold the whole body, so
+				// neither the answer card nor what Helm did below it moves when
+				// they land.
 				<CardSkeleton lines={6} label={messages.states.loading} />
 			) : (
 				<>
@@ -598,7 +606,7 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 						</section>
 					)}
 					{/* The notes sent before the answer stay part of its history. */}
-					<NoteHistory itemId={answer.itemId} />
+					<NoteHistory itemId={answer.itemId} notes={notes} />
 					<section className="grid gap-2">
 						<SectionLabel>
 							{fmt(messages.answered.whatHelmDid, {

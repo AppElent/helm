@@ -363,6 +363,51 @@ describe("reversing an answer given on your behalf", () => {
 		expect(within(detail).getByText(/Wat Helm ermee deed/)).toBeInTheDocument();
 	});
 
+	it("holds the body until the item's notes load too", async () => {
+		const now = Date.now();
+		const state = behalfScenario(demoState(now), now);
+		const fake = createFakeHelm(state, { latencyMs: 0, deliveryMs: 0 });
+		const item = state.items.find((i) => i.id === "beh-units") as Item;
+		await fake.reverse({
+			answerId: "ans-beh-units",
+			itemVersion: item.version,
+			later: true,
+		});
+		// Back in Nu, the user sends a note before answering.
+		await fake.addNote({ itemId: item.id, text: "Eerst even checken" });
+		await fake.answer({ itemId: item.id, optionId: item.options[0]?.id ?? "" });
+		const own = fake
+			.getSnapshot()
+			?.answers.find((a) => a.itemId === item.id && !a.reversed);
+		if (!own) throw new Error("Missing the own answer");
+		let loaded = false;
+		let notify = () => {};
+		const api: HelmApi = {
+			...fake,
+			getNotes: (itemId) => (loaded ? fake.getNotes(itemId) : undefined),
+			watchNotes: (itemId, listener) => {
+				notify = listener;
+				return fake.watchNotes(itemId, listener);
+			},
+		};
+		render(<AnsweredAt api={api} a={own.id} behalf={false} />);
+		const detail = await screen.findByRole("article");
+		// The history is in; the notes are not: nothing below shows yet.
+		expect(
+			within(detail).getByRole("status", { name: "Items laden" }),
+		).toBeInTheDocument();
+		expect(within(detail).queryByText(/Wat Helm ermee deed/)).toBeNull();
+		act(() => {
+			loaded = true;
+			notify();
+		});
+		expect(
+			await within(detail).findByText("Eerst even checken"),
+		).toBeInTheDocument();
+		expect(within(detail).getByText(/Wat Helm ermee deed/)).toBeInTheDocument();
+		expect(within(detail).queryByRole("status")).toBeNull();
+	});
+
 	it("opens what replaced a reversal as an answer, a Later one as the item", async () => {
 		const now = Date.now();
 		const state = behalfScenario(demoState(now), now);

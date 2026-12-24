@@ -84,8 +84,16 @@ function NoteState({ note }: { note: ItemNote }) {
  * The item's notes without an answer, oldest first, with what the agent did
  * with each: its history for notes. Hidden while there are none.
  */
-export function NoteHistory({ itemId }: { itemId: string }) {
-	const notes = useItemNotes(itemId);
+export function NoteHistory({
+	itemId,
+	notes: given,
+}: {
+	itemId: string;
+	/** The notes, when the caller already reads them. */
+	notes?: ItemNote[];
+}) {
+	const read = useItemNotes(itemId);
+	const notes = given ?? read;
 	const { messages, locale } = useI18n();
 	const t = messages.item.notes;
 	if (!notes?.length) return null;
