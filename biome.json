@@ -58,6 +58,10 @@
 	},
 	"overrides": [
 		{
+			"includes": ["src/**", "packages/core/src/**", "!**/*.test.*"],
+			"plugins": ["./biome-plugins/no-at-method.grit"]
+		},
+		{
 			"includes": ["apps/mobile/**"],
 			"linter": {
 				"rules": {
