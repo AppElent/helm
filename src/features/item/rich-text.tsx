@@ -185,9 +185,12 @@ export function RichText({
 	hideImages = false,
 	handOff = false,
 	className = "gap-3 text-ink",
+	onImage,
 }: {
 	source: string;
 	hideImages?: boolean;
+	/** Opens the item's image viewer at a clicked image (APP-1836); without it an image opens in a new tab. */
+	onImage?: (url: string, from: HTMLElement) => void;
 	/** A hands item: every value copies on click, not only long ones and code blocks. */
 	handOff?: boolean;
 	/** Gap and text colour; the summary is quieter than the details. */
@@ -206,14 +209,31 @@ export function RichText({
 							key={i}
 							className="m-0 grid gap-1.5 overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface-2"
 						>
-							<a href={block.url} target="_blank" rel="noreferrer">
-								<img
-									src={block.url}
-									alt={caption}
-									loading="lazy"
-									className="block max-h-[420px] w-full object-contain bg-surface"
-								/>
-							</a>
+							{onImage ? (
+								<button
+									type="button"
+									onClick={(event) => onImage(block.url, event.currentTarget)}
+									aria-label={fmt(messages.item.viewImage, { label: caption })}
+									aria-haspopup="dialog"
+									className="block w-full cursor-zoom-in p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+								>
+									<img
+										src={block.url}
+										alt={caption}
+										loading="lazy"
+										className="block max-h-[420px] w-full object-contain bg-surface"
+									/>
+								</button>
+							) : (
+								<a href={block.url} target="_blank" rel="noreferrer">
+									<img
+										src={block.url}
+										alt={caption}
+										loading="lazy"
+										className="block max-h-[420px] w-full object-contain bg-surface"
+									/>
+								</a>
+							)}
 							{block.alt ? (
 								<figcaption className="px-3 pb-2 text-[12px] text-ink-3">
 									{block.alt}

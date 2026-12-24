@@ -13,6 +13,7 @@ import { refLink } from "@helm/core/ref-url";
 import {
 	extractVisualPreviews,
 	type InlineSpan,
+	imageIndex,
 	leadSummary,
 	parseInline,
 	parseRichBlocks,
@@ -55,6 +56,7 @@ import {
 import { NoteHistory } from "../components/note-history";
 import { CopyValue } from "./copy-block";
 import { HandsSteps } from "./hands-steps";
+import { ImageViewer } from "./image-viewer";
 import { IssueRefs } from "./issue-refs";
 import { SendNoteOnly } from "./item-notes";
 import { OpenInT3Card } from "./open-in-t3-card";
@@ -141,6 +143,8 @@ function ItemDetail({ item }: { item: Item }) {
 	}, [sentNote]);
 	const [showDetails, setShowDetails] = useState(false);
 	const [copied, setCopied] = useState<number | null>(null);
+	// The image open in the viewer (APP-1836).
+	const [viewing, setViewing] = useState<number | null>(null);
 	const moved = headMoved(item);
 	const wait = waitLabel(item.createdAt, now);
 	const age = fmt(waitTemplate(wait.unit, t.inbox), { n: wait.value });
@@ -240,7 +244,11 @@ function ItemDetail({ item }: { item: Item }) {
 			return (
 				<Pressable
 					key={idx}
-					onPress={() => openLink(block.url, deviceOpeners)}
+					accessibilityRole="imagebutton"
+					accessibilityLabel={fmt(t.item.viewImage, {
+						label: block.alt || t.item.preview,
+					})}
+					onPress={() => setViewing(imageIndex(previews.images, block.url))}
 					style={[
 						styles.previewCard,
 						{
@@ -549,8 +557,11 @@ function ItemDetail({ item }: { item: Item }) {
 						return (
 							<Pressable
 								key={image.url}
-								accessibilityRole="link"
-								onPress={() => openLink(image.url, deviceOpeners)}
+								accessibilityRole="imagebutton"
+								accessibilityLabel={fmt(t.item.viewImage, { label })}
+								onPress={() =>
+									setViewing(imageIndex(previews.images, image.url))
+								}
 								style={[
 									styles.previewCard,
 									{ backgroundColor: colors.surface, borderColor: colors.line },
@@ -773,6 +784,11 @@ function ItemDetail({ item }: { item: Item }) {
 			<AppText variant="footnote" tone="text3">
 				{[source, route].filter(Boolean).join(" · ")}
 			</AppText>
+			<ImageViewer
+				images={previews.images}
+				index={viewing}
+				onClose={() => setViewing(null)}
+			/>
 		</ScrollView>
 	);
 }

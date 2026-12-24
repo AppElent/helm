@@ -334,6 +334,37 @@ export function extractVisualPreviews(item: {
 }
 
 /**
+ * The images an item's viewer steps through (APP-1836): inline screenshots
+ * in the details, then image links, without duplicates, in the order
+ * `extractVisualPreviews` gives them, so the viewer and the previews agree.
+ */
+export function itemImages(
+	item: Parameters<typeof extractVisualPreviews>[0],
+): ImagePreview[] {
+	return extractVisualPreviews(item).images;
+}
+
+/** Where the viewer opens for a clicked image: its place in `images`, or the first. */
+export function imageIndex(
+	images: readonly ImagePreview[],
+	url: string,
+): number {
+	return Math.max(
+		0,
+		images.findIndex((image) => image.url === url),
+	);
+}
+
+/**
+ * The image after moving `delta` places from `index` among `count`: it
+ * stops at the first and the last, so the ends never wrap.
+ */
+export function stepImage(index: number, delta: number, count: number): number {
+	if (count <= 0) return 0;
+	return Math.min(count - 1, Math.max(0, index + delta));
+}
+
+/**
  * Concise summary shown above the answer buttons. Uses `summary` when provided,
  * otherwise falls back to the first readable paragraph(s) of `details` (excluding
  * hands items, which render numbered steps directly).

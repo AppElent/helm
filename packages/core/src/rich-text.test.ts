@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
 	extractVisualPreviews,
+	imageIndex,
+	itemImages,
 	leadSummary,
 	parseInline,
 	parseRichBlocks,
 	planDetails,
+	stepImage,
 	stepParts,
 } from "./rich-text.ts";
 
@@ -326,5 +329,48 @@ describe("stepParts with keepSeparators (APP-1995)", () => {
 			},
 			{ type: "copy", text: value },
 		]);
+	});
+});
+
+describe("image viewer order (APP-1836)", () => {
+	const item = {
+		details:
+			"Voor:\n![Voor](https://github.com/user-attachments/assets/a)\nNa:\n![Na](https://github.com/user-attachments/assets/b)\n![Voor nogmaals](https://github.com/user-attachments/assets/a)",
+		links: [
+			{ label: "Dark", url: "https://example.com/dark.png" },
+			{ label: "Na", url: "https://github.com/user-attachments/assets/b" },
+			{ label: "PR", url: "https://github.com/AppElent/helm/pull/1" },
+		],
+	};
+
+	it("lists inline images, then image links, without duplicates", () => {
+		expect(itemImages(item).map((image) => image.url)).toEqual([
+			"https://github.com/user-attachments/assets/a",
+			"https://github.com/user-attachments/assets/b",
+			"https://example.com/dark.png",
+		]);
+	});
+
+	it("is the same list the previews show", () => {
+		expect(itemImages(item)).toEqual(extractVisualPreviews(item).images);
+	});
+
+	it("has no images for an item without them", () => {
+		expect(itemImages({ details: "Alleen tekst" })).toEqual([]);
+	});
+
+	it("opens at the clicked image, or the first for an unknown one", () => {
+		const images = itemImages(item);
+		expect(imageIndex(images, "https://example.com/dark.png")).toBe(2);
+		expect(imageIndex(images, "https://example.com/other.png")).toBe(0);
+	});
+
+	it("moves between images and stops at both ends", () => {
+		expect(stepImage(0, 1, 3)).toBe(1);
+		expect(stepImage(1, -1, 3)).toBe(0);
+		expect(stepImage(0, -1, 3)).toBe(0);
+		expect(stepImage(2, 1, 3)).toBe(2);
+		expect(stepImage(0, 1, 1)).toBe(0);
+		expect(stepImage(0, 1, 0)).toBe(0);
 	});
 });
