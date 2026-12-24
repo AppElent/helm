@@ -56,7 +56,14 @@ export const ACCOUNT_TABLES = {
 			db
 				.query("connections")
 				.withIndex("by_owner", (q) => q.eq("owner", owner)),
-		clean: without("urlCipher", "secretCipher", "refreshCipher", "keyVersion"),
+		clean: without(
+			"urlCipher",
+			"secretCipher",
+			"refreshCipher",
+			"keyVersion",
+			"backoffUntil",
+			"backoffMs",
+		),
 	},
 	routes: {
 		owned: (db, owner) =>

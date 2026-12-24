@@ -96,6 +96,13 @@ export default defineSchema({
 		lastError: v.optional(v.string()),
 		lastUsedAt: v.optional(v.number()),
 		/**
+		 * An issues connection Linear rate-limited (APP-1197): sync runs skip
+		 * it until this time. The first good run clears it.
+		 */
+		backoffUntil: v.optional(v.number()),
+		/** The last back-off's length, doubled on the next one (max 1 hour). */
+		backoffMs: v.optional(v.number()),
+		/**
 		 * Set on the one callback that receives "Prepare in T3" start requests
 		 * (APP-1099); at most one per owner. Unset: an ordinary callback.
 		 */

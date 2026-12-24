@@ -28,7 +28,11 @@ const DETAIL_PAGE = 50;
 const ISSUE_LABELS = 20;
 
 /** Why a provider call failed, in the terms the UI words for the user. */
-export type ProviderFailure = "unreachable" | "revoked" | "invalidRule";
+export type ProviderFailure =
+	| "unreachable"
+	| "revoked"
+	| "invalidRule"
+	| "rateLimited";
 
 /**
  * What Linear said behind an "invalidRule" from {@link linearRequest}:
@@ -43,6 +47,8 @@ export class ProviderError extends Error {
 		readonly failure: ProviderFailure,
 		message?: string,
 		readonly reason?: ProviderErrorReason,
+		/** With "rateLimited": when Linear said to try again, if it said. */
+		readonly retryAt?: number,
 	) {
 		super(message ?? failure);
 		this.name = "ProviderError";
@@ -55,6 +61,50 @@ type GraphQLResponse<T> = {
 	data?: T;
 	errors?: { message?: string; extensions?: GraphQLErrorExtensions }[];
 };
+
+/**
+ * Stops one run's calls on a connection once Linear rate-limits it
+ * (APP-1197): the user's hourly budget is shared by all their sources, so
+ * the next request would be refused as well.
+ */
+export type RateGate = { limited?: ProviderError };
+
+/** Linear's reset headers name a time in epoch milliseconds. */
+const RESET_HEADERS = [
+	"x-ratelimit-requests-reset",
+	"x-ratelimit-complexity-reset",
+	"x-ratelimit-endpoint-requests-reset",
+] as const;
+
+/**
+ * When a rate-limited request may be tried again: `Retry-After` (seconds)
+ * when sent, else the latest reset header in the future, else undefined.
+ */
+export function rateLimitRetryAt(
+	headers: Headers,
+	now: number,
+): number | undefined {
+	const after = Number(headers.get("retry-after"));
+	if (
+		headers.get("retry-after") !== null &&
+		Number.isFinite(after) &&
+		after > 0
+	)
+		return now + after * 1000;
+	const resets = RESET_HEADERS.map((name) => Number(headers.get(name))).filter(
+		(at) => Number.isFinite(at) && at > now,
+	);
+	return resets.length ? Math.max(...resets) : undefined;
+}
+
+function rateLimited(response: Response): ProviderError {
+	return new ProviderError(
+		"rateLimited",
+		undefined,
+		undefined,
+		rateLimitRetryAt(response.headers, Date.now()),
+	);
+}
 
 function normalizedErrorType(extensions?: GraphQLErrorExtensions): string {
 	return (extensions?.type ?? "").toLowerCase().replace(/[\s_]+/g, "");
@@ -87,7 +137,9 @@ export async function linearRequest<T>(
 	token: string,
 	query: string,
 	variables: Record<string, unknown> = {},
+	gate?: RateGate,
 ): Promise<T> {
+	if (gate?.limited) throw gate.limited;
 	let response: Response;
 	try {
 		response = await fetch(ENDPOINT, {
@@ -104,11 +156,21 @@ export async function linearRequest<T>(
 	}
 	// Only a dead token is "revoked": a 403 or FORBIDDEN on one query means
 	// the rule asks for something this user may not see.
+	if (response.status === 429) {
+		const error = rateLimited(response);
+		if (gate) gate.limited = error;
+		throw error;
+	}
 	if (response.status === 401) throw new ProviderError("revoked");
 	if (response.status === 403)
 		throw new ProviderError("invalidRule", undefined, "forbidden");
 	const body = (await response.json().catch(() => ({}))) as GraphQLResponse<T>;
 	const errors = body.errors ?? [];
+	if (errors.some((e) => e.extensions?.code === "RATELIMITED")) {
+		const error = rateLimited(response);
+		if (gate) gate.limited = error;
+		throw error;
+	}
 	if (
 		errors.some(
 			(e) =>
@@ -211,6 +273,7 @@ export async function searchIssues(
 	filter: SourceFilter,
 	now: number,
 	requiredTeam?: string,
+	gate?: RateGate,
 ): Promise<{ issues: LinearIssue[]; total: number }> {
 	const ids: { id: string; createdAt: string }[] = [];
 	let after: string | null = null;
@@ -229,6 +292,7 @@ export async function searchIssues(
 				}
 			}`,
 			{ filter: linearIssueFilter(filter, now), after },
+			gate,
 		);
 		ids.push(...data.issues.nodes);
 		if (!data.issues.pageInfo.hasNextPage || !data.issues.pageInfo.endCursor)
@@ -250,6 +314,7 @@ export async function searchIssues(
 				}
 			}`,
 			{ ids: chunk },
+			gate,
 		);
 		issues.push(...data.issues.nodes);
 	}
