@@ -42,6 +42,7 @@ import {
 	requiredText,
 } from "./lib/items";
 import { assertCanAddRule } from "./lib/limits";
+import { type Cursor, chunkedDesc, mergeDesc, ReadBudget } from "./lib/merge";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { delegateValidator, ruleFields, ruleRecord } from "./lib/validators";
 
@@ -69,24 +70,73 @@ export const list = query({
 	},
 });
 
+/**
+ * The picker reads posted items newest first across statuses until its read
+ * budget (`ReadBudget`, APP-2120) is spent: thousands of ordinary items,
+ * some 70 worst-case ones, also inside `save`. Agents seen only before
+ * these posts stay known through their rules and, in `save`, through an
+ * answered post; an agent with only older unanswered posts drops out of the
+ * picker until it posts again.
+ */
+const CHOICE_CHUNK = 10;
+
+const byCreated = (item: Doc<"items">): Cursor => ({
+	value: item.createdAt,
+	creation: item._creationTime,
+});
+
 // Keep the picker bounded even when a source imports a large issue history.
 async function choices(ctx: QueryCtx, owner: string) {
 	const agents = new Map<string, string>();
 	const apps = new Set<string>();
-	const groups = await Promise.all(
-		ITEM_STATUSES.map((status) =>
-			ctx.db
-				.query("items")
-				.withIndex("by_owner_status_origin_created", (q) =>
-					q.eq("owner", owner).eq("status", status).eq("origin.type", "mcp"),
-				)
-				.order("desc")
-				.take(100),
+	const budget = new ReadBudget();
+	const streams = ITEM_STATUSES.map((status) =>
+		chunkedDesc(
+			{
+				first: (n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_origin_created", (q) =>
+							q
+								.eq("owner", owner)
+								.eq("status", status)
+								.eq("origin.type", "mcp"),
+						)
+						.order("desc")
+						.take(n),
+				ties: (after, n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_origin_created", (q) =>
+							q
+								.eq("owner", owner)
+								.eq("status", status)
+								.eq("origin.type", "mcp")
+								.eq("createdAt", after.value)
+								.lt("_creationTime", after.creation),
+						)
+						.order("desc")
+						.take(n),
+				older: (after, n) =>
+					ctx.db
+						.query("items")
+						.withIndex("by_owner_status_origin_created", (q) =>
+							q
+								.eq("owner", owner)
+								.eq("status", status)
+								.eq("origin.type", "mcp")
+								.lt("createdAt", after.value),
+						)
+						.order("desc")
+						.take(n),
+			},
+			byCreated,
+			CHOICE_CHUNK,
+			budget,
 		),
 	);
-	for (const { origin, appKey } of groups
-		.flat()
-		.sort((a, b) => b.createdAt - a.createdAt)) {
+	for await (const { origin, appKey } of mergeDesc(streams, byCreated)) {
+		if (budget.spent) break;
 		if (origin.type !== "mcp") continue;
 		if (!agents.has(origin.clientId))
 			agents.set(origin.clientId, origin.agent ?? origin.clientId);
@@ -241,11 +291,22 @@ async function validate(
 	const known = new Set(
 		(await choices(ctx, owner)).agents.map((a) => a.clientId),
 	);
-	if (
-		(answerer.type === "agent" && !known.has(answerer.clientId)) ||
-		match.askers?.some((a) => !known.has(a))
-	)
-		throw appError("invalidInput");
+	// Past the picker's newest posts, an agent whose post was ever answered
+	// is still known: one small answer row says so.
+	const isKnown = async (clientId: string) =>
+		known.has(clientId) ||
+		(await ctx.db
+			.query("answers")
+			.withIndex("by_owner_client_at", (q) =>
+				q.eq("owner", owner).eq("clientId", clientId),
+			)
+			.first()) !== null;
+	const named = [
+		...(answerer.type === "agent" ? [answerer.clientId] : []),
+		...(match.askers ?? []),
+	];
+	for (const clientId of named)
+		if (!(await isKnown(clientId))) throw appError("invalidInput");
 	for await (const rule of rules(ctx, owner)) {
 		if (rule._id !== args.id && rule.name.toLowerCase() === name.toLowerCase())
 			throw appError("nameTaken");

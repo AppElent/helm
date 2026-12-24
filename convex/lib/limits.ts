@@ -62,19 +62,26 @@ export async function admitPost(ctx: MutationCtx, owner: string) {
  * must end. A posted item is also refused when the owner already has
  * `USER_LIMITS.openPosted` open posted items (`openItemsLimit`). A reopen is
  * not a new post, so the hourly count does not apply.
+ *
+ * A reversal passes `replacing`: the answer it takes back no longer counts,
+ * so an item's tenth answer, given on the user's behalf, can still be
+ * reversed (APP-2120). That allows one answer past the cap, never more: the
+ * user's own answer cannot be reversed, and a later answer on their behalf
+ * is refused once eleven exist.
  */
 export async function assertCanReopen(
 	ctx: QueryCtx,
 	owner: string,
 	itemId: Id<"items">,
 	posted: boolean,
+	replacing = false,
 ) {
+	const cap = USER_LIMITS.answersPerItem + (replacing ? 1 : 0);
 	const answers = await ctx.db
 		.query("answers")
 		.withIndex("by_item", (q) => q.eq("itemId", itemId))
-		.take(USER_LIMITS.answersPerItem);
-	if (answers.length >= USER_LIMITS.answersPerItem)
-		throw appError("reopenLimit");
+		.take(cap);
+	if (answers.length >= cap) throw appError("reopenLimit");
 	if (posted) await assertOpenPostedBelowCap(ctx, owner);
 }
 

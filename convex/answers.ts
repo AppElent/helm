@@ -18,6 +18,7 @@ import {
 	withdrawAnswer,
 } from "./items";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
+import { BEHALF_VIA, behalfAnswers, byAnswerAt } from "./lib/behalf";
 import { appError } from "./lib/errors";
 import {
 	actorOf,
@@ -32,12 +33,13 @@ import {
 	text,
 } from "./lib/items";
 import { assertCanReopen, isPosted } from "./lib/limits";
+import { mergeDesc, ReadBudget } from "./lib/merge";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import { ackOutcomeValidator } from "./lib/validators";
 
 /**
- * Answers on the user's behalf `listBehalf` returns: each reads its item, so
- * this stays far below the transaction read limit with large items.
+ * Answers on the user's behalf `listBehalf` returns. Rows are read until the
+ * page is full or the read budget (`ReadBudget`, APP-2120) is spent.
  */
 const BEHALF_PAGE = 50;
 
@@ -200,9 +202,6 @@ export const ack = mutation({
 	},
 });
 
-/** Answers given on the user's behalf: by a delegate, or by default. */
-const BEHALF_VIA = ["delegate", "default"] as const;
-
 /** Whether the user may still reverse this answer (choice 3A, inclusive). */
 export function reversible(answer: Doc<"answers">, now: number) {
 	return (
@@ -231,58 +230,50 @@ export const listBehalf = query({
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
 		const since = Date.now() - REVERSE_WINDOW_MS;
-		const batches = await Promise.all(
+		// Reads on past plainly reopened answers until the page is full
+		// (APP-2120), counting every answer and item read.
+		const budget = new ReadBudget();
+		const rows = mergeDesc(
 			BEHALF_VIA.map((via) =>
-				ctx.db
-					.query("answers")
-					.withIndex("by_owner_via_at", (q) =>
-						q.eq("owner", caller.userId).eq("via", via).gte("at", since),
-					)
-					.order("desc")
-					.take(BEHALF_PAGE),
+				behalfAnswers(ctx, caller.userId, via, since, budget),
 			),
+			byAnswerAt,
 		);
-		const rows = batches
-			.flat()
-			// A plain reopen withdrew it without reversing: nothing to show.
-			.filter((a) => a.supersededAt === undefined || a.reversedAt !== undefined)
-			.sort((a, b) => b.at - a.at)
-			.slice(0, BEHALF_PAGE);
 		const out = [];
-		for (const answer of rows) {
-			const item = await ctx.db.get(answer.itemId);
+		for await (const answer of rows) {
+			if (budget.spent) break;
+			// A plain reopen withdrew it without reversing: nothing to show.
+			if (answer.supersededAt !== undefined && answer.reversedAt === undefined)
+				continue;
+			const item = budget.one(await ctx.db.get(answer.itemId));
 			if (!item) continue;
 			const replacement = answer.reversedAt
-				? await replacementOf(ctx, answer, item)
+				? await replacementOf(ctx, answer, item, budget)
 				: null;
 			out.push({
 				answer: await publicAnswer(ctx, answer),
 				item: publicItem(item),
 				replacement: replacement ? await publicAnswer(ctx, replacement) : null,
 			});
+			if (out.length >= BEHALF_PAGE) break;
 		}
 		return out;
 	},
 });
 
 /**
- * What replaced a reversed answer: the user's answer with `reverses`, else
- * (after "Later beslissen") the item's later answer, when it has one.
+ * What replaced a reversed answer: the item's current answer, when it came
+ * after it. That is the user's answer with `reverses`, or after "Later
+ * beslissen" or a reopen the item's later answer. Reads one answer.
  */
 async function replacementOf(
 	ctx: QueryCtx,
 	answer: Doc<"answers">,
 	item: Doc<"items">,
+	budget: ReadBudget,
 ) {
-	const direct = await ctx.db
-		.query("answers")
-		.withIndex("by_item", (q) => q.eq("itemId", item._id))
-		.filter((q) => q.eq(q.field("reverses"), answer._id))
-		.first();
-	// Reopened since: the item's later answer, if any, replaced it.
-	if (direct && direct.supersededAt === undefined) return direct;
 	if (item.status !== "answered") return null;
-	const current = await currentAnswer(ctx, item._id);
+	const current = await currentAnswer(ctx, item._id, budget);
 	return current && current._creationTime > answer._creationTime
 		? current
 		: null;
@@ -405,7 +396,13 @@ async function reverseAnswer(
 			throw appError("headMoved");
 		if (needsRecentSignIn(item.kind)) via = await confirm(item, choiceIndex);
 	}
-	await assertCanReopen(ctx, caller.userId, item._id, later && isPosted(item));
+	await assertCanReopen(
+		ctx,
+		caller.userId,
+		item._id,
+		later && isPosted(item),
+		true,
+	);
 	await withdrawAnswer(
 		ctx,
 		answer,

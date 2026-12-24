@@ -1,5 +1,5 @@
 import { MESSAGES } from "@helm/core/messages";
-import { isDeliverableAction, LIMITS } from "@helm/core/model";
+import { isDeliverableAction, LIMITS, USER_LIMITS } from "@helm/core/model";
 import type { FunctionReturnType } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -8,6 +8,7 @@ import {
 	type ActionCtx,
 	internalAction,
 	internalMutation,
+	type MutationCtx,
 	mutation,
 } from "./_generated/server";
 import { requireAppCaller } from "./lib/auth";
@@ -59,6 +60,51 @@ const WITHDRAWN = "Cancelled: the answer was withdrawn.";
 /** How long a claimed attempt is reserved for its run: over the timeout. */
 const CLAIM_MS = 11 * 60_000; // Past Convex's 10-minute action limit.
 
+/** How long a replacement waits before it looks again at the attempt ahead. */
+const WAIT_BEHIND_MS = 15_000;
+
+/**
+ * The end of the latest claim held by a withdrawn earlier answer of the same
+ * item on the same action, while that attempt is still out;
+ * otherwise undefined. A later answer waits behind it, whether it reverses
+ * that answer directly or came after "Later beslissen" or a reopen, so the
+ * withdrawn choice never lands last (APP-2120). An item has a handful of
+ * answers (`USER_LIMITS.answersPerItem`), so this reads little. Any
+ * connection counts: a route moved to another connection can reach the same
+ * Linear issue or agent, and waiting behind an unrelated one costs at most one
+ * claim window.
+ */
+async function attemptAhead(
+	ctx: MutationCtx,
+	delivery: Doc<"deliveries">,
+	answer: Doc<"answers">,
+	now: number,
+): Promise<number | undefined> {
+	const earlier = await ctx.db
+		.query("answers")
+		.withIndex("by_item", (q) =>
+			q.eq("itemId", answer.itemId).lt("_creationTime", answer._creationTime),
+		)
+		.order("desc")
+		.take(USER_LIMITS.answersPerItem + 1);
+	let until: number | undefined;
+	for (const withdrawn of earlier) {
+		if (withdrawn.supersededAt === undefined) continue;
+		const out = await ctx.db
+			.query("deliveries")
+			.withIndex("by_answer", (q) => q.eq("answerId", withdrawn._id))
+			.collect();
+		for (const d of out)
+			if (
+				d.state === "pending" &&
+				(d.claimedUntil ?? 0) > now &&
+				d.action === delivery.action
+			)
+				until = Math.max(until ?? 0, d.claimedUntil ?? 0);
+	}
+	return until;
+}
+
 /**
  * Claims one attempt for one run and returns what it needs. Only the run
  * scheduled for this attempt number gets it, and only while no other run
@@ -87,6 +133,19 @@ export const claim = internalMutation({
 				claimedUntil: undefined,
 				claimId: undefined,
 				updatedAt: now,
+			});
+			return null;
+		}
+		// A replacement waits behind the reversed answer's attempt that is
+		// still out on the same action, so a late comment of the withdrawn
+		// choice never lands after it (APP-2120).
+		const ahead = await attemptAhead(ctx, delivery, answer, now);
+		if (ahead !== undefined) {
+			const next = Math.min(ahead, now + WAIT_BEHIND_MS);
+			await ctx.db.patch(delivery._id, { nextAttemptAt: next, updatedAt: now });
+			await ctx.scheduler.runAt(next, internal.deliveries.run, {
+				deliveryId: delivery._id,
+				attempt,
 			});
 			return null;
 		}
