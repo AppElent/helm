@@ -60,8 +60,6 @@ const en = {
 		chooseAgent: "Choose an agent",
 		wait: "Wait in minutes (30–10,080)",
 		waitLabel: "Recommendation after {n} min",
-		defaultNote:
-			"You can set the wait now. Automatic answers will be available later.",
 		confirm:
 			"This rule includes {sections}. It will be saved as soon as you confirm.",
 		confirmEnable: "Once you confirm, “{name}” will turn on immediately.",
@@ -132,8 +130,6 @@ const en = {
 		minutes: "{n} min",
 		waitLabel: "Wait in minutes",
 		waitBounds: "Choose 30 to 10,080 minutes.",
-		later:
-			"You can save the rule now. Helm will start applying recommendations in a future version.",
 		noAgent:
 			"No connected agents yet. Have an agent post a question via MCP first.",
 		sensitive: "Confirm with Face ID on a registered device.",
@@ -141,6 +137,64 @@ const en = {
 		highHint: "Also choose High under Up to risk to allow high-risk merges.",
 		since: "since {date}",
 		offSince: "Off since {date}",
+	},
+	/** Answers on your behalf: reversal and default answers (APP-1623), web and iOS. */
+	behalf: {
+		row: "{n} answered on your behalf",
+		last: "Latest: {what} by {agent}, {time}",
+		view: "View",
+		filter: "On your behalf",
+		all: "All",
+		listIntro:
+			"Answered by an agent or by the recommendation. Tap to reverse; you can until 24 hours after the answer.",
+		listFoot: "After 24 hours they are only in Answered, with the mark.",
+		reversedGroup: "Reversed",
+		timeLeft: "{time} left",
+		auto: "auto {time}",
+		markDefault: "recommendation after {wait}",
+		byAgent: "{agent} chose {answer} on your behalf",
+		byDefault: "Helm chose the recommendation {answer} on your behalf",
+		meta: "{when} · rule {rule}",
+		afterWait: "{when}, after {wait} without an answer · rule {rule}",
+		commit: "commit {sha}",
+		reason: "Reason: {reason}",
+		until: "Possible until {when}",
+		passed: "Reversing was possible until {when}.",
+		reverse: "Reverse",
+		reversedChip: "reversed",
+		reverseIntro:
+			"Choose your own answer. {agent} gets it as a new answer, with your note.",
+		chosenBy: "chosen by {agent}",
+		choose: "Choose",
+		decideLater: "Decide later",
+		laterHint: "The item returns to Now.",
+		note: "Note for the agent (optional)",
+		acted:
+			"The agent already acted: {ack} at {time}. Reversing does not undo that; the agent gets your answer to act on.",
+		undoTitle: "Reversed · {answer}",
+		undoLaterTitle: "Back to Now · {title}",
+		undoBody: "Goes to {agent} in 5 s",
+		undo: "Undo",
+		yourAnswer: "Your answer",
+		theAgent: "the agent",
+		helm: "Helm",
+		offline: "You are offline. Reversing works again once you are back online.",
+		reverseCancelled:
+			"Reversal not sent: you chose something else within 5 s. The answer on your behalf stays.",
+		defaultRunning:
+			"Helm picks “{answer}” at {time} unless you answer first (in {left}). Rule: {rule}.",
+		defaultAuto: "Recommendation · automatic at {time}",
+		defaultIgnored:
+			"The agent asked for a default answer after {wait}. No rule of yours allows it, so Helm waits for you.",
+		createRule: "Create rule",
+		a11yMark:
+			"Answered on your behalf by {agent}, {answer}, you can reverse until {when}.",
+		a11yMarkFinal: "Answered on your behalf by {agent}, {answer}.",
+		ackDone: "marked it done",
+		youChose: "you: {answer}",
+		backInNow: "back in Now",
+		metaNoRule: "{when} · rule deleted",
+		afterWaitNoRule: "{when}, after {wait} without an answer · rule deleted",
 	},
 	app: {
 		name: "Helm",
@@ -266,6 +320,8 @@ const en = {
 			"The pull request changed after this question. Merging stays off until the agent asks again.",
 		delegateNotAllowed: "No enabled rule lets this agent answer this question.",
 		delegateOwnItem: "An agent cannot answer its own question.",
+		reverseClosed:
+			"This answer can no longer be reversed: it is older than 24 hours, already reversed, or not given on your behalf.",
 		openInHelm: "Answer this one in the Helm app.",
 		recentSignInRequired:
 			"Confirm it's you first: merging and releasing need a sign-in in the last 5 minutes.",
@@ -382,8 +438,6 @@ const nl = {
 		chooseAgent: "Kies een agent",
 		wait: "Wachttijd in minuten (30–10.080)",
 		waitLabel: "Advies na {n} min",
-		defaultNote:
-			"De wachttijd kun je alvast instellen. Automatisch antwoorden komt later.",
 		confirm:
 			"Deze regel bevat {sections}. Na bevestiging wordt hij meteen bewaard.",
 		confirmEnable: "Na bevestiging gaat de regel “{name}” meteen aan.",
@@ -455,8 +509,6 @@ const nl = {
 		minutes: "{n} min",
 		waitLabel: "Wachttijd in minuten",
 		waitBounds: "Kies 30 tot 10.080 minuten.",
-		later:
-			"Je kunt de regel al bewaren. Helm kiest het advies pas in een volgende versie.",
 		noAgent:
 			"Nog geen agent verbonden. Laat eerst een agent een vraag stellen via MCP.",
 		sensitive: "Bevestig met Face ID op een geregistreerd toestel.",
@@ -465,6 +517,63 @@ const nl = {
 			"Kies ook Hoog bij Tot risico om merges met hoog risico toe te staan.",
 		since: "sinds {date}",
 		offSince: "Uit sinds {date}",
+	},
+	behalf: {
+		row: "{n} namens jou beantwoord",
+		last: "Laatste: {what} door {agent}, {time}",
+		view: "Bekijk",
+		filter: "Namens jou",
+		all: "Alles",
+		listIntro:
+			"Beantwoord door een agent of door het advies. Tik om terug te draaien; dat kan tot 24 uur na het antwoord.",
+		listFoot: "Na 24 uur staan ze alleen nog in Beantwoord, met het teken.",
+		reversedGroup: "Teruggedraaid",
+		timeLeft: "nog {time}",
+		auto: "auto {time}",
+		markDefault: "advies na {wait}",
+		byAgent: "{agent} koos {answer} namens jou",
+		byDefault: "Helm koos het advies {answer} namens jou",
+		meta: "{when} · regel {rule}",
+		afterWait: "{when}, na {wait} zonder antwoord · regel {rule}",
+		commit: "commit {sha}",
+		reason: "Reden: {reason}",
+		until: "Kan tot {when}",
+		passed: "Terugdraaien kon tot {when}.",
+		reverse: "Terugdraaien",
+		reversedChip: "teruggedraaid",
+		reverseIntro:
+			"Kies je eigen antwoord. {agent} krijgt het als nieuw antwoord, met je notitie.",
+		chosenBy: "gekozen door {agent}",
+		choose: "Kies",
+		decideLater: "Later beslissen",
+		laterHint: "Het item komt terug in Nu.",
+		note: "Notitie voor de agent (mag leeg)",
+		acted:
+			"De agent heeft al gehandeld: {ack} om {time}. Terugdraaien maakt dat niet ongedaan; de agent krijgt je antwoord om op te handelen.",
+		undoTitle: "Teruggedraaid · {answer}",
+		undoLaterTitle: "Terug in Nu · {title}",
+		undoBody: "Gaat over 5 s naar {agent}",
+		undo: "Ongedaan",
+		yourAnswer: "Jouw antwoord",
+		theAgent: "de agent",
+		helm: "Helm",
+		offline: "Je bent offline. Terugdraaien kan weer zodra je online bent.",
+		reverseCancelled:
+			"Terugdraaien niet verstuurd: je koos binnen 5 s iets anders. Het antwoord namens jou blijft staan.",
+		defaultRunning:
+			"Helm kiest “{answer}” om {time} als jij niet eerder antwoordt (over {left}). Regel: {rule}.",
+		defaultAuto: "Advies · automatisch om {time}",
+		defaultIgnored:
+			"De agent vroeg om een standaardantwoord na {wait}. Geen regel van jou staat dat toe, dus Helm wacht op jou.",
+		createRule: "Regel maken",
+		a11yMark:
+			"Namens jou beantwoord door {agent}, {answer}, terugdraaien kan tot {when}.",
+		a11yMarkFinal: "Namens jou beantwoord door {agent}, {answer}.",
+		ackDone: "afgerond",
+		youChose: "jij: {answer}",
+		backInNow: "terug in Nu",
+		metaNoRule: "{when} · regel verwijderd",
+		afterWaitNoRule: "{when}, na {wait} zonder antwoord · regel verwijderd",
 	},
 	app: {
 		name: "Helm",
@@ -591,6 +700,8 @@ const nl = {
 		delegateNotAllowed:
 			"Geen actieve regel laat deze agent deze vraag beantwoorden.",
 		delegateOwnItem: "Een agent kan zijn eigen vraag niet beantwoorden.",
+		reverseClosed:
+			"Dit antwoord kan niet meer worden teruggedraaid: het is ouder dan 24 uur, al teruggedraaid, of niet namens jou gegeven.",
 		openInHelm: "Beantwoord dit in de Helm-app.",
 		recentSignInRequired:
 			"Bevestig eerst dat jij het bent: voor mergen en uitrollen moet je de laatste 5 minuten zijn ingelogd.",

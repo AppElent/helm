@@ -31,6 +31,10 @@ jest.mock("../../../data/helm-data", () => ({
 	useHelmActions: () => ({}),
 	useSetupProposal: (item: unknown) => mockUseSetupProposal(item),
 	useItemNotes: () => mockNotes,
+	useReversed: () => [],
+}));
+jest.mock("expo-network", () => ({
+	useNetworkState: () => ({ isConnected: true }),
 }));
 let mockNotes: unknown[] = [];
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));

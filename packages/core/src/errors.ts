@@ -20,6 +20,7 @@ const CODE_LIST = {
 	openInHelm: true,
 	delegateNotAllowed: true,
 	delegateOwnItem: true,
+	reverseClosed: true,
 	recentSignInRequired: true,
 	deviceSignatureInvalid: true,
 	deviceUnknown: true,

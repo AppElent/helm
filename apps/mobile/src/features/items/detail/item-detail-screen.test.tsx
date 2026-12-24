@@ -93,6 +93,7 @@ jest.mock("../../../data/helm-data", () => ({
 	useConnections: () => ({ connections: mockConnections }),
 	useHelmActions: () => mockActions,
 	usePreviewCache: () => mockCache,
+	useHelmData: () => ({ useRules: () => [] }),
 }));
 let mockNotes: unknown[] = [];
 const mockAddNote = jest.fn(

@@ -32,6 +32,21 @@ export function AnswerToast({
 	}, []);
 	const failed = entry.phase === "failed";
 	const left = entry.paused ? null : secondsLeft(entry, now);
+	const { reverse } = entry;
+	const name = itemName(entry.subject, t.issueRefs);
+	// N5: a reversal names the new answer and who gets it; its note is set.
+	const title = failed
+		? t.answer.notSent
+		: reverse
+			? reverse.later
+				? fmt(t.behalf.undoLaterTitle, { title: name })
+				: fmt(t.behalf.undoTitle, { answer: entry.choice })
+			: fmt(t.answer.toast, { option: entry.choice, id: name });
+	const subtitle = reverse
+		? fmt(t.behalf.undoBody, { agent: reverse.agent })
+		: entry.input.note
+			? `“${entry.input.note}”`
+			: t.answer.tapForNote;
 
 	return (
 		<View
@@ -44,8 +59,10 @@ export function AnswerToast({
 			>
 				<Pressable
 					accessibilityRole="button"
-					accessibilityHint={failed ? undefined : t.answer.tapForNote}
-					disabled={failed || entry.phase !== "undo"}
+					accessibilityHint={
+						failed || reverse ? undefined : t.answer.tapForNote
+					}
+					disabled={failed || Boolean(reverse) || entry.phase !== "undo"}
 					onPress={onNote}
 					style={styles.body}
 				>
@@ -54,16 +71,11 @@ export function AnswerToast({
 						style={{ color: colors.bg }}
 						numberOfLines={1}
 					>
-						{failed
-							? t.answer.notSent
-							: fmt(t.answer.toast, {
-									option: entry.choice,
-									id: itemName(entry.subject, t.issueRefs),
-								})}
+						{title}
 					</AppText>
 					{failed ? null : (
 						<AppText variant="footnote" style={{ color: colors.text3 }}>
-							{entry.input.note ? `“${entry.input.note}”` : t.answer.tapForNote}
+							{subtitle}
 						</AppText>
 					)}
 				</Pressable>
@@ -78,7 +90,10 @@ export function AnswerToast({
 								{left ?? "‖"}
 							</AppText>
 						</View>
-						<ToastAction label={t.answer.undo} onPress={onUndo} />
+						<ToastAction
+							label={reverse ? t.behalf.undo : t.answer.undo}
+							onPress={onUndo}
+						/>
 					</>
 				)}
 			</View>

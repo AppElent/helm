@@ -5,7 +5,7 @@ import { createFakeHelm } from "../../lib/helm/fake";
 import { demoState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { SessionProvider, stubSession } from "../../lib/session";
-import { DelegateAnswer } from "../answered/DelegateAnswer";
+import { BehalfAnswer } from "../answered/BehalfAnswer";
 import { DelegationTab } from "./Delegation";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -105,9 +105,10 @@ it("shows the delegate's original name and reason after deleting the rule", () =
 	const [answer] = demoState(Date.now()).answers;
 	render(
 		<LocaleProvider config={i18nConfig} initialLocale="nl">
-			<DelegateAnswer
+			<BehalfAnswer
 				answer={{
 					...answer,
+					via: "delegate",
 					delegate: { name: "Agent A", clientId: "a" },
 					choice: "Ja",
 					note: "Alle controles zijn geslaagd.",
@@ -115,7 +116,9 @@ it("shows the delegate's original name and reason after deleting the rule", () =
 			/>
 		</LocaleProvider>,
 	);
-	expect(screen.getByText("Agent A koos Ja namens jou")).toBeTruthy();
+	expect(
+		screen.getByText(/^Namens jou beantwoord door Agent A, Ja,/),
+	).toBeTruthy();
 	expect(screen.getByText(/regel verwijderd/)).toBeTruthy();
 	expect(screen.getByText("Reden: Alle controles zijn geslaagd.")).toBeTruthy();
 });

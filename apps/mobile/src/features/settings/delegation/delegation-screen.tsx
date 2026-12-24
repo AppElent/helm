@@ -66,7 +66,7 @@ export function DelegationScreen() {
 								key={kind}
 								header={kind === "agent" ? d.agents : d.defaults}
 								headerRight={String(group.length)}
-								footer={kind === "agent" ? d.agentsFoot : d.later}
+								footer={kind === "agent" ? d.agentsFoot : d.defaultsFoot}
 							>
 								{group.map((rule) => (
 									<RuleCard

@@ -33,6 +33,7 @@ import { Banner } from "../../../ui/banner";
 import { SmallButton } from "../../../ui/small-button";
 import { radius, type, useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
+import { BehalfSummaryRow } from "../../behalf/summary/behalf-summary-row";
 import { ItemRow } from "../../items/row/item-row";
 import { restoreLater, useLater } from "../../items/row/later-store";
 import { StackRow } from "../../items/row/stack-row";
@@ -226,6 +227,9 @@ export function NowInboxScreen({ lane = "now" }: { lane?: InboxLane }) {
 					/>
 				</Banner>
 			) : null}
+
+			{/* N1: answers on your behalf; not counted in "wachten op jou". */}
+			{lane === "now" ? <BehalfSummaryRow /> : null}
 
 			{total.count > 0 ? (
 				<QuickChips

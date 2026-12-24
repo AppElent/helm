@@ -31,6 +31,8 @@ export type FakeState = {
 	connections: ConnectionsOverview;
 	routes: Route[];
 	rules: Rule[];
+	/** Answers on the user's behalf that they reversed (APP-1623). */
+	reversedAnswers: Answer[];
 	unreachableProvider: string | null;
 	/** Issue sources (APP-1096), in creation order. */
 	sources: SourceView[];
@@ -560,6 +562,8 @@ function answers(now: number): Answer[] {
 			},
 			choice: "Akkoord",
 			note: "Graag met een QR-code.",
+			// Older than 24 hours: the reversal window has passed (N6).
+			via: "delegate",
 			delegate: { clientId: "ag_t3", name: "T3 Code" },
 			rule: { id: "rule_design", name: "Ontwerp voor Helm" },
 			at: now - DAY - 2 * HOUR,
@@ -954,6 +958,10 @@ export function fakeTestRows(now: number, unsure: boolean): SourceTestRow[] {
  * (the W9i banner). `sourceRevoked`: access to Linear was revoked.
  * `prompts`: Claude Code prompts on top of the default data (APP-1897).
  * `code`: a choice whose summary and details hold commands to copy (APP-1995).
+ * `behalf`: answers on your behalf and default answers (APP-1623): one to
+ * reverse from a delegate, one from the recommendation the agent already
+ * acted on, one reversed, an item with a running default and one whose
+ * default no rule allows.
  */
 export type FakeScenario =
 	| "default"
@@ -961,7 +969,8 @@ export type FakeScenario =
 	| "providerDown"
 	| "sourceRevoked"
 	| "prompts"
-	| "code";
+	| "code"
+	| "behalf";
 
 export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"default",
@@ -970,6 +979,7 @@ export const FAKE_SCENARIOS: readonly FakeScenario[] = [
 	"sourceRevoked",
 	"prompts",
 	"code",
+	"behalf",
 ];
 
 /**
@@ -1146,6 +1156,7 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 							updatedAt: now - 5 * DAY,
 						},
 					],
+		reversedAnswers: [],
 		unreachableProvider: null,
 		sources: sources(now),
 		setup: { [SETUP_ITEM_ID]: fakeSetup() },
@@ -1166,6 +1177,16 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 		return { ...base, items: [...promptItems(now), ...base.items] };
 	if (scenario === "code")
 		return { ...base, items: [codeItem(now), ...base.items] };
+	if (scenario === "behalf") {
+		const behalf = behalfState(now);
+		return {
+			...base,
+			items: [...behalf.items, ...base.items],
+			answers: [...behalf.answers, ...base.answers],
+			reversedAnswers: behalf.reversedAnswers,
+			rules: [...base.rules, ...behalf.rules],
+		};
+	}
 	if (scenario === "sourceRevoked")
 		return {
 			...base,
@@ -1180,4 +1201,239 @@ export function fakeState(now: number, scenario: FakeScenario): FakeState {
 			sources: failing("revoked"),
 		};
 	return base;
+}
+
+const RULE_HOE = { id: "rule_hoe", name: "HoE: kleine merges en keuzes" };
+const RULE_WAIT = { id: "rule_wait", name: "Advies na 4 uur" };
+const HOE = { clientId: "ag_hoe", name: "Claude HoE" };
+
+/** An answered item and its snapshot in one go, for the `behalf` scenario. */
+function answered(
+	item: Omit<Item, "status" | "blocksWork" | "version"> & { version?: number },
+): Item {
+	return { blocksWork: false, version: 2, ...item, status: "answered" };
+}
+
+function snapshot(item: Item): Answer["item"] {
+	return {
+		title: item.title,
+		displayId: item.displayId,
+		refs: item.refs,
+		section: item.section,
+		kind: item.kind,
+		app: item.app,
+		options: item.options,
+		recommended: item.recommended,
+		version: item.version,
+		createdAt: item.createdAt,
+	};
+}
+
+/** Answers on your behalf and default answers (APP-1623), N1–N7 and D1–D3. */
+function behalfState(
+	now: number,
+): Pick<FakeState, "items" | "answers" | "reversedAnswers" | "rules"> {
+	const merge = answered({
+		id: "it_behalf_merge",
+		displayId: "APP-1360",
+		section: "merge",
+		kind: "merge",
+		title: "Gather: ingrediënten sorteren op gang",
+		question: "Mergen op 9f3c1e2?",
+		options: [
+			{
+				label: "Mergen",
+				merges: true,
+				consequence: "De agent merget 9f3c1e2.",
+			},
+			{ label: "Niet nu", consequence: "De PR blijft open." },
+		],
+		recommended: 0,
+		app: "Gather",
+		refs: [linear("APP-1360"), pr("AppElent/gather", 212, "9f3c1e2")],
+		tier: "low",
+		createdAt: now - 3 * HOUR,
+		origin: { type: "mcp", client: "T3 Code" },
+	});
+	const exportChoice = answered({
+		id: "it_behalf_export",
+		displayId: "APP-1399",
+		section: "choice",
+		kind: "choice",
+		title: "Helm: CSV of JSON export?",
+		question: "Welk formaat voor de export?",
+		options: [
+			{ label: "CSV", consequence: "Opent in elke spreadsheet." },
+			{ label: "JSON", consequence: "Houdt de structuur van je data." },
+		],
+		recommended: 1,
+		app: "Helm",
+		refs: [linear("APP-1399")],
+		tier: "low",
+		createdAt: now - 7 * HOUR,
+		origin: { type: "mcp", client: "Claude (factory)" },
+		defaultAnswer: { afterMinutes: 240, ruleId: RULE_WAIT.id },
+	});
+	const copySets = answered({
+		id: "it_behalf_sets",
+		displayId: "APP-1385",
+		section: "merge",
+		kind: "merge",
+		title: "Foundry: sets kopiëren",
+		question: "Mergen op 4be01a7?",
+		options: [
+			{
+				label: "Mergen",
+				merges: true,
+				consequence: "De agent merget 4be01a7.",
+			},
+			{ label: "Niet nu", consequence: "De PR blijft open." },
+		],
+		recommended: 0,
+		app: "Foundry",
+		refs: [linear("APP-1385"), pr("AppElent/foundry", 88, "4be01a7")],
+		tier: "low",
+		version: 3,
+		createdAt: now - 9 * HOUR,
+		origin: { type: "mcp", client: "T3 Code" },
+	});
+	const running: Item = {
+		id: "it_behalf_week",
+		displayId: "APP-1402",
+		section: "choice",
+		kind: "choice",
+		title: "Foundry: weekoverzicht standaard op maandag?",
+		question: "Week laten beginnen op maandag of zondag?",
+		why: "Het is een productkeuze: de meeste gebruikers zitten in Europa, maar Strava begint op zondag.",
+		options: [
+			{ label: "Maandag", consequence: "ISO-week, zoals de rest van de app." },
+			{ label: "Zondag", consequence: "Zoals Strava." },
+		],
+		recommended: 0,
+		app: "Foundry",
+		refs: [linear("APP-1402")],
+		tier: "low",
+		blocksWork: false,
+		status: "open",
+		createdAt: now - 2 * HOUR,
+		version: 1,
+		origin: { type: "mcp", client: "Claude (factory)" },
+		defaultAnswer: {
+			afterMinutes: 240,
+			at: now + 2 * HOUR,
+			ruleId: RULE_WAIT.id,
+		},
+	};
+	const ignored: Item = {
+		...running,
+		id: "it_behalf_units",
+		displayId: "APP-1404",
+		title: "Foundry: kilo of pond als standaard?",
+		question: "Welke eenheid toont de app standaard?",
+		why: "Raakt elk gewicht in de app.",
+		options: [
+			{ label: "Kilo", consequence: "Zoals in Europa." },
+			{ label: "Pond", consequence: "Zoals in de VS." },
+		],
+		refs: [linear("APP-1404")],
+		app: "Foundry",
+		createdAt: now - 90 * 60_000,
+		defaultAnswer: { afterMinutes: 60, ignored: "noRule" },
+	};
+	const delivered = (id: string, at: number) => [
+		{
+			id,
+			action: "callback.notify" as const,
+			target: "Callback T3 factory",
+			state: "done" as const,
+			at,
+			result: "200 OK",
+		},
+	];
+	const reversedOld: Answer = {
+		id: "an_behalf_sets_agent",
+		itemId: copySets.id,
+		item: snapshot(copySets),
+		choice: "Mergen",
+		choiceIndex: 0,
+		via: "delegate",
+		delegate: HOE,
+		rule: RULE_HOE,
+		reversed: true,
+		note: "CI groen, risico laag.",
+		headSha: "4be01a7",
+		at: now - 6 * HOUR,
+		deliveries: [],
+	};
+	return {
+		items: [running, ignored, merge, exportChoice, copySets],
+		answers: [
+			{
+				id: "an_behalf_merge",
+				itemId: merge.id,
+				item: snapshot(merge),
+				choice: "Mergen",
+				choiceIndex: 0,
+				via: "delegate",
+				delegate: HOE,
+				rule: RULE_HOE,
+				note: "CI groen, 3 bestanden, risico laag, het ontwerp is goedgekeurd (APP-1360).",
+				headSha: "9f3c1e2",
+				at: now - 70 * 60_000,
+				pulledViaMcpAt: now - 69 * 60_000,
+				deliveries: delivered("d_behalf_1", now - 70 * 60_000),
+			},
+			{
+				id: "an_behalf_export",
+				itemId: exportChoice.id,
+				item: snapshot(exportChoice),
+				choice: "JSON",
+				choiceIndex: 1,
+				via: "default",
+				rule: RULE_WAIT,
+				at: now - 3 * HOUR,
+				ack: {
+					outcome: "done",
+					result: "export gebouwd",
+					at: now - 3 * HOUR + 10 * 60_000,
+				},
+				deliveries: delivered("d_behalf_2", now - 3 * HOUR),
+			},
+			{
+				id: "an_behalf_sets_you",
+				itemId: copySets.id,
+				item: snapshot(copySets),
+				choice: "Niet nu",
+				choiceIndex: 1,
+				via: "app",
+				reverses: reversedOld.id,
+				note: "Eerst de lege lijst testen.",
+				at: now - 5 * HOUR,
+				deliveries: delivered("d_behalf_3", now - 5 * HOUR),
+			},
+		],
+		reversedAnswers: [reversedOld],
+		rules: [
+			{
+				_id: RULE_HOE.id as Rule["_id"],
+				name: RULE_HOE.name,
+				answerer: { type: "agent", ...HOE },
+				match: { sections: ["merge", "choice"], maxTier: "low" },
+				allowHighMerge: false,
+				enabled: true,
+				createdAt: now - 10 * DAY,
+				updatedAt: now - 10 * DAY,
+			},
+			{
+				_id: RULE_WAIT.id as Rule["_id"],
+				name: RULE_WAIT.name,
+				answerer: { type: "default", afterMinutes: 240 },
+				match: { sections: ["choice"], maxTier: "med" },
+				allowHighMerge: false,
+				enabled: true,
+				createdAt: now - 10 * DAY,
+				updatedAt: now - 10 * DAY,
+			},
+		],
+	};
 }

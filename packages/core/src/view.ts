@@ -114,7 +114,29 @@ export type Item = {
 	/** When a resolved item closed, and why (`resolve_item`). */
 	closedAt?: number;
 	outcome?: "answeredElsewhere" | "obsolete" | "withdrawn";
+	/** The poster asked for a default answer (`defaultAfter`, APP-1623). */
+	defaultAnswer?: DefaultAnswer;
 };
+
+/**
+ * What Helm made of a poster's `defaultAfter`: when it answers with the
+ * recommendation and under which rule, or why it will not.
+ */
+export type DefaultAnswer = {
+	afterMinutes: number;
+	at?: number;
+	ruleId?: string;
+	ignored?: "noRule" | "noRecommendation" | "kindNotAllowed" | "takenOver";
+};
+
+/** How an answer came: the user (app, Face ID, a view) or on their behalf. */
+export type AnswerVia =
+	| "app"
+	| "device"
+	| "view"
+	| "elicitation"
+	| "delegate"
+	| "default";
 
 /** Live PR status from the Code connection, for the item's `pr` ref. */
 export type PrStatus = {
@@ -146,8 +168,16 @@ export type Delivery = {
 };
 
 export type Answer = {
+	/** Absent in old fixtures; treat as the user's own answer. */
+	via?: AnswerVia;
 	delegate?: { clientId: string; name: string };
 	rule?: { id: string; name: string };
+	/** The user reversed this answer given on their behalf (APP-1623). */
+	reversed?: boolean;
+	/** On the user's own answer: the answer on their behalf it replaced. */
+	reverses?: string;
+	/** What the asker reported back with `ack_answer`. */
+	ack?: { outcome: "done" | "failed"; result?: string; at: number };
 	id: string;
 	itemId: string;
 	/** A snapshot, so Beantwoord still reads after the item is resolved. */

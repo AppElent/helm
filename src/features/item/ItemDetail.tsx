@@ -33,12 +33,23 @@ import {
 import { type HelmSnapshot, useHelm, useSetupProposal } from "../../lib/helm";
 import { type Messages, useI18n } from "../../lib/i18n";
 import { safeExternalUrl } from "../../lib/url";
-import { DelegateAnswer, DelegateMark } from "../answered/DelegateAnswer";
+import {
+	BehalfBlock,
+	BehalfMark,
+	onBehalf,
+	ReversedAnswer,
+	useReversed,
+} from "../answered/BehalfAnswer";
 import { useAnswerQueue } from "../answering/answer-queue";
 import { ConfirmCallout } from "../answering/confirm";
 import { useListView } from "../inbox/filter-store";
 import { isInbox, type ListSource } from "../inbox/rows";
 import { Outcome, SetupCard } from "../setup/SetupCard";
+import {
+	DefaultFootnote,
+	DefaultRunning,
+	useDefaultRule,
+} from "./DefaultAnswer";
 import { IssueRefs } from "./IssueRefs";
 import { NoteHistory, SendNoteOnly } from "./ItemNotes";
 import { OpenInT3 } from "./OpenInT3";
@@ -110,6 +121,14 @@ function Detail({
 	const open = item.status === "open";
 	const prompt = isPrompt(item);
 	const answer = snapshot.answers.find((a) => a.itemId === item.id);
+	// The item's reversal history, also after "Later beslissen" and a later
+	// answer of the user's own, which has no `reverses`.
+	const reversed = useReversed(
+		item.id,
+		!open && answer !== undefined && !onBehalf(answer),
+	);
+	// D1: Helm answers with the recommendation at `at`, unless the user is first.
+	const defaultRule = useDefaultRule(open ? item.defaultAnswer : undefined);
 	const proposal = useSetupProposal(item);
 	// A setup item is approved only from its loaded, open, current change: a
 	// stale proposal can still be rejected, not approved.
@@ -131,7 +150,9 @@ function Detail({
 	// After answering, go to the next item, or back to the list.
 	// Not while its note is being added ("+ notitie" pauses the answer).
 	const pendingHere =
-		queue.pending?.itemId === item.id && !queue.pending.paused;
+		queue.pending?.itemId === item.id &&
+		queue.pending.kind !== "reverse" &&
+		!queue.pending.paused;
 	const nextId = next?.id;
 	useEffect(() => {
 		if (!pendingHere) return;
@@ -236,7 +257,7 @@ function Detail({
 						</Chip>
 					) : null}
 					<Chip>{messages.sections[item.section]}</Chip>
-					{answer?.delegate ? <DelegateMark /> : null}
+					{answer && onBehalf(answer) ? <BehalfMark answer={answer} /> : null}
 					{item.kind === "datamodel" ? (
 						<Chip tone="accent">{messages.item.dataModel}</Chip>
 					) : null}
@@ -294,6 +315,8 @@ function Detail({
 					</p>
 				</div>
 			) : null}
+
+			{defaultRule ? <DefaultRunning item={item} rule={defaultRule} /> : null}
 
 			<section className="grid gap-1.5">
 				<SectionLabel>{messages.item.whyYou}</SectionLabel>
@@ -452,7 +475,13 @@ function Detail({
 												? messages.setup.applying
 												: option.label}
 											{recommended ? (
-												<Chip tone="accent">{messages.item.recommended}</Chip>
+												<Chip tone="accent">
+													{defaultRule && item.defaultAnswer?.at
+														? fmt(messages.behalf.defaultAuto, {
+																time: formatTime(item.defaultAnswer.at, locale),
+															})
+														: messages.item.recommended}
+												</Chip>
 											) : null}
 										</span>
 										{option.consequence ? (
@@ -465,6 +494,9 @@ function Detail({
 							);
 						})}
 					</div>
+					{item.defaultAnswer?.ignored === "noRule" ? (
+						<DefaultFootnote afterMinutes={item.defaultAnswer.afterMinutes} />
+					) : null}
 					<label htmlFor="item-note" className="sr-only">
 						{messages.item.noteLabel}
 					</label>
@@ -512,8 +544,13 @@ function Detail({
 					title={messages.prompt.planApprovedTitle}
 					body={planApprovedText(messages, answer.at, locale)}
 				/>
-			) : answer?.delegate ? (
-				<DelegateAnswer answer={answer} />
+			) : answer && onBehalf(answer) ? (
+				<BehalfBlock
+					answer={answer}
+					item={item.status === "answered" ? item : undefined}
+				/>
+			) : answer && (answer.reverses || reversed.length > 0) ? (
+				<ReversedAnswer answer={answer} reversed={reversed} />
 			) : answer ? (
 				<p className="m-0 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3 text-sm">
 					{fmt(messages.item.answeredAt, {

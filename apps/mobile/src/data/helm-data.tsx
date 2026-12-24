@@ -9,7 +9,13 @@ import type {
 	LiveActivityTokenUpdate,
 } from "@helm/core/devices";
 import type { Locale } from "@helm/core/i18n";
-import type { Answer, AnswerInput, Item, TriageFields } from "@helm/core/items";
+import type {
+	Answer,
+	AnswerInput,
+	Item,
+	SignedConfirmation,
+	TriageFields,
+} from "@helm/core/items";
 import type { NotificationSettings } from "@helm/core/notification-settings";
 import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
 import type { SetupProposal } from "@helm/core/setup";
@@ -51,6 +57,33 @@ export type RuleInput = Pick<
 	Rule,
 	"name" | "answerer" | "match" | "allowHighMerge"
 > & { id?: Rule["_id"]; updatedAt?: number };
+/**
+ * "Terugdraaien" (APP-1623): the user's own choice, or `later` to send the
+ * item back to Nu. A merge or release choice carries a Face ID confirmation
+ * signed like an answer.
+ */
+export type ReverseInput = {
+	answerId: string;
+	itemId: string;
+	/** The item's `version` as the user saw it. */
+	itemVersion: number;
+	note?: string;
+	/** On a merge item: the head the user saw. */
+	headSha?: string;
+	confirmation?: SignedConfirmation;
+} & (
+	| { choiceIndex: number; later?: never }
+	| { later: true; choiceIndex?: never }
+);
+
+/** An answer on the user's behalf from the last 24 hours (`answers.listBehalf`). */
+export type BehalfEntry = {
+	answer: Answer;
+	item: Item;
+	/** The user's own answer that reversed it, if any. */
+	replacement: Answer | null;
+};
+
 export type RuleOptions = {
 	agents: { clientId: string; name: string }[];
 	apps: string[];
@@ -76,6 +109,12 @@ export type HelmActions = {
 	answer(input: AnswerInput): Promise<void>;
 	/** Sends a note without an answer (APP-1833); the item stays open. */
 	addNote(input: { itemId: string; text: string }): Promise<void>;
+	/**
+	 * Reverses an answer given on the user's behalf, after the undo window.
+	 * Refused with `reverseClosed`, `itemChanged`, `invalidOption`,
+	 * `headMoved`, `recentSignInRequired` or `deviceSignatureInvalid`.
+	 */
+	reverse(input: ReverseInput): Promise<void>;
 	/** Beantwoord › failed: put the question back (with a new head if there is one). */
 	reopen(answerId: string): Promise<void>;
 	/** Beantwoord › failed: retry the failed deliveries. */
@@ -122,6 +161,15 @@ export type HelmData = {
 	 */
 	useClosedItems(): Item[] | undefined;
 	useAnswers(): Answer[] | undefined;
+	/** Answers on the user's behalf from the last 24 hours, newest first. */
+	useBehalf(): BehalfEntry[] | undefined;
+	/**
+	 * An item's current answer with its deliveries (skipped without an id):
+	 * the detail of an answer Beantwoord's page no longer holds.
+	 */
+	useItemAnswer(itemId: string | undefined): Answer | null | undefined;
+	/** The answers the user reversed on one item, oldest first. */
+	useReversed(itemId: string): Answer[] | undefined;
 	useSettings(): NotificationSettings | undefined;
 	useDevices(): DeviceSummary[] | undefined;
 	useConnections(): ConnectionsOverview | undefined;
@@ -233,10 +281,35 @@ export function useAnswers() {
 	return useHelmData().useAnswers();
 }
 
+/**
+ * One answer by id: from Beantwoord, else one in Namens jou (an older page
+ * of Beantwoord may not hold a recent one). Its item's current answer comes
+ * with deliveries; a reversed one only as Namens jou's summary.
+ */
 export function useAnswer(id: string): Answer | null | undefined {
-	const answers = useHelmData().useAnswers();
-	if (answers === undefined) return undefined;
-	return answers.find((answer) => answer.id === id) ?? null;
+	const data = useHelmData();
+	const answers = data.useAnswers();
+	const behalf = data.useBehalf();
+	const found = answers?.find((answer) => answer.id === id);
+	const summary = found
+		? undefined
+		: behalf
+				?.flatMap((entry) => [entry.answer, entry.replacement ?? []].flat())
+				.find((answer) => answer.id === id);
+	const full = data.useItemAnswer(summary?.itemId);
+	if (found) return found;
+	if (answers === undefined || behalf === undefined) return undefined;
+	if (!summary) return null;
+	if (full === undefined) return undefined;
+	return full?.id === id ? full : summary;
+}
+
+export function useBehalf() {
+	return useHelmData().useBehalf();
+}
+
+export function useReversed(itemId: string) {
+	return useHelmData().useReversed(itemId);
 }
 
 export function useSettings() {

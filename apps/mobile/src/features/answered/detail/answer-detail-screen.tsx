@@ -1,21 +1,29 @@
+import { canReverse, isBehalf } from "@helm/core/behalf";
 import { fmt } from "@helm/core/i18n";
 import { answerState } from "@helm/core/phone-inbox";
 import { writesFieldsDirectly } from "@helm/core/sections";
+import { useNetworkState } from "expo-network";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 import {
 	useAnswer,
 	useHelmActions,
+	useReversed,
 	useSetupProposal,
 } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
+import { Banner } from "../../../ui/banner";
 import { Chip } from "../../../ui/chip";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
 import { PrimaryButton } from "../../../ui/primary-button";
 import { SmallButton } from "../../../ui/small-button";
 import { useColors } from "../../../ui/theme";
+import { useNow } from "../../../ui/use-now";
+import { BehalfAnswerBlock } from "../../behalf/answer/behalf-answer-block";
+import { behalfVia } from "../../behalf/behalf-text";
+import { BehalfMark, ReversedChip } from "../../behalf/components/behalf-mark";
 import { NoteHistory } from "../../items/components/note-history";
 import { SetupCard } from "../../items/detail/setup-card";
 import { SetupOutcome } from "../../items/detail/setup-outcome";
@@ -33,6 +41,10 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 		id: answer?.itemId ?? "",
 		kind: answer?.item.kind ?? "choice",
 	});
+	const reversed = useReversed(answer?.itemId ?? "");
+	const now = useNow(30_000);
+	const network = useNetworkState();
+	const online = network.isConnected !== false;
 	const [busy, setBusy] = useState<"reopen" | "resend" | null>(null);
 	// Wait for the proposal, so the plain answer never flashes before the callout.
 	if (!answer || proposal === undefined) {
@@ -46,7 +58,10 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 	}
 	const state = answerState(answer);
 	const setup = proposal && proposal.state !== "open" ? proposal : null;
-	const d = t.delegationMobile;
+	const via = behalfVia(answer);
+	const behalf = isBehalf(via);
+	const history = reversed ?? [];
+	const reversible = canReverse({ ...answer, via }, now);
 	const at = (time: number) =>
 		new Date(time).toLocaleString(locale, {
 			day: "numeric",
@@ -86,12 +101,27 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 				</AppText>
 				<View style={styles.chips}>
 					<RowIssues refs={answer.item.refs} />
-					{answer.delegate ? <Chip label={d.mark} /> : null}
+					{behalf ? <BehalfMark answer={{ ...answer, via }} short /> : null}
+					{!behalf && history.length > 0 ? <ReversedChip /> : null}
 					{setup ? <Chip label={t.setup.kindChip} /> : null}
 					{answer.item.app ? <Chip label={answer.item.app} /> : null}
 					<Chip label={t.answered.states[state]} tone={STATE_TONE[state]} />
 				</View>
 			</View>
+
+			{/* N7: the usual offline banner; Terugdraaien waits for the network. */}
+			{!online && reversible ? (
+				<Banner symbol="wifi.slash" tone="neutral" body={t.behalf.offline} />
+			) : null}
+
+			{history.map((old) => (
+				<BehalfAnswerBlock
+					key={old.id}
+					answer={old}
+					now={now}
+					online={online}
+				/>
+			))}
 
 			{setup ? (
 				<>
@@ -101,35 +131,18 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 			) : null}
 
 			{/* The callout already says what you chose; keep this for a note. */}
-			{setup && !answer.note ? null : answer.delegate ? (
-				<GroupedSection header={d.title}>
-					<GroupedRow
-						symbol="person.crop.circle.badge.checkmark"
-						title={
-							<AppText variant="headline">
-								{fmt(d.byAgent, {
-									agent: answer.delegate.name,
-									answer: answer.choice,
-								})}
-							</AppText>
-						}
-						subtitle={[
-							answer.rule
-								? fmt(d.meta, { when: at(answer.at), rule: answer.rule.name })
-								: [at(answer.at), d.ruleDeleted].join(" · "),
-							answer.headSha,
-						]
-							.filter(Boolean)
-							.join(" · ")}
-					/>
-					{answer.note ? (
-						<GroupedRow
-							title={
-								<AppText>{fmt(d.reason, { reason: answer.note })}</AppText>
-							}
-						/>
-					) : null}
-				</GroupedSection>
+			{setup && !answer.note ? null : behalf ? (
+				<BehalfAnswerBlock
+					answer={answer}
+					now={now}
+					online={online}
+					onReverse={() =>
+						router.push({
+							pathname: "/terugdraaien/[id]",
+							params: { id: answer.id },
+						})
+					}
+				/>
 			) : (
 				<GroupedSection header={t.answered.yourAnswer}>
 					<GroupedRow
