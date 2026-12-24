@@ -1,4 +1,5 @@
 import type { Section, Tier } from "@helm/core/model";
+import type { RuleStats } from "@helm/core/rule-review";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
 	ANNA,
@@ -149,7 +150,9 @@ async function listedWithStats(owner: ReturnType<T["withIdentity"]>) {
 	return Promise.all(
 		rules.map(async (r) => ({
 			...r,
-			stats: await owner.query(api.delegation.stats, { id: r._id }),
+			stats: (await owner.query(api.delegation.stats, {
+				id: r._id,
+			})) as RuleStats,
 		})),
 	);
 }
@@ -301,7 +304,7 @@ it("shows a delegate answer the user reversed as 1 of 1, with their own answer",
 		t
 			.withIdentity(ANNA)
 			.query(api.delegation.recentAnswers, { id: listed?._id as never }),
-	).rejects.toMatchObject(error("notFound"));
+	).resolves.toEqual([]);
 });
 
 it("posts a widening once per rule and week, frozen, from Helm, and a retry adds nothing", async () => {
@@ -576,6 +579,24 @@ it("closes a deleted rule's open suggestion as obsolete", async () => {
 	expect(
 		await owner.query(api.ruleReviews.forItem, { itemId: p.item._id }),
 	).toMatchObject({ rule: null, state: "obsolete", stale: false });
+	// The rule's open detail reads nothing instead of throwing.
+	expect(await owner.query(api.delegation.stats, { id: p.ruleId })).toBeNull();
+	expect(
+		await owner.query(api.delegation.recentAnswers, { id: p.ruleId }),
+	).toEqual([]);
+});
+
+it("closes the suggestion's row when the owner resolves its item", async () => {
+	const { t, owner } = await fixture();
+	const p = await posted(t, { maxTier: "low" });
+	await owner.mutation(api.items.resolve, {
+		itemId: p.item._id,
+		outcome: "obsolete",
+	});
+	const [{ row }] = (await reviews(t)) as [
+		Awaited<ReturnType<typeof reviews>>[number],
+	];
+	expect(row.state).toBe("obsolete");
 });
 
 async function inZone(t: T, timezone: string) {

@@ -41,3 +41,16 @@ export async function closeReviewsOf(
 		});
 	}
 }
+
+/**
+ * A suggestion item closed another way (the owner's own resolve): its row
+ * stops being open too, so the week's dedupe and the card agree.
+ */
+export async function closeReviewOfItem(ctx: MutationCtx, itemId: Id<"items">) {
+	const row = await ctx.db
+		.query("ruleReviews")
+		.withIndex("by_item", (q) => q.eq("itemId", itemId))
+		.unique();
+	if (row?.state === "open")
+		await ctx.db.patch(row._id, { state: "obsolete", updatedAt: Date.now() });
+}

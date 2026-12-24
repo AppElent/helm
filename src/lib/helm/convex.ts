@@ -743,7 +743,7 @@ export function createConvexHelm(
 			const refresh = () => {
 				try {
 					const stats = watch.localQueryResult();
-					if (stats) listener(stats);
+					if (stats !== undefined) listener(stats);
 				} catch {
 					listener(null);
 				}

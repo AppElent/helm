@@ -94,10 +94,12 @@ export const list = query({
  */
 export const stats = query({
 	args: { id },
-	returns: ruleStatsValidator,
+	/** Null for a rule that is gone or not the caller's: a live view outlives a delete. */
+	returns: v.union(ruleStatsValidator, v.null()),
 	handler: async (ctx, args) => {
 		const caller = await requireAppCaller(ctx);
-		const rule = await owned(ctx, caller.userId, args.id);
+		const rule = await ctx.db.get(args.id);
+		if (!rule || rule.owner !== caller.userId) return null;
 		const weeks = weeksUntil(
 			Date.now(),
 			await ownerZone(ctx, caller.userId),
@@ -131,7 +133,9 @@ export const recentAnswers = query({
 	),
 	handler: async (ctx, args) => {
 		const caller = await requireAppCaller(ctx);
-		const rule = await owned(ctx, caller.userId, args.id);
+		// A deleted rule's open detail reads no answers instead of throwing.
+		const rule = await ctx.db.get(args.id);
+		if (!rule || rule.owner !== caller.userId) return [];
 		const rows = await ctx.db
 			.query("answers")
 			.withIndex("by_owner_rule_at", (q) =>

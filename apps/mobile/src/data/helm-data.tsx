@@ -193,8 +193,8 @@ export type HelmData = {
 	useRules(): Rule[] | undefined;
 	/** A rule's newest answers, for its detail (V4). */
 	useRuleAnswers(ruleId: string): RuleRecentAnswer[] | undefined;
-	/** A rule's counts in the owner's weeks (APP-1624). */
-	useRuleStats(ruleId: string): RuleStats | undefined;
+	/** A rule's counts in the owner's weeks (APP-1624); null once it is gone. */
+	useRuleStats(ruleId: string): RuleStats | null | undefined;
 	/**
 	 * One item's weekly rule suggestion (APP-1624), read by item id:
 	 * `undefined` while loading, `null` when the item has none.
