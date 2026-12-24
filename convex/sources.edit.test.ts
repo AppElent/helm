@@ -2719,4 +2719,68 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			closed: 1000,
 		});
 	}, 120000);
+
+	it("syncs label-cut ties of a full account of legacy rows within the index-range limit", async () => {
+		const t = convexTest({ schema, modules, transactionLimits: true });
+		stubLinear();
+		const ids = await fullAccount(t, 0);
+		const run = (at: number, set: "first" | "empty" | "current" | "mixed") =>
+			t.mutation(internal.sync.apply, {
+				owner: ERIC.subject,
+				startedAt: at,
+				results: ids.map((sourceId, s) => ({
+					sourceId,
+					provider: "linear",
+					sourceVersion: NOW,
+					rows: Array.from(
+						{ length: set === "first" ? 120 : set === "empty" ? 0 : 200 },
+						(_, i) => {
+							const first = set === "first" || (set === "mixed" && i < 120);
+							const n = (first ? 1000 : 0) + 200 * s + i;
+							return {
+								externalId: "uuid-" + n,
+								key: "ENG-" + n,
+								url: "https://linear.app/acme/issue/ENG-" + n,
+								title: "Issue",
+								issue: { type: "Feature" },
+								sourceCreatedAt: NOW - 10000,
+								providerUpdatedAt:
+									set === "mixed" ? (first ? NOW - 300 : NOW + 100) : at,
+								labelsCut: true,
+							};
+						},
+					),
+				})),
+			});
+		expect((await run(NOW - 400, "first")).inserted).toBe(600);
+		expect((await run(NOW - 200, "empty")).closed).toBe(600);
+		expect((await run(NOW, "current")).inserted).toBe(1000);
+		const items = await t.run((ctx) => ctx.db.query("items").collect());
+		for (let b = 0; b < items.length; b += 100)
+			await t.run(async (ctx) => {
+				for (const item of items.slice(b, b + 100)) {
+					if (item.origin.type !== "pull") throw new Error("expected pull");
+					if (item.pullClock)
+						await ctx.db.patch(item._id, { pullClock: undefined });
+					const at = item.status === "open" ? NOW + 100 : NOW - 300;
+					await ctx.db.insert("audit", {
+						owner: ERIC.subject,
+						actor: "user",
+						action: "edited",
+						itemId: item._id,
+						at,
+						detail: JSON.stringify({
+							field: "type",
+							value: "Feature",
+							linearAt: at,
+							rule: editRule(item.origin.sourceId, GROUPS, "type"),
+						}),
+					});
+				}
+			});
+		expect(await run(NOW + 200, "mixed")).toMatchObject({
+			updated: 600,
+			closed: 600,
+		});
+	}, 120000);
 });

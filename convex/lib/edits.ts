@@ -316,8 +316,22 @@ export async function settleClock(
 	write = true,
 	current?: ReadonlySet<string>,
 ): Promise<RowClock | undefined> {
+	return (await settle(ctx, item, budget, write, current))?.row;
+}
+
+/**
+ * {@link settleClock}, with the edits it just folded (`undefined` when the
+ * row was settled already): its caller need not read them back.
+ */
+async function settle(
+	ctx: MutationCtx,
+	item: Doc<"items">,
+	budget: LegacyBudget,
+	write: boolean,
+	current?: ReadonlySet<string>,
+): Promise<{ row: RowClock; edits?: ClockEdit[] } | undefined> {
 	const stored = item.pullClock;
-	if (stored && stored.legacyAfter === undefined) return stored;
+	if (stored && stored.legacyAfter === undefined) return { row: stored };
 	const before = await readEdits(ctx, stored);
 	let clock: PullClock = {
 		...whole(stored, before),
@@ -340,7 +354,7 @@ export async function settleClock(
 			const { legacyAfter: _read, ...settled } = clock;
 			const row = await storeClock(ctx, item, stored, settled, before);
 			if (write) await ctx.db.patch(item._id, { pullClock: row });
-			return row;
+			return { row, edits: settled.edits };
 		}
 	}
 	if (read)
@@ -371,14 +385,15 @@ export async function rowHistory(
 	/** More rules whose edits stay: the row's own source's, say. */
 	keep: ReadonlySet<string> = new Set(),
 ): Promise<RowHistory | undefined> {
-	const row = await settleClock(
+	const settled = await settle(
 		ctx,
 		item,
 		budget,
 		false,
 		new Set([...currentRules(ruleOf), ...keep]),
 	);
-	if (!row) return undefined;
+	if (!settled) return undefined;
+	const { row } = settled;
 	const newest = row.newestEditAt;
 	// An edit stamped like the snapshot counts only while the run may have
 	// read Linear before Helm recorded it, or missed its label.
@@ -398,7 +413,9 @@ export async function rowHistory(
 		row,
 		changed: row !== item.pullClock,
 	};
-	for (const edit of needed ? await readEdits(ctx, row) : []) {
+	// Edits just folded from the audit history need no read back.
+	const edits = needed ? (settled.edits ?? (await readEdits(ctx, row))) : [];
+	for (const edit of edits) {
 		const field = edit.field as EditField;
 		if (edit.rule !== ruleOf(field)) continue;
 		history.edits.set(field, {
