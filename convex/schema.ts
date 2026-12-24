@@ -174,8 +174,11 @@ export default defineSchema({
 		/** The owner-local ISO week the stats cover: "2026-W49". */
 		week: v.string(),
 		stats: ruleReviewStatsValidator,
-		/** The rule's `match` at posting: the struck-through side of the card. */
-		before: delegationMatchValidator,
+		/**
+		 * The rule's `match` at posting: the struck-through side of the card.
+		 * Optional only because the table predates it; every post sets it.
+		 */
+		before: v.optional(delegationMatchValidator),
 		proposal: ruleProposalValidator,
 		ruleUpdatedAt: v.number(),
 		state: ruleReviewStateValidator,

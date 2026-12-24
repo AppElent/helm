@@ -311,7 +311,13 @@ async function publicReview(ctx: QueryCtx, row: Doc<"ruleReviews">) {
 			: null,
 		week: row.week,
 		stats: row.stats,
-		before: row.before,
+		// Every post sets it; the rule's match stands in for a row without one.
+		before:
+			row.before ??
+			live?.match ??
+			("match" in row.proposal
+				? row.proposal.match
+				: { sections: [], maxTier: "low" as const }),
 		proposal: row.proposal,
 		state: row.state,
 		stale: row.state === "open" && changed,
