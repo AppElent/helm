@@ -71,8 +71,14 @@ export async function openFeedbackForm(
 		// never gets here: the form and its context stay for a retry.
 		onFormSubmitted: () => {
 			// Sentry calls this 5 s after the submit; by then another report
-			// may be open, and its state is not this form's to clear.
-			if (current !== form) return;
+			// may be open, and its state is not this form's to clear. Sentry
+			// has already closed this form, which let the page scroll again:
+			// lock it for the open one (APP-2139). That form restores the
+			// page itself when it closes or is submitted.
+			if (current !== form) {
+				if (formOpen) document.body.style.overflow = "hidden";
+				return;
+			}
 			formOpen = false;
 			feedbackTagger.clear();
 			form.close();
