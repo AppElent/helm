@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import type { Messages } from "../../../i18n";
 import {
 	isUnknownAccount,
+	isWrongCode,
 	pickSecondFactor,
 	type SecondFactor,
 	signUpErrorKey,
@@ -26,7 +27,9 @@ export type SignInStep =
  *
  * An email without an AppElent account becomes a sign-up (APP-2172): the
  * shared Clerk instance requires a password for new accounts, so the app asks
- * for one, then for the code Clerk mails to verify the address.
+ * for one, then for the code Clerk mails to verify the address. A sign-up
+ * Clerk still holds open for a field the app cannot ask for is finished on
+ * the web.
  */
 export function useEmailCodeSignIn() {
 	const { signIn } = useSignIn();
@@ -37,6 +40,23 @@ export function useEmailCodeSignIn() {
 	// Bumped by startOver, so a verification still in flight cannot finish
 	// the attempt the reader already abandoned.
 	const attempt = useRef(0);
+	// A synchronous lock: two submits in one frame both see `busy` false.
+	const running = useRef(false);
+
+	/** Runs one request at a time; a second submit while one runs is dropped. */
+	const exclusive = useCallback(
+		<Args extends unknown[]>(run: (...args: Args) => Promise<void>) =>
+			async (...args: Args) => {
+				if (running.current) return;
+				running.current = true;
+				try {
+					await run(...args);
+				} finally {
+					running.current = false;
+				}
+			},
+		[],
+	);
 
 	const send = useCallback(
 		async (email: string) => {
@@ -91,6 +111,10 @@ export function useEmailCodeSignIn() {
 
 	const finishSignUp = useCallback(
 		async (current: number) => {
+			if (signUp.status === "missing_requirements") {
+				setError("signUpIncomplete");
+				return;
+			}
 			if (signUp.status !== "complete") {
 				setError("signUpFailed");
 				return;
@@ -141,10 +165,21 @@ export function useEmailCodeSignIn() {
 			setBusy(true);
 			setError(null);
 			if (step.kind === "signUpCode") {
-				const verified = await signUp.verifications.verifyEmailCode({ code });
-				if (current !== attempt.current) return;
-				if (verified.error) setError("invalidCode");
-				else await finishSignUp(current);
+				// A retry after a failed finalize: the code is already used.
+				if (signUp.status !== "complete") {
+					const verified = await signUp.verifications.verifyEmailCode({
+						code,
+					});
+					if (current !== attempt.current) return;
+					if (verified.error) {
+						setError(
+							isWrongCode(verified.error) ? "invalidCode" : "signUpFailed",
+						);
+						setBusy(false);
+						return;
+					}
+				}
+				await finishSignUp(current);
 				if (current === attempt.current) setBusy(false);
 				return;
 			}
@@ -158,7 +193,7 @@ export function useEmailCodeSignIn() {
 					: await signIn.emailCode.verifyCode({ code });
 			if (current !== attempt.current) return;
 			if (verified.error) {
-				setError("invalidCode");
+				setError(isWrongCode(verified.error) ? "invalidCode" : "failed");
 			} else {
 				await finish(current);
 			}
@@ -169,6 +204,7 @@ export function useEmailCodeSignIn() {
 
 	const startOver = useCallback(async () => {
 		attempt.current += 1;
+		running.current = false;
 		setBusy(false);
 		setError(null);
 		setStep({ kind: "email" });
@@ -181,9 +217,9 @@ export function useEmailCodeSignIn() {
 		error,
 		setError,
 		step,
-		send,
-		createAccount,
-		verify,
+		send: exclusive(send),
+		createAccount: exclusive(createAccount),
+		verify: exclusive(verify),
 		startOver,
 	};
 }

@@ -55,16 +55,37 @@ export function isUnknownAccount(error: unknown): boolean {
 export type SignUpErrorKey =
 	| "passwordTooShort"
 	| "passwordPwned"
+	| "passwordRejected"
 	| "signUpFailed";
+
+const PASSWORD_REJECTED = new Set([
+	"form_password_validation_failed",
+	"form_password_not_strong_enough",
+	"form_password_size_in_bytes_exceeded",
+]);
 
 export function signUpErrorKey(error: unknown): SignUpErrorKey {
 	const codes = clerkErrorCodes(error);
 	if (codes.includes("form_password_pwned")) return "passwordPwned";
-	if (
-		codes.includes("form_password_length_too_short") ||
-		codes.includes("form_password_validation_failed")
-	) {
+	if (codes.includes("form_password_length_too_short")) {
 		return "passwordTooShort";
 	}
+	if (codes.some((code) => PASSWORD_REJECTED.has(code))) {
+		return "passwordRejected";
+	}
 	return "signUpFailed";
+}
+
+const WRONG_CODE = new Set([
+	"form_code_incorrect",
+	"verification_failed",
+	"verification_expired",
+]);
+
+/**
+ * Whether Clerk refused a verification code because the code itself is wrong
+ * or expired, rather than because the request failed (offline, rate limit).
+ */
+export function isWrongCode(error: unknown): boolean {
+	return clerkErrorCodes(error).some((code) => WRONG_CODE.has(code));
 }

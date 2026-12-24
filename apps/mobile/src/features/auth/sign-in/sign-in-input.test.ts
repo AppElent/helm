@@ -4,6 +4,7 @@ import {
 	clerkErrorCodes,
 	isPlausibleEmail,
 	isUnknownAccount,
+	isWrongCode,
 	normalizeCode,
 	pickSecondFactor,
 	signUpErrorKey,
@@ -94,11 +95,18 @@ describe("signUpErrorKey", () => {
 		);
 	});
 
+	it("asks for a longer password only when Clerk says it is too short", () => {
+		expect(signUpErrorKey(apiError("form_password_length_too_short"))).toBe(
+			"passwordTooShort",
+		);
+	});
+
 	it.each([
-		"form_password_length_too_short",
 		"form_password_validation_failed",
-	])("asks for a longer password on %s", (code) => {
-		expect(signUpErrorKey(apiError(code))).toBe("passwordTooShort");
+		"form_password_not_strong_enough",
+		"form_password_size_in_bytes_exceeded",
+	])("asks for another password on %s", (code) => {
+		expect(signUpErrorKey(apiError(code))).toBe("passwordRejected");
 	});
 
 	it("falls back to a general failure", () => {
@@ -106,5 +114,20 @@ describe("signUpErrorKey", () => {
 			"signUpFailed",
 		);
 		expect(signUpErrorKey(null)).toBe("signUpFailed");
+	});
+});
+
+describe("isWrongCode", () => {
+	it.each([
+		"form_code_incorrect",
+		"verification_failed",
+		"verification_expired",
+	])("blames the code on %s", (code) => {
+		expect(isWrongCode(apiError(code))).toBe(true);
+	});
+
+	it("does not blame the code when the request failed", () => {
+		expect(isWrongCode(apiError("too_many_requests"))).toBe(false);
+		expect(isWrongCode(new Error("Network request failed"))).toBe(false);
 	});
 });
