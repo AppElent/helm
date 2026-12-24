@@ -51,7 +51,8 @@ export const REVERSALS_CAP = 200;
 
 /**
  * A rule's counts over `weeks`. Answers come newest first up to `cap`, so a
- * capped count misses the oldest; reversals come from their own index, so a
+ * capped count misses the oldest. Reversals of weeks read in full come from
+ * their answer rows; older weeks read them from their own index, so a
  * reversal still counts when the answers it sits among were past the cap.
  */
 export async function ruleWeekCounts(
