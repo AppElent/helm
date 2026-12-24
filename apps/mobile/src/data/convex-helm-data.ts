@@ -111,6 +111,7 @@ function useActions(): HelmActions {
 	const approveSetup = useAction(api.setupProposals.approve);
 	const getPreview = useAction(api.refPreviews.get);
 	const rejectSetup = useMutation(api.setupProposals.reject);
+	const addNote = useMutation(api.notes.add);
 	const open = useOpenItems();
 	// Read at call time, so `actions` stays the same object while these
 	// queries change: the device registration effect re-runs on `actions`, and
@@ -177,6 +178,9 @@ function useActions(): HelmActions {
 			},
 			async removeRule(id) {
 				await removeRule({ id });
+			},
+			async addNote({ itemId, text }) {
+				await addNote({ itemId, text });
 			},
 			async answer(input) {
 				const kind = latest.current.open?.find(
@@ -314,6 +318,7 @@ function useActions(): HelmActions {
 		editIssue,
 		approveSetup,
 		rejectSetup,
+		addNote,
 		getPreview,
 	]);
 }
@@ -388,6 +393,9 @@ export const convexHelmData: HelmData = {
 			item.kind === "setup" ? { itemId: item.id as Id<"items"> } : "skip",
 		);
 		return item.kind === "setup" ? proposal : null;
+	},
+	useItemNotes(itemId) {
+		return useQuery(api.notes.forItem, { itemId });
 	},
 	useUnreachableProvider() {
 		const connections = useQuery(api.connections.list, NO_ARGS);

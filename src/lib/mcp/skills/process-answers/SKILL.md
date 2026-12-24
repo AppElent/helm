@@ -1,8 +1,8 @@
 ---
 name: process-answers
-description: Use when Helm woke you with a callback, or to check which of the user's answers you still have to act on. Covers reading answers, acting on them and reporting back with ack_answer.
+description: Use when Helm woke you with a callback, or to check which of the user's answers and notes you still have to act on. Covers reading answers and notes, acting on them and reporting back with ack_answer and ack_note.
 metadata:
-  version: "3"
+  version: "4"
   access: read
 ---
 
@@ -11,8 +11,8 @@ metadata:
 1. Read what waits:
    - After a callback, call `get_item` with its `itemId`. The callback body
      only says that there is an answer; trust what `get_item` returns.
-   - Otherwise call `list_answers` with `mine: true` for the answers to items
-     you posted that no agent acknowledged yet.
+   - Otherwise call `list_answers` with `mine: true` for the answers and
+     notes on items you posted that no agent acknowledged yet.
 2. For each answer, do what the chosen option (`choice`, `choiceIndex`) says.
    Read the `comment` first. For `via: "delegate"`, it explains the choice
    made by `delegate` under the user's rule. Check any separate requirement
@@ -21,6 +21,17 @@ metadata:
    abc123"), or `failed` with why. The user sees it in Helm. Each answer is
    acknowledged once. A read-only connection cannot acknowledge; tell the
    user what you did instead.
+4. Handle each note in `notes` (from `list_answers` or `get_item`), oldest
+   first. A note is a remark the user sent without choosing an option: a
+   question, disagreement with what you asked, or extra context. It is not an
+   answer: the item stays open, and nothing was merged or approved.
+   - Respond in the item: change it with `update_item` (answer the question
+     in `details` or `summary`, adjust the options, or rewrite the request),
+     or do the work the note asks for first.
+   - Then call `ack_note` with the note's id and a one-line `result`, such
+     as "Antwoord in de details gezet". The user reads it under the note.
+   - When the note says the item is wrong altogether, resolve or withdraw it
+     with `resolve_item` and acknowledge the note.
 
 ## Rules
 
@@ -30,4 +41,5 @@ metadata:
   send `done` with the evidence in `result`, one answer at a time. Never carry
   out the answer again, and never acknowledge one that was only handed over.
 - An answer marked `superseded` was taken back in Helm; do not act on it.
+- Never treat a note as a choice. Wait for the user's answer as before.
 - When acting fails, acknowledge `failed` and say what the user can do.

@@ -1,7 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import { displayOrder, headMoved, isMergeOption } from "@helm/core/inbox";
 import { issuesText, itemName } from "@helm/core/issue-refs";
-import { PROMPT_OPTIONS } from "@helm/core/model";
+import { acceptsNotes, PROMPT_OPTIONS } from "@helm/core/model";
 import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
@@ -40,6 +40,7 @@ import { useListView } from "../inbox/filter-store";
 import { isInbox, type ListSource } from "../inbox/rows";
 import { Outcome, SetupCard } from "../setup/SetupCard";
 import { IssueRefs } from "./IssueRefs";
+import { NoteHistory, SendNoteOnly } from "./ItemNotes";
 import { OpenInT3 } from "./OpenInT3";
 import {
 	isPrompt,
@@ -477,6 +478,13 @@ function Detail({
 						}
 						className="min-h-16 w-full resize-y rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
 					/>
+					{acceptsNotes(item) ? (
+						<SendNoteOnly
+							itemId={item.id}
+							text={note}
+							onSent={() => queue.setNote(item.id, "")}
+						/>
+					) : null}
 				</section>
 			) : proposal?.state === "rejected" && answer ? (
 				<Outcome
@@ -505,6 +513,8 @@ function Detail({
 					})}
 				</p>
 			) : null}
+
+			<NoteHistory itemId={item.id} />
 
 			{prompt ? null : <Links item={item} snapshot={snapshot} />}
 

@@ -13,6 +13,7 @@ import {
 	type SourceView,
 	STATE_TYPE_PREFIX,
 } from "@helm/core/sources";
+import type { ItemNote } from "@helm/core/view";
 import type { Rule } from "./helm-data";
 
 /**
@@ -35,6 +36,8 @@ export type FakeState = {
 	sources: SourceView[];
 	/** Setup proposals by item id (APP-1176). */
 	setup: Record<string, SetupProposal>;
+	/** Notes without an answer (APP-1833). */
+	notes?: ItemNote[];
 };
 
 const linear = (id: string, state = "In Review") => ({

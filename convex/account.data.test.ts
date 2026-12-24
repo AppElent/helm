@@ -169,6 +169,14 @@ async function seed(t: T, owner: string, rows = 1) {
 				at: now,
 			});
 			if (i > 0) continue;
+			await ctx.db.insert("notes", {
+				owner,
+				itemId,
+				text: "Waarom zo?",
+				at: now,
+				waiting: true,
+				clientId: "client_t3",
+			});
 			await ctx.db.insert("threadStarts", {
 				owner,
 				itemId,
@@ -249,7 +257,7 @@ async function exportAll(t: T, identity: typeof ERIC) {
 
 describe("account data registry", () => {
 	it("covers every owned table, profiles last", () => {
-		expect(OWNED_TABLES).toHaveLength(16);
+		expect(OWNED_TABLES).toHaveLength(17);
 		expect(OWNED_TABLES.at(-1)).toBe("profiles");
 		expect(OWNED_TABLES.slice(0, 2)).toEqual(["sources", "connections"]);
 	});
@@ -291,6 +299,9 @@ describe("account.exportPage", () => {
 		expect(Object.keys(tables)).toEqual(OWNED_TABLES);
 		expect(tables.items).toHaveLength(3);
 		expect(tables.answers).toHaveLength(3);
+		expect(tables.notes).toEqual([
+			expect.objectContaining({ text: "Waarom zo?" }),
+		]);
 		expect(tables.profiles).toEqual([
 			expect.objectContaining({ name: "user_eric name", locale: "nl" }),
 		]);

@@ -172,7 +172,7 @@ export const itemTools = [
 		name: "get_item",
 		title: "Get item",
 		description:
-			"Read one item with its current answer, if any, and how the answer's callbacks went.",
+			"Read one item with its current answer, if any, how the answer's callbacks went, and the notes the user sent without an answer (waiting until you call ack_note).",
 		access: "read",
 		input: { itemId },
 		async run({ itemId }, { backend }) {
@@ -439,7 +439,7 @@ export const itemTools = [
 		name: "list_answers",
 		title: "List answers",
 		description:
-			"List the user's answers, oldest first, each with its item. By default only answers no agent has acknowledged yet; mine: true keeps answers to items you posted. Act on each, then call ack_answer. Load the process-answers skill first.",
+			"List the user's answers, oldest first, each with its item, and in notes the notes the user sent without choosing an answer (the item stays open). By default only what no agent has acknowledged yet; mine: true keeps those on items you posted. Act on each answer, then call ack_answer; act on each note (usually update_item), then call ack_note. Load the process-answers skill first.",
 		access: "read",
 		input: {
 			state: z.enum(["unacknowledged", "all"]).optional(),
@@ -447,15 +447,16 @@ export const itemTools = [
 				.string()
 				.datetime({ offset: true })
 				.optional()
-				.describe("Only answers at or after this ISO 8601 time."),
+				.describe("Only answers and notes at or after this ISO 8601 time."),
 			mine: z.boolean().optional(),
 			limit,
 		},
 		async run({ since, ...rest }, { backend, access }) {
-			const rows = await backend.query(api.answers.list, {
-				...rest,
-				since: since ? Date.parse(since) : undefined,
-			});
+			const args = { ...rest, since: since ? Date.parse(since) : undefined };
+			const [rows, notes] = await Promise.all([
+				backend.query(api.answers.list, args),
+				backend.query(api.notes.list, args),
+			]);
 			// "Opgehaald via MCP": noted with a write grant; a read-only token
 			// cannot write, and reading must not fail for that.
 			if (canWrite(access) && rows.length > 0)
@@ -466,7 +467,15 @@ export const itemTools = [
 					.catch((error: unknown) =>
 						console.error("markFetched failed", error),
 					);
-			return { answers: agentShape(rows) };
+			if (canWrite(access) && notes.length > 0)
+				await backend
+					.mutation(api.notes.markFetched, {
+						noteIds: notes.map((row) => row.note.id),
+					})
+					.catch((error: unknown) =>
+						console.error("markFetched failed", error),
+					);
+			return { answers: agentShape(rows), notes: agentShape(notes) };
 		},
 	}),
 	defineTool({
@@ -487,6 +496,27 @@ export const itemTools = [
 						answerId,
 						...rest,
 					}),
+				),
+			};
+		},
+	}),
+	defineTool({
+		name: "ack_note",
+		title: "Acknowledge note",
+		description:
+			"Report that you acted on a note the user sent without an answer, once per note. Usually you first answer it by changing the item with update_item; put a one-line reply in result (the user reads it under the note). The item stays open. Only the app that posted the item can acknowledge.",
+		access: "write",
+		input: {
+			noteId: z
+				.string()
+				.min(1)
+				.describe("A note id from list_answers or get_item."),
+			result: z.string().max(LIMITS.result).optional(),
+		},
+		async run({ noteId, result }, { backend }) {
+			return {
+				note: agentShape(
+					await backend.mutation(api.notes.ack, { noteId, result }),
 				),
 			};
 		},

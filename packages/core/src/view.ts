@@ -163,6 +163,23 @@ export type Answer = {
 	pulledViaMcpAt?: number;
 };
 
+/**
+ * A note the user sent without an answer (APP-1833): the item stays open,
+ * and the posting agent reads it and replies with `ack_note`.
+ */
+export type ItemNote = {
+	id: string;
+	itemId: string;
+	text: string;
+	at: number;
+	/** True until the agent acknowledged it. */
+	waiting: boolean;
+	/** When an agent first listed it over MCP. */
+	fetchedAt?: number;
+	/** The agent's acknowledgement, with its optional one-line reply. */
+	ack?: { result?: string; at: number };
+};
+
 /** A live issue from the issues connection, shown in Nieuw and Triaged. */
 export type TriageIssue = {
 	id: string;

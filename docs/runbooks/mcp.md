@@ -27,8 +27,8 @@ it. The rules every AppElent MCP server follows are in
 | `get_current_user` | read | yes | Name, email, locale, time zone, granted scopes |
 | `get_profile` | read | yes | Locale, name and time zone only |
 | `list_open_items` | read | yes | Open items, oldest wait first, per section |
-| `get_item` | read | yes | One item with its answer and delivery states |
-| `list_answers` | read | yes | Answers; with write, marks them fetched |
+| `get_item` | read | yes | One item with its answer, delivery states and notes without an answer (APP-1833) |
+| `list_answers` | read | yes | Answers, and in `notes` the notes sent without an answer (APP-1833); with write, marks both fetched |
 | `show_item` | read | yes | The decision card view (M1–M3) |
 | `show_inbox` | read | yes | The inbox view (M4, M5) |
 | `show_connections` | read | yes | Connection status view (M6), with each connection's id for `callback.connectionId` |
@@ -37,6 +37,7 @@ it. The rules every AppElent MCP server follows are in
 | `propose_setup` | write | yes | Propose callbacks and routes as one `setup` item the user approves in the Helm app; refuses anything else with `setupNotAllowed` (APP-1176) |
 | `post_prompt` | write | yes | For the Helm plugin for Claude Code only: post a `plan` or `permission` prompt whose title, question and options Helm writes in the owner's language. `post_item` and `update_item` refuse both kinds with `promptNotAllowed`; only the Helm app answers them, never a rule (APP-1170) |
 | `ack_answer` | write | yes | Report back on an answer, plus scoped cleanup below |
+| `ack_note` | write | yes | Report back on a note without an answer, once, with an optional reply the user reads under it; same authority as `ack_answer` (APP-1833) |
 | `attach_thread` | write | yes | The "Prepare in T3" task writes back the idle thread and prompt of a manual item; needs the webhook's `requestId` (APP-1099) |
 | `ask_item` | write | yes | Ask an item's question as a form (elicitation) |
 | `answer_for_user` | write | yes | Answer another agent's question under the user's delegation rule |

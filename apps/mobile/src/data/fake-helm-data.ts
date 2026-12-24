@@ -2,7 +2,7 @@ import type { ServerErrorCode } from "@helm/core/errors";
 import type { Answer, Item } from "@helm/core/items";
 import { demoPreview as fakePreview } from "@helm/core/ref-preview-demo";
 import { SOURCE_MAX_ISSUES, type SourceView } from "@helm/core/sources";
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import {
 	FAKE_CATALOG,
 	type FakeScenario,
@@ -179,7 +179,23 @@ export function createFakeHelmData(
 		);
 	};
 
+	let noteSeq = 0;
 	const actions: HelmActions = {
+		async addNote({ itemId, text }) {
+			const item = state.items.find((candidate) => candidate.id === itemId);
+			if (item?.status !== "open") throw new Error("Item is no longer open.");
+			const body = text.trim();
+			if (!body) throw new Error("A note needs text.");
+			noteSeq += 1;
+			const note = {
+				id: `note_fake_${noteSeq}`,
+				itemId,
+				text: body,
+				at: clock(),
+				waiting: true,
+			};
+			set((s) => ({ ...s, notes: [...(s.notes ?? []), note] }));
+		},
 		async answer(input) {
 			const item = state.items.find(
 				(candidate) => candidate.id === input.itemId,
@@ -461,6 +477,13 @@ export function createFakeHelmData(
 		useSources: () => use((s) => s.sources),
 		useUnreachableProvider: () => use((s) => s.unreachableProvider),
 		useSetupProposal: (item) => use((s) => s.setup[item.id] ?? null),
+		useItemNotes: (itemId) => {
+			const notes = use((s) => s.notes);
+			return useMemo(
+				() => (notes ?? []).filter((note) => note.itemId === itemId),
+				[notes, itemId],
+			);
+		},
 		useActions: () => actions,
 	};
 }

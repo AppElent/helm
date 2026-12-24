@@ -1,6 +1,6 @@
 import { fmt } from "@helm/core/i18n";
 import type { Item, ItemRef } from "@helm/core/items";
-import { isPromptKind, promptHeader } from "@helm/core/model";
+import { acceptsNotes, isPromptKind, promptHeader } from "@helm/core/model";
 import {
 	headMoved,
 	optionEnabled,
@@ -51,6 +51,7 @@ import { useAnswerQueue } from "../../answer/queue/answer-queue";
 import { CopyValue } from "./copy-block";
 import { HandsSteps } from "./hands-steps";
 import { IssueRefs } from "./issue-refs";
+import { NoteHistory, SendNoteOnly } from "./item-notes";
 import { OpenInT3Card } from "./open-in-t3-card";
 import { SetupCard } from "./setup-card";
 
@@ -608,6 +609,13 @@ function ItemDetail({ item }: { item: Item }) {
 							},
 						]}
 					/>
+					{acceptsNotes(item) ? (
+						<SendNoteOnly
+							itemId={item.id}
+							text={note}
+							onSent={() => setNote("")}
+						/>
+					) : null}
 					{item.kind === "hands" ? (
 						<View style={styles.grid}>
 							{options.map(({ option, index, recommended, enabled }) => (
@@ -681,6 +689,8 @@ function ItemDetail({ item }: { item: Item }) {
 					{t.prompt.plan.needNote}
 				</AppText>
 			) : null}
+
+			<NoteHistory itemId={item.id} />
 
 			{!prompt && (linkRefs.length > 0 || item.links?.length) ? (
 				<GroupedSection header={t.item.links}>

@@ -60,6 +60,7 @@ import {
 	isPosted,
 	openedPost,
 } from "./lib/limits";
+import { notesOf, publicNote, publicNoteValidator } from "./lib/notes";
 import { queuePushes } from "./lib/push";
 import { requireRecentSignIn } from "./lib/recentSignIn";
 import {
@@ -960,6 +961,8 @@ export const get = query({
 		threadStart: v.optional(publicThreadStartValidator),
 		/** On a setup item: its state and what approving created (APP-1176). */
 		setup: v.optional(agentSetupValidator),
+		/** Notes without an answer, oldest first (APP-1833). */
+		notes: v.array(publicNoteValidator),
 	}),
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireCaller(ctx);
@@ -981,6 +984,7 @@ export const get = query({
 			item: publicItem(item),
 			answer: current ? await publicAnswer(ctx, current) : null,
 			deliveries: deliveries.map(publicDelivery),
+			notes: (await notesOf(ctx, item._id)).map(publicNote),
 			...(start ? { threadStart: publicThreadStart(start) } : {}),
 			...(setup ? { setup } : {}),
 		};

@@ -48,6 +48,7 @@ it.each([
 		"notFound",
 	],
 	["ack_answer", { answerId: MALFORMED, outcome: "done" }, "notFound"],
+	["ack_note", { noteId: MALFORMED }, "notFound"],
 	[
 		"answer_item",
 		{ itemId: MALFORMED, choiceIndex: 0, itemVersion: 1 },

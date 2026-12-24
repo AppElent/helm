@@ -2,7 +2,7 @@
 name: wait-for-an-answer
 description: Use after posting a Helm item when your work depends on the answer. Covers waiting without polling the user, picking up the answer, and what to do when the user answers in chat instead.
 metadata:
-  version: "4"
+  version: "5"
   access: write
 ---
 
@@ -31,7 +31,13 @@ metadata:
      while you have nothing else to do.
 4. When a task result or `get_item` gives an `answer`, follow the process-answers skill:
    act on it, then `ack_answer`.
-5. The item can close without an answer: `withdrawn` or `resolved` means
+5. While you wait, the user can send a note without choosing an answer: a
+   question, disagreement with the task, or extra context. `get_item` shows
+   it in `notes` with `waiting: true`, and `list_answers` in its `notes`.
+   No callback or task result fires for a note, so look for notes whenever
+   you check the item. Follow the process-answers skill for it (respond with
+   `update_item`, then `ack_note`) and keep waiting for the answer.
+6. The item can close without an answer: `withdrawn` or `resolved` means
    nobody will answer it, and its task ends as cancelled. Stop waiting and
    tell the user what you do now.
 

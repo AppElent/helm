@@ -4,6 +4,7 @@ import type {
 	Connection,
 	Device,
 	Item,
+	ItemNote,
 	McpAgent,
 	PrStatus,
 	Ref,
@@ -34,6 +35,8 @@ export type HelmState = {
 	issuesReachable: boolean;
 	/** Setup proposals (APP-1176). */
 	setup: SetupProposal[];
+	/** Notes without an answer (APP-1833). */
+	notes?: ItemNote[];
 };
 
 const HOUR = 3_600_000;
@@ -862,6 +865,27 @@ export function demoState(now: number): HelmState {
 		devices: [{ id: "dev-1", name: "iPhone", lastSeenAt: now - 12 * 60_000 }],
 		issuesReachable: true,
 		setup: [demoSetup()],
+		notes: [
+			{
+				id: "note-1",
+				itemId: "app-19",
+				text: "Moet de sleutel bij het Admin- of het Developer-account?",
+				at: now - 3 * HOUR,
+				waiting: false,
+				fetchedAt: now - 2.5 * HOUR,
+				ack: {
+					result: "Admin; staat nu bij stap 2 in de details.",
+					at: now - 2 * HOUR,
+				},
+			},
+			{
+				id: "note-2",
+				itemId: "app-19",
+				text: "Let ook op de vervaldatum van het oude certificaat.",
+				at: now - 20 * 60_000,
+				waiting: true,
+			},
+		],
 	};
 }
 

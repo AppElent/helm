@@ -61,12 +61,18 @@ const mockRefPreview = jest.fn(
 jest.mock("../../../data/helm-data", () => ({
 	useItem: () => mockCurrent,
 	useSetupProposal: () => null,
+	useItemNotes: () => mockNotes,
 	useSettings: () => mockSettings,
 	useConnections: () => ({ connections: mockConnections }),
 	useHelmActions: () => mockActions,
 	usePreviewCache: () => mockCache,
 }));
+let mockNotes: unknown[] = [];
+const mockAddNote = jest.fn(
+	async (_input: { itemId: string; text: string }): Promise<void> => {},
+);
 const mockActions = {
+	addNote: (input: { itemId: string; text: string }) => mockAddNote(input),
 	refPreview: (ref: { kind: string; url: string }) => mockRefPreview(ref),
 };
 const mockCache = {
@@ -567,5 +573,91 @@ describe("inline code in a question (APP-2013)", () => {
 		).toBeOnTheScreen();
 		expect(screen.getByText("Bestaande notities komen in")).toBeOnTheScreen();
 		expect(screen.queryByText(".")).toBeNull();
+	});
+});
+
+describe("a note without an answer (APP-1833)", () => {
+	const view = () =>
+		render(
+			<LocaleProvider config={i18nConfig}>
+				<ItemDetailScreen id={mockItem.id} />
+			</LocaleProvider>,
+		);
+
+	it("sends the note field without answering and clears it", async () => {
+		mockAddNote.mockClear();
+		await view();
+		const send = screen.getByRole("button", { name: "Send note only" });
+		expect(send.props.accessibilityState?.disabled).toBe(true);
+		await fireEvent.changeText(
+			screen.getByPlaceholderText("Note (optional)"),
+			"Waarom zo?",
+		);
+		await fireEvent.press(
+			screen.getByRole("button", { name: "Send note only" }),
+		);
+		expect(mockAddNote).toHaveBeenCalledWith({
+			itemId: "item_1",
+			text: "Waarom zo?",
+		});
+		expect(screen.getByPlaceholderText("Note (optional)").props.value).toBe("");
+	});
+
+	it("keeps the text and shows why when sending fails", async () => {
+		mockAddNote.mockRejectedValueOnce(
+			Object.assign(new Error("x"), { data: { code: "notesLimit" } }),
+		);
+		await view();
+		await fireEvent.changeText(
+			screen.getByPlaceholderText("Note (optional)"),
+			"Nog een",
+		);
+		await fireEvent.press(
+			screen.getByRole("button", { name: "Send note only" }),
+		);
+		expect(screen.getByText(/at most 20 notes/)).toBeTruthy();
+		expect(screen.getByPlaceholderText("Note (optional)").props.value).toBe(
+			"Nog een",
+		);
+	});
+
+	it("lists the notes with their state and the agent's reply", async () => {
+		mockNotes = [
+			{ id: "n1", itemId: "item_1", text: "Eerste", at: 1, waiting: true },
+			{
+				id: "n2",
+				itemId: "item_1",
+				text: "Tweede",
+				at: 2,
+				waiting: false,
+				fetchedAt: 3,
+				ack: { result: "Details aangepast", at: 4 },
+			},
+		];
+		try {
+			await view();
+			expect(screen.getByText("NOTES")).toBeTruthy();
+			expect(screen.getByText("Eerste")).toBeTruthy();
+			expect(screen.getByText("Waiting for the agent")).toBeTruthy();
+			expect(screen.getByText("Handled by the agent")).toBeTruthy();
+			expect(screen.getByText("Agent: Details aangepast")).toBeTruthy();
+		} finally {
+			mockNotes = [];
+		}
+	});
+
+	it("offers no note-only button on a pulled issue", async () => {
+		mockCurrent = {
+			...mockItem,
+			origin: { type: "pull", provider: "Linear" },
+		} as unknown as Item;
+		try {
+			await view();
+			expect(
+				screen.queryByRole("button", { name: "Send note only" }),
+			).toBeNull();
+		} finally {
+			mockCurrent = mockItem;
+		}
 	});
 });

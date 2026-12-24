@@ -104,7 +104,10 @@ it("marks a delegated design answer and wakes only its asker across two MCP clie
 	expect(await ask("list_answers", { mine: true })).toMatchObject({
 		answers: [{ answer: mark }],
 	});
-	expect(await review("list_answers", { mine: true })).toEqual({ answers: [] });
+	expect(await review("list_answers", { mine: true })).toEqual({
+		answers: [],
+		notes: [],
+	});
 	const audit = await t.run((ctx) => ctx.db.query("audit").collect());
 	expect(audit).toContainEqual(
 		expect.objectContaining({

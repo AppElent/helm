@@ -48,6 +48,7 @@ const CODE_LIST = {
 	routesLimit: true,
 	rulesLimit: true,
 	reopenLimit: true,
+	notesLimit: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));

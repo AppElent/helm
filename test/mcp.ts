@@ -45,6 +45,14 @@ export const ANSWER = {
 	superseded: false,
 };
 
+export const NOTE = {
+	id: "note_1",
+	itemId: "item_1",
+	text: "Waarom niet Rudder?",
+	at: Date.parse("2026-11-30T10:30:00Z"),
+	waiting: true,
+};
+
 export function fakeBackend(
 	responses: Record<string, (args: unknown) => unknown> = {},
 ): HelmBackend & { calls: Call[] } {
@@ -55,13 +63,21 @@ export function fakeBackend(
 			profile: { name: "Eric", locale: "en", timezone: "Europe/Amsterdam" },
 		}),
 		"items:listOpen": () => [ITEM],
-		"items:get": () => ({ item: ITEM, answer: null, deliveries: [] }),
+		"items:get": () => ({
+			item: ITEM,
+			answer: null,
+			deliveries: [],
+			notes: [NOTE],
+		}),
 		"items:post": () => ({ item: ITEM, created: true }),
 		"items:update": () => ITEM,
 		"items:resolve": () => ({ ...ITEM, status: "resolved" }),
 		"answers:list": () => [{ answer: ANSWER, item: ITEM }],
 		"answers:markFetched": () => null,
 		"answers:ack": () => ({ ...ANSWER, ack: { outcome: "done", at: 1 } }),
+		"notes:list": () => [{ note: NOTE, item: ITEM }],
+		"notes:markFetched": () => null,
+		"notes:ack": () => ({ ...NOTE, waiting: false, ack: { at: 1 } }),
 		...responses,
 	};
 	const run =

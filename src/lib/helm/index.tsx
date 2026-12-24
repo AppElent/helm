@@ -5,7 +5,7 @@ import {
 import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
 import type { SetupProposal } from "@helm/core/setup";
 import type { SourceCatalog } from "@helm/core/sources";
-import type { Item } from "@helm/core/view";
+import type { Item, ItemNote } from "@helm/core/view";
 import { useConvex } from "convex/react";
 import {
 	createContext,
@@ -117,6 +117,23 @@ export function usePreviewCache(): CatalogCache<RefPreview | null> {
 export function useHelm(): HelmSnapshot | undefined {
 	const api = useHelmApi();
 	return useSyncExternalStore(api.subscribe, api.getSnapshot, () => undefined);
+}
+
+/**
+ * One item's notes without an answer (APP-1833), oldest first: `undefined`
+ * while they load.
+ */
+export function useItemNotes(itemId: string): ItemNote[] | undefined {
+	const api = useHelmApi();
+	const subscribe = useCallback(
+		(listener: () => void) => api.watchNotes(itemId, listener),
+		[api, itemId],
+	);
+	return useSyncExternalStore(
+		subscribe,
+		() => api.getNotes(itemId),
+		() => undefined,
+	);
 }
 
 /**

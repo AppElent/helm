@@ -91,6 +91,24 @@ export function isPromptKind(kind: ItemKind): kind is PromptKind {
 }
 
 /**
+ * Whether the user can send a note without an answer (APP-1833): only on an
+ * open item an agent posted through MCP, where an agent reads notes. Claude
+ * Code prompts and Helm's own rule reviews have no such agent.
+ */
+export function acceptsNotes(item: {
+	kind: ItemKind;
+	status: string;
+	origin: { type: string };
+}): boolean {
+	return (
+		item.status === "open" &&
+		item.origin.type === "mcp" &&
+		!isPromptKind(item.kind) &&
+		item.kind !== "ruleReview"
+	);
+}
+
+/**
  * The options of a prompt, by index. A plan's "Pas aan" and "Vraag terug"
  * need a note, because the note is what Claude reads.
  */
@@ -358,6 +376,8 @@ export const USER_LIMITS = {
 	 * and answering again ends here (APP-1961).
 	 */
 	answersPerItem: 10,
+	/** Notes without an answer one item may hold (APP-1833). */
+	notesPerItem: 20,
 	/** Callback connections (agents' webhooks). */
 	callbacks: 20,
 	/** Routes. */
