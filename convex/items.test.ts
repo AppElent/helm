@@ -1216,18 +1216,16 @@ describe("items.listOpen app filter", () => {
 				kind: "ruleReview",
 				dedupeKey: "helm-review",
 				origin: { type: "helm" },
-				createdAt: now + 1,
-				updatedAt: now + 1,
+				// Just after the last agent request: it waits right behind it.
+				createdAt: row.createdAt + 1,
+				updatedAt: row.createdAt + 1,
 			});
 		});
 		const client = t.withIdentity(ERIC);
 		const listed = (await client.query(api.items.listOpen, { limit: 4 })).map(
 			(i) => i.id,
 		);
-		expect(listed).toHaveLength(4);
-		expect(listed).toEqual(
-			expect.arrayContaining([first.id, last.id, uncertain, helmItem]),
-		);
+		expect(listed).toEqual([first.id, last.id, helmItem, uncertain]);
 		expect(
 			(await t.withIdentity(READ).query(api.items.listOpen, { limit: 2 })).map(
 				(i) => i.id,

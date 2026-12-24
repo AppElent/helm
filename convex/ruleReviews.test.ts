@@ -742,3 +742,24 @@ it("gives another owner's rule no stats", async () => {
 		await t.withIdentity(ANNA).query(api.delegation.stats, { id }),
 	).toBeNull();
 });
+
+it("narrows on a week read in full, past the reversal cap of older weeks", async () => {
+	const { t } = await fixture();
+	const id = await rule(t, { maxTier: "med" });
+	await seed(t, id, [
+		// Earlier weeks: more answers than the cap, more reversals than theirs.
+		...Array.from({ length: 1001 }, (_, i) => ({
+			at: LAST_WEEK - 3 * WEEK + DAY + i * 1000,
+			reversed: i < 201,
+		})),
+		...spread(LAST_WEEK, 3),
+		{ at: LAST_WEEK + 5 * DAY, reversed: true, app: "a" },
+		{ at: LAST_WEEK + 5 * DAY, reversed: true, app: "b" },
+	]);
+	await runCron(t);
+	const [review] = await reviews(t);
+	expect(review?.row.proposal).toMatchObject({
+		op: "narrow",
+		match: { maxTier: "low" },
+	});
+});

@@ -147,11 +147,12 @@ export const postOne = internalMutation({
 		const lastWeek = counts[counts.length - 1];
 		if (!lastWeek?.answered) return null;
 		let quietWeeks = 0;
-		// Past the reversal cap a quiet week may have lost its reversals.
-		for (let i = weeks.length - 1; i >= 0 && !counted.reversalsCapped; i--) {
+		for (let i = weeks.length - 1; i >= 0; i--) {
 			const week = weeks[i];
 			// A week before the rule existed proves nothing.
 			if (!week || week.end <= rule.createdAt || counts[i]?.reversed) break;
+			// Past the reversal cap a week not read in full may miss reversals.
+			if (counted.reversalsCapped && week.start < counted.completeFrom) break;
 			quietWeeks++;
 		}
 		// Past the answer cap in the reviewed week, its share of reversals is
@@ -163,8 +164,8 @@ export const postOne = internalMutation({
 		// than a broader one. A reversal already rules out widening.
 		const reversals = [];
 		if (lastComplete && lastReversals.length > 0) {
-			if (counted.reversalsCapped || lastReversals.length > REVERSALS_READ)
-				return null;
+			// A complete week has its reversals from its own answer rows.
+			if (lastReversals.length > REVERSALS_READ) return null;
 			for (const answer of lastReversals) {
 				const item = await ctx.db.get(answer.itemId);
 				if (!item) return null;

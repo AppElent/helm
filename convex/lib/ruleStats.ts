@@ -80,12 +80,18 @@ export async function ruleWeekCounts(
 	);
 	const capped = rows.length > cap;
 	const kept = capped ? rows.slice(0, cap) : rows;
-	// Every answer read: each carries its own reversal, so the count is exact.
-	// Past the answer cap, read the reversals from their own index instead: a
-	// reversal comes after its answer, so every one in the window is there.
-	let reversals = kept.filter((a) => a.reversedAt !== undefined);
+	// Weeks starting at or after this have every answer read: just past the
+	// newest answer left out, so a tie at the cutoff counts as cut.
+	const completeFrom = capped ? (rows[cap]?.at ?? last.end) + 1 : 0;
+	// An answer read carries its own reversal, so those counts are exact.
+	const fromRows = kept.filter(
+		(a) => a.reversedAt !== undefined && a.at >= completeFrom,
+	);
+	let reversals = fromRows;
 	let reversalsCapped = false;
 	if (capped) {
+		// Older weeks read their reversals from the index: a reversal comes
+		// after its answer, so every one in the window is there.
 		const reversalRows = await ctx.db
 			.query("answers")
 			.withIndex("by_owner_rule_reversedAt", (q) =>
@@ -98,9 +104,12 @@ export async function ruleWeekCounts(
 			.order("desc")
 			.take(REVERSALS_CAP + 1);
 		reversalsCapped = reversalRows.length > REVERSALS_CAP;
-		reversals = reversalRows
-			.slice(0, REVERSALS_CAP)
-			.filter((a) => a.at >= first.start && a.at < last.end);
+		reversals = [
+			...fromRows,
+			...reversalRows
+				.slice(0, REVERSALS_CAP)
+				.filter((a) => a.at >= first.start && a.at < completeFrom),
+		];
 	}
 	const answered = countRuleWeeks(
 		kept.map((a) => ({ at: a.at, reversed: false })),
@@ -125,12 +134,10 @@ export async function ruleWeekCounts(
 	return {
 		stats,
 		reversals,
+		/** Past the reversal cap, weeks before `completeFrom` may miss some. */
 		reversalsCapped,
-		/**
-		 * Weeks starting at or after this have every answer counted: just past
-		 * the newest answer left out, so a tie at the cutoff counts as cut.
-		 */
-		completeFrom: capped ? (rows[cap]?.at ?? last.end) + 1 : 0,
+		/** Weeks starting at or after this have every answer and reversal counted. */
+		completeFrom,
 	};
 }
 
