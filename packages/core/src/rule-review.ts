@@ -116,9 +116,19 @@ export function isoWeek(year: number, month: number, day: number): string {
 /** One owner-local week: Monday 00:00 up to the next Monday 00:00. */
 export type Week = { label: string; start: number; end: number };
 
+/** How often an open stats view asks again, so it rolls into a new week. */
+export const STATS_TICK_MS = 15 * 60_000;
+
 /** A rule's answers and reversals over the last 4 owner-local weeks, this week last. */
 export type RuleStats = {
-	weeks: { label: string; start: number; answered: number; reversed: number }[];
+	weeks: {
+		label: string;
+		start: number;
+		answered: number;
+		reversed: number;
+		/** Some answers were past the cap: the counts are a floor. */
+		partial?: boolean;
+	}[];
 	answered: number;
 	reversed: number;
 	/** More answers than the count shows: "1000+". */

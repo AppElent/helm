@@ -144,6 +144,8 @@ export type HelmApi = {
 	/** The rule's counts in the owner's weeks; null on a failed read. */
 	watchRuleStats(
 		ruleId: string,
+		/** Changes every `STATS_TICK_MS`: a new tick reads the weeks again. */
+		tick: number,
 		listener: (stats: RuleStats | null) => void,
 	): () => void;
 	/**

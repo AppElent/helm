@@ -58,7 +58,7 @@ export function RuleWeekCell({ ruleId }: { ruleId: string }) {
 	return (
 		<>
 			{fmt(messages.ruleStats.weekCell, {
-				n: count(messages, week.answered, stats.capped),
+				n: count(messages, week.answered, Boolean(week.partial)),
 				r: week.reversed,
 			})}
 		</>
@@ -81,23 +81,32 @@ export function RuleStatsPanel({ rule }: { rule: Rule }) {
 			</p>
 		);
 	const week = thisWeek(stats);
-	const share =
+	// Past the cap the answers are a floor: no share that looks exact.
+	const pct =
 		week.answered > 0 ? Math.round((week.reversed / week.answered) * 100) : 0;
+	const share = week.partial ? "–" : `${pct} %`;
 	const max = Math.max(1, ...stats.weeks.map((w) => w.answered));
 	return (
 		<section className="grid gap-4" aria-label={copy.lastWeeks}>
 			<dl
 				className="m-0 grid grid-cols-3 gap-2"
-				aria-label={fmt(copy.a11yStats, {
-					n: week.answered,
-					r: week.reversed,
-					p: share,
-				})}
+				aria-label={
+					week.partial
+						? fmt(copy.a11yStatsCapped, { n: week.answered, r: week.reversed })
+						: fmt(copy.a11yStats, {
+								n: week.answered,
+								r: week.reversed,
+								p: pct,
+							})
+				}
 			>
 				{[
-					[copy.thisWeek, String(week.answered)],
+					[
+						copy.thisWeek,
+						count(messages, week.answered, Boolean(week.partial)),
+					],
 					[copy.reversed, String(week.reversed)],
-					[copy.reversedShare, `${share} %`],
+					[copy.reversedShare, share],
 				].map(([label, value]) => (
 					<div
 						key={label}

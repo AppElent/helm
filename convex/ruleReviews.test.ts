@@ -252,6 +252,13 @@ it("caps the count at 1000 and reports it", async () => {
 	);
 	const [listed] = await listedWithStats(owner);
 	expect(listed?.stats).toMatchObject({ answered: 1000, capped: true });
+	// The cut runs through this week: every week up to it is a floor.
+	expect(listed?.stats.weeks.map((w) => w.partial ?? false)).toEqual([
+		true,
+		true,
+		true,
+		true,
+	]);
 });
 
 it("shows a delegate answer the user reversed as 1 of 1, with their own answer", async () => {

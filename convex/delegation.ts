@@ -93,7 +93,14 @@ export const list = query({
  * its own cap ("1000+") however many rules the owner has.
  */
 export const stats = query({
-	args: { id },
+	args: {
+		id,
+		/**
+		 * Unused by the query; clients change it every 15 minutes, so a view
+		 * that stays open rolls over into the new owner-local week.
+		 */
+		tick: v.optional(v.number()),
+	},
 	/** Null for a rule that is gone or not the caller's: a live view outlives a delete. */
 	returns: v.union(ruleStatsValidator, v.null()),
 	handler: async (ctx, args) => {

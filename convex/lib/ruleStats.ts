@@ -14,6 +14,8 @@ export const weekCountValidator = v.object({
 	start: v.number(),
 	answered: v.number(),
 	reversed: v.number(),
+	/** Some of the week's answers were past the cap: its counts are a floor. */
+	partial: v.optional(v.boolean()),
 });
 export const ruleStatsValidator = v.object({
 	/** Oldest first; the last one is the current owner-local week. */
@@ -123,7 +125,12 @@ export async function ruleWeekCounts(
 	const counted = answered.map((week, i) => {
 		const r = reversed[i]?.reversed ?? 0;
 		// A reversed answer past the answer cap still was an answer.
-		return { ...week, answered: Math.max(week.answered, r), reversed: r };
+		const counts = {
+			...week,
+			answered: Math.max(week.answered, r),
+			reversed: r,
+		};
+		return week.start < completeFrom ? { ...counts, partial: true } : counts;
 	});
 	const stats: RuleStats = {
 		weeks: counted,

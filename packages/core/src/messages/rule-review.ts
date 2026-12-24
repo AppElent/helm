@@ -24,6 +24,7 @@ const en = {
 		weekCell: "{n} · {r} back",
 		a11yWeek: "Week {week}: {n} answered, {r} reversed",
 		a11yStats: "{n} answered this week, {r} reversed, {p} percent reversed",
+		a11yStatsCapped: "Over {n} answered this week, {r} reversed",
 	},
 	ruleReview: {
 		kindChip: "rule",
@@ -101,6 +102,7 @@ const nl = {
 		a11yWeek: "Week {week}: {n} beantwoord, {r} teruggedraaid",
 		a11yStats:
 			"Deze week {n} beantwoord, {r} teruggedraaid, {p} procent teruggedraaid",
+		a11yStatsCapped: "Deze week meer dan {n} beantwoord, {r} teruggedraaid",
 	},
 	ruleReview: {
 		kindChip: "regel",

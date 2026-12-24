@@ -22,30 +22,40 @@ export function RuleStatsSection({ rule }: { rule: Rule }) {
 		answered: 0,
 		reversed: 0,
 	};
-	const share =
+	// Past the cap the answers are a floor: no share that looks exact.
+	const pct =
 		week.answered > 0 ? Math.round((week.reversed / week.answered) * 100) : 0;
+	const share = week.partial ? "–" : `${pct} %`;
 	const max = Math.max(1, ...stats.weeks.map((w) => w.answered));
 	const count = (n: number, capped: boolean) =>
 		capped ? fmt(s.capped, { n }) : String(n);
 	const tiles = [
-		{ label: s.thisWeek, value: String(week.answered), danger: false },
+		{
+			label: s.thisWeek,
+			value: count(week.answered, Boolean(week.partial)),
+			danger: false,
+		},
 		{
 			label: s.reversed,
 			value: String(week.reversed),
 			danger: week.reversed > 0,
 		},
-		{ label: s.reversedShare, value: `${share} %`, danger: false },
+		{ label: s.reversedShare, value: share, danger: false },
 	];
 	return (
 		<GroupedSection header={s.lastWeeks}>
 			<View style={styles.body}>
 				<View
 					accessible
-					accessibilityLabel={fmt(s.a11yStats, {
-						n: week.answered,
-						r: week.reversed,
-						p: share,
-					})}
+					accessibilityLabel={
+						week.partial
+							? fmt(s.a11yStatsCapped, { n: week.answered, r: week.reversed })
+							: fmt(s.a11yStats, {
+									n: week.answered,
+									r: week.reversed,
+									p: pct,
+								})
+					}
 					style={styles.tiles}
 				>
 					{tiles.map((tile) => (
@@ -163,7 +173,8 @@ export function RecentAnswersSection({
 								answer.choice
 							)
 						}
-						onPress={() => onOpen(answer)}
+						// A reversed answer is no item's answer any more: no detail shows it.
+						onPress={answer.reversed ? undefined : () => onOpen(answer)}
 					/>
 				))
 			)}

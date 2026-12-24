@@ -1,7 +1,11 @@
 import { useAuth } from "@clerk/expo";
 import { type DeviceRegistration, spkiFromX962 } from "@helm/core/devices";
 import { deviceRuleMessage } from "@helm/core/model";
-import { reviewDecisions, ruleReviewDeviceArgs } from "@helm/core/rule-review";
+import {
+	reviewDecisions,
+	ruleReviewDeviceArgs,
+	STATS_TICK_MS,
+} from "@helm/core/rule-review";
 import { needsConfirmationSection } from "@helm/core/sections";
 import { useAction, useConvex, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
@@ -12,6 +16,7 @@ import {
 	getInstallationId,
 	signConfirmation,
 } from "../features/devices/identity/device-identity";
+import { useNow } from "../ui/use-now";
 import {
 	type ServerItem,
 	settingsUpdates,
@@ -462,8 +467,10 @@ export const convexHelmData: HelmData = {
 		});
 	},
 	useRuleStats(ruleId) {
+		const tick = Math.floor(useNow() / STATS_TICK_MS);
 		return useQuery(api.delegation.stats, {
 			id: ruleId as Id<"delegationRules">,
+			tick,
 		});
 	},
 	useRuleReview(item) {

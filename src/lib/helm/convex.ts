@@ -736,9 +736,10 @@ export function createConvexHelm(
 			refresh();
 			return stop;
 		},
-		watchRuleStats(ruleId, listener) {
+		watchRuleStats(ruleId, tick, listener) {
 			const watch = client.watchQuery(api.delegation.stats, {
 				id: ruleId as Id<"delegationRules">,
+				tick,
 			});
 			const refresh = () => {
 				try {

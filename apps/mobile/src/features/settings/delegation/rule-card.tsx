@@ -96,7 +96,7 @@ export function RuleCard({
 					? fmt(enabled ? d.since : d.offSince, { date })
 					: enabled
 						? fmt(t.ruleStats.weekStats, {
-								n: week?.answered ?? 0,
+								n: count(week?.answered ?? 0, week?.partial),
 								r: week?.reversed ?? 0,
 							})
 						: fmt(t.ruleStats.offStats, {

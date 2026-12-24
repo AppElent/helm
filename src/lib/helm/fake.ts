@@ -391,7 +391,7 @@ export function createFakeHelm(
 				rules = rules.filter((rule) => rule._id !== _id);
 				set(state);
 			}),
-		watchRuleStats(ruleId, listener) {
+		watchRuleStats(ruleId, _tick, listener) {
 			const refresh = () => listener(statsOf(ruleId));
 			listeners.add(refresh);
 			refresh();

@@ -3,7 +3,11 @@ import {
 	createCatalogCache,
 } from "@helm/core/catalog-cache";
 import { PREVIEW_TTL_MS, type RefPreview } from "@helm/core/ref-preview";
-import type { RuleReviewView, RuleStats } from "@helm/core/rule-review";
+import {
+	type RuleReviewView,
+	type RuleStats,
+	STATS_TICK_MS,
+} from "@helm/core/rule-review";
 import type { SetupProposal } from "@helm/core/setup";
 import type { SourceCatalog } from "@helm/core/sources";
 import type { Item, ItemNote } from "@helm/core/view";
@@ -18,6 +22,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { isE2E } from "../env";
+import { useNow } from "../format";
 import type { HelmApi, HelmSnapshot } from "./api";
 import { createConvexHelm } from "./convex";
 import { createFakeHelm } from "./fake";
@@ -144,13 +149,15 @@ export function useItemNotes(itemId: string): ItemNote[] | undefined {
  */
 export function useRuleStats(ruleId: string): RuleStats | null | undefined {
 	const api = useHelmApi();
+	const tick = Math.floor(useNow() / STATS_TICK_MS);
 	const [stats, setStats] = useState<{
 		ruleId: string;
 		value: RuleStats | null;
 	}>();
 	useEffect(
-		() => api.watchRuleStats(ruleId, (value) => setStats({ ruleId, value })),
-		[api, ruleId],
+		() =>
+			api.watchRuleStats(ruleId, tick, (value) => setStats({ ruleId, value })),
+		[api, ruleId, tick],
 	);
 	return stats?.ruleId === ruleId ? stats.value : undefined;
 }
