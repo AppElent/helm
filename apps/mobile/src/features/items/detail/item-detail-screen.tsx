@@ -895,7 +895,12 @@ const styles = StyleSheet.create({
 		gap: 12,
 	},
 	optionText: { flex: 1, gap: 4 },
-	optionTitle: { flexDirection: "row", alignItems: "center", gap: 8 },
+	optionTitle: {
+		flexDirection: "row",
+		flexWrap: "wrap",
+		alignItems: "center",
+		gap: 8,
+	},
 	grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 	gridCell: { width: "48%", flexGrow: 1 },
 	disclosure: {
