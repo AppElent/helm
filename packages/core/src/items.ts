@@ -1,4 +1,5 @@
 import type { SectionKey } from "./sections.ts";
+import type { AnswerVia, DefaultAnswer } from "./view.ts";
 
 /**
  * The client-side shape of Helm's items and answers (data model v2 and v2.1 on
@@ -107,6 +108,8 @@ export type Item = {
 	triage?: TriageFields;
 	/** "issue.comment, callback.notify" for the footer. */
 	routeActions?: RouteActionKind[];
+	/** The poster asked for a default answer (`defaultAfter`, APP-1623). */
+	defaultAnswer?: DefaultAnswer;
 };
 
 export type DeliveryState = "pending" | "done" | "failed";
@@ -130,12 +133,31 @@ export type Delivery = {
 };
 
 export type Answer = {
+	/** Absent in old fixtures; treat as the user's own answer. */
+	via?: AnswerVia;
 	delegate?: { clientId: string; name: string };
 	rule?: { id: string; name: string };
+	/** The user reversed this answer given on their behalf (APP-1623). */
+	reversed?: boolean;
+	/** On the user's own answer: the answer on their behalf it replaced. */
+	reverses?: string;
+	/** What the asker reported back with `ack_answer`. */
+	ack?: { outcome: "done" | "failed"; result?: string; at: number };
 	id: string;
 	itemId: string;
-	item: Pick<Item, "title" | "displayId" | "refs" | "section" | "kind" | "app">;
+	/**
+	 * A snapshot, so Beantwoord still reads after the item is resolved. The
+	 * options, version and creation time let the user reverse an answer
+	 * given on their behalf (APP-1623).
+	 */
+	item: Pick<
+		Item,
+		"title" | "displayId" | "refs" | "section" | "kind" | "app"
+	> &
+		Partial<Pick<Item, "options" | "recommended" | "version" | "createdAt">>;
 	choice: string;
+	/** Index of the chosen option, when the server sent it. */
+	choiceIndex?: number;
 	note?: string;
 	headSha?: string;
 	at: number;

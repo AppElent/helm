@@ -1,4 +1,3 @@
-import { fmt } from "@helm/core/i18n";
 import { answerMeta } from "@helm/core/issue-refs";
 import type { DeliveryState } from "@helm/core/items";
 import {
@@ -8,14 +7,18 @@ import {
 } from "@helm/core/phone-inbox";
 import { isSectionKey } from "@helm/core/sections";
 import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useAnswers } from "../../../data/helm-data";
 import { useI18n } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { Chip, type ChipTone } from "../../../ui/chip";
 import { GroupedRow, GroupedSection } from "../../../ui/grouped-list";
+import { SegmentedControl } from "../../../ui/segmented-control";
 import { useColors } from "../../../ui/theme";
 import { useNow } from "../../../ui/use-now";
+import { markText } from "../../behalf/behalf-text";
+import { BehalfList } from "../../behalf/list/behalf-list";
 
 export const STATE_TONE: Record<DeliveryState, ChipTone> = {
 	done: "ok",
@@ -23,9 +26,27 @@ export const STATE_TONE: Record<DeliveryState, ChipTone> = {
 	failed: "danger",
 };
 
-/** Beantwoord (B1): by day, each answer with its delivery state. */
-export function AnsweredScreen({ section }: { section?: string }) {
+type AnsweredFilter = "all" | "behalf";
+
+/**
+ * Beantwoord (B1): by day, each answer with its delivery state. The filter
+ * "Namens jou" (N2) shows the answers on your behalf; `filter=behalf` opens it.
+ */
+export function AnsweredScreen({
+	section,
+	filter: initial,
+}: {
+	section?: string;
+	filter?: string;
+}) {
 	const { messages: t, locale } = useI18n();
+	const [filter, setFilter] = useState<AnsweredFilter>(
+		initial === "behalf" ? "behalf" : "all",
+	);
+	// The quiet row in Nu opens this tab with the filter set.
+	useEffect(() => {
+		if (initial === "behalf") setFilter("behalf");
+	}, [initial]);
 	const colors = useColors();
 	const router = useRouter();
 	const now = useNow();
@@ -38,6 +59,7 @@ export function AnsweredScreen({ section }: { section?: string }) {
 		now,
 		new Date(now).getTimezoneOffset(),
 	);
+	const behalf = filter === "behalf" && !isSectionKey(section);
 	const dayLabel = (day: DayKey) =>
 		day.type === "today"
 			? t.answered.today
@@ -59,13 +81,24 @@ export function AnsweredScreen({ section }: { section?: string }) {
 				<AppText variant="subheadline" tone="text2" style={styles.inset}>
 					{t.sections[section]}
 				</AppText>
-			) : null}
-			{all !== undefined && answers.length === 0 ? (
+			) : (
+				<SegmentedControl
+					options={[
+						{ value: "all", label: t.behalf.all },
+						{ value: "behalf", label: t.behalf.filter },
+					]}
+					value={filter}
+					onChange={setFilter}
+					accessibilityLabel={t.answered.title}
+				/>
+			)}
+			{behalf ? <BehalfList /> : null}
+			{!behalf && all !== undefined && answers.length === 0 ? (
 				<View style={styles.empty}>
 					<AppText tone="text2">{t.answered.empty}</AppText>
 				</View>
 			) : null}
-			{groups.map((group) => (
+			{(behalf ? [] : groups).map((group) => (
 				<GroupedSection key={dayLabel(group.day)} header={dayLabel(group.day)}>
 					{group.answers.map((answer) => {
 						const state = answerState(answer);
@@ -86,10 +119,8 @@ export function AnsweredScreen({ section }: { section?: string }) {
 										},
 										t.issueRefs,
 									),
-									answer.delegate &&
-										fmt(t.delegationMobile.markAgent, {
-											agent: answer.delegate.name,
-										}),
+									(answer.delegate || answer.via === "default") &&
+										markText(answer, t),
 								]
 									.filter(Boolean)
 									.join(" · ")}

@@ -1,5 +1,7 @@
 import {
 	CONFIRMATION_MAX_SKEW_MS,
+	DEFAULT_MAX_MINUTES,
+	DEFAULT_MIN_MINUTES,
 	DEFAULT_SECTION,
 	ITEM_STATUSES,
 	type ItemKind,
@@ -20,6 +22,7 @@ import {
 	internalMutation,
 	type MutationCtx,
 	mutation,
+	type QueryCtx,
 	query,
 } from "./_generated/server";
 import { refuseIfDeleted } from "./lib/accountDeletion";
@@ -31,6 +34,7 @@ import {
 	sha256Hex,
 	verifyDeviceSignature,
 } from "./lib/crypto";
+import { cancelDefaultJob, decideDefault } from "./lib/delegation";
 import { scheduleDeliveries } from "./lib/deliveries";
 import { appError } from "./lib/errors";
 import {
@@ -108,6 +112,11 @@ const postArgs = {
 	...contentFields,
 	/** The agent's own name, shown as "Gepost door {agent}". */
 	agent: v.optional(v.string()),
+	/**
+	 * Minutes after which Helm may answer with `recommended`, when one of the
+	 * user's default rules allows it (choice 5A). 30 to 10 080.
+	 */
+	defaultAfter: v.optional(v.number()),
 	/**
 	 * Wake the asker when the user answers: an https URL (a T3 webhook task)
 	 * or one of the user's callback connections.
@@ -224,6 +233,18 @@ function appErrorInvalid() {
 	return appError("invalidInput");
 }
 
+/** A poster's `defaultAfter`: whole minutes within the bounds, or refused. */
+function defaultAfterOf(minutes: number | undefined): number | undefined {
+	if (minutes === undefined) return undefined;
+	if (
+		!Number.isInteger(minutes) ||
+		minutes < DEFAULT_MIN_MINUTES ||
+		minutes > DEFAULT_MAX_MINUTES
+	)
+		throw appErrorInvalid();
+	return minutes;
+}
+
 const postResult = v.object({
 	item: publicItemValidator,
 	/** False when the dedupeKey matched an earlier post with the same input. */
@@ -250,9 +271,11 @@ export const post = action({
 			throw appError("invalidInput");
 		// Claude Code prompts come only from `post_prompt` (APP-1170).
 		if (isPromptKind(args.kind)) throw appError("promptNotAllowed");
+		const defaultAfter = defaultAfterOf(args.defaultAfter);
 		const callback = args.callback
 			? await storedCallbackOf(args.callback)
 			: undefined;
+		// Only a set defaultAfter enters the hash, so every older post keeps its hash.
 		const postHash = await sha256Hex(
 			canonicalJson({
 				kind: args.kind,
@@ -260,6 +283,7 @@ export const post = action({
 				...content,
 				agent,
 				callback: args.callback,
+				...(defaultAfter === undefined ? {} : { defaultAfter }),
 			}),
 		);
 		return await ctx.runMutation(internal.items.insertPosted, {
@@ -272,6 +296,7 @@ export const post = action({
 			content,
 			callback,
 			postHash,
+			defaultAfter,
 		});
 	},
 });
@@ -293,6 +318,7 @@ export const insertPosted = internalMutation({
 		}),
 		callback: v.optional(postedCallbackValidator),
 		postHash: v.string(),
+		defaultAfter: v.optional(v.number()),
 	},
 	returns: postResult,
 	handler: async (ctx, args) => {
@@ -326,6 +352,9 @@ export const insertPosted = internalMutation({
 			status: "open",
 			createdAt: now,
 			updatedAt: now,
+			...(args.defaultAfter === undefined
+				? {}
+				: { defaultAnswer: { afterMinutes: args.defaultAfter } }),
 		});
 		await audit(ctx, {
 			owner: args.owner,
@@ -334,6 +363,7 @@ export const insertPosted = internalMutation({
 			itemId: id,
 			detail: args.agent,
 		});
+		await decideDefault(ctx, id);
 		const item = await ctx.db.get(id);
 		if (!item) throw appError("notFound");
 		await openedPost(ctx, item);
@@ -355,6 +385,8 @@ export const update = mutation({
 			...contentFields,
 			title: v.optional(v.string()),
 			section: v.optional(sectionValidator),
+			/** See `post`; a new wait replaces the old one. */
+			defaultAfter: v.optional(v.number()),
 		}),
 	},
 	returns: publicItemValidator,
@@ -401,11 +433,20 @@ export const update = mutation({
 			},
 			patch.options ? item.kind : undefined,
 		);
+		const defaultAfter = defaultAfterOf(patch.defaultAfter);
 		await ctx.db.patch(item._id, {
 			...merged,
 			appKey: appKeyOf(merged.app),
 			section: patch.section ?? item.section,
 			updatedAt: nextVersion(item),
+			...(defaultAfter === undefined
+				? {}
+				: {
+						defaultAnswer: {
+							...item.defaultAnswer,
+							afterMinutes: defaultAfter,
+						},
+					}),
 		});
 		await audit(ctx, {
 			owner: caller.userId,
@@ -413,6 +454,8 @@ export const update = mutation({
 			action: "updated",
 			itemId: item._id,
 		});
+		// Section, tier, kind's options or recommendation may have changed.
+		await decideDefault(ctx, item._id);
 		const updated = await ctx.db.get(item._id);
 		if (!updated) throw appError("notFound");
 		return publicItem(updated);
@@ -456,6 +499,7 @@ export const resolve = mutation({
 			updatedAt: nextVersion(item),
 		});
 		await closedPost(ctx, item._id);
+		await decideDefault(ctx, item._id);
 		if (item.kind === "setup") await forgetProposedUrls(ctx, item._id, now);
 		await audit(ctx, {
 			owner: caller.userId,
@@ -607,14 +651,22 @@ async function answerItem(
 	return storeAnswer(ctx, caller, item, args, via);
 }
 
-/** Shared commit point after either user confirmation or a matching delegation. */
+const ANSWER_ACTIONS: Partial<Record<Doc<"answers">["via"], string>> = {
+	delegate: "answeredByDelegate",
+	default: "answeredByDefault",
+};
+
+/**
+ * Shared commit point after user confirmation, a matching delegation, a
+ * default answer or a reversal. The default job has no caller: Helm acts.
+ */
 export async function storeAnswer(
 	ctx: MutationCtx,
-	caller: Caller,
+	caller: Pick<Caller, "userId" | "clientId">,
 	item: Doc<"items">,
 	args: Pick<AnswerArgs, "choiceIndex" | "headSha" | "comment">,
 	via: Doc<"answers">["via"],
-	delegation?: Pick<Doc<"answers">, "ruleId" | "delegate">,
+	extra?: Pick<Doc<"answers">, "ruleId" | "delegate" | "reverses">,
 ) {
 	const option = item.options[args.choiceIndex];
 	const now = Date.now();
@@ -626,23 +678,28 @@ export async function storeAnswer(
 		comment: text(args.comment, LIMITS.comment),
 		headSha: args.headSha,
 		via,
-		...delegation,
+		...extra,
 		at: now,
 		waiting: true,
 		clientId: item.origin.type === "mcp" ? item.origin.clientId : undefined,
 	});
+	// Whoever answers first wins; the default job, if any, is moot now.
+	await cancelDefaultJob(ctx, item.defaultAnswer?.jobId);
 	await ctx.db.patch(item._id, {
 		status: "answered",
 		answeredAt: now,
 		updatedAt: nextVersion(item),
+		...(item.defaultAnswer
+			? { defaultAnswer: { ...item.defaultAnswer, jobId: undefined } }
+			: {}),
 	});
 	await closedPost(ctx, item._id);
 	await audit(ctx, {
 		owner: caller.userId,
-		actor: actorOf(caller),
-		action: delegation ? "answeredByDelegate" : "answered",
+		actor: via === "default" ? "helm" : actorOf(caller),
+		action: ANSWER_ACTIONS[via] ?? "answered",
 		itemId: item._id,
-		detail: delegation?.ruleId ?? option.label,
+		detail: extra?.ruleId ?? option.label,
 	});
 	await scheduleDeliveries(ctx, { ...item, status: "answered" }, answerId);
 	const stored = await ctx.db.get(answerId);
@@ -650,7 +707,7 @@ export async function storeAnswer(
 	return await publicAnswer(ctx, stored);
 }
 
-async function requireDeviceSignature(
+export async function requireDeviceSignature(
 	ctx: MutationCtx,
 	owner: string,
 	item: Doc<"items">,
@@ -718,6 +775,59 @@ function signatureRecent(
 }
 
 /**
+ * Stops an answer from counting: superseded, no longer waiting for an ack,
+ * and its pending deliveries cancelled. `reversed` marks an answer given
+ * on the user's behalf as reversed (rule stats, history, `reverses`).
+ */
+export async function withdrawAnswer(
+	ctx: MutationCtx,
+	answer: Doc<"answers">,
+	now: number,
+	reason: string,
+	reversed: boolean,
+) {
+	await ctx.db.patch(answer._id, {
+		supersededAt: now,
+		waiting: false,
+		...(reversed ? { reversedAt: now } : {}),
+	});
+	const deliveries = await ctx.db
+		.query("deliveries")
+		.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
+		.collect();
+	// An attempt that is out keeps its claim, so its real outcome is
+	// recorded; `deliveries.record` then stops any retry.
+	for (const delivery of deliveries)
+		if (delivery.state === "pending" && (delivery.claimedUntil ?? 0) <= now)
+			await ctx.db.patch(delivery._id, {
+				state: "failed",
+				lastError: reason,
+				nextAttemptAt: undefined,
+				updatedAt: now,
+			});
+}
+
+/** Whether any delivery of the answer failed for good. */
+async function deliveryFailed(ctx: QueryCtx, answerId: Id<"answers">) {
+	const deliveries = await ctx.db
+		.query("deliveries")
+		.withIndex("by_answer", (q) => q.eq("answerId", answerId))
+		.collect();
+	return deliveries.some((delivery) => delivery.state === "failed");
+}
+
+/** Puts an answered item back in the inbox, and decides its default again. */
+export async function reopenItem(ctx: MutationCtx, item: Doc<"items">) {
+	await ctx.db.patch(item._id, {
+		status: "open",
+		answeredAt: undefined,
+		updatedAt: nextVersion(item),
+	});
+	await openedPost(ctx, item);
+	await decideDefault(ctx, item._id);
+}
+
+/**
  * Puts an answered item back in the inbox ("Item heropenen", for example
  * after a delivery failed). The earlier answer stops counting; pending
  * deliveries of it are cancelled. App only.
@@ -740,27 +850,29 @@ export const reopen = mutation({
 		await assertCanReopen(ctx, caller.userId, item._id, isPosted(item));
 		const now = Date.now();
 		const previous = await currentAnswer(ctx, item._id);
-		if (previous) {
-			await ctx.db.patch(previous._id, { supersededAt: now, waiting: false });
-			const deliveries = await ctx.db
-				.query("deliveries")
-				.withIndex("by_answer", (q) => q.eq("answerId", previous._id))
-				.collect();
-			for (const delivery of deliveries)
-				if (delivery.state === "pending")
-					await ctx.db.patch(delivery._id, {
-						state: "failed",
-						lastError: "Cancelled: the item was reopened.",
-						nextAttemptAt: undefined,
-						updatedAt: now,
-					});
-		}
-		await ctx.db.patch(item._id, {
-			status: "open",
-			answeredAt: undefined,
-			updatedAt: nextVersion(item),
-		});
-		await openedPost(ctx, item);
+		// Reopening a behalf answer after its delivery failed is the recovery
+		// path, and counts as reversing it; any other reopen does not.
+		const reversed =
+			previous !== null &&
+			(previous.via === "delegate" || previous.via === "default") &&
+			(await deliveryFailed(ctx, previous._id));
+		if (previous)
+			await withdrawAnswer(
+				ctx,
+				previous,
+				now,
+				"Cancelled: the item was reopened.",
+				reversed,
+			);
+		if (previous && reversed)
+			await audit(ctx, {
+				owner: caller.userId,
+				actor: "user",
+				action: "answerReversed",
+				itemId: item._id,
+				detail: previous._id,
+			});
+		await reopenItem(ctx, item);
 		await audit(ctx, {
 			owner: caller.userId,
 			actor: "user",
@@ -869,6 +981,40 @@ export const listOpen = query({
 });
 
 /**
+ * The items an agent or the recommendation answered on the owner's behalf,
+ * newest answer first, whatever happened after (reversed, reopened).
+ */
+async function behalfItems(
+	ctx: QueryCtx,
+	owner: string,
+	limit: number,
+	section: Section | undefined,
+) {
+	const batches = await Promise.all(
+		(["delegate", "default"] as const).map((via) =>
+			ctx.db
+				.query("answers")
+				.withIndex("by_owner_via_at", (q) =>
+					q.eq("owner", owner).eq("via", via),
+				)
+				.order("desc")
+				.take(limit),
+		),
+	);
+	const seen = new Set<Id<"items">>();
+	const items: Doc<"items">[] = [];
+	for (const answer of batches.flat().sort((a, b) => b.at - a.at)) {
+		if (seen.has(answer.itemId)) continue;
+		seen.add(answer.itemId);
+		const item = await ctx.db.get(answer.itemId);
+		if (!item || item.status === "open") continue;
+		if (section && item.section !== section) continue;
+		items.push(item);
+	}
+	return items;
+}
+
+/**
  * Items the caller answered or that closed, newest first (Beantwoord), each
  * with its current answer and how its deliveries went.
  */
@@ -876,6 +1022,8 @@ export const listAnswered = query({
 	args: {
 		section: v.optional(sectionValidator),
 		limit: v.optional(v.number()),
+		/** "Namens jou": only items once answered by a delegate or by default. */
+		behalf: v.optional(v.boolean()),
 	},
 	returns: v.array(
 		v.object({
@@ -913,7 +1061,9 @@ export const listAnswered = query({
 					: base
 			).take(limit);
 		};
-		const batches = await Promise.all(closedStatuses.map(closedByStatus));
+		const batches = args.behalf
+			? [await behalfItems(ctx, caller.userId, limit, args.section)]
+			: await Promise.all(closedStatuses.map(closedByStatus));
 		const rows = batches
 			.flat()
 			.sort(
@@ -960,11 +1110,21 @@ export const get = query({
 		threadStart: v.optional(publicThreadStartValidator),
 		/** On a setup item: its state and what approving created (APP-1176). */
 		setup: v.optional(agentSetupValidator),
+		/**
+		 * Answers the user reversed, oldest first: given on their behalf and
+		 * replaced or sent back to Nu (APP-1623).
+		 */
+		reversed: v.optional(v.array(publicAnswerValidator)),
 	}),
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireCaller(ctx);
 		const item = await ownItem(ctx, caller.userId, itemId);
-		const current = await currentAnswer(ctx, item._id);
+		const all = await ctx.db
+			.query("answers")
+			.withIndex("by_item", (q) => q.eq("itemId", item._id))
+			.collect();
+		const current = all.find((a) => a.supersededAt === undefined) ?? null;
+		const reversed = all.filter((a) => a.reversedAt !== undefined);
 		const deliveries = current
 			? await ctx.db
 					.query("deliveries")
@@ -983,6 +1143,13 @@ export const get = query({
 			deliveries: deliveries.map(publicDelivery),
 			...(start ? { threadStart: publicThreadStart(start) } : {}),
 			...(setup ? { setup } : {}),
+			...(reversed.length
+				? {
+						reversed: await Promise.all(
+							reversed.map((a) => publicAnswer(ctx, a)),
+						),
+					}
+				: {}),
 		};
 	},
 });

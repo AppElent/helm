@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { HelmDataProvider } from "../../lib/helm";
 import { createFakeHelm } from "../../lib/helm/fake";
-import { demoState } from "../../lib/helm/seed";
+import { behalfScenario, demoState, type HelmState } from "../../lib/helm/seed";
 import { i18nConfig, LocaleProvider } from "../../lib/i18n";
 import { SessionProvider, stubSession } from "../../lib/session";
 import { AnswerQueueProvider } from "../answering/answer-queue";
@@ -43,8 +43,12 @@ afterEach(() => {
 	store.clear();
 });
 
-function renderNow(userId = "user_stub", source: ListSource = "now") {
-	const api = createFakeHelm(demoState(Date.now()), { latencyMs: 0 });
+function renderNow(
+	userId = "user_stub",
+	source: ListSource = "now",
+	state: HelmState = demoState(Date.now()),
+) {
+	const api = createFakeHelm(state, { latencyMs: 0 });
 	return render(
 		<LocaleProvider config={i18nConfig} initialLocale="nl">
 			<SessionProvider value={stubSession({ userId })}>
@@ -139,4 +143,39 @@ it("finds an item by any linked issue and names its issues on the focused link (
 		name: "Fairway web: inloggen met testaccount",
 	});
 	expect(link).toHaveAccessibleDescription("Issues APP-505 en nog 3");
+});
+
+it("shows the quiet Namens jou row on Nu without counting it as waiting (N1)", async () => {
+	const now = Date.now();
+	const state = behalfScenario(demoState(now), now);
+	const { unmount } = renderNow("user_stub", "now", {
+		...state,
+		answers: state.answers.filter(
+			(a) => a.via !== "delegate" && a.via !== "default",
+		),
+		reversedAnswers: [],
+	});
+	await screen.findByRole("searchbox");
+	expect(screen.queryByRole("region", { name: "Namens jou" })).toBeNull();
+	const without = screen.getByText(/\d+ wachten op jou/).textContent;
+	unmount();
+
+	renderNow("user_stub", "now", state);
+	const row = await screen.findByRole("region", { name: "Namens jou" });
+	expect(within(row).getByText("2 namens jou beantwoord")).toBeInTheDocument();
+	expect(
+		within(row).getByText(/^Laatste: Keuzes APP-1388 door Claude HoE,/),
+	).toBeInTheDocument();
+	expect(within(row).getByRole("link", { name: "Bekijk" })).toHaveAttribute(
+		"href",
+		"/beantwoord",
+	);
+	expect(screen.getByText(/\d+ wachten op jou/).textContent).toBe(without);
+});
+
+it("hides the quiet row outside Nu", async () => {
+	const now = Date.now();
+	renderNow("user_stub", "choice", behalfScenario(demoState(now), now));
+	await screen.findByRole("searchbox");
+	expect(screen.queryByRole("region", { name: "Namens jou" })).toBeNull();
 });

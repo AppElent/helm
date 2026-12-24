@@ -5,10 +5,7 @@ import {
 	DEFAULT_MIN_MINUTES,
 	deviceRuleMessage,
 	ITEM_STATUSES,
-	isPromptKind,
 	LIMITS,
-	needsRecentSignIn,
-	TIERS,
 } from "@helm/core/model";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -26,6 +23,17 @@ import { itemHeadSha, storeAnswer } from "./items";
 import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { verifyDeviceSignature } from "./lib/crypto";
+import {
+	behalfReversed,
+	decideDefault,
+	defaultAt,
+	defaultKindAllowed,
+	defaultRuleFor,
+	matches,
+	recommendedIndex,
+	redecideDefaults,
+	redecidePage as redecideItems,
+} from "./lib/delegation";
 import { appError } from "./lib/errors";
 import {
 	actorOf,
@@ -292,6 +300,7 @@ export const applyChange = internalMutation({
 			}
 		}
 		await audit(ctx, { owner, actor: "user", action, detail: ruleId });
+		await redecideDefaults(ctx, owner);
 		return ruleId;
 	},
 });
@@ -309,6 +318,7 @@ export const remove = mutation({
 			action: "ruleDeleted",
 			detail: id,
 		});
+		await redecideDefaults(ctx, owner);
 		return null;
 	},
 });
@@ -335,29 +345,6 @@ export const answerForUser = action({
 		return result;
 	},
 });
-
-function matches(rule: Rule, item: Doc<"items">) {
-	const { match } = rule;
-	if (
-		!rule.enabled ||
-		item.origin.type !== "mcp" ||
-		item.kind === "setup" ||
-		item.kind === "ruleReview" ||
-		// A Claude Code prompt is answered by its owner only (APP-1170).
-		isPromptKind(item.kind)
-	)
-		return false;
-	// A poster can override the section. A choice rule must never authorize a merge.
-	if (needsRecentSignIn(item.kind) && item.section !== item.kind) return false;
-	const tier = item.tier ?? "high";
-	return (
-		match.sections.includes(item.section) &&
-		TIERS.indexOf(tier) <= TIERS.indexOf(match.maxTier) &&
-		(!match.apps || (!!item.appKey && match.apps.includes(item.appKey))) &&
-		(!match.askers || match.askers.includes(item.origin.clientId)) &&
-		(item.kind !== "merge" || tier !== "high" || rule.allowHighMerge)
-	);
-}
 
 async function refuse(
 	ctx: MutationCtx,
@@ -388,6 +375,8 @@ export const decide = internalMutation({
 		if (item.status !== "open") return deny("itemClosed");
 		if (item.origin.type === "mcp" && item.origin.clientId === clientId)
 			return deny("delegateOwnItem");
+		// The user reversed an answer on their behalf here: only they decide.
+		if (await behalfReversed(ctx, item._id)) return deny("delegateNotAllowed");
 		// A pinned commit does not pin the question or the order of its options.
 		if (args.itemVersion !== item.updatedAt) return deny("itemChanged");
 		const reason = args.reason.trim();
@@ -420,5 +409,67 @@ export const decide = internalMutation({
 			);
 		}
 		return deny("delegateNotAllowed");
+	},
+});
+
+/** One scheduled page of `redecideDefaults`. */
+export const redecidePage = internalMutation({
+	args: {
+		owner: v.string(),
+		origin: v.union(v.literal("mcp"), v.literal("app")),
+		cursor: v.union(v.string(), v.null()),
+	},
+	returns: v.null(),
+	handler: async (ctx, { owner, origin, cursor }) => {
+		await redecideItems(ctx, owner, origin, cursor);
+		return null;
+	},
+});
+
+/**
+ * Answers an item with its recommendation once its wait passed
+ * (`decideDefault` scheduled it). Checks everything again: a later decision,
+ * a rule change or the user's own answer makes this job a no-op. Convex
+ * mutations are serializable, so exactly one answer wins.
+ */
+export const answerByDefault = internalMutation({
+	args: { itemId: v.id("items"), ruleId: id, at: v.number() },
+	returns: v.null(),
+	handler: async (ctx, { itemId, ruleId, at }) => {
+		const item = await ctx.db.get(itemId);
+		const planned = item?.defaultAnswer;
+		if (
+			!item ||
+			item.status !== "open" ||
+			planned?.at !== at ||
+			planned.ruleId !== ruleId ||
+			!defaultKindAllowed(item.kind)
+		)
+			return null;
+		// This job runs now: drop it from the plan first, so nothing below tries
+		// to cancel the running job (Convex refuses a job cancelling itself).
+		const current = { ...planned, jobId: undefined };
+		await ctx.db.patch(item._id, { defaultAnswer: current });
+		const choiceIndex = recommendedIndex(item);
+		const rule = await defaultRuleFor(ctx, item);
+		// The shortest matching rule with its current wait decides the time; a
+		// rule change the sweep missed makes this job stale, so decide again.
+		if (
+			choiceIndex === undefined ||
+			rule?._id !== ruleId ||
+			defaultAt(item, planned.afterMinutes, rule) !== at
+		) {
+			await decideDefault(ctx, item._id);
+			return null;
+		}
+		await storeAnswer(
+			ctx,
+			{ userId: item.owner },
+			{ ...item, defaultAnswer: current },
+			{ choiceIndex },
+			"default",
+			{ ruleId },
+		);
+		return null;
 	},
 });

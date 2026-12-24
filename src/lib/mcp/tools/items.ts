@@ -1,5 +1,7 @@
 import {
 	ACK_OUTCOMES,
+	DEFAULT_MAX_MINUTES,
+	DEFAULT_MIN_MINUTES,
 	ITEM_KINDS,
 	type ItemKind,
 	isPromptKind,
@@ -134,6 +136,15 @@ const content = {
 		.max(LIMITS.estimateMinutes)
 		.optional()
 		.describe("How long answering takes the user, in minutes."),
+	defaultAfter: z
+		.number()
+		.int()
+		.min(DEFAULT_MIN_MINUTES)
+		.max(DEFAULT_MAX_MINUTES)
+		.optional()
+		.describe(
+			"Minutes after which Helm may answer with your recommended option if the user has not. Applies only when one of the user's own rules allows it, and never to merge or release items; the longer of your wait and the rule's counts, from when you posted. get_item shows defaultAnswer: when Helm will answer, or why it will not.",
+		),
 };
 
 /**

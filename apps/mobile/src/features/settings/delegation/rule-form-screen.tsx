@@ -271,10 +271,7 @@ function RuleEditor({ rule, options }: { rule?: Rule; options: RuleOptions }) {
 					)}
 				</GroupedSection>
 			) : (
-				<GroupedSection
-					header={d.waitLabel}
-					footer={[d.defaultsFoot, d.later].join(" ")}
-				>
+				<GroupedSection header={d.waitLabel} footer={d.defaultsFoot}>
 					<TextInput
 						accessibilityLabel={d.waitLabel}
 						style={inputStyle}

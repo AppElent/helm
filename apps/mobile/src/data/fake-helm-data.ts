@@ -1,3 +1,4 @@
+import { canReverse, isBehalf } from "@helm/core/behalf";
 import type { ServerErrorCode } from "@helm/core/errors";
 import type { Answer, Item } from "@helm/core/items";
 import { demoPreview as fakePreview } from "@helm/core/ref-preview-demo";
@@ -10,7 +11,7 @@ import {
 	fakeState,
 	fakeTestRows,
 } from "./fake-fixtures";
-import type { HelmActions, HelmData, Rule } from "./helm-data";
+import type { BehalfEntry, HelmActions, HelmData, Rule } from "./helm-data";
 import { addSetupSecrets } from "./setup-secrets";
 
 /**
@@ -38,6 +39,8 @@ function matchesEverything(filter: SourceView["filter"]): boolean {
 
 export type FakeHelmData = HelmData & {
 	getState(): FakeState;
+	/** Namens jou as `useBehalf` gives it, for use outside React. */
+	getBehalf(): BehalfEntry[];
 	/** The same actions `useActions` returns, for use outside React. */
 	actions: HelmActions;
 	/** Dev: swap the sample data (Instellingen › Voorbeelddata). */
@@ -66,6 +69,49 @@ export function createFakeHelmData(
 	};
 	const use = <T>(select: (current: FakeState) => T): T =>
 		useSyncExternalStore(subscribe, () => select(state));
+	// Derived lists are cached per state, so the store's snapshot stays stable.
+	const derived = <T>(compute: (current: FakeState) => T) => {
+		const cache = new WeakMap<FakeState, T>();
+		return (current: FakeState): T => {
+			const hit = cache.get(current);
+			if (hit !== undefined) return hit;
+			const value = compute(current);
+			cache.set(current, value);
+			return value;
+		};
+	};
+	/** As `answers.listBehalf`: the last 24 hours, newest first. */
+	const behalfOf = derived((s): BehalfEntry[] => {
+		const since = clock() - 24 * 3_600_000;
+		const itemOf = (id: string) => s.items.find((item) => item.id === id);
+		return [...s.answers, ...s.reversedAnswers]
+			.filter((answer) => isBehalf(answer.via) && answer.at >= since)
+			.sort((a, b) => b.at - a.at)
+			.flatMap((answer) => {
+				const item = itemOf(answer.itemId);
+				if (!item) return [];
+				return [
+					{
+						answer,
+						item,
+						// As the server: the item's current answer, once it replaced this
+						// one; none while the item is open again.
+						replacement:
+							answer.reversed && item.status !== "open"
+								? (s.answers.find((other) => other.itemId === answer.itemId) ??
+									null)
+								: null,
+					},
+				];
+			});
+	});
+	const reversedOf = derived((s) => {
+		const byItem = new Map<string, Answer[]>();
+		for (const answer of [...s.reversedAnswers].sort((a, b) => a.at - b.at))
+			byItem.set(answer.itemId, [...(byItem.get(answer.itemId) ?? []), answer]);
+		return byItem;
+	});
+	const NONE: Answer[] = [];
 
 	const updateItem = (id: string, patch: (item: Item) => Item) =>
 		set((s) => ({
@@ -180,6 +226,61 @@ export function createFakeHelmData(
 	};
 
 	const actions: HelmActions = {
+		async reverse(input) {
+			const old = state.answers.find((answer) => answer.id === input.answerId);
+			if (!old) throw fakeError("notFound");
+			if (!canReverse(old, clock())) throw fakeError("reverseClosed");
+			const item = state.items.find((candidate) => candidate.id === old.itemId);
+			if (item?.status !== "answered") throw fakeError("reverseClosed");
+			if (input.itemVersion !== item.version) throw fakeError("itemChanged");
+			const reversed: Answer = { ...old, reversed: true };
+			if (input.later) {
+				set((s) => ({
+					...s,
+					items: s.items.map((candidate) =>
+						candidate.id === item.id
+							? { ...candidate, status: "open", version: candidate.version + 1 }
+							: candidate,
+					),
+					answers: s.answers.filter((answer) => answer.id !== old.id),
+					reversedAnswers: [...s.reversedAnswers, reversed],
+				}));
+				return;
+			}
+			const option = item.options[input.choiceIndex];
+			if (!option || input.choiceIndex === old.choiceIndex)
+				throw fakeError("invalidOption");
+			answerSeq += 1;
+			const answer: Answer = {
+				id: `an_fake_${answerSeq}`,
+				itemId: item.id,
+				item: old.item,
+				choice: option.label,
+				choiceIndex: input.choiceIndex,
+				via: input.confirmation ? "device" : "app",
+				reverses: old.id,
+				note: input.note,
+				headSha: input.headSha,
+				at: clock(),
+				deliveries: [
+					{
+						id: `d_fake_${answerSeq}`,
+						action: "callback.notify",
+						target: item.origin.type === "mcp" ? item.origin.client : "Helm",
+						state: "pending",
+					},
+				],
+			};
+			set((s) => ({
+				...s,
+				answers: [
+					answer,
+					...s.answers.filter((candidate) => candidate.id !== old.id),
+				],
+				reversedAnswers: [...s.reversedAnswers, reversed],
+			}));
+			settle(answer.id);
+		},
 		async answer(input) {
 			const item = state.items.find(
 				(candidate) => candidate.id === input.itemId,
@@ -199,8 +300,14 @@ export function createFakeHelmData(
 					section: item.section,
 					kind: item.kind,
 					app: item.app,
+					options: item.options,
+					recommended: item.recommended,
+					version: item.version,
+					createdAt: item.createdAt,
 				},
 				choice: item.options[input.choiceIndex]?.label ?? "",
+				choiceIndex: input.choiceIndex,
+				via: input.confirmation ? "device" : "app",
 				note: input.note,
 				headSha: input.headSha,
 				at,
@@ -231,10 +338,22 @@ export function createFakeHelmData(
 			if (!answer) throw new Error(`No answer ${answerId}.`);
 			if (!state.items.some((item) => item.id === answer.itemId))
 				throw new Error(`No item ${answer.itemId}.`);
-			updateItem(answer.itemId, (item) => ({
-				...item,
-				status: "open",
-				createdAt: clock(),
+			// As the server: reopening withdraws the answer. One on the user's
+			// behalf whose delivery failed counts as reversed.
+			const reversed =
+				isBehalf(answer.via) &&
+				answer.deliveries.some((delivery) => delivery.state === "failed");
+			set((s) => ({
+				...s,
+				items: s.items.map((item) =>
+					item.id === answer.itemId
+						? { ...item, status: "open", createdAt: clock() }
+						: item,
+				),
+				answers: s.answers.filter((other) => other.id !== answer.id),
+				reversedAnswers: reversed
+					? [...s.reversedAnswers, { ...answer, reversed: true }]
+					: s.reversedAnswers,
 			}));
 		},
 		async resend(answerId) {
@@ -436,12 +555,25 @@ export function createFakeHelmData(
 
 	return {
 		getState: () => state,
+		getBehalf: () => behalfOf(state),
 		actions,
 		setScenario: (next) => set(() => fakeState(clock(), next)),
 		useItems: () => use((s) => s.items),
 		// The fake keeps answered items in `items`; useItem reads closed ones here.
 		useClosedItems: () => use((s) => s.items),
 		useAnswers: () => use((s) => s.answers),
+		useBehalf: () => use(behalfOf),
+		useItemAnswer: (itemId) =>
+			use((s) =>
+				itemId
+					? (s.answers.find(
+							(answer) =>
+								answer.itemId === itemId &&
+								s.items.find((item) => item.id === itemId)?.status !== "open",
+						) ?? null)
+					: null,
+			),
+		useReversed: (itemId) => use((s) => reversedOf(s).get(itemId) ?? NONE),
 		useSettings: () => use((s) => s.settings),
 		useDevices: () => use((s) => s.devices),
 		useConnections: () => use((s) => s.connections),

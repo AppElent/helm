@@ -4,11 +4,14 @@ import { useMessages } from "../../../../src/i18n";
 
 export default function Answered() {
 	const t = useMessages();
-	const { section } = useLocalSearchParams<{ section?: string }>();
+	const { section, filter } = useLocalSearchParams<{
+		section?: string;
+		filter?: string;
+	}>();
 	return (
 		<>
 			<Stack.Screen options={{ title: t.answered.title }} />
-			<AnsweredScreen section={section} />
+			<AnsweredScreen section={section} filter={filter} />
 		</>
 	);
 }

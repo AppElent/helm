@@ -24,6 +24,7 @@ import { formatTime, useNow } from "../../lib/format";
 import { type HelmSnapshot, useHelm, useHelmApi } from "../../lib/helm";
 import { useI18n } from "../../lib/i18n";
 import { SectionNoSource, SourceFailureBanner } from "../sources/SourceNotices";
+import { BehalfRow } from "./BehalfRow";
 import { FilterToolbar, NoMatches } from "./Filters";
 import { rowFacts, useListView } from "./filter-store";
 import { Row, StackRow, UnaskedRow } from "./Row";
@@ -93,6 +94,7 @@ function LoadedList({
 			/>
 			<div className="grid gap-3 px-4 pb-3 sm:px-5">
 				<Banners source={source} snapshot={snapshot} />
+				{source === "now" ? <BehalfRow snapshot={snapshot} now={now} /> : null}
 				{all.length > 0 ? (
 					<FilterToolbar
 						filters={filters}

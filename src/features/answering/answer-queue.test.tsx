@@ -100,6 +100,27 @@ describe("the answering flow", () => {
 		expect(screen.getByText("pending app-219")).toBeInTheDocument();
 	});
 
+	it("cancels a waiting reversal instead of sending it early (APP-1623)", async () => {
+		const { api, answer } = setup();
+		const reverse = vi.spyOn(api, "reverse");
+		act(() =>
+			queue.choose({
+				kind: "reverse",
+				itemId: "app-219",
+				answerId: "an_1",
+				label: "APP-219",
+				name: "APP-219",
+				agent: "Claude",
+				section: "test",
+			}),
+		);
+		await act(async () => queue.choose(TEST));
+		await act(async () => vi.advanceTimersByTime(UNDO_MS));
+		expect(reverse).not.toHaveBeenCalled();
+		expect(answer).toHaveBeenCalledTimes(1);
+		expect(queue.notice?.message).toMatch(/Terugdraaien niet verstuurd/);
+	});
+
 	it("asks for a recent sign-in before a merge, and starts once confirmed", async () => {
 		const { answer } = setup();
 		act(() => queue.choose(MERGE));

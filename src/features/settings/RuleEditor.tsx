@@ -262,7 +262,6 @@ export function RuleEditor({
 											onChange={(event) => patch({ wait: event.target.value })}
 										/>
 									</label>
-									<p className={hint}>{copy.defaultNote}</p>
 								</>
 							)}
 						</fieldset>

@@ -53,6 +53,9 @@ export function renderComment(
 /** How long one callback may take before it counts as failed. */
 const TIMEOUT_MS = 10_000;
 
+/** Why a delivery stopped: its answer was reversed or the item reopened. */
+const WITHDRAWN = "Cancelled: the answer was withdrawn.";
+
 /** How long a claimed attempt is reserved for its run: over the timeout. */
 const CLAIM_MS = 11 * 60_000; // Past Convex's 10-minute action limit.
 
@@ -72,11 +75,23 @@ export const claim = internalMutation({
 			(delivery.claimedUntil ?? 0) > now
 		)
 			return null;
-		const claimId = `${now}-${Math.random().toString(36).slice(2)}`;
-		await ctx.db.patch(delivery._id, { claimedUntil: now + CLAIM_MS, claimId });
 		const answer = await ctx.db.get(delivery.answerId);
 		const item = await ctx.db.get(delivery.itemId);
-		if (!answer || !item || answer.supersededAt !== undefined) return null;
+		if (!answer || !item || answer.supersededAt !== undefined) {
+			// Withdrawn while this attempt was out (`withdrawAnswer` leaves a
+			// claimed delivery alone): nothing more is sent.
+			await ctx.db.patch(delivery._id, {
+				state: "failed",
+				lastError: WITHDRAWN,
+				nextAttemptAt: undefined,
+				claimedUntil: undefined,
+				claimId: undefined,
+				updatedAt: now,
+			});
+			return null;
+		}
+		const claimId = `${now}-${Math.random().toString(36).slice(2)}`;
+		await ctx.db.patch(delivery._id, { claimedUntil: now + CLAIM_MS, claimId });
 		const connection = delivery.connectionId
 			? await ctx.db.get(delivery.connectionId)
 			: null;
@@ -97,6 +112,7 @@ export const claim = internalMutation({
 				at: answer.at,
 				choice: answer.choice,
 				comment: answer.comment,
+				reverses: answer.reverses,
 			},
 			item: {
 				id: item._id,
@@ -173,9 +189,20 @@ export const record = internalMutation({
 			});
 			return null;
 		}
-		const error = (args.error ?? "Delivery failed").slice(0, LIMITS.result);
+		const withdrawn =
+			(await ctx.db.get(delivery.answerId))?.supersededAt !== undefined;
+		const failure = args.error ?? "Delivery failed";
+		// Keep the real error too: a timeout may still have reached the receiver.
+		const error = (
+			withdrawn ? `${WITHDRAWN} Last attempt: ${failure}` : failure
+		).slice(0, LIMITS.result);
 		const delay = RETRY_DELAYS_MS[attempts - 1];
-		if (args.final || attempts >= MAX_ATTEMPTS || delay === undefined) {
+		if (
+			withdrawn ||
+			args.final ||
+			attempts >= MAX_ATTEMPTS ||
+			delay === undefined
+		) {
 			await ctx.db.patch(delivery._id, {
 				state: "failed",
 				attempts,
@@ -289,6 +316,8 @@ export const run = internalAction({
 			itemId: item.id,
 			answerId: answer.id,
 			answeredAt: new Date(answer.at).toISOString(),
+			// The user replaced an answer given on their behalf: act again.
+			...(answer.reverses ? { reverses: answer.reverses } : {}),
 		});
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
