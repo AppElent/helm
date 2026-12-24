@@ -34,6 +34,7 @@ jest.mock("../../answer/queue/answer-queue", () => ({
 			pendingFor: () => mockPending,
 			draftFor: () => undefined,
 			clearDraft: mockClearDraft,
+			keepDraft: mockKeepDraft,
 			isNoteSending: () => sending,
 			setNoteSending: (_id: string, on: boolean) => mockNoteStore.set(on),
 			submit: jest.fn(),
@@ -55,6 +56,7 @@ const mockNoteStore = {
 
 let mockPending: unknown;
 const mockClearDraft = jest.fn();
+const mockKeepDraft = jest.fn();
 const THREAD = { id: "thr_1", url: "t3-thread://v2/env/thr_1" };
 const mockItem = {
 	id: "item_1",
@@ -642,6 +644,8 @@ describe("a note without an answer (APP-1833)", () => {
 			screen.getByRole("button", { name: "Send note only" }),
 		);
 		expect(screen.getByText(/at most 20 notes/)).toBeTruthy();
+		// Kept in the queue too, so it survives going back.
+		expect(mockKeepDraft).toHaveBeenCalledWith("item_1", "Nog een");
 		expect(screen.getByPlaceholderText("Note (optional)").props.value).toBe(
 			"Nog een",
 		);

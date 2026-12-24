@@ -19,12 +19,15 @@ export function SendNoteOnly({
 	sending,
 	onSendingChange,
 	onSent,
+	onFailed,
 }: {
 	itemId: string;
 	text: string;
 	sending: boolean;
 	onSendingChange: (sending: boolean) => void;
 	onSent: (sentText: string) => void;
+	/** The send failed: the parent keeps the text, also after the screen closed. */
+	onFailed: (sentText: string) => void;
 }) {
 	const actions = useHelmActions();
 	const { messages } = useI18n();
@@ -39,6 +42,7 @@ export function SendNoteOnly({
 			onSent(sent);
 			AccessibilityInfo.announceForAccessibility(t.sent);
 		} catch (caught) {
+			onFailed(sent);
 			const code = serverErrorCode(caught);
 			setError(code ? messages.serverErrors[code] : t.failed);
 		} finally {

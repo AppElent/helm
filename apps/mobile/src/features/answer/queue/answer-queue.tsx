@@ -44,6 +44,8 @@ type AnswerQueue = {
 	draftFor(itemId: string): string | undefined;
 	/** Drops the kept draft once it went out as a note without an answer (APP-1833). */
 	clearDraft(itemId: string, text: string): void;
+	/** Keeps a note that failed to send as the draft, unless a draft is already kept. */
+	keepDraft(itemId: string, text: string): void;
 	/**
 	 * A note without an answer is on its way (APP-1833). Kept here, not on the
 	 * screen, so it survives going back and reopening the item: no answer to
@@ -384,6 +386,10 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					const { [itemId]: _, ...rest } = current;
 					return rest;
 				}),
+			keepDraft: (itemId, text) =>
+				setDrafts((current) =>
+					current[itemId] ? current : { ...current, [itemId]: text },
+				),
 			isNoteSending: (itemId) => noteSending.includes(itemId),
 			setNoteSending: (itemId, on) => {
 				const others = noteSendingRef.current.filter((id) => id !== itemId);

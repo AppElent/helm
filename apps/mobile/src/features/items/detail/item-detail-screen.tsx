@@ -627,6 +627,7 @@ function ItemDetail({ item }: { item: Item }) {
 								// along with a later answer.
 								queue.clearDraft(item.id, sent);
 							}}
+							onFailed={(sent) => queue.keepDraft(item.id, sent)}
 						/>
 					) : null}
 					{item.kind === "hands" ? (
