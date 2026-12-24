@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import {
 	ackOutcomeValidator,
 	answerViaValidator,
+	clockEditValidator,
 	connectionAuthValidator,
 	connectionKindValidator,
 	connectionPurposeValidator,
@@ -18,6 +19,7 @@ import {
 	localeValidator,
 	optionValidator,
 	originValidator,
+	pullClockValidator,
 	refValidator,
 	resolveOutcomeValidator,
 	routeActionTypeValidator,
@@ -123,7 +125,13 @@ export default defineSchema({
 		/** How the row's App, Soort and Risico are read. */
 		fields: v.optional(sourceFieldsValidator),
 		cursor: v.optional(v.string()),
+		/** The start of the last good sync; the apps show it. */
 		lastSyncAt: v.optional(v.number()),
+		/**
+		 * The start of the last run applied to this source, good or failed:
+		 * an older run that lands later changes nothing (APP-1326). Internal.
+		 */
+		lastRunAt: v.optional(v.number()),
 		/** A code from `SOURCE_ERRORS`; cleared by the next good sync. */
 		lastError: v.optional(v.string()),
 		/** Issues that matched at the last good sync, before the 200 cap. */
@@ -181,6 +189,16 @@ export default defineSchema({
 		.index("by_item", ["itemId"])
 		.index("by_owner_rule_week", ["owner", "ruleId", "week"])
 		.index("by_owner", ["owner"]),
+	/**
+	 * A pulled row's Triaged edits, per rule the newest (APP-1326,
+	 * `lib/edits.ts`), at most `CLOCK_RULES`. Internal: the row's
+	 * `pullClock.edits` points here.
+	 */
+	pullEdits: defineTable({
+		owner: v.string(),
+		itemId: v.id("items"),
+		edits: v.array(clockEditValidator),
+	}).index("by_owner", ["owner"]),
 	items: defineTable({
 		defaultAnswer: v.optional(defaultAnswerValidator),
 		owner: v.string(),
@@ -220,6 +238,11 @@ export default defineSchema({
 		issue: v.optional(itemIssueValidator),
 		/** When the source made it, for pulled items; sorting uses it. */
 		sourceCreatedAt: v.optional(v.number()),
+		/**
+		 * Pulled items: the order of syncs and Triaged edits by Linear's
+		 * clock (APP-1326, `lib/edits.ts`). Internal, never sent to apps.
+		 */
+		pullClock: v.optional(pullClockValidator),
 		createdAt: v.number(),
 		updatedAt: v.number(),
 		answeredAt: v.optional(v.number()),

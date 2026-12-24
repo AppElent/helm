@@ -31,7 +31,15 @@ import {
 	linearConfinement,
 	teamAllowed,
 } from "./lib/confine";
-import { EDITED, type EditDetail, editRule, rowHistory } from "./lib/edits";
+import {
+	currentRules,
+	EDITED,
+	type EditDetail,
+	editRule,
+	legacyBudget,
+	recordEdit,
+	rowHistory,
+} from "./lib/edits";
 import { appError } from "./lib/errors";
 import { audit, text } from "./lib/items";
 import {
@@ -560,13 +568,24 @@ export const applyEdit = internalMutation({
 	returns: v.null(),
 	handler: async (ctx, { owner, itemId, field, value, linearAt, rule }) => {
 		const item = await ctx.db.get(itemId);
-		if (!item || item.owner !== owner || item.status !== "open") return null;
+		if (!item || item.owner !== owner) return null;
 		if (item.origin.type !== "pull") return null;
 		const sourceId = item.origin.sourceId;
 		const source = await ctx.db.get(sourceId);
 		const ruleOf = (f: EditField) => editRule(sourceId, source?.fields, f);
-		const history = await rowHistory(ctx, itemId, ruleOf);
-		const latest = history.edits.get(field);
+		const legacy = legacyBudget();
+		const history = await rowHistory(ctx, item, ruleOf, legacy, "all");
+		const latest = history?.edits.get(field);
+		// Every edit Linear took joins the row's order, also one that does
+		// not change what it shows. A row whose order from before APP-1326
+		// is still being read keeps what it read so far.
+		await recordEdit(
+			ctx,
+			item,
+			history,
+			{ rule, field, value, linearAt, at: Date.now() },
+			currentRules(ruleOf),
+		);
 		await audit(ctx, {
 			owner,
 			actor: "user",
@@ -579,6 +598,19 @@ export const applyEdit = internalMutation({
 				rule,
 			} satisfies EditDetail),
 		});
+		// The rest of the row's order is read in the background; the sync
+		// after it shows this edit if it still counts. Also for a closed row,
+		// so its order does not stay half read.
+		if (!history) {
+			await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+				owner,
+				itemIds: legacy.deferred,
+			});
+			return null;
+		}
+		// A row closed meanwhile stays closed; the edit still joins its order,
+		// so an older read does not reopen it (APP-1326).
+		if (item.status !== "open") return null;
 		// The source reads the field another way now: the next sync shows
 		// what the issue means under the new rule.
 		if (rule !== ruleOf(field)) return null;
@@ -587,6 +619,10 @@ export const applyEdit = internalMutation({
 		if (history.syncedAt !== undefined && history.syncedAt > linearAt)
 			return null;
 		if (latest && latest.linearAt > linearAt) return null;
+		// The same answer again (a retried write): the row showed it, and a
+		// sync since may have shown a rename it holds.
+		if (latest && latest.linearAt === linearAt && latest.value === value)
+			return null;
 		// Two edits Linear stamped alike: which came last is unknown, so
 		// Helm reads the issue again instead of guessing.
 		if (latest && latest.linearAt === linearAt && latest.value !== value) {

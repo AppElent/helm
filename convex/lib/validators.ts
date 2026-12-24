@@ -379,3 +379,40 @@ export const ruleRecord = {
 	updatedAt: v.number(),
 	disabledAt: v.optional(v.number()),
 };
+
+/** One rule's newest Triaged edit in a pulled row's order (`edits.ts`). */
+export const clockEditValidator = v.object({
+	rule: v.string(),
+	field: v.union(
+		v.literal("app"),
+		v.literal("priority"),
+		v.literal("risk"),
+		v.literal("type"),
+	),
+	value: v.string(),
+	linearAt: v.number(),
+	/** When Helm first recorded it. */
+	at: v.number(),
+	ambiguous: v.optional(v.boolean()),
+});
+
+/**
+ * A pulled row's order of syncs and Triaged edits (APP-1326, `edits.ts`),
+ * kept small on the row: the newest Linear time a sync read and the newest
+ * an edit carries. The edits themselves are in `pullEdits`, read only when
+ * one can outweigh a snapshot.
+ */
+export const pullClockValidator = v.object({
+	syncedAt: v.optional(v.number()),
+	/** When Helm recorded the newest edit answer, kept or not. */
+	editedAt: v.optional(v.number()),
+	/** The newest Linear time of an edit in `edits`. */
+	newestEditAt: v.optional(v.number()),
+	/** The row's `pullEdits` document, once it has an edit. */
+	edits: v.optional(v.id("pullEdits")),
+	/**
+	 * A row from before the clock whose audit history is still being read:
+	 * the creation time of the last audit row read. Gone once all are read.
+	 */
+	legacyAfter: v.optional(v.number()),
+});
