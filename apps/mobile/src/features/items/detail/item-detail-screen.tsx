@@ -682,42 +682,45 @@ function ItemDetail({ item }: { item: Item }) {
 					<AppText variant="footnote" tone="text2" style={styles.inset}>
 						{t.item.answer.toUpperCase()}
 					</AppText>
-					<View ref={noteKeyboard.block} style={styles.block}>
-						<TextInput
-							{...noteKeyboard.input}
-							value={note}
-							onChangeText={setNote}
-							placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
-							placeholderTextColor={colors.text3}
-							multiline
-							style={[
-								type.body,
-								styles.note,
-								{
-									color: colors.text,
-									backgroundColor: colors.surface,
-									borderColor: colors.line,
-								},
-							]}
-						/>
-						{/* Not while an answer to this item waits or is sent: its
-					    note already travels with that answer. */}
-						{acceptsNotes(item) && !pending ? (
-							<SendNoteOnly
-								itemId={item.id}
-								text={note}
-								sending={noteSending}
-								onSendingChange={(on) => queue.setNoteSending(item.id, on)}
-								onSent={(sent) => {
-									setNote((current) => (current === sent ? "" : current));
-									// The kept draft went out: it must not come back or ride
-									// along with a later answer.
-									queue.clearDraft(item.id, sent);
-								}}
-								onFailed={(sent) => queue.keepDraft(item.id, sent)}
+					{/* Helm's own suggestion has no agent to read a note. */}
+					{item.kind === "ruleReview" ? null : (
+						<View ref={noteKeyboard.block} style={styles.block}>
+							<TextInput
+								{...noteKeyboard.input}
+								value={note}
+								onChangeText={setNote}
+								placeholder={prompt ? t.prompt.notePlaceholder : t.item.note}
+								placeholderTextColor={colors.text3}
+								multiline
+								style={[
+									type.body,
+									styles.note,
+									{
+										color: colors.text,
+										backgroundColor: colors.surface,
+										borderColor: colors.line,
+									},
+								]}
 							/>
-						) : null}
-					</View>
+							{/* Not while an answer to this item waits or is sent: its
+					    note already travels with that answer. */}
+							{acceptsNotes(item) && !pending ? (
+								<SendNoteOnly
+									itemId={item.id}
+									text={note}
+									sending={noteSending}
+									onSendingChange={(on) => queue.setNoteSending(item.id, on)}
+									onSent={(sent) => {
+										setNote((current) => (current === sent ? "" : current));
+										// The kept draft went out: it must not come back or ride
+										// along with a later answer.
+										queue.clearDraft(item.id, sent);
+									}}
+									onFailed={(sent) => queue.keepDraft(item.id, sent)}
+								/>
+							) : null}
+						</View>
+					)}
 					{item.kind === "hands" ? (
 						<View style={styles.grid}>
 							{options.map(({ option, index, recommended, enabled }) => (
