@@ -48,6 +48,7 @@ The approved design (APP-1046, Eric, 30 Nov 2026) is the source for every Helm s
 | Link preview for Linear issues and GitHub PRs: sheet on iOS, popover on web (APP-1944, 22 Dec 2026) | [designs/item/link-preview_final.md](designs/item/link-preview_final.md) · round [designs/item/link-preview_round1.html](designs/item/link-preview_round1.html) |
 | Inbox filters and search, web and iOS (APP-1943, 22 Dec 2026; replaces decision 6 of helm_final.md) | [designs/filters/filters_final.md](designs/filters/filters_final.md) · round [designs/filters/filters_round1.html](designs/filters/filters_round1.html) |
 | Issues at a glance: row chip with count and the Issues block on the item page, web and iOS (APP-1993, 22 Dec 2026) | [designs/item/issue-refs_final.md](designs/item/issue-refs_final.md) · result [designs/item/issue-refs/result/](designs/item/issue-refs/result/) |
+| Image viewer: previous and next, arrow keys and swipe, pinch to zoom on iOS, web and iOS (APP-1836, 24 Dec 2026) | [designs/item/image-viewer_final.md](designs/item/image-viewer_final.md) · result [designs/item/image-viewer/result/](designs/item/image-viewer/result/) |
 
 - **Tokens:** the colour tokens in the companion's "Tokens" section, light and dark, following the system theme. Web: CSS variables in [src/styles.css](src/styles.css). iOS: [apps/mobile/src/ui/theme.ts](apps/mobile/src/ui/theme.ts). Change a token in both places.
 - **Type:** the system font (SF Pro on Apple, Inter elsewhere); iOS uses the system text styles with Dynamic Type.

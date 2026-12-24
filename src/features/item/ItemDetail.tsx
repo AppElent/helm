@@ -50,6 +50,7 @@ import {
 	DefaultRunning,
 	useDefaultRule,
 } from "./DefaultAnswer";
+import { ImageViewer, useImageViewer } from "./ImageViewer";
 import { IssueRefs } from "./IssueRefs";
 import { OpenInT3 } from "./OpenInT3";
 import {
@@ -187,6 +188,7 @@ function Detail({
 	const previews = extractVisualPreviews(item);
 	const hasPreviews =
 		previews.images.length > 0 || previews.designLinks.length > 0;
+	const viewer = useImageViewer(previews.images);
 
 	return (
 		// One column that never grows past the screen, and text that breaks inside a
@@ -292,7 +294,7 @@ function Detail({
 			{prompt ? null : <IssueRefs item={item} snapshot={snapshot} />}
 
 			{prompt ? <PromptClosed item={item} /> : null}
-			{prompt ? <PromptBody item={item} /> : null}
+			{prompt ? <PromptBody item={item} onImage={viewer.show} /> : null}
 
 			{moved && pr ? (
 				<div
@@ -352,12 +354,14 @@ function Detail({
 										key={image.url}
 										className="m-0 grid overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface"
 									>
-										<a
-											href={image.url}
-											target="_blank"
-											rel="noreferrer"
-											title={messages.item.openFullImage}
-											className="block bg-surface-2"
+										<button
+											type="button"
+											onClick={(event) =>
+												viewer.show(image.url, event.currentTarget)
+											}
+											aria-label={fmt(messages.item.viewImage, { label })}
+											aria-haspopup="dialog"
+											className="block cursor-zoom-in bg-surface-2 p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
 										>
 											<img
 												src={image.url}
@@ -365,13 +369,15 @@ function Detail({
 												loading="lazy"
 												className="block max-h-[340px] w-full object-contain"
 											/>
-										</a>
+										</button>
 										<figcaption className="flex items-center justify-between gap-2 px-3 py-2 text-[12px] text-ink-2">
 											<span className="truncate">{label}</span>
 											<a
 												href={image.url}
 												target="_blank"
 												rel="noreferrer"
+												title={messages.item.openOriginal}
+												aria-label={messages.item.openOriginal}
 												className="inline-flex shrink-0 items-center gap-1 text-accent no-underline hover:underline"
 											>
 												<Icon icon={ExternalLink} size={12} />
@@ -409,7 +415,7 @@ function Detail({
 			{item.details && item.kind === "hands" ? (
 				<section className="grid gap-2">
 					<SectionLabel>{messages.item.steps}</SectionLabel>
-					<RichText source={item.details} handOff />
+					<RichText source={item.details} handOff onImage={viewer.show} />
 				</section>
 			) : null}
 
@@ -555,6 +561,7 @@ function Detail({
 							<RichText
 								source={item.details}
 								hideImages={previews.images.length > 0}
+								onImage={viewer.show}
 							/>
 						) : null}
 						<p className="m-0">
@@ -572,6 +579,12 @@ function Detail({
 					</div>
 				</details>
 			)}
+			<ImageViewer
+				images={previews.images}
+				index={viewer.index}
+				onIndex={viewer.setIndex}
+				onClose={viewer.close}
+			/>
 		</article>
 	);
 }
