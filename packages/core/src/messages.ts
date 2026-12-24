@@ -252,6 +252,22 @@ const en = {
 				"This account needs a second step the app cannot do yet. Sign in on the web instead.",
 			socialIncomplete:
 				"This account is not finished yet. Sign in on the web to complete it, then try again.",
+			passwordTooShort: "Use at least 8 characters.",
+			passwordPwned:
+				"This password showed up in a data breach. Choose another one.",
+			signUpFailed: "Creating your account did not work. Please try again.",
+			passwordRejected:
+				"This password is not accepted. Choose a different one.",
+			passwordTooLong: "This password is too long. Choose a shorter one.",
+			signUpIncomplete:
+				"Your account still needs a detail the app cannot ask for. Finish it on the web, then sign in here.",
+		},
+		/** An email without an AppElent account yet (APP-2172). */
+		newAccount: {
+			subtitle:
+				"There is no AppElent account for {email} yet. Choose a password to create one.",
+			password: "Password",
+			create: "Create account",
 		},
 		or: "or",
 		continueWithMicrosoft: "Continue with Microsoft",
@@ -657,6 +673,21 @@ const nl = {
 				"Dit account heeft een tweede stap nodig die de app nog niet kan. Log in op het web.",
 			socialIncomplete:
 				"Dit account is nog niet af. Log in op het web om het af te maken en probeer het daarna opnieuw.",
+			passwordTooShort: "Gebruik minstens 8 tekens.",
+			passwordPwned:
+				"Dit wachtwoord is uitgelekt bij een datalek. Kies een ander.",
+			signUpFailed: "Je account maken lukte niet. Probeer het opnieuw.",
+			passwordRejected:
+				"Dit wachtwoord wordt niet geaccepteerd. Kies een ander.",
+			passwordTooLong: "Dit wachtwoord is te lang. Kies een korter.",
+			signUpIncomplete:
+				"Je account mist nog een gegeven dat de app niet kan vragen. Maak het af op het web en log daarna hier in.",
+		},
+		newAccount: {
+			subtitle:
+				"Er is nog geen AppElent-account voor {email}. Kies een wachtwoord om er een te maken.",
+			password: "Wachtwoord",
+			create: "Account maken",
 		},
 		or: "of",
 		continueWithMicrosoft: "Doorgaan met Microsoft",
