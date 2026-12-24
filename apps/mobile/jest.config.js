@@ -33,6 +33,10 @@ module.exports = {
 	// Agents run suites in parallel worktrees; uncapped, Jest exhausts memory.
 	...(process.env.CI ? {} : { maxWorkers: "25%" }),
 	setupFiles: ["<rootDir>/jest.setup.ts"],
+	// A file's first test pays for transforming and loading its whole screen.
+	// The item detail screen alone takes over 5 s cold on a CI runner, which
+	// failed the Deploy run for #127 on a test that does nothing slow.
+	testTimeout: 15_000,
 	testMatch: ["<rootDir>/src/**/*.test.tsx"],
 	transformIgnorePatterns: [
 		`node_modules[\\\\/](?!([^\\\\/]+[\\\\/])*(${mustTransform})[\\\\/])`,
