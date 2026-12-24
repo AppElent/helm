@@ -26,7 +26,9 @@ or IP address. The message is sanitized first: the `Object:`, `Value:` and
 `Path:` lines of a validation error, everything a validator line quotes (an
 extra field's key, a mismatched ID or literal), email addresses, Bearer tokens,
 JWTs and secret query parameters become `[Filtered]` (`sanitizeText` in Developer Home's
-`toolkit/standards/sentry-monitoring/examples/convex-sentry.mjs`).
+`toolkit/standards/sentry-monitoring/examples/convex-sentry.mjs`). Only a
+missing required field keeps its name, which comes from Helm's validator, not
+from the caller.
 
 A refusal (`ConvexError`) a client received is not forwarded, matching the
 clients, which leave it out too. A `ConvexError` in a cron or scheduled job has
