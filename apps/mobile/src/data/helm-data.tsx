@@ -325,10 +325,15 @@ export function useAnswers() {
 
 /**
  * One answer by id: from Beantwoord, else one in Namens jou (an older page
- * of Beantwoord may not hold a recent one). Its item's current answer comes
- * with deliveries; a reversed one only as Namens jou's summary.
+ * of Beantwoord may not hold a recent one), else the current answer of
+ * `itemId` when the caller knows its item (a rule's recent answers reach
+ * past both lists). Its item's current answer comes with deliveries; a
+ * reversed one only as Namens jou's summary.
  */
-export function useAnswer(id: string): Answer | null | undefined {
+export function useAnswer(
+	id: string,
+	itemId?: string,
+): Answer | null | undefined {
 	const data = useHelmData();
 	const answers = data.useAnswers();
 	const behalf = data.useBehalf();
@@ -338,12 +343,15 @@ export function useAnswer(id: string): Answer | null | undefined {
 		: behalf
 				?.flatMap((entry) => [entry.answer, entry.replacement ?? []].flat())
 				.find((answer) => answer.id === id);
-	const full = data.useItemAnswer(summary?.itemId);
+	const full = data.useItemAnswer(
+		found ? undefined : (summary?.itemId ?? itemId),
+	);
 	if (found) return found;
 	if (answers === undefined || behalf === undefined) return undefined;
-	if (!summary) return null;
+	if (!summary && !itemId) return null;
 	if (full === undefined) return undefined;
-	return full?.id === id ? full : summary;
+	if (full?.id === id) return full;
+	return summary ?? null;
 }
 
 export function useBehalf() {

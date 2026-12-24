@@ -78,7 +78,7 @@ export function RuleDetailScreen({ id }: { id: string }) {
 				onOpen={(answer) =>
 					router.push({
 						pathname: "/beantwoord/[id]",
-						params: { id: answer.id },
+						params: { id: answer.id, itemId: answer.itemId },
 					})
 				}
 			/>

@@ -299,6 +299,36 @@ describe("an answer Beantwoord's page no longer holds", () => {
 	});
 });
 
+/** One answer by id and item, as a rule's recent answers open it. */
+function ByItem({ id, itemId }: { id: string; itemId: string }) {
+	const answer = useAnswer(id, itemId);
+	return <Text>{answer ? answer.id : String(answer)}</Text>;
+}
+
+describe("an answer in neither Beantwoord nor Namens jou", () => {
+	it("comes from its item when the caller knows it", async () => {
+		const { data } = source();
+		const entry = data
+			.getBehalf()
+			.find((e) => !e.answer.reversed && e.item.status === "answered");
+		if (!entry) throw new Error("fixture has no current answer");
+		const helm: HelmData = {
+			...data,
+			useAnswers: () => [],
+			useBehalf: () => [],
+		};
+		await show(
+			helm,
+			<>
+				<ByItem id={entry.answer.id} itemId={entry.item.id} />
+				<ByItem id="an_gone" itemId={entry.item.id} />
+			</>,
+		);
+		expect(screen.getByText(entry.answer.id)).toBeTruthy();
+		expect(screen.getByText("null")).toBeTruthy();
+	});
+});
+
 describe("the fake's Namens jou after a reopen", () => {
 	it("drops a reopened replacement, then points at the new answer", async () => {
 		const { data } = source();
