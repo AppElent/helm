@@ -130,7 +130,7 @@ export function stepParts(
 	const endRun = (last = false) => {
 		const spans = trimSpans(run);
 		run = [];
-		const afterCopy = parts.at(-1)?.type === "copy";
+		const afterCopy = parts[parts.length - 1]?.type === "copy";
 		const first = spans[0];
 		if (keepSeparators) {
 			// A sentence's closing "." never sits alone under a copy row (APP-2013);

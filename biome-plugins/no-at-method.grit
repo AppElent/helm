@@ -1,0 +1,7 @@
+// APP-1730, APP-2137: some browsers Helm supports lack Array.prototype.at and
+// String.prototype.at, so code the web bundle ships must index instead.
+language js
+
+`$object.at($index)` as $call where {
+	register_diagnostic(span=$call, message="Do not call .at(): some supported browsers lack it. Index instead, such as list[list.length - 1] (APP-2137).")
+}
