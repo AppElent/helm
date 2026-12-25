@@ -10,6 +10,7 @@ import {
 	type SourceView,
 	unsureCode,
 } from "@helm/core/sources";
+import { snapshot as checkSnapshot } from "@helm/core/test-checks";
 import type {
 	Answer,
 	Connection,
@@ -190,7 +191,7 @@ export function createFakeHelm(
 
 	const issuesConnection = (connectionId: string) => {
 		const connection = state.connections.find((c) => c.id === connectionId);
-		if (!connection || connection.kind !== "issues") fail("notFound");
+		if (connection?.kind !== "issues") fail("notFound");
 		if (connection.status === "revoked") fail("providerRevoked");
 		return connection;
 	};
@@ -306,7 +307,7 @@ export function createFakeHelm(
 				const at = now();
 				if (!canReverse(old, at)) fail("reverseClosed");
 				const item = state.items.find((i) => i.id === old.itemId);
-				if (!item || item.status !== "answered") fail("reverseClosed");
+				if (item?.status !== "answered") fail("reverseClosed");
 				const reversed: Answer = {
 					...old,
 					reversed: true,
@@ -348,7 +349,7 @@ export function createFakeHelm(
 				settleLater(answer.id);
 			}),
 
-		answer: ({ itemId, optionId, note, recentSignInAt }) =>
+		answer: ({ itemId, optionId, note, checkResults, recentSignInAt }) =>
 			call(() => {
 				const item = state.items.find((i) => i.id === itemId);
 				if (!item) fail("notFound");
@@ -388,6 +389,10 @@ export function createFakeHelm(
 						refs: item.refs,
 						options: item.options,
 					},
+					checkResults:
+						item.checks && checkResults
+							? checkSnapshot(item.checks, checkResults)
+							: undefined,
 					choice: option.label,
 					choiceIndex: item.options.indexOf(option),
 					note: note?.trim() || undefined,

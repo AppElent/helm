@@ -20,6 +20,15 @@ import {
 	type RichBlock,
 	stepParts,
 } from "@helm/core/rich-text";
+import {
+	allOk,
+	type CheckResult,
+	change,
+	complete,
+	type Draft,
+	overall,
+	type TestCheck,
+} from "@helm/core/test-checks";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
@@ -334,8 +343,8 @@ function ItemDetail({ item }: { item: Item }) {
 			})
 		: null;
 
-	const answer = async (index: number) => {
-		const started = await queue.submit(item, index, note);
+	const answer = async (index: number, results?: CheckResult[]) => {
+		const started = await queue.submit(item, index, note, results);
 		if (!started) return;
 		// Opened cold from the Live Activity or a notification, there is nothing to go back to.
 		if (router.canGoBack()) router.back();
@@ -666,7 +675,14 @@ function ItemDetail({ item }: { item: Item }) {
 							/>
 						) : null}
 					</View>
-					{item.kind === "hands" ? (
+					{item.checks ? (
+						<Round
+							key={`${item.id}:${item.version}`}
+							checks={item.checks}
+							disabled={noteSending || !!pending}
+							send={(rows) => void answer(overall(rows), rows)}
+						/>
+					) : item.kind === "hands" ? (
 						<View style={styles.grid}>
 							{options.map(({ option, index, recommended, enabled }) => (
 								<View key={option.label} style={styles.gridCell}>
@@ -885,3 +901,79 @@ const styles = StyleSheet.create({
 	},
 	plan: { padding: 12, gap: 10 },
 });
+
+function Round({
+	checks,
+	disabled,
+	send,
+}: {
+	checks: TestCheck[];
+	disabled: boolean;
+	send: (rows: CheckResult[]) => void;
+}) {
+	const {
+		messages: { item: t },
+	} = useI18n();
+	const [draft, setDraft] = useState<Draft>([]);
+	const rows = complete(checks, draft);
+	const done = draft.filter((row) => row?.result).length;
+	const progress = fmt(t.progress, { done, total: checks.length });
+
+	const colors = useColors();
+	return (
+		<View style={styles.block}>
+			{!draft.length && (
+				<SmallButton
+					label={t.allOk}
+					disabled={disabled}
+					onPress={() => setDraft(allOk(checks))}
+				/>
+			)}
+			{checks.map((check, i) => (
+				<View key={check.id} style={styles.block}>
+					<AppText variant="headline">
+						{i + 1}. {check.scenario}
+					</AppText>
+					<AppText tone="text2">{check.expected}</AppText>
+					<View style={styles.grid}>
+						{(["ok", "problem"] as const).map((result) => (
+							<SmallButton
+								grow
+								key={result}
+								disabled={disabled}
+								label={(draft[i]?.result === result ? "✓ " : "") + t[result]}
+								filled={draft[i]?.result === result}
+								onPress={() => setDraft(change(draft, i, { result }))}
+							/>
+						))}
+					</View>
+					<TextInput
+						editable={!disabled}
+						accessibilityLabel={`${check.scenario} ${t.checkComment}`}
+						multiline
+						style={[
+							type.body,
+							styles.note,
+							{
+								color: colors.text,
+								backgroundColor: colors.surface,
+								borderColor: colors.line,
+							},
+						]}
+						placeholderTextColor={colors.text2}
+						placeholder={t.checkComment}
+						value={draft[i]?.comment ?? ""}
+						onChangeText={(comment) => setDraft(change(draft, i, { comment }))}
+					/>
+				</View>
+			))}
+			<AppText>{progress}</AppText>
+			<SmallButton
+				filled
+				label={t.sendRound}
+				disabled={disabled || !rows}
+				onPress={() => rows && send(rows)}
+			/>
+		</View>
+	);
+}

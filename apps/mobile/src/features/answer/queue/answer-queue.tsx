@@ -5,6 +5,7 @@ import { itemName } from "@helm/core/issue-refs";
 import type { Answer, Item } from "@helm/core/items";
 import { askedHeadSha } from "@helm/core/phone-inbox";
 import { needsConfirmationSection } from "@helm/core/sections";
+import { allOk, type CheckResult } from "@helm/core/test-checks";
 import * as Haptics from "expo-haptics";
 import { useNetworkState } from "expo-network";
 import {
@@ -42,7 +43,12 @@ import { AnswerToast } from "./answer-toast";
 
 type AnswerQueue = {
 	/** Starts the answering flow. Resolves false when Face ID was cancelled. */
-	submit(item: Item, optionIndex: number, note?: string): Promise<boolean>;
+	submit(
+		item: Item,
+		optionIndex: number,
+		note?: string,
+		checkResults?: CheckResult[],
+	): Promise<boolean>;
 	/**
 	 * Reverses an answer on the user's behalf (N4/N5): Face ID first for a
 	 * merge or release choice, then the 5 s undo toast, then `reverse`.
@@ -350,7 +356,12 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 	const busy = useRef(new Set<string>());
 
 	const submit = useCallback(
-		async (item: Item, optionIndex: number, note?: string) => {
+		async (
+			item: Item,
+			optionIndex: number,
+			note?: string,
+			checkResults?: CheckResult[],
+		) => {
 			const option = item.options[optionIndex];
 			if (!option) return false;
 			// One answer per item: a swipe or second tap while one is queued or signing does nothing.
@@ -390,6 +401,10 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					`q${sequence}`,
 					confirmation,
 				);
+				if (item.checks)
+					entry.input.checkResults =
+						checkResults ??
+						(optionIndex === 0 ? allOk(item.checks) : undefined);
 				enqueue(entry, Date.now());
 				return true;
 			} finally {

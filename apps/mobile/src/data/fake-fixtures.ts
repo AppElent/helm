@@ -255,13 +255,24 @@ function items(now: number): Item[] {
 			displayId: "APP-944",
 			section: "test",
 			kind: "test",
+			checks: [
+				{
+					id: "roll",
+					scenario: "Gooi de dobbelstenen.",
+					expected: "Je ziet de nieuwe worp.",
+				},
+				{
+					id: "vibrate",
+					scenario: "Gooi nog een keer.",
+					expected: "Je voelt een trilling.",
+				},
+			],
 			title: "Dobbelspel op de iPad testen",
 			question: "Werkt het dobbelspel op een echte iPad?",
 			why: "De simulator toont geen trilfeedback; dat moet op een toestel.",
 			options: [
 				{ label: "Werkt", consequence: "De agent sluit het issue." },
 				{ label: "Probleem", consequence: "Beschrijf het in de notitie." },
-				{ label: "Later", consequence: "Morgen weer bovenaan." },
 			],
 			recommended: 0,
 			app: "Arcade Club",

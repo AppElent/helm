@@ -89,6 +89,7 @@ export type Item = {
 	why?: string;
 	summary?: string;
 	/** Markdown. For `hands`, numbered steps; backtick values copy on tap (APP-1941). */
+	checks?: import("./test-checks").TestCheck[];
 	details?: string;
 	question?: string;
 	options: ItemOption[];
@@ -184,6 +185,7 @@ export type Answer = {
 	item: Pick<Item, "title" | "section" | "app" | "refs" | "options">;
 	choice: string;
 	/** Index of the chosen option in the item's options (APP-1838). */
+	checkResults?: import("./test-checks").CheckSnapshot[];
 	choiceIndex: number;
 	note?: string;
 	headSha?: string;

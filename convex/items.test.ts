@@ -1532,3 +1532,29 @@ describe("Claude Code prompts (APP-1170)", () => {
 		expect(await t.mutation(internal.prompts.sweep, {})).toBe(0);
 	});
 });
+
+it("limits checks to tests and preserves the legacy overall response after updates", async () => {
+	const t = setup();
+	const checks = [{ id: "one", scenario: "Open", expected: "Ready" }];
+	await expect(postAs(t, WRITE, { checks })).rejects.toMatchObject({
+		data: { code: "invalidInput" },
+	});
+	const { item } = await postAs(t, WRITE, { kind: "test" });
+	const writer = t.withIdentity(WRITE);
+	await writer.mutation(api.items.update, {
+		itemId: item.id,
+		patch: { checks },
+	});
+	const updated = await writer.mutation(api.items.update, {
+		itemId: item.id,
+		patch: { title: "Updated" },
+	});
+	expect(updated.details).toContain("1. Open");
+	expect(updated.checks).toEqual(checks);
+	const answer = await t.withIdentity(ERIC).mutation(api.items.answer, {
+		itemId: item.id,
+		itemVersion: updated.updatedAt,
+		choiceIndex: 0,
+	});
+	expect(answer.checkResults).toBeUndefined();
+});

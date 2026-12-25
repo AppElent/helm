@@ -588,6 +588,19 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 								<span className="text-[15px] font-semibold">
 									{answer.choice}
 								</span>
+								{answer.checkResults?.map((r) => (
+									<div
+										key={r.id}
+										className="grid gap-1 border-t border-line py-3"
+									>
+										<strong>{r.scenario}</strong>
+										<span className="text-ink-2">{r.expected}</span>
+										<b>{messages.item[r.result]}</b>
+										{r.comment && (
+											<span className="whitespace-pre-wrap">{r.comment}</span>
+										)}
+									</div>
+								))}
 								{answer.note ? (
 									<p className="m-0 text-sm leading-6 text-ink-2">
 										{answer.note}

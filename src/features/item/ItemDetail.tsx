@@ -5,6 +5,15 @@ import { acceptsNotes, PROMPT_OPTIONS } from "@helm/core/model";
 import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
+import {
+	allOk,
+	type CheckResult,
+	change,
+	complete,
+	type Draft,
+	overall,
+	type TestCheck,
+} from "@helm/core/test-checks";
 import { type Item, prHead, type Ref } from "@helm/core/view";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
@@ -434,72 +443,98 @@ function Detail({
 					<SectionLabel>{messages.item.answer}</SectionLabel>
 					{queue.confirming?.itemId === item.id ? <ConfirmCallout /> : null}
 					<div className="grid gap-2">
-						{item.options.map((option, i) => {
-							const recommended = option.id === item.recommended;
-							const blockedApprove =
-								setupBlocked && option.id === item.options[0]?.id;
-							const off =
-								(moved && isMergeOption(item, option)) ||
-								blockedApprove ||
-								(needsNote && i > 0) ||
-								noteSending ||
-								queue.isSending(item.id);
-							return (
-								<button
-									key={option.id}
-									type="button"
-									disabled={off}
-									data-option-key={i < 4 ? i + 1 : undefined}
-									aria-keyshortcuts={i < 4 ? String(i + 1) : undefined}
-									onClick={() =>
-										queue.choose({
-											kind: "item",
-											itemId: item.id,
-											optionId: option.id,
-											label: option.label,
-											name: itemName(item, messages.issueRefs),
-											section: item.section,
-											version: item.version,
-											headSha: prHead(item),
-										})
-									}
-									className={cx(
-										"flex w-full items-start gap-3 rounded-[var(--radius-card)] border bg-surface px-4 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-surface",
-										recommended && !off ? "border-accent" : "border-line",
-									)}
-								>
-									{i < 4 ? (
-										<span
-											aria-hidden="true"
-											className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border border-line-2 font-sans text-[12px] font-semibold text-ink-2"
-										>
-											{i + 1}
-										</span>
-									) : null}
-									<span className="grid min-w-0 flex-1 gap-0.5">
-										<span className="flex flex-wrap items-center gap-2 text-[14.5px] font-semibold text-ink">
-											{proposal && i === 0 && queue.isSending(item.id)
-												? messages.setup.applying
-												: option.label}
-											{recommended ? (
-												<Chip tone="accent">
-													{defaultRule && item.defaultAnswer?.at
-														? fmt(messages.behalf.defaultAuto, {
-																time: formatTime(item.defaultAnswer.at, locale),
-															})
-														: messages.item.recommended}
-												</Chip>
-											) : null}
-										</span>
-										{option.consequence ? (
-											<span className="text-[13px] leading-5 text-ink-2">
-												{option.consequence}
+						{item.checks ? (
+							<Round
+								key={`${item.id}:${item.version}`}
+								checks={item.checks}
+								disabled={
+									noteSending || queue.isSending(item.id) || pendingHere
+								}
+								send={(checkResults) => {
+									const option = item.options[overall(checkResults)];
+									queue.choose({
+										kind: "item",
+										itemId: item.id,
+										optionId: option.id,
+										label: option.label,
+										name: itemName(item, messages.issueRefs),
+										section: item.section,
+										version: item.version,
+										checkResults,
+									});
+								}}
+							/>
+						) : (
+							item.options.map((option, i) => {
+								const recommended = option.id === item.recommended;
+								const blockedApprove =
+									setupBlocked && option.id === item.options[0]?.id;
+								const off =
+									(moved && isMergeOption(item, option)) ||
+									blockedApprove ||
+									(needsNote && i > 0) ||
+									noteSending ||
+									queue.isSending(item.id);
+								return (
+									<button
+										key={option.id}
+										type="button"
+										disabled={off}
+										data-option-key={i < 4 ? i + 1 : undefined}
+										aria-keyshortcuts={i < 4 ? String(i + 1) : undefined}
+										onClick={() =>
+											queue.choose({
+												kind: "item",
+												itemId: item.id,
+												optionId: option.id,
+												label: option.label,
+												name: itemName(item, messages.issueRefs),
+												section: item.section,
+												version: item.version,
+												headSha: prHead(item),
+											})
+										}
+										className={cx(
+											"flex w-full items-start gap-3 rounded-[var(--radius-card)] border bg-surface px-4 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-surface",
+											recommended && !off ? "border-accent" : "border-line",
+										)}
+									>
+										{i < 4 ? (
+											<span
+												aria-hidden="true"
+												className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md border border-line-2 font-sans text-[12px] font-semibold text-ink-2"
+											>
+												{i + 1}
 											</span>
 										) : null}
-									</span>
-								</button>
-							);
-						})}
+										<span className="grid min-w-0 flex-1 gap-0.5">
+											<span className="flex flex-wrap items-center gap-2 text-[14.5px] font-semibold text-ink">
+												{proposal && i === 0 && queue.isSending(item.id)
+													? messages.setup.applying
+													: option.label}
+												{recommended ? (
+													<Chip tone="accent">
+														{defaultRule && item.defaultAnswer?.at
+															? fmt(messages.behalf.defaultAuto, {
+																	time: formatTime(
+																		item.defaultAnswer.at,
+																		locale,
+																	),
+																})
+															: messages.item.recommended}
+													</Chip>
+												) : null}
+											</span>
+											{option.consequence ? (
+												<span className="text-[13px] leading-5 text-ink-2">
+													{option.consequence}
+												</span>
+											) : null}
+										</span>
+									</button>
+								);
+							})
+						)}
 					</div>
 					{item.defaultAnswer?.ignored === "noRule" ? (
 						<DefaultFootnote afterMinutes={item.defaultAnswer.afterMinutes} />
@@ -867,5 +902,88 @@ function RouteLine({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
 				actions,
 			})}
 		</p>
+	);
+}
+
+function Round({
+	checks,
+	disabled,
+	send,
+}: {
+	checks: TestCheck[];
+	disabled: boolean;
+	send: (rows: CheckResult[]) => void;
+}) {
+	const {
+		messages: { item: t },
+	} = useI18n();
+	const [draft, setDraft] = useState<Draft>([]);
+	const rows = complete(checks, draft);
+	const done = draft.filter((row) => row?.result).length;
+	const progress = fmt(t.progress, { done, total: checks.length });
+
+	const button =
+		"min-h-11 rounded-xl border border-line px-4 font-medium disabled:opacity-45";
+	return (
+		<>
+			{!draft.length && (
+				<button
+					type="button"
+					className={button}
+					disabled={disabled}
+					onClick={() => setDraft(allOk(checks))}
+				>
+					{t.allOk}
+				</button>
+			)}
+			{checks.map((check, i) => (
+				<fieldset
+					disabled={disabled}
+					key={check.id}
+					className="grid gap-2 border-b border-line py-3"
+				>
+					<legend className="font-semibold">
+						{i + 1}. {check.scenario}
+					</legend>
+					<span className="text-ink-2">{check.expected}</span>
+					<div className="flex gap-2">
+						{(["ok", "problem"] as const).map((result) => (
+							<button
+								type="button"
+								key={result}
+								className={
+									button +
+									" aria-pressed:border-accent aria-pressed:bg-accent-soft"
+								}
+								aria-pressed={draft[i]?.result === result}
+								onClick={() => setDraft(change(draft, i, { result }))}
+							>
+								{draft[i]?.result === result ? "✓ " : ""}
+								{t[result]}
+							</button>
+						))}
+					</div>
+					<textarea
+						rows={1}
+						className="rounded-xl border border-line bg-surface p-3"
+						aria-label={`${check.scenario} ${t.checkComment}`}
+						placeholder={t.checkComment}
+						value={draft[i]?.comment ?? ""}
+						onChange={(e) =>
+							setDraft(change(draft, i, { comment: e.target.value }))
+						}
+					/>
+				</fieldset>
+			))}
+			<span aria-live="polite">{progress}</span>
+			<button
+				type="button"
+				className={`${button} bg-accent text-on-accent`}
+				disabled={disabled || !rows}
+				onClick={() => rows && send(rows)}
+			>
+				{t.sendRound}
+			</button>
+		</>
 	);
 }

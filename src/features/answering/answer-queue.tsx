@@ -29,6 +29,7 @@ export type Choice =
 			kind: "item";
 			itemId: string;
 			optionId: string;
+			checkResults?: import("@helm/core/test-checks").CheckResult[];
 			label: string;
 			/** How the toast names the item: its issues, else its title (APP-2003). */
 			name: string;
@@ -201,6 +202,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 					await api.answer({
 						itemId: choice.itemId,
 						optionId: choice.optionId,
+						checkResults: choice.checkResults,
 						note: notesRef.current[choice.itemId],
 						recentSignInAt,
 						itemVersion: choice.version,

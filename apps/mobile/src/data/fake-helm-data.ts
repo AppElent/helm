@@ -3,6 +3,7 @@ import type { ServerErrorCode } from "@helm/core/errors";
 import type { Answer, Item } from "@helm/core/items";
 import { demoPreview as fakePreview } from "@helm/core/ref-preview-demo";
 import { SOURCE_MAX_ISSUES, type SourceView } from "@helm/core/sources";
+import { snapshot as checkSnapshot } from "@helm/core/test-checks";
 import { useMemo, useSyncExternalStore } from "react";
 import {
 	FAKE_CATALOG,
@@ -321,6 +322,10 @@ export function createFakeHelmData(
 					version: item.version,
 					createdAt: item.createdAt,
 				},
+				checkResults:
+					item.checks && input.checkResults
+						? checkSnapshot(item.checks, input.checkResults)
+						: undefined,
 				choice: item.options[input.choiceIndex]?.label ?? "",
 				choiceIndex: input.choiceIndex,
 				via: input.confirmation ? "device" : "app",

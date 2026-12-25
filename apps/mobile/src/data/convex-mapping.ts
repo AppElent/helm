@@ -99,7 +99,8 @@ export function toItem(item: ServerItem): Item {
 		question: item.question,
 		why: item.why,
 		summary: item.summary,
-		details: item.details,
+		checks: item.checks,
+		details: item.checks ? item.originalDetails : item.details,
 		options: item.options.map((option) => ({
 			label: option.label,
 			consequence: option.consequence,
@@ -167,6 +168,7 @@ export function toAnswer(
 			createdAt: serverItem.createdAt,
 		},
 		choice: answer.choice,
+		checkResults: answer.checkResults,
 		choiceIndex: answer.choiceIndex,
 		via: answer.via,
 		delegate: answer.delegate,

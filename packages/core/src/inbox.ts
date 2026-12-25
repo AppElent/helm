@@ -171,6 +171,7 @@ export function oneTapOptions(
 	if (headMoved(item, pr)) return null;
 	const primary = item.options.find((o) => o.id === item.recommended);
 	if (!primary) return null;
+	if (item.checks) return { primary };
 	const secondary = item.options.find(
 		(o) => o.id !== primary.id && o.label.length <= 9,
 	);

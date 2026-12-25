@@ -154,6 +154,14 @@ export function AnswerDetailScreen({ id }: { id: string }) {
 								: at(answer.at)
 						}
 					/>
+					{answer.checkResults?.map((r) => (
+						<GroupedRow
+							key={r.id}
+							title={[r.scenario, r.expected, t.item[r.result], r.comment]
+								.filter(Boolean)
+								.join("\n")}
+						/>
+					))}
 					{answer.note ? <GroupedRow title={answer.note} /> : null}
 				</GroupedSection>
 			)}

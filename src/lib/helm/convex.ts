@@ -145,7 +145,8 @@ export function toViewItem(item: ServerItem): Item {
 		app: item.app,
 		why: item.why,
 		summary: item.summary,
-		details: item.details,
+		checks: item.checks,
+		details: item.checks ? item.originalDetails : item.details,
 		question: item.question,
 		options: item.options.map((option, index) => ({
 			id: String(index),
@@ -196,6 +197,7 @@ export function toViewAnswerOf(
 			options: item.options,
 		},
 		choice: answer.choice,
+		checkResults: answer.checkResults,
 		choiceIndex: answer.choiceIndex,
 		note: answer.comment,
 		via: answer.via,
@@ -800,7 +802,15 @@ export function createConvexHelm(
 				else await client.mutation(api.answers.reverse, args);
 			}),
 
-		answer: ({ itemId, optionId, note, sessionToken, itemVersion, headSha }) =>
+		answer: ({
+			itemId,
+			optionId,
+			note,
+			checkResults,
+			sessionToken,
+			itemVersion,
+			headSha,
+		}) =>
 			call(async () => {
 				const item = openItem(itemId);
 				if (!item) fail("itemClosed");
@@ -829,6 +839,7 @@ export function createConvexHelm(
 					// The version and head the user saw when choosing; the server
 					// refuses a changed item or a moved head.
 					itemVersion: itemVersion ?? item.updatedAt,
+					checkResults,
 					comment: note?.trim() || undefined,
 					headSha: headSha ?? prHead(item),
 				};

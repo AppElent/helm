@@ -160,6 +160,7 @@ export type HelmApi = {
 	answer(args: {
 		itemId: string;
 		optionId: string;
+		checkResults?: import("@helm/core/test-checks").CheckResult[];
 		note?: string;
 		recentSignInAt?: number;
 		sessionToken?: string;

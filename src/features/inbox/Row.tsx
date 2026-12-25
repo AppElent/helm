@@ -13,6 +13,7 @@ import {
 	setupChangesText,
 	setupCounts,
 } from "@helm/core/setup";
+import { allOk } from "@helm/core/test-checks";
 import {
 	type Item,
 	prHead,
@@ -190,6 +191,7 @@ export function ItemRow({
 	const choose = (optionId: string, label: string) => {
 		const choice: Choice = {
 			kind: "item",
+			checkResults: item.checks ? allOk(item.checks) : undefined,
 			itemId: item.id,
 			optionId,
 			label,
