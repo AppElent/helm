@@ -13,7 +13,9 @@ export default defineConfig({
 	fullyParallel: true,
 	forbidOnly: Boolean(process.env.CI),
 	retries: process.env.CI ? 1 : 0,
-	reporter: process.env.CI ? "github" : "list",
+	// In CI, also an HTML report: the e2e job keeps it, with the traces, when
+	// a run fails.
+	reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
 	use: {
 		baseURL: `http://127.0.0.1:${PORT}`,
 		trace: "retain-on-failure",

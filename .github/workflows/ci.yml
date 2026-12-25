@@ -32,3 +32,70 @@ jobs:
       - run: pnpm build
         env:
           VITE_SENTRY_ENVIRONMENT: ci
+
+  # The Playwright smoke suite (`pnpm test:e2e`) on the in-memory demo data, at
+  # desktop and phone width (APP-2180). It needs no secrets. Pull requests only:
+  # Deploy calls this workflow too, and stays on `check`. The path check is a
+  # step, not a trigger filter, so the job still reports (as skipped steps) if it
+  # is ever made a required check.
+  e2e:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The test merge commit and its first parent, the base it merges into.
+          fetch-depth: 2
+      - id: changes
+        name: Check for web changes
+        # Pathspecs, not a grep over names: no quoting of unusual names, and with
+        # renames off a file moved out of src/ still counts as a src/ change.
+        # Exit 1 means changes, 0 none; anything else fails the job.
+        run: |
+          set +e
+          git diff --quiet --no-renames HEAD^1 HEAD -- \
+            src packages/core e2e public playwright.config.ts ':(glob)vite.config.*' \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/ci.yml
+          status=$?
+          set -e
+          case $status in
+            1) echo "web=true" >> "$GITHUB_OUTPUT" ;;
+            0) echo "No web changes: skipping the Playwright suite." ;;
+            *) echo "::error::git diff failed with exit code $status"; exit "$status" ;;
+          esac
+      - if: steps.changes.outputs.web == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.changes.outputs.web == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.15.0
+          cache: pnpm
+      - if: steps.changes.outputs.web == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.changes.outputs.web == 'true'
+        id: playwright
+        run: echo "version=$(pnpm exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.web == 'true'
+        id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.changes.outputs.web == 'true' && steps.browsers.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps chromium
+      # The cache holds the browser, not the system libraries it needs.
+      - if: steps.changes.outputs.web == 'true' && steps.browsers.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps chromium
+      - if: steps.changes.outputs.web == 'true'
+        run: pnpm test:e2e
+      - if: failure() && steps.changes.outputs.web == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
