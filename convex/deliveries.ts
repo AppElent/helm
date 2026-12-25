@@ -77,7 +77,18 @@ export const claim = internalMutation({
 			return null;
 		const answer = await ctx.db.get(delivery.answerId);
 		const item = await ctx.db.get(delivery.itemId);
-		if (!answer || !item || answer.supersededAt !== undefined) {
+		if (
+			!answer ||
+			!item ||
+			item.owner !== delivery.owner ||
+			answer.owner !== delivery.owner ||
+			answer.itemId !== item._id ||
+			(delivery.event === "reversed"
+				? !delivery.itemCallback ||
+					delivery.action !== "callback.notify" ||
+					answer.reversedAt === undefined
+				: answer.supersededAt !== undefined)
+		) {
 			// Withdrawn while this attempt was out (`withdrawAnswer` leaves a
 			// claimed delivery alone): nothing more is sent.
 			await ctx.db.patch(delivery._id, {
@@ -89,6 +100,33 @@ export const claim = internalMutation({
 				updatedAt: now,
 			});
 			return null;
+		}
+		// Only the oldest pending item callback may send. A withdrawal waits
+		// for an in-flight answer, and a later answer waits through reversal retries.
+		if (delivery.itemCallback) {
+			const first = await ctx.db
+				.query("deliveries")
+				.withIndex("by_item_callback_state", (q) =>
+					q
+						.eq("itemId", item._id)
+						.eq("itemCallback", true)
+						.eq("state", "pending"),
+				)
+				.first();
+			if (first && first._id !== deliveryId) {
+				const nextAttemptAt = Math.max(
+					now + TIMEOUT_MS,
+					first.nextAttemptAt ?? 0,
+				);
+				if ((delivery.nextAttemptAt ?? 0) <= now) {
+					await ctx.db.patch(deliveryId, { nextAttemptAt });
+					await ctx.scheduler.runAt(nextAttemptAt, internal.deliveries.run, {
+						deliveryId,
+						attempt,
+					});
+				}
+				return null;
+			}
 		}
 		const claimId = `${now}-${Math.random().toString(36).slice(2)}`;
 		await ctx.db.patch(delivery._id, { claimedUntil: now + CLAIM_MS, claimId });
@@ -110,6 +148,7 @@ export const claim = internalMutation({
 			answer: {
 				id: answer._id,
 				at: answer.at,
+				reversedAt: answer.reversedAt,
 				choice: answer.choice,
 				comment: answer.comment,
 				reverses: answer.reverses,
@@ -190,6 +229,7 @@ export const record = internalMutation({
 			return null;
 		}
 		const withdrawn =
+			delivery.event !== "reversed" &&
 			(await ctx.db.get(delivery.answerId))?.supersededAt !== undefined;
 		const failure = args.error ?? "Delivery failed";
 		// Keep the real error too: a timeout may still have reached the receiver.
@@ -238,7 +278,7 @@ export const record = internalMutation({
 });
 
 /**
- * Sends one delivery. A callback only says "item X has an answer"; the
+ * Sends one delivery. A callback only signals an answer or reversal; the
  * asker reads the answer through MCP with its own token and never trusts
  * this body. Signed with Standard Webhooks when it goes to a callback
  * connection (which has a secret); a one-off item URL carries its own token.
@@ -311,14 +351,23 @@ export const run = internalAction({
 			await fail("The callback has no URL.", true);
 			return null;
 		}
-		const body = JSON.stringify({
-			type: "helm.item.answered",
-			itemId: item.id,
-			answerId: answer.id,
-			answeredAt: new Date(answer.at).toISOString(),
-			// The user replaced an answer given on their behalf: act again.
-			...(answer.reverses ? { reverses: answer.reverses } : {}),
-		});
+		const body = JSON.stringify(
+			delivery.event === "reversed" && answer.reversedAt !== undefined
+				? {
+						type: "helm.item.reversed",
+						itemId: item.id,
+						answerId: answer.id,
+						reversedAt: new Date(answer.reversedAt).toISOString(),
+					}
+				: {
+						type: "helm.item.answered",
+						itemId: item.id,
+						answerId: answer.id,
+						answeredAt: new Date(answer.at).toISOString(),
+						// The user replaced an answer given on their behalf: act again.
+						...(answer.reverses ? { reverses: answer.reverses } : {}),
+					},
+		);
 		const headers: Record<string, string> = {
 			"Content-Type": "application/json",
 			"User-Agent": "Helm-Webhooks/1",
@@ -383,8 +432,22 @@ export const retry = mutation({
 		if (!delivery || delivery.owner !== caller.userId)
 			throw appError("notFound");
 		const answer = await ctx.db.get(delivery.answerId);
-		if (delivery.state !== "failed" || !answer || answer.supersededAt)
+		if (
+			delivery.state !== "failed" ||
+			!answer ||
+			(delivery.event !== "reversed" && answer.supersededAt !== undefined)
+		)
 			throw appError("itemClosed");
+		// A terminal failure released the queue. Never replay a withdrawal
+		// manually after the user has answered again.
+		if (delivery.event === "reversed") {
+			const latest = await ctx.db
+				.query("answers")
+				.withIndex("by_item", (q) => q.eq("itemId", delivery.itemId))
+				.order("desc")
+				.first();
+			if (latest?._id !== answer._id) throw appError("itemClosed");
+		}
 		const now = Date.now();
 		await ctx.db.patch(delivery._id, {
 			state: "pending",

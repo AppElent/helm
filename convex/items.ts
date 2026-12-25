@@ -435,6 +435,15 @@ export const update = mutation({
 			patch.options ? item.kind : undefined,
 		);
 		const defaultAfter = defaultAfterOf(patch.defaultAfter);
+		// An idempotent update must not keep postponing a default answer.
+		if (
+			item.defaultAnswer &&
+			(defaultAfter === undefined ||
+				defaultAfter === item.defaultAnswer.afterMinutes) &&
+			(patch.section ?? item.section) === item.section &&
+			JSON.stringify(merged) === JSON.stringify(cleanContent(item, undefined))
+		)
+			return publicItem(item);
 		await ctx.db.patch(item._id, {
 			...merged,
 			appKey: appKeyOf(merged.app),

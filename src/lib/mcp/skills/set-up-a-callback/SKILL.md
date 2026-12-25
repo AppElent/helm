@@ -2,7 +2,7 @@
 name: set-up-a-callback
 description: Use when you post a Helm item and want to be woken when it is answered, instead of polling. Covers callback URLs, what Helm sends, and checking deliveries.
 metadata:
-  version: "2"
+  version: "3"
   access: write
 ---
 
@@ -16,6 +16,10 @@ metadata:
    (a connection of kind callback, status active); do not guess it.
 3. Once answered, Helm POSTs JSON to it:
    `{"type": "helm.item.answered", "itemId": "…", "answerId": "…", "answeredAt": "…"}`.
+   If the user withdraws an automatic answer with Decide later, Helm sends
+   `{"type":"helm.item.reversed","itemId":"…","answerId":"…","reversedAt":"…"}`.
+   Stop acting on that answer. There is no replacement or note. Deduplicate
+   by event type and answer ID, and read the current item before acting.
    A callback connection signs it with Standard Webhooks headers
    (`webhook-id`, `webhook-timestamp`, `webhook-signature`); check the
    signature with the user's secret before you trust it.

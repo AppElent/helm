@@ -41,12 +41,16 @@ export async function scheduleDeliveries(
 	ctx: MutationCtx,
 	item: Doc<"items">,
 	answerId: Id<"answers">,
+	event: "answered" | "reversed" = "answered",
 ) {
 	const now = Date.now();
-	const routes = await ctx.db
-		.query("routes")
-		.withIndex("by_owner_order", (q) => q.eq("owner", item.owner))
-		.collect();
+	const routes =
+		event === "reversed"
+			? []
+			: await ctx.db
+					.query("routes")
+					.withIndex("by_owner_order", (q) => q.eq("owner", item.owner))
+					.collect();
 	const route = routes.find((r) => r.enabled && routeMatches(r, item));
 	const planned: Omit<
 		Doc<"deliveries">,
@@ -73,6 +77,7 @@ export async function scheduleDeliveries(
 			action: "callback.notify",
 			connectionId: item.callback.connectionId,
 			itemCallback: true,
+			event: event === "reversed" ? event : undefined,
 			state: "pending",
 			attempts: 0,
 		});
