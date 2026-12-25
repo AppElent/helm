@@ -229,3 +229,29 @@ the endpoint is a stateless Worker with no stream to push
   (`USER_LIMITS` in `packages/core/src/model.ts`). Past them a post fails with
   `openItemsLimit` or `postRateLimit` and nothing is stored; resolve stale
   items or wait. A retry with an earlier `dedupeKey` still returns its item.
+
+## Default waits and withdrawal callbacks (APP-2229)
+
+The selected rule and the post each set a minimum wait. Count the longer
+one from the latest content version or effective rule change. An optional
+`delegationRules.waitFrom` preserves the prior start on a rename or repeated
+toggle. Existing rules use `updatedAt`. Jobs check the deadline again when
+they run, including jobs created before rollout.
+
+Decide later adds one item callback delivery in the withdrawal transaction.
+The optional `deliveries.event` is `reversed` for this notification. Missing
+means the original answer path. The index on item, callback flag and state
+keeps pending item callbacks in creation order, including across retries.
+A terminal failure releases the next event. Routes are independent.
+
+Receivers should accept `helm.item.reversed` with `itemId`, the withdrawn
+`answerId` and ISO `reversedAt`. Verify signatures as for `helm.item.answered`.
+Deduplicate on type and answer ID and read current state before acting.
+A timeout can still reach the receiver. A reversal cannot undo work already
+performed. Answer payloads and the `list_answers` cursor are unchanged.
+
+To roll back, stop enqueueing reversals first and let pending events drain
+with the event-aware worker. Keep the widened schema and index when reverting
+the logic. An older worker would drop withdrawals as superseded. Restoring
+creation-based deadlines could answer edited items early, so retain the
+deadline check until their review windows expire. No backfill is required.

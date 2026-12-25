@@ -18,6 +18,7 @@ import {
 	withdrawAnswer,
 } from "./items";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
+import { scheduleDeliveries } from "./lib/deliveries";
 import { appError } from "./lib/errors";
 import {
 	actorOf,
@@ -423,6 +424,8 @@ async function reverseAnswer(
 	const agentActed = answer.ack?.outcome === "done";
 	if (choiceIndex === undefined) {
 		await reopenItem(ctx, item);
+		if (item.callback)
+			await scheduleDeliveries(ctx, item, answer._id, "reversed");
 		const reopened = await ctx.db.get(item._id);
 		if (!reopened) throw appError("notFound");
 		return { item: publicItem(reopened), answer: null, agentActed };

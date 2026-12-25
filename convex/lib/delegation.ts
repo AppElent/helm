@@ -60,9 +60,7 @@ export async function behalfReversed(ctx: QueryCtx, itemId: Id<"items">) {
 
 /**
  * Whether the user took the item over: an earlier answer was reversed or
- * the item reopened. Helm then never answers it by default again, since its
- * wait (counted from creation) has usually passed and the job would fire at
- * once ("Later beslissen" means later, by the user).
+ * the item reopened. Helm then never answers it by default again, even after edits ("Later beslissen" means later, by the user).
  */
 async function takenOver(ctx: QueryCtx, itemId: Id<"items">) {
 	const answers = await ctx.db
@@ -101,14 +99,15 @@ export async function cancelDefaultJob(
 	if (job?.state.kind === "pending") await ctx.scheduler.cancel(jobId);
 }
 
-/** When the rule lets Helm answer: the longer wait, counted from creation. */
+/** When the rule lets Helm answer: the longer wait, from the latest item or rule change. */
 export function defaultAt(
 	item: Item,
 	afterMinutes: number,
-	rule: { answerer: { afterMinutes: number } },
+	rule: Rule & { answerer: { type: "default" } },
 ) {
 	return (
-		item.createdAt + Math.max(afterMinutes, rule.answerer.afterMinutes) * 60_000
+		Math.max(item.updatedAt, rule.waitFrom ?? rule.updatedAt) +
+		Math.max(afterMinutes, rule.answerer.afterMinutes) * 60_000
 	);
 }
 
