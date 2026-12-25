@@ -65,6 +65,9 @@ test("a title that is one long identifier wraps inside the screen", async ({
 });
 
 test("no demo item page scrolls sideways at 375 px", async ({ page }) => {
+	// Opens every demo item in one test: on a 2-core CI runner that takes
+	// longer than the default 30 s (APP-2180).
+	test.slow();
 	for (const item of demoState(Date.now()).items) {
 		await page.goto(`/i/${item.id}`);
 		await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
