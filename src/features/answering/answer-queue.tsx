@@ -1,6 +1,7 @@
 import { errorMessage } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import { needsRecentSignIn } from "@helm/core/inbox";
+import type { RoundDrafts } from "@helm/core/test-checks";
 import type { SectionKey } from "@helm/core/view";
 import {
 	createContext,
@@ -91,6 +92,7 @@ export type Notice = {
 };
 
 type AnswerQueue = {
+	roundDrafts: RoundDrafts;
 	pending: Pending | null;
 	/** The newest failed send; every failed choice is kept until sent or dismissed. */
 	failed: Failed | null;
@@ -132,6 +134,7 @@ type AnswerQueue = {
 const Context = createContext<AnswerQueue | null>(null);
 
 export function AnswerQueueProvider({ children }: { children: ReactNode }) {
+	const [roundDrafts] = useState<RoundDrafts>(() => new Map());
 	const api = useHelmApi();
 	const session = useSession();
 	const messages = useMessages();
@@ -218,6 +221,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 						action: choice.action,
 					});
 				}
+				roundDrafts.delete(choice.itemId);
 				setNotes(({ [choice.itemId]: _sent, ...rest }) => rest);
 			} catch (caught) {
 				if ((choiceCount.current.get(choice.itemId) ?? 0) !== turn) return;
@@ -238,7 +242,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 				setSending((ids) => ids.filter((id) => id !== choice.itemId));
 			}
 		},
-		[api, session, messages, askConfirm],
+		[api, session, messages, askConfirm, roundDrafts],
 	);
 
 	const commitPending = useCallback(() => {
@@ -296,6 +300,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 
 	const value = useMemo<AnswerQueue>(
 		() => ({
+			roundDrafts,
 			pending,
 			failed,
 			confirming,
@@ -385,6 +390,7 @@ export function AnswerQueueProvider({ children }: { children: ReactNode }) {
 			noteFocused: () => setNoteFocusFor(null),
 		}),
 		[
+			roundDrafts,
 			pending,
 			failed,
 			sending,

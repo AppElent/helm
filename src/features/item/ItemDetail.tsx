@@ -1,7 +1,7 @@
 import { fmt } from "@helm/core/i18n";
 import { displayOrder, headMoved, isMergeOption } from "@helm/core/inbox";
 import { issuesText, itemName } from "@helm/core/issue-refs";
-import { acceptsNotes, PROMPT_OPTIONS } from "@helm/core/model";
+import { acceptsNotes, LIMITS, PROMPT_OPTIONS } from "@helm/core/model";
 import { canPreview } from "@helm/core/ref-preview";
 import { refLink } from "@helm/core/ref-url";
 import { extractVisualPreviews, leadSummary } from "@helm/core/rich-text";
@@ -12,6 +12,7 @@ import {
 	complete,
 	type Draft,
 	overall,
+	restore,
 	type TestCheck,
 } from "@helm/core/test-checks";
 import { type Item, prHead, type Ref } from "@helm/core/view";
@@ -446,6 +447,7 @@ function Detail({
 						{item.checks ? (
 							<Round
 								key={`${item.id}:${item.version}`}
+								itemId={item.id}
 								checks={item.checks}
 								disabled={
 									noteSending || queue.isSending(item.id) || pendingHere
@@ -906,10 +908,12 @@ function RouteLine({ item, snapshot }: { item: Item; snapshot: HelmSnapshot }) {
 }
 
 function Round({
+	itemId,
 	checks,
 	disabled,
 	send,
 }: {
+	itemId: string;
 	checks: TestCheck[];
 	disabled: boolean;
 	send: (rows: CheckResult[]) => void;
@@ -917,10 +921,22 @@ function Round({
 	const {
 		messages: { item: t },
 	} = useI18n();
-	const [draft, setDraft] = useState<Draft>([]);
-	const rows = complete(checks, draft);
+	const { roundDrafts } = useAnswerQueue();
+	const [draft, update] = useState<Draft>(() =>
+		restore(roundDrafts.get(itemId), checks),
+	);
+	function setDraft(next: Draft) {
+		roundDrafts.set(itemId, { checks, draft: next });
+		update(next);
+	}
+	const tooLong =
+		draft.reduce((sum, row) => sum + (row.comment?.trim().length ?? 0), 0) >
+		LIMITS.comment;
+	const rows = tooLong ? undefined : complete(checks, draft);
 	const done = draft.filter((row) => row?.result).length;
-	const progress = fmt(t.progress, { done, total: checks.length });
+	const progress = tooLong
+		? fmt(t.tooLongChecks, { limit: LIMITS.comment })
+		: fmt(t.progress, { done, total: checks.length });
 
 	const button =
 		"min-h-11 rounded-xl border border-line px-4 font-medium disabled:opacity-45";

@@ -178,7 +178,10 @@ export function ItemRow({
 }) {
 	const { row, issueRefs, behalf } = useMessages();
 	const queue = useAnswerQueue();
-	const taps = oneTapOptions(item, snapshot.prStatus[item.id]);
+	const taps =
+		item.checks && queue.roundDrafts.has(item.id)
+			? null
+			: oneTapOptions(item, snapshot.prStatus[item.id]);
 	// A running default answer (N1): "auto 47 min" until Helm answers.
 	const autoAt =
 		item.defaultAnswer?.ruleId && item.defaultAnswer.at

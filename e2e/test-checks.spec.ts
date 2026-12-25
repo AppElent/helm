@@ -13,6 +13,9 @@ for (const colorScheme of ["light", "dark"] as const) {
 			.getByRole("button", { name: "Probleem", exact: true })
 			.last()
 			.click();
+		const comment = page.getByPlaceholder("Opmerking (optioneel)").last();
+		await comment.fill("a".repeat(4001));
+		await expect(send).toBeDisabled();
 		await page
 			.getByPlaceholder("Opmerking (optioneel)")
 			.last()

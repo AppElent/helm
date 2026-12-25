@@ -138,6 +138,24 @@ afterEach(() => {
 });
 
 describe("the answer queue provider", () => {
+	it("only accepts the all-ok shortcut for a round", async () => {
+		const { answer } = await setup();
+		const round = {
+			...item("round", "test"),
+			checks: [{ id: "a", scenario: "Start", expected: "Ready" }],
+		};
+		await act(async () => {
+			expect(await queue?.submit(round, 1)).toBe(false);
+			expect(await queue?.submit(round, 0)).toBe(true);
+		});
+		await act(async () => {
+			jest.advanceTimersByTime(UNDO_MS + 250);
+		});
+		expect(answer).toHaveBeenCalledWith(
+			expect.objectContaining({ checkResults: [{ id: "a", result: "ok" }] }),
+		);
+	});
+
 	it("stays sending through a Face ID retry, also when the app goes to the background", async () => {
 		const { answer, background } = await setup();
 		const merge = item("item_merge", "merge");

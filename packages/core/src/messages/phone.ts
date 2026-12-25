@@ -119,6 +119,7 @@ const en = {
 	item: {
 		ofN: "{i} of {n}",
 		allOk: "All OK",
+		tooLongChecks: "Shorten the comments to {limit} characters in total.",
 		ok: "OK",
 		problem: "Problem",
 		sendRound: "Send round",
@@ -486,6 +487,7 @@ const nl = {
 	item: {
 		ofN: "{i} van {n}",
 		allOk: "Alles ok",
+		tooLongChecks: "Kort de opmerkingen in tot in totaal {limit} tekens.",
 		ok: "Ok",
 		problem: "Probleem",
 		sendRound: "Verstuur ronde",

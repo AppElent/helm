@@ -37,3 +37,23 @@ export function change(draft: Draft, i: number, patch: Partial<CheckResult>) {
 	next[i] = { ...next[i], ...patch };
 	return next;
 }
+
+export type RoundDrafts = Map<string, { checks: TestCheck[]; draft: Draft }>;
+// Preserve only answers to unchanged checks, even if a producer reorders them.
+export function restore(
+	saved: ReturnType<RoundDrafts["get"]>,
+	checks: TestCheck[],
+): Draft {
+	if (!saved) return [];
+	return checks.map(
+		(c) =>
+			saved.draft[
+				saved.checks.findIndex(
+					(old) =>
+						old.id === c.id &&
+						old.scenario === c.scenario &&
+						old.expected === c.expected,
+				)
+			] ?? {},
+	);
+}
