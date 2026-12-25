@@ -1,3 +1,9 @@
+---
+type: runbook
+description: Read when connecting Helm agents, handling callbacks or checking MCP behavior.
+version: 1.0.0
+---
+
 # Helm MCP server
 
 What Helm's MCP endpoint offers, who may use what, and how to connect and check

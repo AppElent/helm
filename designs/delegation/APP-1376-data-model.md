@@ -173,6 +173,10 @@ Input: `itemId`, `choiceIndex`, `reason` (required), `headSha` (for a merge). On
 
 ### Default answers
 
+> [APP-2229 supersedes the original deadline and Decide later callback behavior](../../docs/runbooks/mcp.md#default-waits-and-withdrawal-callbacks-app-2229).
+> The longer wait restarts after content or effective rule changes. Decide later
+> sends `helm.item.reversed` to the item callback.
+
 - **When it is decided:** on `post_item` and `update_item` with `defaultAfter`, on every rule save, enable or delete, and when an item is reopened. One helper, `decideDefault(ctx, item)`, picks the enabled `default` rule that matches (same matching as above) with the shortest `afterMinutes`, and sets `defaultAnswer.at = item.createdAt + max(afterMinutes(item), afterMinutes(rule)) * 60 000` (choice 5A). It cancels the old job and schedules `delegation.answerByDefault` at `at` with `ctx.scheduler.runAt`.
 - **Ignored:** no matching rule → `ignored: "noRule"`; no `recommended` → `"noRecommendation"`; kind `merge`, `release`, `setup` or `ruleReview` → `"kindNotAllowed"`. The item shows the footnote of state D2.
 - **The job** (`delegation.answerByDefault`, internal mutation): reloads the item; does nothing unless it is still `open`, its `defaultAnswer.jobId` is this job, the rule still exists, is enabled and still matches, and `recommended` is still set. Then it writes the answer with `via: "default"`, `ruleId`, `choiceIndex: recommended`, and goes on as step 6 above (`answeredByDefault`).
