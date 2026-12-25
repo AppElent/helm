@@ -418,3 +418,24 @@ export const pullClockValidator = v.object({
 	 */
 	legacyAfter: v.optional(v.number()),
 });
+
+const check = { id: v.string(), scenario: v.string(), expected: v.string() };
+const result = {
+	id: v.string(),
+	result: v.union(v.literal("ok"), v.literal("problem")),
+	comment: v.optional(v.string()),
+};
+export const checks = v.optional(v.array(v.object(check)));
+export const results = v.optional(v.array(v.object(result)));
+export const snapshots = v.optional(v.array(v.object({ ...check, ...result })));
+export function fallback(
+	details: string | undefined,
+	list: { scenario: string; expected: string }[],
+) {
+	return [
+		details,
+		...list.map((c, i) => `${String(i + 1)}. ${c.scenario}\n${c.expected}`),
+	]
+		.filter(Boolean)
+		.join("\n\n");
+}

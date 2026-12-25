@@ -222,6 +222,7 @@ function useActions(): HelmActions {
 				}
 				await answer({
 					itemId: input.itemId as Id<"items">,
+					checkResults: input.checkResults,
 					choiceIndex: input.choiceIndex,
 					itemVersion: input.itemVersion,
 					comment: input.note,

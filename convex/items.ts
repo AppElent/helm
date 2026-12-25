@@ -14,6 +14,7 @@ import {
 	RECENT_SIGN_IN_MS,
 	type Section,
 } from "@helm/core/model";
+import { overall, snapshot } from "@helm/core/test-checks";
 import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -78,12 +79,15 @@ import {
 	threadStartOf,
 } from "./lib/threadStarts";
 import {
+	checks,
+	fallback,
 	itemKindValidator,
 	linkValidator,
 	optionValidator,
 	postedCallbackValidator,
 	refValidator,
 	resolveOutcomeValidator,
+	results,
 	sectionValidator,
 	tierValidator,
 } from "./lib/validators";
@@ -94,6 +98,7 @@ const contentFields = {
 	app: v.optional(v.string()),
 	why: v.optional(v.string()),
 	summary: v.optional(v.string()),
+	checks,
 	details: v.optional(v.string()),
 	question: v.optional(v.string()),
 	options: v.optional(v.array(optionValidator)),
@@ -144,6 +149,22 @@ export function appKeyOf(app: string | undefined): string | undefined {
  * merge item posted before `merges` existed stays editable.
  */
 export function cleanContent(input: Content, kind: ItemKind | undefined) {
+	const list = input.checks?.map((c) => ({
+		id: requiredText(c.id, 80),
+		scenario: requiredText(c.scenario, 1000),
+		expected: requiredText(c.expected, 1000),
+	}));
+	if (
+		list &&
+		(kind !== "test" ||
+			!list.length ||
+			list.length > 50 ||
+			new Set(list.map((c) => c.id)).size !== list.length ||
+			input.options?.length !== 2 ||
+			(input.recommended ?? 0) !== 0 ||
+			fallback(input.details, list).length > LIMITS.details)
+	)
+		throw appErrorInvalid();
 	const options = (input.options ?? []).map((option) => ({
 		label: requiredText(option.label, LIMITS.optionLabel),
 		consequence: text(option.consequence, LIMITS.optionConsequence),
@@ -196,6 +217,7 @@ export function cleanContent(input: Content, kind: ItemKind | undefined) {
 		app: text(input.app, LIMITS.app),
 		why: text(input.why, LIMITS.why),
 		summary: text(input.summary, LIMITS.summary),
+		...(list ? { checks: list } : {}),
 		details: text(input.details, LIMITS.details),
 		question: text(input.question, LIMITS.question),
 		options,
@@ -406,12 +428,16 @@ export const update = mutation({
 				patch.section !== undefined)
 		)
 			throw appError("setupNotAllowed");
+		// Existing checks need their kind even on a title-only edit. Keep
+		// legacy merge options grandfathered unless the patch replaces them.
+		const existingKind = item.checks ? item.kind : undefined;
 		const merged = cleanContent(
 			{
 				title: patch.title ?? item.title,
 				app: "app" in patch ? patch.app : item.app,
 				why: "why" in patch ? patch.why : item.why,
 				summary: "summary" in patch ? patch.summary : item.summary,
+				checks: patch.checks ?? item.checks,
 				details: "details" in patch ? patch.details : item.details,
 				question: "question" in patch ? patch.question : item.question,
 				options: patch.options ?? item.options,
@@ -432,7 +458,7 @@ export const update = mutation({
 						? patch.estimateMinutes
 						: item.estimateMinutes,
 			},
-			patch.options ? item.kind : undefined,
+			patch.options || patch.checks ? item.kind : existingKind,
 		);
 		const defaultAfter = defaultAfterOf(patch.defaultAfter);
 		// An idempotent update must not keep postponing a default answer.
@@ -441,7 +467,8 @@ export const update = mutation({
 			(defaultAfter === undefined ||
 				defaultAfter === item.defaultAnswer.afterMinutes) &&
 			(patch.section ?? item.section) === item.section &&
-			JSON.stringify(merged) === JSON.stringify(cleanContent(item, undefined))
+			JSON.stringify(merged) ===
+				JSON.stringify(cleanContent(item, existingKind))
 		)
 			return publicItem(item);
 		await ctx.db.patch(item._id, {
@@ -532,6 +559,7 @@ export function itemHeadSha(item: Doc<"items">): string | undefined {
 const answerArgs = {
 	/** Any text: see `ownItem`. */
 	itemId: v.string(),
+	checkResults: results,
 	choiceIndex: v.number(),
 	/**
 	 * The item's `updatedAt` as the user saw it. An item changed since
@@ -674,13 +702,35 @@ export async function storeAnswer(
 	ctx: MutationCtx,
 	caller: Pick<Caller, "userId" | "clientId">,
 	item: Doc<"items">,
-	args: Pick<AnswerArgs, "choiceIndex" | "headSha" | "comment">,
+	args: Pick<
+		AnswerArgs,
+		"choiceIndex" | "headSha" | "comment" | "checkResults"
+	>,
 	via: Doc<"answers">["via"],
 	extra?: Pick<Doc<"answers">, "ruleId" | "delegate" | "reverses">,
 ) {
 	const option = item.options[args.choiceIndex];
 	const now = Date.now();
+	let checkResults: Doc<"answers">["checkResults"];
+	if (args.checkResults) {
+		const list = item.checks;
+		const rows = args.checkResults;
+		if (
+			!list ||
+			rows.length !== list.length ||
+			overall(rows) !== args.choiceIndex ||
+			rows.some((r, i) => r.id !== list[i].id) ||
+			rows.reduce((sum, r) => sum + (r.comment?.length ?? 0), 0) >
+				LIMITS.comment
+		)
+			throw appErrorInvalid();
+		checkResults = snapshot(
+			list,
+			rows.map((r) => ({ ...r, comment: text(r.comment, LIMITS.comment) })),
+		);
+	}
 	const answerId = await ctx.db.insert("answers", {
+		checkResults,
 		owner: caller.userId,
 		itemId: item._id,
 		choice: option.label,

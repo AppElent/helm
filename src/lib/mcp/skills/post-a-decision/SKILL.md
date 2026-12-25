@@ -23,6 +23,7 @@ metadata:
    - `question` and `options`: each option a short label and, in
      `consequence`, what happens when chosen. Put your recommendation in
      `recommended`.
+   - For a `test` round, pass `checks` with 1–50 entries. Give each a stable unique `id`, a `scenario` and an `expected` result. Supply exactly two options, success first and problem second. Omit the recommendation or use index 0. Helm adds the numbered fallback to details. Send only your own introduction when editing details. An update replaces the full checks list if supplied.
    - `why`: one line on why this needs the user and not you.
    - `summary`: 1–3 plain sentences shown above the answer buttons saying what changed, what the user is approving, and your recommendation. Always fill `summary` on `merge`, `design`, `datamodel`, `release`, and `choice` items so the card is readable at a glance.
    - `details`: Markdown with the evidence (what changed, proof, risks). Supports `**bold**`, `` `code` ``, `[links](https://...)`, headings (`##`), bullets, and inline images (`![label](https://...)`). For `design` or UI `merge` items, include rendered screenshots via `![label](https://...)` plus clickable preview `links` — Helm displays them as a visual preview gallery above the answer buttons.

@@ -72,6 +72,8 @@ export function ItemRow({
 
 	const answer = (index: number) => {
 		swipe.current?.close();
+		if (item.checks && (index !== 0 || queue.roundDrafts.has(item.id)))
+			return router.push(href);
 		void queue.submit(item, index);
 	};
 

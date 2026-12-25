@@ -79,6 +79,20 @@ const link = z.object({
 
 /** What post_item and update_item both write. */
 const content = {
+	checks: z
+		.array(
+			z.object({
+				id: z.string().min(1).max(80),
+				scenario: z.string().min(1).max(1000),
+				expected: z.string().min(1).max(1000),
+			}),
+		)
+		.min(1)
+		.max(50)
+		.optional()
+		.describe(
+			"Test only. Unique stable IDs. Supply two options, success first and problem second. Omit numbered checks from details. Replaces the list on update.",
+		),
 	app: z
 		.string()
 		.max(LIMITS.app)

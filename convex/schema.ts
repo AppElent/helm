@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import {
 	ackOutcomeValidator,
 	answerViaValidator,
+	checks,
 	clockEditValidator,
 	connectionAuthValidator,
 	connectionKindValidator,
@@ -31,6 +32,7 @@ import {
 	setupChangeValidator,
 	setupSnapshotValidator,
 	setupStateValidator,
+	snapshots,
 	sourceFieldsValidator,
 	sourceFilterValidator,
 	sourceKindValidator,
@@ -224,6 +226,7 @@ export default defineSchema({
 		why: v.optional(v.string()),
 		summary: v.optional(v.string()),
 		/** Markdown, collapsed under "Details". */
+		checks,
 		details: v.optional(v.string()),
 		question: v.optional(v.string()),
 		options: v.array(optionValidator),
@@ -293,6 +296,7 @@ export default defineSchema({
 		itemId: v.id("items"),
 		/** The option label as shown, and its index. */
 		choice: v.string(),
+		checkResults: snapshots,
 		choiceIndex: v.number(),
 		comment: v.optional(v.string()),
 		/** For merges: the commit the user saw. */

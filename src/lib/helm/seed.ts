@@ -208,6 +208,18 @@ export function demoState(now: number): HelmState {
 			origin: T3,
 			section: "test",
 			kind: "test",
+			checks: [
+				{
+					id: "login",
+					scenario: "Log in met het testaccount.",
+					expected: "Je ziet de startpagina.",
+				},
+				{
+					id: "logout",
+					scenario: "Log weer uit.",
+					expected: "Je ziet het inlogscherm.",
+				},
+			],
 			title: "Fairway web: inloggen met testaccount",
 			app: "Fairway",
 			why: "De Clerk-testmodus werkt niet in de preview; dit moet met een echt toestel.",
@@ -223,7 +235,6 @@ export function demoState(now: number): HelmState {
 					label: "Probleem",
 					consequence: "Zet in je notitie wat er misgaat.",
 				},
-				{ id: "later", label: "Later" },
 			],
 			recommended: "works",
 			links: [{ label: "Preview", url: "https://fairway-pr-88.appelent.dev" }],

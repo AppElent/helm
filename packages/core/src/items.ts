@@ -80,6 +80,7 @@ export type Item = {
 	why?: string;
 	summary?: string;
 	/** Markdown. For `hands`, numbered steps; backtick values copy on tap (APP-1941). */
+	checks?: import("./test-checks").TestCheck[];
 	details?: string;
 	/** For `datamodel`: the "Bestaande data" line. */
 	existingData?: string;
@@ -157,6 +158,7 @@ export type Answer = {
 		Partial<Pick<Item, "options" | "recommended" | "version" | "createdAt">>;
 	choice: string;
 	/** Index of the chosen option, when the server sent it. */
+	checkResults?: import("./test-checks").CheckSnapshot[];
 	choiceIndex?: number;
 	note?: string;
 	headSha?: string;
@@ -168,6 +170,7 @@ export type Answer = {
 
 /** What the client sends; the server adds owner, time and deliveries. */
 export type AnswerInput = {
+	checkResults?: import("./test-checks").CheckResult[];
 	itemId: string;
 	/** Index into the item's `options`, as Convex stores it. */
 	choiceIndex: number;

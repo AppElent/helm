@@ -38,6 +38,7 @@ import { NoteHistory } from "../item/ItemNotes";
 import {
 	BehalfBlock,
 	BehalfMark,
+	CheckResults,
 	onBehalf,
 	ReversedAnswer,
 	useReversed,
@@ -588,6 +589,7 @@ function AnswerDetail({ answer }: { answer: Answer }) {
 								<span className="text-[15px] font-semibold">
 									{answer.choice}
 								</span>
+								<CheckResults answer={answer} />
 								{answer.note ? (
 									<p className="m-0 text-sm leading-6 text-ink-2">
 										{answer.note}

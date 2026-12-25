@@ -13,6 +13,7 @@ import {
 	setupChangesText,
 	setupCounts,
 } from "@helm/core/setup";
+import { allOk } from "@helm/core/test-checks";
 import {
 	type Item,
 	prHead,
@@ -177,7 +178,10 @@ export function ItemRow({
 }) {
 	const { row, issueRefs, behalf } = useMessages();
 	const queue = useAnswerQueue();
-	const taps = oneTapOptions(item, snapshot.prStatus[item.id]);
+	const taps =
+		item.checks && (selected || queue.roundDrafts.has(item.id))
+			? null
+			: oneTapOptions(item, snapshot.prStatus[item.id]);
 	// A running default answer (N1): "auto 47 min" until Helm answers.
 	const autoAt =
 		item.defaultAnswer?.ruleId && item.defaultAnswer.at
@@ -188,8 +192,10 @@ export function ItemRow({
 	// Prompts look alike by title: show the command or plan (APP-1838).
 	const preview = promptPreview(item);
 	const choose = (optionId: string, label: string) => {
+		if (item.checks && queue.roundDrafts.has(item.id)) return;
 		const choice: Choice = {
 			kind: "item",
+			checkResults: item.checks ? allOk(item.checks) : undefined,
 			itemId: item.id,
 			optionId,
 			label,

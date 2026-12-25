@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helm · Een testronde beantwoorden</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f6f8;color:#14171c;font:16px/1.45 system-ui;--paper:white;--line:#e6e9ed;--muted:#57606c;--ink:#9a5800;--soft:#fff5e6}
+body.dark{background:#0e1013;color:#eceef1;--paper:#171a1f;--line:#30363f;--muted:#a3acb8;--ink:#f5b851;--soft:#262b33}
+main{max-width:1080px;padding:24px;margin:auto}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h1{font-size:23px;margin:6px 0}h2{font-size:1.08em;margin:0}
+p{margin:4px 0 12px;color:var(--muted)}
+section{display:grid;grid-template-columns:1.6fr 1fr;gap:24px;align-items:start}
+article{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:18px}
+div.check,footer{margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+button,input{font:inherit;color:inherit;background:transparent;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+button{font-weight:600;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--ink);background:var(--soft);color:var(--ink)}
+button.primary{background:#f2a93b;color:#1c1406;border:none}
+button:disabled{opacity:.55;cursor:default}
+small,b,summary{font-size:.93em;color:var(--ink);font-weight:600}
+summary{cursor:pointer;padding:11px 0}input{width:100%}
+aside{margin:16px 0} .phone{font-size:17px}
+@media(max-width:800px){section{grid-template-columns:1fr}main{padding:10px}}
+</style>
+<main>
+<header><h1>Testen · Web en iOS</h1><button id="theme">Licht / donker</button></header>
+<p>Helm · Itemdetail en Beantwoord · Ontwerp 1</p>
+<section></section>
+<aside><strong>A · Elke test beantwoorden</strong> — Je weet zeker wat er getest is. Met ‘Alles ok’ keur je de hele ronde in één keer goed.</aside>
+<aside><strong>B · Alleen problemen melden</strong> — Minder tikken bij lange rondes. Ook een vergeten test telt dan als geslaagd.</aside>
+<p>Gebaseerd op Helm, Itemdetail (W1 en P2) voor de volgorde en Beantwoord (B2) voor het resultaat.</p>
+</main>
+<script>
+const params=new URLSearchParams(location.search)
+const rows=[['Open een melding vanuit het toegangsscherm.','Je ziet meteen de juiste vraag.'],['Ga terug naar je inbox.','Je staat weer bij dezelfde vraag.']]
+document.body.classList.toggle('dark',params.has('dark'))
+document.querySelector('#theme').onclick=()=>document.body.classList.toggle('dark')
+function study(phone){
+const card=document.createElement('article')
+document.querySelector('section').append(card)
+if(phone)card.className='phone'
+let choices=params.has('empty')?[null,null]:['Ok','Probleem']
+let notes=['',params.has('empty')?'':'Ik kom bovenaan de lijst terug.']
+function draw(sent){
+card.innerHTML='<header><small>'+ (phone?'‹ ':'Helm / ')+(sent?'Beantwoord':'Testen')+'</small>'+(phone?'iOS':'Web')+'</header><h1>Helm voor iPhone</h1><p>Build 84 · 2 tests</p>'
+if(!sent){
+const all=document.createElement('button')
+all.textContent='Alles ok'
+all.onclick=()=>{choices=choices.map(value=>value??'Ok');draw(false)}
+if(!choices.some(Boolean))card.append(all)
+}
+rows.forEach(([scenario,expected],i)=>{
+const line=document.createElement('div')
+line.className='check'
+line.innerHTML='<h2>'+(i+1)+'. '+scenario+'</h2><p>'+expected+'</p>'
+card.append(line)
+if(sent){
+const result=document.createElement('b')
+result.textContent=choices[i]
+line.append(result)
+if(notes[i])line.append(' · '+notes[i])
+return
+}
+const group=document.createElement('div')
+for(const choice of ['Ok','Probleem']){
+const button=document.createElement('button')
+button.setAttribute('aria-pressed',String(choices[i]===choice))
+button.textContent=(choices[i]===choice?'✓ ':'')+choice
+button.onclick=()=>{choices[i]=choice;draw(false);card.querySelectorAll('.check')[i].querySelector('[aria-pressed=true]').focus()}
+group.append(button,' ')
+}
+line.append(group)
+const details=document.createElement('details')
+details.innerHTML='<summary>Opmerking</summary><input aria-label="Opmerking bij test '+(i+1)+'">'
+details.open=!!notes[i]||choices[i]==='Probleem'
+const input=details.querySelector('input')
+input.value=notes[i]
+input.oninput=()=>notes[i]=input.value
+line.append(details)
+})
+const footer=document.createElement('footer')
+const count=choices.filter(Boolean).length
+footer.innerHTML='<span>'+(sent?'Verstuurd':count+' van 2 beantwoord')+'</span><button class="primary">'+(sent?'Opnieuw bekijken':'Verstuur ronde')+'</button>'
+const action=footer.querySelector('button')
+action.disabled=count<2
+action.onclick=()=>draw(!sent)
+card.append(footer)
+}
+draw(params.has('sent')&&!params.has('empty'))
+}
+study(false);study(true)
+</script>
+</html>

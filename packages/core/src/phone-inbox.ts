@@ -81,6 +81,7 @@ export function rowAction(item: Item): RowAction {
 	) {
 		return { type: "open" };
 	}
+	if (item.checks) return { type: "oneTap", primary };
 	const secondary = item.options.findIndex(
 		(option, index) =>
 			index !== primary && option.label.length <= SHORT_SECONDARY,

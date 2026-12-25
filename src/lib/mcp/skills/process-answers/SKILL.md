@@ -33,6 +33,7 @@ metadata:
    choice, even when you already acted on the old one (`get_item` lists the
    old one under `reversed`). After a reversal with "decide later", the item
    is open again and you get a new answer when the user gives one.
+   For a test with `answer.checkResults`, read each snapshot by its stable `id`, including `scenario`, `expected`, `result` (ok or problem) and optional `comment`. An absent list means an overall response only. Never infer individual passes from it.
 4. Report back with `ack_answer`: `done` with a short `result` ("Merged as
    abc123"), or `failed` with why. The user sees it in Helm. Each answer is
    acknowledged once. A read-only connection cannot acknowledge; tell the

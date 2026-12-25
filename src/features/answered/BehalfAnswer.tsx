@@ -336,6 +336,7 @@ export function YourAnswer({ answer }: { answer: Answer }) {
 			<SectionLabel>{messages.behalf.yourAnswer}</SectionLabel>
 			<div className="grid gap-1 rounded-[var(--radius-card)] border border-line bg-surface px-4 py-3">
 				<span className="text-[15px] font-semibold">{answer.choice}</span>
+				<CheckResults answer={answer} />
 				{answer.note ? (
 					<p className="m-0 text-sm leading-6 whitespace-pre-wrap text-ink-2">
 						{answer.note}
@@ -352,5 +353,22 @@ export function YourAnswer({ answer }: { answer: Answer }) {
 				</span>
 			</div>
 		</section>
+	);
+}
+export function CheckResults({ answer }: { answer: Answer }) {
+	const { messages } = useI18n();
+	return (
+		<>
+			{answer.checkResults?.map((r) => (
+				<div key={r.id} className="grid gap-1 border-t border-line py-3">
+					<strong>{r.scenario}</strong>
+					<span className="text-ink-2">{r.expected}</span>
+					<b>{messages.item[r.result]}</b>
+					{r.comment && (
+						<span className="whitespace-pre-wrap">{r.comment}</span>
+					)}
+				</div>
+			))}
+		</>
 	);
 }

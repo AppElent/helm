@@ -15,6 +15,13 @@ import type {
 const en = {
 	item: {
 		back: "Back",
+		allOk: "All OK",
+		tooLongChecks: "Shorten the comments to {limit} characters in total.",
+		ok: "OK",
+		problem: "Problem",
+		sendRound: "Send round",
+		checkComment: "Comment (optional)",
+		progress: "{done} of {total} answered",
 		keyHints: "K and J move between items",
 		position: "{index} of {count}",
 		waiting: "waiting {age}",
@@ -354,6 +361,13 @@ export type ItemMessages = typeof en;
 const nl = {
 	item: {
 		back: "Terug",
+		allOk: "Alles ok",
+		tooLongChecks: "Kort de opmerkingen in tot in totaal {limit} tekens.",
+		ok: "Ok",
+		problem: "Probleem",
+		sendRound: "Verstuur ronde",
+		checkComment: "Opmerking (optioneel)",
+		progress: "{done} van {total} beantwoord",
 		keyHints: "K en J gaan naar het vorige of volgende item",
 		position: "{index} van {count}",
 		waiting: "wacht {age}",
