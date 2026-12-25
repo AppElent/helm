@@ -428,6 +428,9 @@ export const update = mutation({
 				patch.section !== undefined)
 		)
 			throw appError("setupNotAllowed");
+		// Existing checks need their kind even on a title-only edit. Keep
+		// legacy merge options grandfathered unless the patch replaces them.
+		const existingKind = item.checks ? item.kind : undefined;
 		const merged = cleanContent(
 			{
 				title: patch.title ?? item.title,
@@ -455,7 +458,7 @@ export const update = mutation({
 						? patch.estimateMinutes
 						: item.estimateMinutes,
 			},
-			patch.options || patch.checks || item.checks ? item.kind : undefined,
+			patch.options || patch.checks ? item.kind : existingKind,
 		);
 		const defaultAfter = defaultAfterOf(patch.defaultAfter);
 		// An idempotent update must not keep postponing a default answer.
@@ -464,7 +467,8 @@ export const update = mutation({
 			(defaultAfter === undefined ||
 				defaultAfter === item.defaultAnswer.afterMinutes) &&
 			(patch.section ?? item.section) === item.section &&
-			JSON.stringify(merged) === JSON.stringify(cleanContent(item, undefined))
+			JSON.stringify(merged) ===
+				JSON.stringify(cleanContent(item, existingKind))
 		)
 			return publicItem(item);
 		await ctx.db.patch(item._id, {

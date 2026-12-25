@@ -803,6 +803,32 @@ it("needs a recent sign-in to reverse a merge into merging", async () => {
 	});
 });
 
+it("restarts a test round's default wait on edit but not on retry", async () => {
+	const { t, owner } = await fixture();
+	await owner.action(api.delegation.save, {
+		...timerRule(30),
+		match: { ...agentRule.match, sections: ["test"] },
+	});
+	const checks = [{ id: "one", scenario: "Open", expected: "Ready" }];
+	const { item } = await postAs(t, asker, {
+		kind: "test",
+		checks,
+		defaultAfter: 60,
+	});
+	const edit = () =>
+		t.withIdentity(asker).mutation(api.items.update, {
+			itemId: item.id,
+			patch: { title: "Updated" },
+		});
+	vi.setSystemTime(START + 10 * MIN);
+	const updated = await edit();
+	expect(updated.checks).toEqual(checks);
+	expect(updated.title).toBe("Updated");
+	expect(updated.defaultAnswer?.at).toBe(START + 70 * MIN);
+	vi.setSystemTime(START + 20 * MIN);
+	expect(await edit()).toEqual(updated);
+});
+
 it("gives old posts a full wait on rule creation, content changes and re-enablement", async () => {
 	const { t, owner } = await fixture();
 	const { item } = await postAs(t, asker, {
