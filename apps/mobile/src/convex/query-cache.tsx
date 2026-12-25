@@ -1,5 +1,10 @@
 import { useQueries } from "convex/react";
-import type { FunctionReference, FunctionReturnType } from "convex/server";
+import {
+	type FunctionReference,
+	type FunctionReturnType,
+	getFunctionName,
+	makeFunctionReference,
+} from "convex/server";
 import { useMemo } from "react";
 
 /**
@@ -18,7 +23,12 @@ export function useOptionalQuery<Query extends FunctionReference<"query">>(
 	query: Query,
 	args: Query["_args"],
 ): FunctionReturnType<Query> | undefined {
-	const request = useMemo(() => ({ value: { query, args } }), [query, args]);
+	// Generated API proxies return a fresh reference on every render.
+	const name = getFunctionName(query);
+	const request = useMemo(
+		() => ({ value: { query: makeFunctionReference<"query">(name), args } }),
+		[name, args],
+	);
 	const { value } = useQueries(request);
 	return value instanceof Error ? undefined : value;
 }

@@ -16,6 +16,7 @@ import {
 } from "../test/helm";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import * as agents from "./lib/agents";
 import schema from "./schema";
 
 beforeEach(setupEnv);
@@ -100,6 +101,22 @@ describe("connections.setCleanupAgent", () => {
 			["user", "cleanup.allow", `${id}:${OPERATOR}`],
 			["user", "cleanup.stop", `${id}:${OPERATOR}`],
 		]);
+	});
+
+	it("can revoke a grant even if the agent scan fails", async () => {
+		const t = setup();
+		const id = await callback(t, "Factory");
+		await knownOperator(t);
+		await allow(t, id);
+		const scan = vi
+			.spyOn(agents, "recentAgents")
+			.mockRejectedValue(new Error("scan failed"));
+		try {
+			expect((await allow(t, id, OPERATOR, false)).cleanupAgents).toEqual([]);
+			expect(scan).not.toHaveBeenCalled();
+		} finally {
+			scan.mockRestore();
+		}
 	});
 
 	it("lists the agents for the Helm app only, never for an agent", async () => {

@@ -450,7 +450,7 @@ const CLEANUP_AGENTS_MAX = 20;
  * caller's connected agents to clean up after other agents on one of the
  * caller's callbacks. Only the Helm app calls it, never an agent, so no agent
  * can grant itself authority. Turning one on needs an active callback and an
- * agent among `list`'s `agents`, under the name Helm knows it by; turning one
+ * agent returned by `cleanupAgents`, under the name Helm knows it by; turning one
  * off always works, so a grant can be withdrawn after its agent ages out of
  * that list or the callback is revoked. The first change copies what the
  * deprecated `HELM_CLEANUP_OPERATOR` granted on this callback, so from then
@@ -470,7 +470,7 @@ export const setCleanupAgent = mutation({
 		const row = await ctx.db.get(connectionId);
 		if (!row || row.owner !== caller.userId || row.kind !== "callback")
 			throw appError("notFound");
-		const agents = await recentAgents(ctx, caller.userId);
+		const agents = on ? await recentAgents(ctx, caller.userId) : [];
 		const names = new Map(agents.map((a) => [a.clientId, a.name]));
 		const current = effectiveCleanupAgents(row, names);
 		const rest = current.filter((agent) => agent.clientId !== clientId);
