@@ -373,6 +373,8 @@ export const ruleFields = {
 };
 export const ruleRecord = {
 	...ruleFields,
+	/** Preserve the previous start when only the name changed. */
+	waitFrom: v.optional(v.number()),
 	owner: v.string(),
 	enabled: v.boolean(),
 	createdAt: v.number(),

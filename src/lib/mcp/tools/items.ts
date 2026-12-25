@@ -157,7 +157,7 @@ const content = {
 		.max(DEFAULT_MAX_MINUTES)
 		.optional()
 		.describe(
-			"Minutes after which Helm may answer with your recommended option if the user has not. Applies only when one of the user's own rules allows it, and never to merge or release items; the longer of your wait and the rule's counts, from when you posted. get_item shows defaultAnswer: when Helm will answer, or why it will not.",
+			"Minutes after which Helm may answer with your recommended option if the user has not. Applies only when one of the user's own rules allows it. Merge and release items are excluded. The longer of your wait and the rule's wait starts when the item last changed or the rule became applicable, whichever came later. Check defaultAnswer in get_item for the deadline or the reason Helm will not answer.",
 		),
 };
 

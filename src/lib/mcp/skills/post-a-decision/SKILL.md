@@ -2,7 +2,7 @@
 name: post-a-decision
 description: Use when you need the user to decide, approve, test or hand something back, and they are not answering you in chat. Covers writing a good Helm item and posting it with post_item.
 metadata:
-  version: "7"
+  version: "8"
   access: write
 ---
 
@@ -46,7 +46,9 @@ metadata:
    - `tier`, `blocksWork`, `estimateMinutes` where you know them.
    - `defaultAfter` (minutes, 30 to 10 080) only when your `recommended`
      option is safe to take without the user: Helm then answers with it after
-     that wait, if one of the user's own rules allows it. Never on `merge` or
+     the longer of your wait and the matching rule’s wait. The clock starts
+     when the item last changed or the rule became applicable, whichever
+     came later. Without a matching rule Helm waits for the user. Never on `merge` or
      `release`. `get_item` shows `defaultAnswer`: when Helm will answer, or
      why it will not (`ignored`).
    - `callback.url`: an https URL that wakes you, when you have one, or

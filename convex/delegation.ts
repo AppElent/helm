@@ -275,6 +275,8 @@ export const applyChange = internalMutation({
 			ruleId = old._id;
 			await ctx.db.patch(ruleId, {
 				enabled: args.enabled,
+				waitFrom:
+					args.enabled === old.enabled ? (old.waitFrom ?? old.updatedAt) : now,
 				disabledAt: args.enabled ? undefined : now,
 				updatedAt: now,
 			});
@@ -285,7 +287,16 @@ export const applyChange = internalMutation({
 				await confirmDevice(ctx, owner, args, proof);
 			if (old) {
 				ruleId = old._id;
-				await ctx.db.patch(ruleId, { ...fields, updatedAt: now });
+				const unchanged =
+					JSON.stringify(old.match) === JSON.stringify(fields.match) &&
+					old.answerer.type === "default" &&
+					fields.answerer.type === "default" &&
+					old.answerer.afterMinutes === fields.answerer.afterMinutes;
+				await ctx.db.patch(ruleId, {
+					...fields,
+					updatedAt: now,
+					waitFrom: unchanged ? (old.waitFrom ?? old.updatedAt) : now,
+				});
 			} else {
 				action = "ruleCreated";
 				await refuseIfDeleted(ctx, owner);
@@ -457,6 +468,7 @@ export const answerByDefault = internalMutation({
 		if (
 			choiceIndex === undefined ||
 			rule?._id !== ruleId ||
+			at > Date.now() ||
 			defaultAt(item, planned.afterMinutes, rule) !== at
 		) {
 			await decideDefault(ctx, item._id);

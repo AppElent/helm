@@ -153,7 +153,7 @@ it("explains why Helm will not answer: no rule, no recommendation, merge", async
 	expect(design.item.defaultAnswer?.ignored).toBe("noRule");
 });
 
-it("uses the shortest matching rule and the longer wait, measured from creation", async () => {
+it("uses the shortest matching rule and the longer wait, from the latest change", async () => {
 	const { t, owner } = await fixture();
 	await owner.action(api.delegation.save, timerRule(240));
 	await owner.action(api.delegation.save, timerRule(90));
@@ -169,13 +169,13 @@ it("uses the shortest matching rule and the longer wait, measured from creation"
 	// A longer poster wait wins over the rule's.
 	const long = await postAs(t, asker, { dedupeKey: "l", defaultAfter: 120 });
 	expect(long.item.defaultAnswer?.at).toBe(long.item.createdAt + 120 * MIN);
-	// update_item recomputes from creation, not from the update.
+	// Changing the requested wait starts a fresh window.
 	vi.setSystemTime(START + 10 * MIN);
 	const updated = await t.withIdentity(asker).mutation(api.items.update, {
 		itemId: item.id,
 		patch: { defaultAfter: 180 },
 	});
-	expect(updated.defaultAnswer?.at).toBe(item.createdAt + 180 * MIN);
+	expect(updated.defaultAnswer?.at).toBe(updated.updatedAt + 180 * MIN);
 	// Exactly one pending job per item.
 	const jobs = await t.run((ctx) =>
 		ctx.db.system.query("_scheduled_functions").collect(),
@@ -463,6 +463,9 @@ it("decides later: reopens without re-arming the reversed default rule", async (
 	});
 	expect(result.answer).toBeNull();
 	expect(result.agentActed).toBe(true);
+	expect(await t.run((ctx) => ctx.db.query("deliveries").collect())).toEqual(
+		[],
+	);
 	expect(result.item.status).toBe("open");
 	expect(result.item.defaultAnswer).toEqual({
 		afterMinutes: 30,
@@ -621,6 +624,19 @@ it("lets an attempt that is out finish honestly, without retries, after a revers
 	expect((await t.run((ctx) => ctx.db.get(delivery._id)))?.state).toBe(
 		"pending",
 	);
+	const reversal = await t.run((ctx) =>
+		ctx.db
+			.query("deliveries")
+			.filter((q) => q.eq(q.field("event"), "reversed"))
+			.unique(),
+	);
+	if (!reversal) throw new Error("missing reversal");
+	expect(
+		await t.mutation(internal.deliveries.claim, {
+			deliveryId: reversal._id,
+			attempt: 0,
+		}),
+	).toBeNull();
 	await t.mutation(internal.deliveries.record, {
 		deliveryId: delivery._id,
 		attempt: 0,
@@ -785,4 +801,141 @@ it("needs a recent sign-in to reverse a merge into merging", async () => {
 		headSha,
 		reverses: answer.id,
 	});
+});
+
+it("gives old posts a full wait on rule creation, content changes and re-enablement", async () => {
+	const { t, owner } = await fixture();
+	const { item } = await postAs(t, asker, {
+		dedupeKey: "old",
+		defaultAfter: 60,
+	});
+	vi.setSystemTime(START + 120 * MIN);
+	const id = await owner.action(api.delegation.save, timerRule(30));
+	const ruleVersion = async () =>
+		(await t.run((ctx) => ctx.db.get(id)))?.updatedAt ?? 0;
+	await sweep(t);
+	expect((await itemDoc(t, item.id)).defaultAnswer?.at).toBe(START + 180 * MIN);
+	vi.setSystemTime(START + 160 * MIN);
+	const edit = () =>
+		t.withIdentity(asker).mutation(api.items.update, {
+			itemId: item.id,
+			patch: { title: "Changed" },
+		});
+	expect((await edit()).defaultAnswer?.at).toBe(START + 220 * MIN);
+	vi.setSystemTime(START + 180 * MIN);
+	await t.mutation(internal.delegation.answerByDefault, {
+		itemId: item.id,
+		ruleId: id,
+		at: START + 180 * MIN,
+	});
+	expect((await edit()).defaultAnswer?.at).toBe(START + 220 * MIN);
+	await owner.action(api.delegation.save, {
+		...timerRule(30, "Renamed"),
+		id,
+		updatedAt: await ruleVersion(),
+	});
+	await owner.action(api.delegation.save, timerRule(120));
+	await sweep(t);
+	expect((await itemDoc(t, item.id)).defaultAnswer?.at).toBe(START + 220 * MIN);
+	vi.setSystemTime(START + 200 * MIN);
+	await owner.action(api.delegation.setEnabled, {
+		id,
+		enabled: false,
+		updatedAt: await ruleVersion(),
+	});
+	vi.setSystemTime(START + 219 * MIN);
+	await owner.action(api.delegation.setEnabled, {
+		id,
+		enabled: true,
+		updatedAt: await ruleVersion(),
+	});
+	vi.setSystemTime(START + 220 * MIN);
+	await t.mutation(internal.delegation.answerByDefault, {
+		itemId: item.id,
+		ruleId: id,
+		at: START + 220 * MIN,
+	});
+	expect((await itemDoc(t, item.id)).defaultAnswer?.at).toBe(START + 279 * MIN);
+	expect((await itemDoc(t, item.id)).status).toBe("open");
+});
+
+it("delivers Decide later once per event, retrying before a subsequent answer", async () => {
+	const { t, owner } = await fixture();
+	await owner.action(api.delegation.save, timerRule(30));
+	const { item } = await postAs(t, asker, {
+		dedupeKey: "cb",
+		defaultAfter: 30,
+		callback: { url: "https://hooks.example.com/helm" },
+	});
+	const sent: string[] = [];
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (_url: string, init: RequestInit) => {
+			sent.push(String(init.body));
+			return new Response("ok", { status: sent.length === 2 ? 503 : 200 });
+		}),
+	);
+	await t.finishAllScheduledFunctions(vi.runAllTimers);
+	const { answer } = await owner.query(api.items.get, { itemId: item.id });
+	if (!answer) throw new Error("no answer");
+	expect(sent).toHaveLength(1);
+	const args = {
+		answerId: answer.id,
+		itemVersion: await version(t, item.id),
+		later: true,
+		note: "private draft",
+	};
+	await expect(
+		t.withIdentity(ANNA).mutation(api.answers.reverse, args),
+	).rejects.toMatchObject(error("notFound"));
+
+	const result = await owner.mutation(api.answers.reverse, args);
+	await expect(owner.mutation(api.answers.reverse, args)).rejects.toMatchObject(
+		error("reverseClosed"),
+	);
+	const next = await owner.mutation(api.items.answer, {
+		itemId: item.id,
+		itemVersion: result.item.updatedAt,
+		choiceIndex: 1,
+	});
+	await t.finishAllScheduledFunctions(vi.runAllTimers);
+	const reversedAt = new Date(
+		(await t.run((ctx) => ctx.db.get(answer.id)))?.reversedAt ?? 0,
+	).toISOString();
+	const event = {
+		type: "helm.item.reversed",
+		answerId: answer.id,
+		itemId: item.id,
+		reversedAt,
+	};
+	expect(sent.map((body) => JSON.parse(body))).toEqual([
+		expect.objectContaining({
+			type: "helm.item.answered",
+			answerId: answer.id,
+		}),
+		event,
+		event,
+		expect.objectContaining({ type: "helm.item.answered", answerId: next.id }),
+	]);
+	const rows = await t.run((ctx) =>
+		ctx.db
+			.query("deliveries")
+			.withIndex("by_answer", (q) => q.eq("answerId", answer.id))
+			.collect(),
+	);
+	expect(rows).toHaveLength(2);
+	expect(rows[1]).toMatchObject({
+		event: "reversed",
+		attempts: 2,
+		state: "done",
+	});
+	await t.action(internal.deliveries.run, {
+		deliveryId: rows[1]._id,
+		attempt: 1,
+	});
+	expect(sent).toHaveLength(4);
+	await t.run((ctx) => ctx.db.patch(rows[1]._id, { state: "failed" }));
+	await expect(
+		owner.mutation(api.deliveries.retry, { deliveryId: rows[1]._id }),
+	).rejects.toMatchObject(error("itemClosed"));
 });

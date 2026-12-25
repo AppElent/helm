@@ -374,6 +374,7 @@ export default defineSchema({
 		connectionId: v.optional(v.id("connections")),
 		/** True for the item's own callback rather than a route's action. */
 		itemCallback: v.boolean(),
+		event: v.optional(v.literal("reversed")),
 		state: deliveryStateValidator,
 		attempts: v.number(),
 		nextAttemptAt: v.optional(v.number()),
@@ -387,6 +388,7 @@ export default defineSchema({
 		updatedAt: v.number(),
 	})
 		.index("by_answer", ["answerId"])
+		.index("by_item_callback_state", ["itemId", "itemCallback", "state"])
 		.index("by_owner_created", ["owner", "createdAt"])
 		.index("by_state_next", ["state", "nextAttemptAt"]),
 

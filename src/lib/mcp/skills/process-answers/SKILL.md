@@ -2,15 +2,18 @@
 name: process-answers
 description: Use when Helm woke you with a callback, or to check which of the user's answers and notes you still have to act on. Covers reading answers and notes, acting on them and reporting back with ack_answer and ack_note.
 metadata:
-  version: "6"
+  version: "7"
   access: read
 ---
 
 # Process answers
 
 1. Read what waits:
-   - After a callback, call `get_item` with its `itemId`. The callback body
-     only says that there is an answer; trust what `get_item` returns.
+   - After a callback, call `get_item` with its `itemId`. Trust its current
+     state before acting. A `helm.item.reversed` callback means the user
+     withdrew the specified `answerId` with Decide later. Stop acting on
+     that answer and do not acknowledge the withdrawal. If the item is
+     open, wait for a new answer.
    - Otherwise call `list_answers` with `mine: true` for the answers and
      notes on items you posted that no agent acknowledged yet.
 2. Find the waiting notes first. A note is a remark the user sent without
