@@ -51,12 +51,21 @@ jobs:
           fetch-depth: 2
       - id: changes
         name: Check for web changes
+        # Pathspecs, not a grep over names: no quoting of unusual names, and with
+        # renames off a file moved out of src/ still counts as a src/ change.
+        # Exit 1 means changes, 0 none; anything else fails the job.
         run: |
-          if git diff --name-only HEAD^1 HEAD | grep -qE '^(src/|packages/core/|e2e/|public/|playwright\.config\.ts$|vite\.config\.|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/ci\.yml$)'; then
-            echo "web=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No web changes: skipping the Playwright suite."
-          fi
+          set +e
+          git diff --quiet --no-renames HEAD^1 HEAD -- \
+            src packages/core e2e public playwright.config.ts ':(glob)vite.config.*' \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml .github/workflows/ci.yml
+          status=$?
+          set -e
+          case $status in
+            1) echo "web=true" >> "$GITHUB_OUTPUT" ;;
+            0) echo "No web changes: skipping the Playwright suite." ;;
+            *) echo "::error::git diff failed with exit code $status"; exit "$status" ;;
+          esac
       - if: steps.changes.outputs.web == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - if: steps.changes.outputs.web == 'true'

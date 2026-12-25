@@ -29,7 +29,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The same suite as pull requests, because admins can bypass required checks.
+  # The `check` job pull requests run, because admins can bypass required checks.
+  # The Playwright `e2e` job runs on pull requests only.
   checks:
     uses: ./.github/workflows/ci.yml
     permissions: { contents: read }
