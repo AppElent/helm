@@ -128,6 +128,26 @@ export const claim = internalMutation({
 				return null;
 			}
 		}
+		// A timed-out comment can land after a negative lookup. Include every
+		// earlier comment delivery, even across route changes. A manual retry
+		// resets attempts and claimId, so neither proves the request never left.
+		const replaced = [];
+		if (delivery.action === "issue.comment") {
+			const prior = await ctx.db
+				.query("deliveries")
+				.withIndex("by_item_callback_state", (q) =>
+					q.eq("itemId", item._id).eq("itemCallback", false),
+				)
+				.collect();
+			for (const row of prior) {
+				if (
+					row.owner === delivery.owner &&
+					row.answerId !== answer._id &&
+					row.action === "issue.comment"
+				)
+					replaced.push(row._id);
+			}
+		}
 		const claimId = `${now}-${Math.random().toString(36).slice(2)}`;
 		await ctx.db.patch(delivery._id, { claimedUntil: now + CLAIM_MS, claimId });
 		const connection = delivery.connectionId
@@ -152,6 +172,7 @@ export const claim = internalMutation({
 				choice: answer.choice,
 				comment: answer.comment,
 				reverses: answer.reverses,
+				replaced,
 			},
 			item: {
 				id: item._id,
@@ -588,11 +609,15 @@ async function deliverIssueAction(
 			routeAction?.template?.nl ||
 			routeAction?.template?.en ||
 			MESSAGES[profile.locale].sources.comment.template;
-		const body = renderComment(template, {
+		let body = renderComment(template, {
 			name: profile.name || MESSAGES[profile.locale].sources.comment.anonymous,
 			choice: answer.choice,
 			note: answer.comment,
 		});
+		if (answer.replaced.length) {
+			const ids = await Promise.all(answer.replaced.map(deliveryCommentId));
+			body += `\n\n${MESSAGES[profile.locale].sources.comment.replaces} (${ids.join(", ")})`;
+		}
 		const id = await commentOnIssue(
 			token,
 			item.issueId,
