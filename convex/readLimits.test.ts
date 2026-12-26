@@ -391,3 +391,43 @@ it("budgets legacy URLs, answers and deliveries together across tied default and
 	expect(rows.length).toBeGreaterThan(0);
 	expect(rows.map((row) => row.item.id)).toEqual(newest.slice(0, rows.length));
 });
+
+it("finds the posting agent behind 100 newer wide app posts", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	await bigItems(t, source, 100, () => ({
+		origin: { type: "app" },
+		createdAt: START + 1,
+		updatedAt: START + 1,
+	}));
+	const { agents } = await t
+		.withIdentity(ERIC)
+		.query(api.connections.status, {});
+	expect(agents).toEqual([
+		{
+			name:
+				source.origin.type === "mcp"
+					? (source.origin.agent ?? source.origin.clientId)
+					: "",
+			lastPostedAt: source.createdAt,
+		},
+	]);
+});
+
+it("orders tied behalf items by item creation even when answered in reverse order", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	const ids = await bigItems(t, source, 2, () => ({
+		status: "answered",
+		updatedAt: START,
+	}));
+	await bigAnswers(t, [...ids].reverse(), "delegate", () => START);
+	for (const limit of [1, 2]) {
+		const rows = await t
+			.withIdentity(ERIC)
+			.query(api.items.listAnswered, { behalf: true, limit });
+		expect(rows.map((row) => row.item.id)).toEqual(
+			[...ids].reverse().slice(0, limit),
+		);
+	}
+});

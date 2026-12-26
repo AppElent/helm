@@ -28,7 +28,6 @@ import {
 } from "./_generated/server";
 import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
-import { behalfAnswers } from "./lib/behalf";
 import { storedCallbackOf } from "./lib/callbackUrl";
 import {
 	canonicalJson,
@@ -1061,42 +1060,14 @@ export const listOpen = query({
 	},
 });
 
-/**
- * The items an agent or the recommendation answered on the owner's behalf,
- * newest such answer first, whatever happened after (reversed, reopened).
- * Reads on until `limit` items fit (APP-2175), within the read budget.
- */
-async function behalfItems(
-	ctx: QueryCtx,
-	owner: string,
-	limit: number,
-	section: Section | undefined,
-) {
-	const answers = behalfAnswers(ctx, owner, 0);
-	const seen = new Set<Id<"items">>();
-	const rows: AnsweredRow[] = [];
-	for await (const answer of answers) {
-		if (await pageFull(ctx)) break;
-		if (seen.has(answer.itemId)) continue;
-		seen.add(answer.itemId);
-		const item = await ctx.db.get(answer.itemId);
-		if (!item || item.status === "open") continue;
-		if (section && item.section !== section) continue;
-		rows.push(await answeredRow(ctx, item));
-		if (rows.length >= limit || (await pageFull(ctx))) break;
-	}
-	return rows;
-}
-
-/**
- * The closed items, most recently updated first, across the closed
- * statuses, read in small chunks so only what the page needs is read.
- */
+/** Apply both filters to the same item order before taking the page.
+ * An answer's creation order can differ from its item's, even on ties. */
 async function closedItems(
 	ctx: QueryCtx,
 	owner: string,
 	limit: number,
 	section: Section | undefined,
+	behalf: boolean,
 ) {
 	const closedStatuses = ITEM_STATUSES.filter(
 		(status): status is Exclude<ItemStatus, "open"> => status !== "open",
@@ -1116,7 +1087,22 @@ async function closedItems(
 	}))) {
 		if (await pageFull(ctx)) break;
 		if (section && item.section !== section) continue;
-		rows.push(await answeredRow(ctx, item));
+		const current = await currentAnswer(ctx, item._id);
+		if (behalf && current?.via !== "default" && current?.via !== "delegate") {
+			// Reversing or replacing an answer keeps the item in Namens jou.
+			const previous = await ctx.db
+				.query("answers")
+				.withIndex("by_item", (q) => q.eq("itemId", item._id))
+				.filter((q) =>
+					q.or(
+						q.eq(q.field("via"), "default"),
+						q.eq(q.field("via"), "delegate"),
+					),
+				)
+				.first();
+			if (!previous) continue;
+		}
+		rows.push(await answeredRow(ctx, item, current));
 		if (rows.length >= limit || (await pageFull(ctx))) break;
 	}
 	return rows;
@@ -1132,8 +1118,8 @@ type AnsweredRow = {
 async function answeredRow(
 	ctx: QueryCtx,
 	item: Doc<"items">,
+	current: Doc<"answers"> | null,
 ): Promise<AnsweredRow> {
-	const current = await currentAnswer(ctx, item._id);
 	const deliveries = current
 		? await ctx.db
 				.query("deliveries")
@@ -1149,8 +1135,7 @@ async function answeredRow(
 
 /**
  * Items the caller answered or that closed, newest first (Beantwoord), each
- * with its current answer and how its deliveries went. "Namens jou" orders
- * by the answer given on the user's behalf. At most `LIMITS.listPage` rows, so
+ * with its current answer and how its deliveries went. At most `LIMITS.listPage` rows, so
  * a smaller page is always the start of a larger one.
  */
 export const listAnswered = query({
@@ -1181,9 +1166,13 @@ export const listAnswered = query({
 			LIMITS.listPage,
 		);
 
-		const rows = args.behalf
-			? await behalfItems(ctx, caller.userId, limit, args.section)
-			: await closedItems(ctx, caller.userId, limit, args.section);
+		const rows = await closedItems(
+			ctx,
+			caller.userId,
+			limit,
+			args.section,
+			args.behalf ?? false,
+		);
 		return rows.map(({ item, current, deliveries }) => {
 			const state: "done" | "pending" | "failed" | "closed" = !current
 				? "closed"

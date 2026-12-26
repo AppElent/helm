@@ -1,6 +1,7 @@
 import {
 	CONNECTION_PROVIDERS,
 	type ConnectionKind,
+	ITEM_STATUSES,
 	LIMITS,
 } from "@helm/core/model";
 import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
@@ -22,7 +23,7 @@ import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
 import { assertCanAddCallback } from "./lib/limits";
-import { pageFull } from "./lib/merge";
+import { mergeDesc, pageFull } from "./lib/merge";
 import {
 	authorizeUrl,
 	exchangeCode,
@@ -152,7 +153,7 @@ export const status = query({
 			}),
 		),
 		/**
-		 * Agents that posted through MCP among the last items touched, newest
+		 * Agents that posted through MCP among the latest MCP posts, newest
 		 * first: "lately", not every agent ever.
 		 */
 		agents: v.array(v.object({ name: v.string(), lastPostedAt: v.number() })),
@@ -163,10 +164,25 @@ export const status = query({
 			.query("connections")
 			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
 			.collect();
-		const recent = ctx.db
-			.query("items")
-			.withIndex("by_owner_updated", (q) => q.eq("owner", caller.userId))
-			.order("desc");
+		// Other origins must not consume the read budget before the first
+		// agent. Merge only MCP posts in lastPostedAt order.
+		const recent = mergeDesc(
+			ITEM_STATUSES.map((status) =>
+				ctx.db
+					.query("items")
+					.withIndex("by_owner_status_origin_created", (q) =>
+						q
+							.eq("owner", caller.userId)
+							.eq("status", status)
+							.eq("origin.type", "mcp"),
+					)
+					.order("desc"),
+			),
+			(item: Doc<"items">) => ({
+				value: item.createdAt,
+				creation: item._creationTime,
+			}),
+		);
 		const agents = new Map<string, number>();
 		let scanned = 0;
 		for await (const item of recent) {
