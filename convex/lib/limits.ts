@@ -173,12 +173,8 @@ export function assertRoutesFit(existing: number, adding = 1) {
 }
 
 /** Refuses a new delegation rule past `USER_LIMITS.rules` (`rulesLimit`). */
-export async function assertCanAddRule(ctx: QueryCtx, owner: string) {
-	const rows = await ctx.db
-		.query("delegationRules")
-		.withIndex("by_owner", (q) => q.eq("owner", owner))
-		.take(USER_LIMITS.rules);
-	if (rows.length >= USER_LIMITS.rules) throw appError("rulesLimit");
+export function assertCanAddRule(count: number) {
+	if (count >= USER_LIMITS.rules) throw appError("rulesLimit");
 }
 
 /**

@@ -12,7 +12,7 @@ import {
 	SECTIONS,
 	TIERS,
 } from "@helm/core/model";
-import { refUrl, t3ThreadUrl } from "@helm/core/ref-url";
+import { refUrl, t3ThreadUrl, webUrl } from "@helm/core/ref-url";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
 import { supportsTasks, taskResult } from "../tasks";
@@ -74,7 +74,9 @@ const ref = z
 
 const link = z.object({
 	label: z.string().min(1).max(LIMITS.optionLabel),
-	url: z.string().url(),
+	url: z.string().refine((value) => !!webUrl(value), {
+		message: "Expected an HTTP(S) URL within the normalized length limit.",
+	}),
 });
 
 /** What post_item and update_item both write. */

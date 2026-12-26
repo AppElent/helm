@@ -39,7 +39,10 @@ export function webUrl(value: string | undefined): string | undefined {
 	if (!value || value.length > LIMITS.url) return undefined;
 	try {
 		const url = new URL(value);
-		return url.protocol === "https:" || url.protocol === "http:"
+		// Normalizing percent-encodes: 2,000 "€" grow to 18,000 characters,
+		// so the limit holds for what is stored, not only what came in.
+		return (url.protocol === "https:" || url.protocol === "http:") &&
+			url.href.length <= LIMITS.url
 			? url.href
 			: undefined;
 	} catch {

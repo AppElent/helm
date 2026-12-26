@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LIMITS } from "./model.ts";
 import {
 	isT3ThreadRef,
 	nativeAppUrl,
@@ -86,6 +87,14 @@ describe("webUrl", () => {
 		expect(webUrl(THREAD)).toBeUndefined();
 		expect(webUrl("javascript:alert(1)")).toBeUndefined();
 		expect(webUrl("not a url")).toBeUndefined();
+	});
+
+	it("holds the length limit after normalizing (APP-2120)", () => {
+		const base = "https://a.com/";
+		const longest = `${base}${"a".repeat(LIMITS.url - base.length)}`;
+		expect(webUrl(longest)).toBe(longest);
+		// 2,000 "€" fit as typed but grow to 18,000 percent-encoded characters.
+		expect(webUrl(`${base}${"€".repeat(2000)}`)).toBeUndefined();
 	});
 });
 

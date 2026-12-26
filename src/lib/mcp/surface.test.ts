@@ -745,3 +745,19 @@ describe("resources, prompts and completions", () => {
 		).toEqual(["test", "triaged"]);
 	});
 });
+
+it("rejects links beyond the normalized URL limit before post_item reaches Convex", async () => {
+	const backend = fakeBackend();
+	const prefix = "https://a.com/€";
+	const url = prefix + "a".repeat(2048 - new URL(prefix).href.length);
+	const post = (url: string) =>
+		callTool(backend, "post_item", {
+			dedupeKey: "url",
+			title: "URL",
+			kind: "choice",
+			links: [{ label: "link", url }],
+		});
+	expect((await post(url)).isError).toBeUndefined();
+	expect((await post(url + "a")).isError).toBe(true);
+	expect(backend.calls.filter((c) => c.name === "items:post")).toHaveLength(1);
+});

@@ -128,6 +128,34 @@ export const claim = internalMutation({
 				return null;
 			}
 		}
+		// Linear can commit a timed-out request after a negative lookup.
+		// Identify the superseded comments even after "decide later" (no
+		// direct reverses pointer) or when the route changed connections.
+		const replaced = [];
+		if (delivery.action === "issue.comment") {
+			const previous = await ctx.db
+				.query("answers")
+				.withIndex("by_item", (q) =>
+					q.eq("itemId", item._id).lt("_creationTime", answer._creationTime),
+				)
+				.order("desc")
+				.first();
+			if (
+				previous?.owner === item.owner &&
+				previous.supersededAt !== undefined
+			) {
+				const prior = await ctx.db
+					.query("deliveries")
+					.withIndex("by_answer", (q) => q.eq("answerId", previous._id))
+					.collect();
+				for (const row of prior)
+					if (
+						row.action === "issue.comment" &&
+						(row.attempts > 0 || row.claimId)
+					)
+						replaced.push(row._id);
+			}
+		}
 		const claimId = `${now}-${Math.random().toString(36).slice(2)}`;
 		await ctx.db.patch(delivery._id, { claimedUntil: now + CLAIM_MS, claimId });
 		const connection = delivery.connectionId
@@ -152,6 +180,7 @@ export const claim = internalMutation({
 				choice: answer.choice,
 				comment: answer.comment,
 				reverses: answer.reverses,
+				replaced,
 			},
 			item: {
 				id: item._id,
@@ -588,11 +617,15 @@ async function deliverIssueAction(
 			routeAction?.template?.nl ||
 			routeAction?.template?.en ||
 			MESSAGES[profile.locale].sources.comment.template;
-		const body = renderComment(template, {
+		let body = renderComment(template, {
 			name: profile.name || MESSAGES[profile.locale].sources.comment.anonymous,
 			choice: answer.choice,
 			note: answer.comment,
 		});
+		if (answer.replaced.length) {
+			const ids = await Promise.all(answer.replaced.map(deliveryCommentId));
+			body += `\n\n${MESSAGES[profile.locale].sources.comment.replaces} (${ids.join(", ")})`;
+		}
 		const id = await commentOnIssue(
 			token,
 			item.issueId,

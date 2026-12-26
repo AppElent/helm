@@ -7,7 +7,7 @@ import {
 	ITEM_STATUSES,
 	LIMITS,
 } from "@helm/core/model";
-import { type Infer, v } from "convex/values";
+import { getDocumentSize, type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -69,31 +69,93 @@ export const list = query({
 	},
 });
 
-// Keep the picker bounded even when a source imports a large issue history.
-async function choices(ctx: QueryCtx, owner: string) {
+// Keep the existing 100-per-status window for small posts. Fetch four
+// at a time: legacy URLs can make a single item larger than 500 KiB.
+// Stop before the next batch at 11 MiB. Four maximum-size documents
+// leave another MiB for auth, the edited rule and bookkeeping.
+const CHUNK = 4;
+async function* posts(
+	ctx: QueryCtx,
+	owner: string,
+	status: Doc<"items">["status"],
+) {
+	const index = () => ctx.db.query("items");
+	let rows = await index()
+		.withIndex("by_owner_status_origin_created", (q) =>
+			q.eq("owner", owner).eq("status", status).eq("origin.type", "mcp"),
+		)
+		.order("desc")
+		.take(CHUNK);
+	for (let read = 0; rows.length; ) {
+		yield rows;
+		read += rows.length;
+		const last = rows.at(-1);
+		if (!last || rows.length < CHUNK || read >= 100) return;
+		// Continue through ties before moving to an older timestamp.
+		rows = await index()
+			.withIndex("by_owner_status_origin_created", (q) =>
+				q
+					.eq("owner", owner)
+					.eq("status", status)
+					.eq("origin.type", "mcp")
+					.eq("createdAt", last.createdAt)
+					.lt("_creationTime", last._creationTime),
+			)
+			.order("desc")
+			.take(CHUNK);
+		if (rows.length < CHUNK)
+			rows.push(
+				...(await index()
+					.withIndex("by_owner_status_origin_created", (q) =>
+						q
+							.eq("owner", owner)
+							.eq("status", status)
+							.eq("origin.type", "mcp")
+							.lt("createdAt", last.createdAt),
+					)
+					.order("desc")
+					.take(CHUNK - rows.length)),
+			);
+	}
+}
+
+async function choices(
+	ctx: QueryCtx,
+	owner: string,
+	existing: Rule[],
+	answerBytes = 0,
+) {
 	const agents = new Map<string, string>();
 	const apps = new Set<string>();
-	const groups = await Promise.all(
-		ITEM_STATUSES.map((status) =>
-			ctx.db
-				.query("items")
-				.withIndex("by_owner_status_origin_created", (q) =>
-					q.eq("owner", owner).eq("status", status).eq("origin.type", "mcp"),
-				)
-				.order("desc")
-				.take(100),
-		),
-	);
-	for (const { origin, appKey } of groups
-		.flat()
-		.sort((a, b) => b.createdAt - a.createdAt)) {
+	let remaining = 11 * 1024 * 1024 - answerBytes;
+	for (const rule of existing) remaining -= getDocumentSize(rule);
+	const streams = ITEM_STATUSES.map((status) => posts(ctx, owner, status));
+	const recent: Pick<Doc<"items">, "origin" | "appKey" | "createdAt">[] = [];
+	while (streams.length && remaining > 0) {
+		const stream = streams.shift();
+		if (!stream) break;
+		const batch = await stream.next();
+		if (batch.done) continue;
+		for (const row of batch.value) {
+			remaining -= getDocumentSize(row);
+			recent.push({
+				origin: row.origin,
+				appKey: row.appKey,
+				createdAt: row.createdAt,
+			});
+		}
+		streams.push(stream);
+	}
+	for (const { origin, appKey } of recent.sort(
+		(a, b) => b.createdAt - a.createdAt,
+	)) {
 		if (origin.type !== "mcp") continue;
 		if (!agents.has(origin.clientId))
 			agents.set(origin.clientId, origin.agent ?? origin.clientId);
 		if (appKey) apps.add(appKey);
 	}
 	// Old rules must remain editable when their original posts age out of the picker.
-	for await (const { answerer, match } of rules(ctx, owner)) {
+	for (const { answerer, match } of existing) {
 		if (answerer.type === "agent" && !agents.has(answerer.clientId))
 			agents.set(answerer.clientId, answerer.name);
 		for (const id of match.askers ?? [])
@@ -113,7 +175,11 @@ export const options = query({
 	}),
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
-		return choices(ctx, caller.userId);
+		return choices(
+			ctx,
+			caller.userId,
+			await rules(ctx, caller.userId).collect(),
+		);
 	},
 });
 
@@ -238,15 +304,30 @@ async function validate(
 			throw appError("invalidInput");
 	} else
 		answerer = { ...answerer, name: requiredText(answerer.name, LIMITS.name) };
-	const known = new Set(
-		(await choices(ctx, owner)).agents.map((a) => a.clientId),
-	);
-	if (
-		(answerer.type === "agent" && !known.has(answerer.clientId)) ||
-		match.askers?.some((a) => !known.has(a))
-	)
-		throw appError("invalidInput");
-	for await (const rule of rules(ctx, owner)) {
+	const existing = await rules(ctx, owner).collect();
+	// Account for historical answers first: test snapshots can be much
+	// larger than a plain answer. Spend only what remains on recent posts.
+	const unknown = new Set(match.askers);
+	if (answerer.type === "agent") unknown.add(answerer.clientId);
+	let answerBytes = 0;
+	for (const clientId of unknown) {
+		const previous = await ctx.db
+			.query("answers")
+			.withIndex("by_owner_client_at", (q) =>
+				q.eq("owner", owner).eq("clientId", clientId),
+			)
+			.first();
+		if (previous) {
+			answerBytes += getDocumentSize(previous);
+			unknown.delete(clientId);
+		}
+	}
+	if (unknown.size) {
+		const { agents } = await choices(ctx, owner, existing, answerBytes);
+		for (const { clientId } of agents) unknown.delete(clientId);
+		if (unknown.size) throw appError("invalidInput");
+	}
+	for (const rule of existing) {
 		if (rule._id !== args.id && rule.name.toLowerCase() === name.toLowerCase())
 			throw appError("nameTaken");
 	}
@@ -255,6 +336,7 @@ async function validate(
 	);
 	if (apps && new Set(apps).size !== apps.length)
 		throw appError("invalidInput");
+	if (!args.id) assertCanAddRule(existing.length);
 	return { name, answerer, allowHighMerge, match: { ...match, apps } };
 }
 
@@ -300,7 +382,7 @@ export const applyChange = internalMutation({
 			} else {
 				action = "ruleCreated";
 				await refuseIfDeleted(ctx, owner);
-				await assertCanAddRule(ctx, owner);
+
 				ruleId = await ctx.db.insert("delegationRules", {
 					...fields,
 					owner,
