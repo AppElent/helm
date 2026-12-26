@@ -241,3 +241,193 @@ it("returns the original legacy post only for its exact payload", async () => {
 		postAs(t, asker, { ...payload, dedupeKey: "new" }),
 	).rejects.toMatchObject({ data: { code: "invalidInput" } });
 });
+
+/** Ten large answers per item; the newest counts unless `superseded`. */
+async function bigAnswers(
+	t: T,
+	itemIds: Id<"items">[],
+	via: Doc<"answers">["via"],
+	at: (i: number) => number,
+) {
+	for (const [i, itemId] of itemIds.entries())
+		await t.run(async (ctx) => {
+			for (let k = 0; k < 10; k++)
+				await ctx.db.insert("answers", {
+					owner: ERIC.subject,
+					itemId,
+					choice: "Helm",
+					choiceIndex: 0,
+					comment: WIDE.repeat(4000),
+					via: k === 9 ? via : "app",
+					at: at(i) - (9 - k),
+					...(k < 9 ? { supersededAt: at(i) } : {}),
+					waiting: false,
+					ack: { outcome: "done", result: WIDE.repeat(2000), at: at(i) },
+				});
+		});
+}
+
+it("keeps Beantwoord, its section filter and Namens jou under the read limit", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	const newer = await bigItems(t, source, 50, (i) => ({
+		status: "answered",
+		updatedAt: START + 100_000 + i,
+	}));
+	await bigAnswers(t, newer, "delegate", (i) => START + 100_000 + i);
+	await bigItems(t, source, 40, (i) => ({
+		status: "resolved",
+		updatedAt: START + i,
+	}));
+	const eric = t.withIdentity(ERIC);
+	expect(await eric.query(api.items.listAnswered, {})).toHaveLength(50);
+	expect(
+		await eric.query(api.items.listAnswered, { behalf: true }),
+	).toHaveLength(50);
+	expect(
+		(await eric.query(api.items.listAnswered, { section: "design" })).length,
+	).toBe(0);
+	expect((await eric.query(api.answers.listBehalf, {})).length).toBeGreaterThan(
+		0,
+	);
+});
+
+it("gives smaller Beantwoord pages as the start of larger ones", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	// Equal update times across statuses: the newer insert comes first.
+	const inserted = await bigItems(t, source, 3, (i) => ({
+		status: i === 1 ? "resolved" : "answered",
+		updatedAt: START + 5,
+	}));
+	const eric = t.withIdentity(ERIC);
+	const ids = async (limit: number) =>
+		(await eric.query(api.items.listAnswered, { limit })).map(
+			(row) => row.item.id,
+		);
+	const three = await ids(3);
+	expect(three).toEqual(inserted.reverse());
+	expect(await ids(1)).toEqual(three.slice(0, 1));
+	expect(await ids(2)).toEqual(three.slice(0, 2));
+});
+
+it("loads connections and recent posting agents with 201 large open posts", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	await bigItems(t, source, 200, () => ({ updatedAt: START + 1 }));
+	const owner = t.withIdentity(ERIC);
+	expect(await owner.query(api.connections.list, {})).toMatchObject({
+		connections: [],
+		callbackCountIncomplete: true,
+	});
+	expect((await owner.query(api.connections.status, {})).agents).toContainEqual(
+		expect.objectContaining({
+			name:
+				source.origin.type === "mcp"
+					? (source.origin.agent ?? source.origin.clientId)
+					: "",
+		}),
+	);
+});
+
+it("counts direct callbacks when the full set fits", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	await bigItems(t, source, 3, () => ({}));
+	expect(await t.withIdentity(ERIC).query(api.connections.list, {})).toEqual({
+		connections: [],
+		openItemCallbacks: 3,
+	});
+});
+
+it("budgets legacy URLs, answers and deliveries together across tied default and delegate answers", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	const ids = await bigItems(
+		t,
+		source,
+		40,
+		() => ({ status: "answered", updatedAt: START }),
+		new URL("https://a.com/" + WIDE.repeat(2000)).href,
+	);
+	for (const [i, itemId] of ids.entries())
+		await t.run(async (ctx) => {
+			const answerId = await ctx.db.insert("answers", {
+				owner: ERIC.subject,
+				itemId,
+				choice: "Helm",
+				choiceIndex: 0,
+				via: i % 2 ? "default" : "delegate",
+				at: START,
+				waiting: false,
+				comment: WIDE.repeat(4000),
+			});
+			for (let j = 0; j < 26; j++)
+				await ctx.db.insert("deliveries", {
+					owner: ERIC.subject,
+					itemId,
+					answerId,
+					action: "callback.notify",
+					itemCallback: j === 0,
+					state: "done",
+					attempts: 1,
+					result: WIDE.repeat(2000),
+					createdAt: START,
+					updatedAt: START,
+				});
+		});
+	const owner = t.withIdentity(ERIC);
+	const newest = ids.reverse();
+	for (const behalf of [false, true]) {
+		const rows = await owner.query(api.items.listAnswered, { behalf });
+		expect(rows.length).toBeGreaterThan(0);
+		expect(rows.length).toBeLessThan(ids.length);
+		expect(rows.map((row) => row.item.id)).toEqual(
+			newest.slice(0, rows.length),
+		);
+		expect(rows.every((row) => row.deliveries.length === 26)).toBe(true);
+	}
+	const rows = await owner.query(api.answers.listBehalf, {});
+	expect(rows.length).toBeGreaterThan(0);
+	expect(rows.map((row) => row.item.id)).toEqual(newest.slice(0, rows.length));
+});
+
+it("finds the posting agent behind 100 newer wide app posts", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	await bigItems(t, source, 100, () => ({
+		origin: { type: "app" },
+		createdAt: START + 1,
+		updatedAt: START + 1,
+	}));
+	const { agents } = await t
+		.withIdentity(ERIC)
+		.query(api.connections.status, {});
+	expect(agents).toEqual([
+		{
+			name:
+				source.origin.type === "mcp"
+					? (source.origin.agent ?? source.origin.clientId)
+					: "",
+			lastPostedAt: source.createdAt,
+		},
+	]);
+});
+
+it("orders tied behalf items by item creation even when answered in reverse order", async () => {
+	const t = setup(true);
+	const source = await base(t);
+	const ids = await bigItems(t, source, 2, () => ({
+		status: "answered",
+		updatedAt: START,
+	}));
+	await bigAnswers(t, [...ids].reverse(), "delegate", () => START);
+	for (const limit of [1, 2]) {
+		const rows = await t
+			.withIdentity(ERIC)
+			.query(api.items.listAnswered, { behalf: true, limit });
+		expect(rows.map((row) => row.item.id)).toEqual(
+			[...ids].reverse().slice(0, limit),
+		);
+	}
+});

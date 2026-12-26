@@ -1,6 +1,7 @@
 import {
 	CONNECTION_PROVIDERS,
 	type ConnectionKind,
+	ITEM_STATUSES,
 	LIMITS,
 } from "@helm/core/model";
 import { THREAD_START_PURPOSE } from "@helm/core/thread-start";
@@ -22,6 +23,7 @@ import { encryptSecret, KEY_VERSION, newSigningSecret } from "./lib/crypto";
 import { appError } from "./lib/errors";
 import { text } from "./lib/items";
 import { assertCanAddCallback } from "./lib/limits";
+import { mergeDesc, pageFull } from "./lib/merge";
 import {
 	authorizeUrl,
 	exchangeCode,
@@ -84,6 +86,7 @@ export const list = query({
 		connections: v.array(publicConnectionValidator),
 		/** Open items with their own callback ("{n} open items hebben een eigen callback"). */
 		openItemCallbacks: v.number(),
+		callbackCountIncomplete: v.optional(v.boolean()),
 	}),
 	handler: async (ctx) => {
 		const caller = await requireAppCaller(ctx);
@@ -91,25 +94,30 @@ export const list = query({
 			.query("connections")
 			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
 			.collect();
-		// Only posted items (`mcp` or `app`) can carry a per-item callback;
-		// skipping `pull` avoids reading pulled issue rows and re-running on
-		// every source sync.
-		const openPosted = (type: "mcp" | "app") =>
-			ctx.db
+		// A partial count would misstate how many callbacks are open. Hide
+		// the optional count on very large accounts if we cannot finish it.
+		let openItemCallbacks = 0;
+		for (const type of ["mcp", "app"] as const) {
+			for await (const item of ctx.db
 				.query("items")
 				.withIndex("by_owner_status_origin_created", (q) =>
 					q
 						.eq("owner", caller.userId)
 						.eq("status", "open")
 						.eq("origin.type", type),
-				)
-				.collect();
-		const open = (
-			await Promise.all([openPosted("mcp"), openPosted("app")])
-		).flat();
+				)) {
+				if (item.callback?.urlCipher) openItemCallbacks++;
+				if (await pageFull(ctx))
+					return {
+						connections: rows.map(publicConnection),
+						openItemCallbacks: 0,
+						callbackCountIncomplete: true,
+					};
+			}
+		}
 		return {
 			connections: rows.map(publicConnection),
-			openItemCallbacks: open.filter((item) => item.callback?.urlCipher).length,
+			openItemCallbacks,
 		};
 	},
 });
@@ -145,7 +153,7 @@ export const status = query({
 			}),
 		),
 		/**
-		 * Agents that posted through MCP among the last items touched, newest
+		 * Agents that posted through MCP among the latest MCP posts, newest
 		 * first: "lately", not every agent ever.
 		 */
 		agents: v.array(v.object({ name: v.string(), lastPostedAt: v.number() })),
@@ -156,13 +164,29 @@ export const status = query({
 			.query("connections")
 			.withIndex("by_owner", (q) => q.eq("owner", caller.userId))
 			.collect();
-		const recent = await ctx.db
-			.query("items")
-			.withIndex("by_owner_updated", (q) => q.eq("owner", caller.userId))
-			.order("desc")
-			.take(AGENT_SCAN);
+		// Other origins must not consume the read budget before the first
+		// agent. Merge only MCP posts in lastPostedAt order.
+		const recent = mergeDesc(
+			ITEM_STATUSES.map((status) =>
+				ctx.db
+					.query("items")
+					.withIndex("by_owner_status_origin_created", (q) =>
+						q
+							.eq("owner", caller.userId)
+							.eq("status", status)
+							.eq("origin.type", "mcp"),
+					)
+					.order("desc"),
+			),
+			(item: Doc<"items">) => ({
+				value: item.createdAt,
+				creation: item._creationTime,
+			}),
+		);
 		const agents = new Map<string, number>();
-		for (const item of recent) {
+		let scanned = 0;
+		for await (const item of recent) {
+			if (++scanned > AGENT_SCAN || (await pageFull(ctx))) break;
 			if (item.origin.type !== "mcp") continue;
 			const name = item.origin.agent ?? item.origin.clientId;
 			agents.set(name, Math.max(agents.get(name) ?? 0, item.createdAt));
