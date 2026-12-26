@@ -1,4 +1,4 @@
-import { storedUrl } from "@helm/core/ref-url";
+import { refUrl, webUrl } from "@helm/core/ref-url";
 import { type Infer, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -383,7 +383,7 @@ export function requiredText(value: string, limit: number): string {
 
 /** A link's URL: absolute http(s) only. */
 export function httpUrl(value: string): string {
-	const url = storedUrl(value);
+	const url = webUrl(value);
 	if (!url) throw appError("invalidInput");
 	return url;
 }
@@ -393,7 +393,7 @@ export function refUrlOf(
 	ref: { kind: string; provider: string },
 	value: string,
 ): string {
-	const url = storedUrl(value, ref);
+	const url = refUrl(ref, value);
 	if (!url) throw appError("invalidInput");
 	return url;
 }

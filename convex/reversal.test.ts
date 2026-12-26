@@ -15,6 +15,7 @@ import {
 import { clearLinearEnv, connectLinear, setupLinearEnv } from "../test/linear";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { MAX_ATTEMPTS } from "./lib/deliveries";
 
 const asker = agent("helm:write");
 const delegate = agent("helm:write", ERIC.subject, "client_delegate");
@@ -967,9 +968,10 @@ it("delivers Decide later once per event, retrying before a subsequent answer", 
 	).rejects.toMatchObject(error("itemClosed"));
 });
 
-it.each([false, true])(
-	"identifies a late Linear comment (intervening unrouted answer: %s)",
-	async (gap) => {
+it.each(["direct", "gap", "retry"])(
+	"identifies a late Linear comment after %s",
+	async (scenario) => {
+		const gap = scenario === "gap";
 		const { t, owner, client } = await fixture();
 		setupLinearEnv();
 		try {
@@ -1017,6 +1019,8 @@ it.each([false, true])(
 				const { id, body } = variables.input;
 				if (!late) {
 					late = { id, body };
+					if (scenario === "retry")
+						throw new DOMException("timeout", "TimeoutError");
 					if (gap)
 						await owner.mutation(api.routes.save, {
 							...route,
@@ -1033,7 +1037,21 @@ it.each([false, true])(
 			});
 			const run = (deliveryId: Id<"deliveries">) =>
 				t.action(internal.deliveries.run, { deliveryId, attempt: 0 });
-			await run(old._id);
+			if (scenario === "retry") {
+				const attempt = MAX_ATTEMPTS - 1;
+				await t.run((ctx) => ctx.db.patch(old._id, { attempts: attempt }));
+				await t.action(internal.deliveries.run, {
+					deliveryId: old._id,
+					attempt,
+				});
+				await owner.mutation(api.deliveries.retry, { deliveryId: old._id });
+				await owner.mutation(api.items.reopen, { itemId: item.id });
+				await owner.mutation(api.items.answer, {
+					itemId: item.id,
+					itemVersion: await version(t, item.id),
+					choiceIndex: 1,
+				});
+			} else await run(old._id);
 			expect(misses).toBe(1);
 			if (gap) {
 				expect(await deliveries()).toHaveLength(1);

@@ -138,6 +138,16 @@ const postArgs = {
 
 type Content = Infer<ReturnType<typeof v.object<typeof contentFields>>>;
 
+// Only enforce the storage limit after normalization. A post must first
+// compare its original hash, including legacy URLs expanded by encoding.
+function assertUrlsFit({ links, refs }: Pick<Content, "links" | "refs">) {
+	if (
+		links?.some((link) => link.url.length > LIMITS.url) ||
+		refs?.some((ref) => ref.url && ref.url.length > LIMITS.url)
+	)
+		throw appErrorInvalid();
+}
+
 /** The app filter's key: case and outer spaces do not count. */
 export function appKeyOf(app: string | undefined): string | undefined {
 	return app?.trim().toLowerCase() || undefined;
@@ -148,7 +158,11 @@ export function appKeyOf(app: string | undefined): string | undefined {
  * merging option; an update passes it only when it sets the options, so a
  * merge item posted before `merges` existed stays editable.
  */
-export function cleanContent(input: Content, kind: ItemKind | undefined) {
+export function cleanContent(
+	input: Content,
+	kind: ItemKind | undefined,
+	mode: "write" | "postHash" = "write",
+) {
 	const list = input.checks?.map((c) => ({
 		id: requiredText(c.id, 80),
 		scenario: requiredText(c.scenario, 1000),
@@ -203,6 +217,7 @@ export function cleanContent(input: Content, kind: ItemKind | undefined) {
 		label: requiredText(link.label, LIMITS.optionLabel),
 		url: httpUrl(link.url),
 	}));
+	if (mode === "write") assertUrlsFit({ links, refs });
 	if (refs.length > LIMITS.refs || links.length > LIMITS.links)
 		throw appErrorInvalid();
 	if (
@@ -281,12 +296,12 @@ const postResult = v.object({
  * callback URL is encrypted with real randomness before it is stored.
  */
 export const post = action({
-	args: postArgs,
+	args: { ...postArgs, replayOnly: v.optional(v.boolean()) },
 	returns: postResult,
 	handler: async (ctx, args): Promise<Infer<typeof postResult>> => {
 		const caller = await requireCaller(ctx);
 		const dedupeKey = requiredText(args.dedupeKey, LIMITS.dedupeKey);
-		const content = cleanContent(args, args.kind);
+		const content = cleanContent(args, args.kind, "postHash");
 		const section: Section = args.section ?? DEFAULT_SECTION[args.kind];
 		const agent = text(args.agent, LIMITS.agent);
 		// Setup items come only from `propose_setup` (APP-1176).
@@ -310,6 +325,7 @@ export const post = action({
 			}),
 		);
 		return await ctx.runMutation(internal.items.insertPosted, {
+			replayOnly: args.replayOnly,
 			owner: caller.userId,
 			clientId: caller.clientId,
 			agent,
@@ -326,6 +342,7 @@ export const post = action({
 
 export const insertPosted = internalMutation({
 	args: {
+		replayOnly: v.optional(v.boolean()),
 		owner: v.string(),
 		clientId: v.optional(v.string()),
 		agent: v.optional(v.string()),
@@ -356,6 +373,8 @@ export const insertPosted = internalMutation({
 				throw appError("dedupeKeyConflict");
 			return { item: publicItem(existing), created: false };
 		}
+		if (args.replayOnly) throw appErrorInvalid();
+		assertUrlsFit(args.content);
 		const callback = await ownCallback(ctx, args.owner, args.callback);
 		const now = Date.now();
 		await refuseIfDeleted(ctx, args.owner);

@@ -746,8 +746,17 @@ describe("resources, prompts and completions", () => {
 	});
 });
 
-it("rejects links beyond the normalized URL limit before post_item reaches Convex", async () => {
-	const backend = fakeBackend();
+it("only allows exact replays past the normalized post_item URL limit", async () => {
+	let legacy = false;
+	const backend = fakeBackend({
+		"items:post": (args) => {
+			if ((args as { replayOnly?: boolean }).replayOnly) {
+				if (!legacy) throw new ConvexError({ code: "invalidInput" });
+				return { item: ITEM, created: false };
+			}
+			return { item: ITEM, created: true };
+		},
+	});
 	const prefix = "https://a.com/€";
 	const url = prefix + "a".repeat(2048 - new URL(prefix).href.length);
 	const post = (url: string) =>
@@ -759,5 +768,12 @@ it("rejects links beyond the normalized URL limit before post_item reaches Conve
 		});
 	expect((await post(url)).isError).toBeUndefined();
 	expect((await post(url + "a")).isError).toBe(true);
-	expect(backend.calls.filter((c) => c.name === "items:post")).toHaveLength(1);
+	legacy = true;
+	expect((await post(url + "a")).structuredContent).toMatchObject({
+		created: false,
+	});
+	const calls = backend.calls.filter((c) => c.name === "items:post");
+	expect(
+		calls.map((c) => (c.args as { replayOnly?: boolean }).replayOnly),
+	).toEqual([undefined, true, true]);
 });

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
 	agent,
 	clearEnv,
+	decision,
 	ERIC,
 	postAs,
 	setup,
@@ -12,6 +13,7 @@ import {
 } from "../test/helm";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import { canonicalJson, sha256Hex } from "./lib/crypto";
 
 const asker = agent("helm:write");
 const delegate = agent("helm:write", ERIC.subject, "client_delegate");
@@ -191,4 +193,51 @@ it("checks stored link length after Unicode normalization", async () => {
 	await expect(post(url + "a")).rejects.toMatchObject({
 		data: { code: "invalidInput" },
 	});
+});
+
+it("returns the original legacy post only for its exact payload", async () => {
+	const t = setup(true);
+	const url = "https://a.com/" + "€".repeat(240);
+	const links = [{ label: "link", url }];
+	const refs = [{ kind: "issue", provider: "linear", externalId: "A", url }];
+	const { dedupeKey, ...content } = decision();
+	const { item } = await postAs(t, asker);
+	const normalized = new URL(url).href;
+	const stored = {
+		links: [{ label: "link", url: normalized }],
+		refs: [
+			{
+				kind: "issue" as const,
+				provider: "linear",
+				externalId: "A",
+				url: normalized,
+			},
+		],
+	};
+	const postHash = await sha256Hex(
+		canonicalJson({
+			...content,
+			...stored,
+			section: "choice",
+			blocksWork: false,
+		}),
+	);
+	await t.run((ctx) => ctx.db.patch(item.id, { ...stored, postHash }));
+	const payload = { dedupeKey, links, refs };
+	await expect(
+		postAs(t, asker, { ...payload, replayOnly: true }),
+	).resolves.toMatchObject({ created: false, item: { id: item.id } });
+	await expect(
+		postAs(t, asker, { dedupeKey: "missing", replayOnly: true }),
+	).rejects.toMatchObject({ data: { code: "invalidInput" } });
+	await expect(postAs(t, asker, payload)).resolves.toMatchObject({
+		created: false,
+		item: { id: item.id },
+	});
+	await expect(
+		postAs(t, asker, { ...payload, title: "Different" }),
+	).rejects.toMatchObject({ data: { code: "dedupeKeyConflict" } });
+	await expect(
+		postAs(t, asker, { ...payload, dedupeKey: "new" }),
+	).rejects.toMatchObject({ data: { code: "invalidInput" } });
 });

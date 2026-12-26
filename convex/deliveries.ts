@@ -129,8 +129,8 @@ export const claim = internalMutation({
 			}
 		}
 		// A timed-out comment can land after a negative lookup. Include every
-		// earlier attempt for this item, even across route changes or answers
-		// without a comment. Only the current answer can claim a delivery.
+		// earlier comment delivery, even across route changes. A manual retry
+		// resets attempts and claimId, so neither proves the request never left.
 		const replaced = [];
 		if (delivery.action === "issue.comment") {
 			const prior = await ctx.db
@@ -143,8 +143,7 @@ export const claim = internalMutation({
 				if (
 					row.owner === delivery.owner &&
 					row.answerId !== answer._id &&
-					row.action === "issue.comment" &&
-					(row.attempts > 0 || row.claimId)
+					row.action === "issue.comment"
 				)
 					replaced.push(row._id);
 			}
