@@ -2,6 +2,7 @@ import {
 	type AgentClient,
 	type Connection,
 	type ConnectionsOverview,
+	cleanupSwitches,
 	providerName,
 	type Route,
 } from "@helm/core/connections";
@@ -303,7 +304,10 @@ function accountOf(
 	return row.kind === "callback" ? row.name : (row.account ?? row.name);
 }
 
-function toConnection(row: ServerConnection): Connection {
+function toConnection(
+	row: ServerConnection,
+	offered: readonly { clientId: string; name: string }[] = [],
+): Connection {
 	return {
 		id: row.id,
 		kind: row.kind,
@@ -314,6 +318,7 @@ function toConnection(row: ServerConnection): Connection {
 		syncFailed: row.status === "error",
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
+		cleanup: cleanupSwitches(row, offered),
 	};
 }
 
@@ -338,9 +343,12 @@ export function toConnections(
 	server: ServerConnections,
 	openItems: readonly ServerItem[],
 	mcpUrl: string,
+	cleanupAgents: readonly { clientId: string; name: string }[] = [],
 ): ConnectionsOverview {
 	return {
-		connections: server.connections.map(toConnection),
+		connections: server.connections.map((row) =>
+			toConnection(row, cleanupAgents),
+		),
 		agents: agents(openItems),
 		perItemCallbacks: server.openItemCallbacks,
 		mcpUrl,

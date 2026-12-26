@@ -243,6 +243,12 @@ export type HelmApi = {
 	setQuietHours(quietHours: Settings["quietHours"]): Promise<void>;
 	/** "Open in T3" with the factory's runbook and repositories (APP-1960). */
 	setT3Factory(on: boolean): Promise<void>;
+	/** A "Mag opruimen" switch under a callback in Verbindingen (APP-2173). */
+	setCleanupAgent(args: {
+		connectionId: string;
+		clientId: string;
+		on: boolean;
+	}): Promise<void>;
 	setSectionHidden(section: SectionKey, hidden: boolean): Promise<void>;
 	removeDevice(id: string): Promise<void>;
 

@@ -65,8 +65,8 @@ metadata:
 - After a push, `update_item` with the new `headSha`; a merge answer for an
   old head is refused. Any update makes an answer the user is about to give
   fail, so they look again: change an item only when it matters.
-- Manage only your own items. A designated cleanup operator can also retire
-  another agent's obsolete request on its assigned callback. Verify the need
+- Manage only your own items. A cleanup operator (an agent the user allowed on that callback in Verbindingen) can also retire
+  another agent's obsolete request on that callback. Verify the need
   has expired, read `get_item`, then pass its exact `updatedAt` as
   `expectedUpdatedAt` to `resolve_item` with `obsolete` and evidence in
   `note`. Reassess a changed request. Never treat closure as consent.

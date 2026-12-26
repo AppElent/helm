@@ -1,3 +1,4 @@
+import { errorMessage } from "@helm/core/errors";
 import { fmt, plural } from "@helm/core/i18n";
 import type { Connection, ConnectionKind, McpAgent } from "@helm/core/view";
 import { Link } from "@tanstack/react-router";
@@ -261,7 +262,75 @@ function ConnectionRow({ connection }: { connection: Connection }) {
 				</div>
 			) : connection.kind === "errors" ? (
 				<p className="m-0 text-[12.5px] text-ink-3">{copy.noSource}</p>
+			) : connection.cleanup?.length ? (
+				<CleanupSwitches connection={connection} />
 			) : null}
+		</div>
+	);
+}
+
+/**
+ * "Mag opruimen" under an active callback (APP-2173,
+ * designs/connections/cleanup_final.md): one switch per connected agent.
+ * While a save runs that switch is pending and ignores taps; a failed save
+ * leaves it as it was and says so.
+ */
+function CleanupSwitches({ connection }: { connection: Connection }) {
+	const { messages } = useI18n();
+	const copy = messages.prefs.connections;
+	const api = useHelmApi();
+	const queue = useAnswerQueue();
+	const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+	const toggle = (clientId: string, on: boolean) => {
+		if (saving.has(clientId)) return;
+		setSaving((current) => new Set(current).add(clientId));
+		api
+			.setCleanupAgent({ connectionId: connection.id, clientId, on })
+			.catch((caught: unknown) =>
+				queue.notify(
+					errorMessage(
+						messages,
+						caught,
+						messages.prefs.notifications.saveFailed,
+					),
+				),
+			)
+			.finally(() =>
+				setSaving((current) => {
+					const next = new Set(current);
+					next.delete(clientId);
+					return next;
+				}),
+			);
+	};
+	return (
+		<div className="grid gap-1 border-t border-dashed border-line-2 pt-2">
+			<span className="text-[12px] font-semibold text-ink-2">
+				{copy.cleanupTitle}
+			</span>
+			{connection.cleanup?.map((agent) => (
+				<div
+					key={agent.clientId}
+					className="flex min-h-8 items-center justify-between gap-3"
+				>
+					{/* Wraps, never truncates: two agents of one name differ only in their client id. */}
+					<span className="min-w-0 text-[13.5px] text-ink [overflow-wrap:anywhere]">
+						{agent.label}
+					</span>
+					<Switch
+						checked={agent.on}
+						pending={saving.has(agent.clientId)}
+						label={fmt(copy.cleanupLabel, {
+							agent: agent.label,
+							callback: connection.account,
+						})}
+						onChange={(on) => toggle(agent.clientId, on)}
+					/>
+				</div>
+			))}
+			<p className="m-0 text-[12.5px] leading-5 text-ink-3">
+				{copy.cleanupHint}
+			</p>
 		</div>
 	);
 }

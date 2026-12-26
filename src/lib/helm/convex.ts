@@ -1,4 +1,4 @@
-import { providerName } from "@helm/core/connections";
+import { cleanupSwitches, providerName } from "@helm/core/connections";
 import type { Locale } from "@helm/core/i18n";
 import { LIMITS } from "@helm/core/model";
 import type { SetupSecret } from "@helm/core/setup";
@@ -77,6 +77,9 @@ type ServerRoute = ServerRoutes[number];
 type ServerSources = FunctionReturnType<typeof api.sources.list>;
 type ServerSetup = FunctionReturnType<typeof api.setupProposals.list>;
 type ServerBehalf = FunctionReturnType<typeof api.answers.listBehalf>;
+type ServerCleanupAgents = FunctionReturnType<
+	typeof api.connections.cleanupAgents
+>;
 type ServerAnswer = ServerBehalf[number]["answer"];
 
 /** The raw query results the snapshot is built from. */
@@ -90,6 +93,8 @@ export type ServerState = {
 	sources: ServerSources;
 	setup: ServerSetup;
 	behalf: ServerBehalf;
+	/** The agents a callback's cleanup switches offer (APP-2173). */
+	cleanupAgents: ServerCleanupAgents;
 };
 
 /** A failure shaped like a ConvexError, so the UI handles both the same way. */
@@ -270,6 +275,7 @@ function accountOf(row: Pick<ServerConnection, "kind" | "account" | "name">) {
 export function toViewConnection(
 	row: ServerConnection,
 	sources: SourceView[],
+	offered: ServerCleanupAgents = [],
 ): Connection {
 	return {
 		id: row.id,
@@ -283,6 +289,7 @@ export function toViewConnection(
 		secretLast4: row.secretHint,
 		lastDeliveryAt: row.kind === "callback" ? row.lastUsedAt : undefined,
 		sources: sources.filter((source) => source.connectionId === row.id),
+		cleanup: cleanupSwitches(row, offered),
 	};
 }
 
@@ -451,7 +458,9 @@ export function toSnapshot(
 		prStatus: {},
 		answers,
 		dismissedFailures,
-		connections: connections.map((row) => toViewConnection(row, sources)),
+		connections: connections.map((row) =>
+			toViewConnection(row, sources, state.cleanupAgents),
+		),
 		agents: toAgents([...state.open, ...state.answered.map((r) => r.item)]),
 		routes: toViewRoutes(state.routes, connections),
 		settings: toViewSettings(state.settings),
@@ -505,6 +514,7 @@ export function createConvexHelm(
 		sources: client.watchQuery(api.sources.list, {}),
 		setup: client.watchQuery(api.setupProposals.list, {}),
 		behalf: client.watchQuery(api.answers.listBehalf, {}),
+		cleanupAgents: client.watchQuery(api.connections.cleanupAgents, {}),
 	};
 
 	const read = <T>(watch: { localQueryResult(): T | undefined }) => {
@@ -529,6 +539,8 @@ export function createConvexHelm(
 			setup: read(watches.setup),
 			// An extra, not a gate: a failing behalf query only hides the quiet row.
 			behalf: read(watches.behalf) ?? [],
+			// An extra too: until it loads, a callback shows only its allowed agents.
+			cleanupAgents: read(watches.cleanupAgents) ?? [],
 		};
 		state = Object.values(next).every((value) => value !== undefined)
 			? (next as ServerState)
@@ -1018,6 +1030,14 @@ export function createConvexHelm(
 				return { secret };
 			}),
 		revokeAgent: () => call(async () => fail("actionUnavailable")),
+		setCleanupAgent: ({ connectionId, clientId, on }) =>
+			call(async () => {
+				await client.mutation(api.connections.setCleanupAgent, {
+					connectionId: connectionId as Id<"connections">,
+					clientId,
+					on,
+				});
+			}),
 
 		saveTemplate: ({ section, actionId: id, template }) =>
 			call(async () => {

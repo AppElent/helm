@@ -56,7 +56,60 @@ export type Connection = {
 	lastDeliveryAt?: number;
 	/** True for the second row a shared OAuth grant serves (GitHub Issues + Code). */
 	sharedGrant?: boolean;
+	/** An active callback's cleanup switches (APP-2173). */
+	cleanup?: CleanupSwitch[];
 };
+
+/**
+ * One "Mag opruimen" switch under a callback: a connected agent (APP-2173).
+ * `name` is what the agent posts under, so two clients can share it; then
+ * `label` adds the client id, which tells them apart.
+ */
+export type CleanupSwitch = {
+	clientId: string;
+	name: string;
+	label: string;
+	on: boolean;
+};
+
+/**
+ * A callback's cleanup switches: every agent Helm offers, then any agent
+ * still allowed that aged out of that list, so it can be turned off. Only an
+ * active callback has them: cleanup counts on no other.
+ */
+export function cleanupSwitches(
+	connection: {
+		kind: string;
+		status: string;
+		cleanupAgents?: readonly { clientId: string; name: string }[];
+	},
+	agents: readonly { clientId: string; name: string }[],
+): CleanupSwitch[] | undefined {
+	if (connection.kind !== "callback" || connection.status !== "active")
+		return undefined;
+	const allowed = connection.cleanupAgents ?? [];
+	const on = new Set(allowed.map((agent) => agent.clientId));
+	const offered = new Set(agents.map((agent) => agent.clientId));
+	const rows = [
+		...agents.map(({ clientId, name }) => ({
+			clientId,
+			name,
+			on: on.has(clientId),
+		})),
+		...allowed
+			.filter((agent) => !offered.has(agent.clientId))
+			.map(({ clientId, name }) => ({ clientId, name, on: true })),
+	];
+	const count = new Map<string, number>();
+	for (const row of rows) count.set(row.name, (count.get(row.name) ?? 0) + 1);
+	return rows.map((row) => ({
+		...row,
+		label:
+			(count.get(row.name) ?? 0) > 1 && row.name !== row.clientId
+				? `${row.name} (${row.clientId})`
+				: row.name,
+	}));
+}
 
 export type AgentClient = {
 	id: string;
