@@ -28,6 +28,7 @@ import {
 } from "./_generated/server";
 import { refuseIfDeleted } from "./lib/accountDeletion";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
+import { behalfAnswers } from "./lib/behalf";
 import { storedCallbackOf } from "./lib/callbackUrl";
 import {
 	canonicalJson,
@@ -65,6 +66,7 @@ import {
 	isPosted,
 	openedPost,
 } from "./lib/limits";
+import { mergeDesc, pageFull } from "./lib/merge";
 import { notesOf, publicNote, publicNoteValidator } from "./lib/notes";
 import { queuePushes } from "./lib/push";
 import { requireRecentSignIn } from "./lib/recentSignIn";
@@ -1061,7 +1063,8 @@ export const listOpen = query({
 
 /**
  * The items an agent or the recommendation answered on the owner's behalf,
- * newest answer first, whatever happened after (reversed, reopened).
+ * newest such answer first, whatever happened after (reversed, reopened).
+ * Reads on until `limit` items fit (APP-2175), within the read budget.
  */
 async function behalfItems(
 	ctx: QueryCtx,
@@ -1069,33 +1072,86 @@ async function behalfItems(
 	limit: number,
 	section: Section | undefined,
 ) {
-	const batches = await Promise.all(
-		(["delegate", "default"] as const).map((via) =>
-			ctx.db
-				.query("answers")
-				.withIndex("by_owner_via_at", (q) =>
-					q.eq("owner", owner).eq("via", via),
-				)
-				.order("desc")
-				.take(limit),
-		),
-	);
+	const answers = behalfAnswers(ctx, owner, 0);
 	const seen = new Set<Id<"items">>();
-	const items: Doc<"items">[] = [];
-	for (const answer of batches.flat().sort((a, b) => b.at - a.at)) {
+	const rows: AnsweredRow[] = [];
+	for await (const answer of answers) {
+		if (await pageFull(ctx)) break;
 		if (seen.has(answer.itemId)) continue;
 		seen.add(answer.itemId);
 		const item = await ctx.db.get(answer.itemId);
 		if (!item || item.status === "open") continue;
 		if (section && item.section !== section) continue;
-		items.push(item);
+		rows.push(await answeredRow(ctx, item));
+		if (rows.length >= limit || (await pageFull(ctx))) break;
 	}
-	return items;
+	return rows;
+}
+
+/**
+ * The closed items, most recently updated first, across the closed
+ * statuses, read in small chunks so only what the page needs is read.
+ */
+async function closedItems(
+	ctx: QueryCtx,
+	owner: string,
+	limit: number,
+	section: Section | undefined,
+) {
+	const closedStatuses = ITEM_STATUSES.filter(
+		(status): status is Exclude<ItemStatus, "open"> => status !== "open",
+	);
+	const streams = closedStatuses.map((status) =>
+		ctx.db
+			.query("items")
+			.withIndex("by_owner_status_updated", (q) =>
+				q.eq("owner", owner).eq("status", status),
+			)
+			.order("desc"),
+	);
+	const rows: AnsweredRow[] = [];
+	for await (const item of mergeDesc(streams, (item: Doc<"items">) => ({
+		value: item.updatedAt,
+		creation: item._creationTime,
+	}))) {
+		if (await pageFull(ctx)) break;
+		if (section && item.section !== section) continue;
+		rows.push(await answeredRow(ctx, item));
+		if (rows.length >= limit || (await pageFull(ctx))) break;
+	}
+	return rows;
+}
+
+type AnsweredRow = {
+	item: Doc<"items">;
+	current: Awaited<ReturnType<typeof publicAnswer>> | null;
+	deliveries: Doc<"deliveries">[];
+};
+
+/** A Beantwoord row's own reads, including its rule and deliveries. */
+async function answeredRow(
+	ctx: QueryCtx,
+	item: Doc<"items">,
+): Promise<AnsweredRow> {
+	const current = await currentAnswer(ctx, item._id);
+	const deliveries = current
+		? await ctx.db
+				.query("deliveries")
+				.withIndex("by_answer", (q) => q.eq("answerId", current._id))
+				.collect()
+		: [];
+	return {
+		item,
+		current: current ? await publicAnswer(ctx, current) : null,
+		deliveries,
+	};
 }
 
 /**
  * Items the caller answered or that closed, newest first (Beantwoord), each
- * with its current answer and how its deliveries went.
+ * with its current answer and how its deliveries went. "Namens jou" orders
+ * by the answer given on the user's behalf. At most `LIMITS.listPage` rows, so
+ * a smaller page is always the start of a larger one.
  */
 export const listAnswered = query({
 	args: {
@@ -1124,56 +1180,25 @@ export const listAnswered = query({
 			Math.max(1, Math.floor(args.limit ?? 50)),
 			LIMITS.listPage,
 		);
-		const closedStatuses = ITEM_STATUSES.filter(
-			(status): status is Exclude<ItemStatus, "open"> => status !== "open",
-		);
-		const closedByStatus = (status: Exclude<ItemStatus, "open">) => {
-			const base = ctx.db
-				.query("items")
-				.withIndex("by_owner_status_updated", (q) =>
-					q.eq("owner", caller.userId).eq("status", status),
-				)
-				.order("desc");
-			return (
-				args.section
-					? base.filter((q) => q.eq(q.field("section"), args.section))
-					: base
-			).take(limit);
-		};
-		const batches = args.behalf
-			? [await behalfItems(ctx, caller.userId, limit, args.section)]
-			: await Promise.all(closedStatuses.map(closedByStatus));
-		const rows = batches
-			.flat()
-			.sort(
-				(a, b) =>
-					b.updatedAt - a.updatedAt || b._creationTime - a._creationTime,
-			)
-			.slice(0, limit);
-		return await Promise.all(
-			rows.map(async (item) => {
-				const current = await currentAnswer(ctx, item._id);
-				let state: "done" | "pending" | "failed" | "closed" = "closed";
-				let deliveries: Doc<"deliveries">[] = [];
-				if (current) {
-					deliveries = await ctx.db
-						.query("deliveries")
-						.withIndex("by_answer", (q) => q.eq("answerId", current._id))
-						.collect();
-					state = deliveries.some((d) => d.state === "failed")
-						? "failed"
-						: deliveries.some((d) => d.state === "pending")
-							? "pending"
-							: "done";
-				}
-				return {
-					item: publicItem(item),
-					answer: current ? await publicAnswer(ctx, current) : null,
-					deliveries: deliveries.map(publicDelivery),
-					state,
-				};
-			}),
-		);
+
+		const rows = args.behalf
+			? await behalfItems(ctx, caller.userId, limit, args.section)
+			: await closedItems(ctx, caller.userId, limit, args.section);
+		return rows.map(({ item, current, deliveries }) => {
+			const state: "done" | "pending" | "failed" | "closed" = !current
+				? "closed"
+				: deliveries.some((d) => d.state === "failed")
+					? "failed"
+					: deliveries.some((d) => d.state === "pending")
+						? "pending"
+						: "done";
+			return {
+				item: publicItem(item),
+				answer: current,
+				deliveries: deliveries.map(publicDelivery),
+				state,
+			};
+		});
 	},
 });
 

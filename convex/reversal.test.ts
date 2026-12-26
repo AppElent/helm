@@ -1,4 +1,4 @@
-import { REVERSE_WINDOW_MS, type Section } from "@helm/core/model";
+import { REVERSE_WINDOW_MS, type Section, USER_LIMITS } from "@helm/core/model";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
 	ANNA,
@@ -14,7 +14,7 @@ import {
 } from "../test/helm";
 import { clearLinearEnv, connectLinear, setupLinearEnv } from "../test/linear";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { MAX_ATTEMPTS } from "./lib/deliveries";
 
 const asker = agent("helm:write");
@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 async function fixture() {
-	const t = setup();
+	const t = setup(true);
 	const owner = t.withIdentity(ERIC);
 	const client = t.withIdentity(delegate);
 	// The delegate has posted once, so the owner can pick it in a rule.
@@ -1086,3 +1086,141 @@ it.each(["direct", "gap", "retry"])(
 		}
 	},
 );
+
+async function earlierAnswers(t: T, itemId: Id<"items">, count: number) {
+	await t.run(async (ctx) => {
+		const item = await ctx.db.get(itemId);
+		if (!item) throw new Error("missing item");
+		for (let i = 0; i < count; i++)
+			await ctx.db.insert("answers", {
+				owner: item.owner,
+				itemId,
+				choice: item.options[0]?.label ?? "",
+				choiceIndex: 0,
+				via: "app",
+				at: START - (i + 1) * MIN,
+				supersededAt: START,
+				waiting: false,
+			});
+	});
+}
+
+it.each(["delegate", "default"] as const)(
+	"allows both reversals on %s answer ten and neither on eleven",
+	async (via) => {
+		const { t, owner, client } = await fixture();
+		await owner.action(api.delegation.save, agentRule);
+		for (const count of [
+			USER_LIMITS.answersPerItem - 1,
+			USER_LIMITS.answersPerItem,
+		])
+			for (const later of [false, true]) {
+				const { item } = await postAs(t, asker, {
+					dedupeKey: `limit-${count}-${later}`,
+				});
+				await earlierAnswers(t, item.id, count);
+				const answer = await client.action(api.delegation.answerForUser, {
+					itemId: item.id,
+					itemVersion: await version(t, item.id),
+					choiceIndex: 0,
+					reason: "Fits.",
+				});
+				// Defaults no longer run after a reopen. Seed the historical case
+				// without weakening that guard.
+				if (via === "default")
+					await t.run((ctx) => ctx.db.patch(answer.id, { via }));
+				const reverse = owner.mutation(api.answers.reverse, {
+					answerId: answer.id,
+					itemVersion: await version(t, item.id),
+					...(later ? { later: true } : { choiceIndex: 1 }),
+				});
+				if (count === USER_LIMITS.answersPerItem)
+					await expect(reverse).rejects.toMatchObject(error("reopenLimit"));
+				else {
+					expect((await reverse).item.status).toBe(later ? "open" : "answered");
+					if (later)
+						await owner.mutation(api.items.answer, {
+							itemId: item.id,
+							itemVersion: await version(t, item.id),
+							choiceIndex: 1,
+						});
+					await expect(
+						owner.mutation(api.items.reopen, { itemId: item.id }),
+					).rejects.toMatchObject(error("reopenLimit"));
+				}
+			}
+	},
+);
+
+async function behalfCopies(
+	t: T,
+	source: Id<"items">,
+	count: number,
+	after: number,
+	patch: (i: number) => Partial<Doc<"answers">>,
+	itemPatch: Partial<Doc<"items">> = {},
+) {
+	await t.run(async (ctx) => {
+		const item = await ctx.db.get(source);
+		if (!item) throw new Error("missing item");
+		const { _id, _creationTime, ...fields } = item;
+		for (let i = 0; i < count; i++) {
+			const at = after + 1000;
+			const itemId = await ctx.db.insert("items", {
+				...fields,
+				...itemPatch,
+				status: "answered",
+				updatedAt: at,
+			});
+			await ctx.db.insert("answers", {
+				owner: item.owner,
+				itemId,
+				choice: item.options[0]?.label ?? "",
+				choiceIndex: 0,
+				via: "delegate",
+				at,
+				waiting: false,
+				...patch(i),
+			});
+		}
+	});
+}
+
+it("fills Namens jou past newer answers that were plainly reopened", async () => {
+	const f = await fixture();
+	const { t, owner } = f;
+	const { item, answer } = await delegated(f);
+	// Far more plainly reopened answers than one page, all newer.
+	await behalfCopies(t, item.id, 300, answer.at, () => ({
+		supersededAt: answer.at + 500_000,
+	}));
+	const rows = await owner.query(api.answers.listBehalf, {});
+	expect(rows.map((row) => row.answer.id)).toEqual([answer.id]);
+});
+
+it("fills the Namens jou filter of one section past newer items of others", async () => {
+	const f = await fixture();
+	const { t, owner } = f;
+	const { item, answer } = await delegated(f);
+	// Far more than a page of newer answers on the user's behalf, in another
+	// section.
+	await behalfCopies(t, item.id, 300, answer.at, () => ({}), {
+		section: "design",
+	});
+	const choice = await owner.query(api.items.listAnswered, {
+		behalf: true,
+		section: "choice",
+	});
+	expect(choice.map((row) => row.item.id)).toEqual([item.id]);
+	const all = await owner.query(api.items.listAnswered, { behalf: true });
+	expect(all).toHaveLength(50);
+	// Beantwoord itself finds it past the newer rows too.
+	const answered = await owner.query(api.items.listAnswered, {
+		section: "choice",
+	});
+	expect(answered.map((row) => row.item.id)).toContain(item.id);
+	// Its page is capped at 100.
+	expect(
+		await owner.query(api.items.listAnswered, { limit: 100 }),
+	).toHaveLength(100);
+});
