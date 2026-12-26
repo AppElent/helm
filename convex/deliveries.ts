@@ -128,32 +128,25 @@ export const claim = internalMutation({
 				return null;
 			}
 		}
-		// Linear can commit a timed-out request after a negative lookup.
-		// Identify the superseded comments even after "decide later" (no
-		// direct reverses pointer) or when the route changed connections.
+		// A timed-out comment can land after a negative lookup. Include every
+		// earlier attempt for this item, even across route changes or answers
+		// without a comment. Only the current answer can claim a delivery.
 		const replaced = [];
 		if (delivery.action === "issue.comment") {
-			const previous = await ctx.db
-				.query("answers")
-				.withIndex("by_item", (q) =>
-					q.eq("itemId", item._id).lt("_creationTime", answer._creationTime),
+			const prior = await ctx.db
+				.query("deliveries")
+				.withIndex("by_item_callback_state", (q) =>
+					q.eq("itemId", item._id).eq("itemCallback", false),
 				)
-				.order("desc")
-				.first();
-			if (
-				previous?.owner === item.owner &&
-				previous.supersededAt !== undefined
-			) {
-				const prior = await ctx.db
-					.query("deliveries")
-					.withIndex("by_answer", (q) => q.eq("answerId", previous._id))
-					.collect();
-				for (const row of prior)
-					if (
-						row.action === "issue.comment" &&
-						(row.attempts > 0 || row.claimId)
-					)
-						replaced.push(row._id);
+				.collect();
+			for (const row of prior) {
+				if (
+					row.owner === delivery.owner &&
+					row.answerId !== answer._id &&
+					row.action === "issue.comment" &&
+					(row.attempts > 0 || row.claimId)
+				)
+					replaced.push(row._id);
 			}
 		}
 		const claimId = `${now}-${Math.random().toString(36).slice(2)}`;

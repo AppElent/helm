@@ -12,7 +12,7 @@ import {
 	SECTIONS,
 	TIERS,
 } from "@helm/core/model";
-import { refUrl, t3ThreadUrl, webUrl } from "@helm/core/ref-url";
+import { storedUrl, t3ThreadUrl } from "@helm/core/ref-url";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
 import { supportsTasks, taskResult } from "../tasks";
@@ -66,7 +66,7 @@ const ref = z
 				"For a pr ref: the commit the question is about. A merge answer is refused when it moved.",
 			),
 	})
-	.refine((value) => value.url === undefined || refUrl(value, value.url), {
+	.refine((value) => value.url === undefined || storedUrl(value.url, value), {
 		message:
 			"url must be http(s), or a t3-thread://v2/<environment>/<threadId> link on a t3 thread ref.",
 		path: ["url"],
@@ -74,7 +74,7 @@ const ref = z
 
 const link = z.object({
 	label: z.string().min(1).max(LIMITS.optionLabel),
-	url: z.string().refine((value) => !!webUrl(value), {
+	url: z.string().refine((value) => !!storedUrl(value), {
 		message: "Expected an HTTP(S) URL within the normalized length limit.",
 	}),
 });

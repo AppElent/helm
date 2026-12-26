@@ -967,76 +967,104 @@ it("delivers Decide later once per event, retrying before a subsequent answer", 
 	).rejects.toMatchObject(error("itemClosed"));
 });
 
-it("identifies a withdrawn Linear comment even when it commits after the replacement", async () => {
-	const { t, owner, client } = await fixture();
-	setupLinearEnv();
-	try {
-		const connectionId = await connectLinear(t, ERIC.subject, START + 60 * MIN);
-		await owner.mutation(api.routes.save, {
-			name: "Comment",
-			match: { section: "choice" },
-			actions: [{ type: "issue.comment", connectionId }],
-		});
-		await owner.action(api.delegation.save, agentRule);
-		const { item } = await postAs(t, asker, {
-			refs: [{ kind: "issue", provider: "linear", externalId: "ENG-1" }],
-		});
-		const answer = await client.action(api.delegation.answerForUser, {
-			itemId: item.id,
-			itemVersion: item.updatedAt,
-			choiceIndex: 0,
-			reason: "Fits.",
-		});
-		const deliveries = () =>
-			t.run((ctx) => ctx.db.query("deliveries").collect());
-		const [old] = await deliveries();
-		if (!old) throw new Error("Missing first delivery");
-		const comments = new Map<string, string>();
-		let late: { id: string; body: string } | undefined;
-		let misses = 0;
-		vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-			const { query, variables } = JSON.parse(String(init.body));
-			if (query.includes("CommentById")) {
-				const id = variables.id;
-				if (!comments.has(id)) misses++;
-				return Response.json({
-					data: {
-						comment: comments.has(id)
-							? { id, issue: { id: "uuid-1", identifier: "ENG-1" } }
-							: null,
-					},
+it.each([false, true])(
+	"identifies a late Linear comment (intervening unrouted answer: %s)",
+	async (gap) => {
+		const { t, owner, client } = await fixture();
+		setupLinearEnv();
+		try {
+			const connectionId = await connectLinear(
+				t,
+				ERIC.subject,
+				START + 60 * MIN,
+			);
+			const route = {
+				name: "Comment",
+				match: { section: "choice" as const },
+				actions: [{ type: "issue.comment" as const, connectionId }],
+			};
+			const routeId = await owner.mutation(api.routes.save, route);
+			await owner.action(api.delegation.save, agentRule);
+			const { item } = await postAs(t, asker, {
+				refs: [{ kind: "issue", provider: "linear", externalId: "ENG-1" }],
+			});
+			const answer = await client.action(api.delegation.answerForUser, {
+				itemId: item.id,
+				itemVersion: item.updatedAt,
+				choiceIndex: 0,
+				reason: "Fits.",
+			});
+			const deliveries = () =>
+				t.run((ctx) => ctx.db.query("deliveries").collect());
+			const [old] = await deliveries();
+			if (!old) throw new Error("Missing first delivery");
+			const comments = new Map<string, string>();
+			let late: { id: string; body: string } | undefined;
+			let misses = 0;
+			vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+				const { query, variables } = JSON.parse(String(init.body));
+				if (query.includes("CommentById")) {
+					const id = variables.id;
+					if (!comments.has(id)) misses++;
+					return Response.json({
+						data: {
+							comment: comments.has(id)
+								? { id, issue: { id: "uuid-1", identifier: "ENG-1" } }
+								: null,
+						},
+					});
+				}
+				const { id, body } = variables.input;
+				if (!late) {
+					late = { id, body };
+					if (gap)
+						await owner.mutation(api.routes.save, {
+							...route,
+							routeId,
+							enabled: false,
+						});
+					await owner.mutation(api.answers.reverse, {
+						answerId: answer.id,
+						itemVersion: await version(t, item.id),
+						choiceIndex: 1,
+					});
+				} else comments.set(id, body);
+				throw new DOMException("timeout", "TimeoutError");
+			});
+			const run = (deliveryId: Id<"deliveries">) =>
+				t.action(internal.deliveries.run, { deliveryId, attempt: 0 });
+			await run(old._id);
+			expect(misses).toBe(1);
+			if (gap) {
+				expect(await deliveries()).toHaveLength(1);
+				await owner.mutation(api.items.reopen, { itemId: item.id });
+				await owner.mutation(api.routes.save, {
+					...route,
+					routeId,
+					enabled: true,
 				});
-			}
-			const { id, body } = variables.input;
-			if (!late) {
-				late = { id, body };
-				await owner.mutation(api.answers.reverse, {
-					answerId: answer.id,
+				await owner.mutation(api.items.answer, {
+					itemId: item.id,
 					itemVersion: await version(t, item.id),
 					choiceIndex: 1,
 				});
-			} else comments.set(id, body);
-			throw new DOMException("timeout", "TimeoutError");
-		});
-		const run = (deliveryId: Id<"deliveries">) =>
-			t.action(internal.deliveries.run, { deliveryId, attempt: 0 });
-		await run(old._id);
-		expect(misses).toBe(1);
-		const [, replacement] = await deliveries();
-		if (!replacement || !late) throw new Error("Missing replacement");
-		await run(replacement._id);
-		comments.set(late.id, late.body);
-		await run(replacement._id);
-		expect((await deliveries()).map((d) => d.state)).toEqual([
-			"failed",
-			"done",
-		]);
-		expect(comments.size).toBe(2);
-		const current = [...comments.values()][0];
-		expect(current).toContain("Rudder");
-		expect(current).toContain(late.id);
-		expect(current).toContain("vervangt");
-	} finally {
-		clearLinearEnv();
-	}
-});
+			}
+			const [, replacement] = await deliveries();
+			if (!replacement || !late) throw new Error("Missing replacement");
+			await run(replacement._id);
+			comments.set(late.id, late.body);
+			await run(replacement._id);
+			expect((await deliveries()).map((d) => d.state)).toEqual([
+				"failed",
+				"done",
+			]);
+			expect(comments.size).toBe(2);
+			const current = [...comments.values()][0];
+			expect(current).toContain("Rudder");
+			expect(current).toContain(late.id);
+			expect(current).toContain("vervangt");
+		} finally {
+			clearLinearEnv();
+		}
+	},
+);

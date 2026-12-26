@@ -32,7 +32,6 @@ afterEach(() => {
 });
 
 async function base(t: T) {
-	await postAs(t, delegate, { dedupeKey: "seen", agent: "Studio" });
 	const { item } = await postAs(t, asker, { dedupeKey: "base" });
 	const doc = await t.run((ctx) => ctx.db.get(item.id));
 	if (!doc) throw new Error("missing item");
@@ -94,12 +93,12 @@ it("bounds the first reads across all four statuses with legacy normalized URLs"
 		(i) => ({
 			status: ITEM_STATUSES[i % 4],
 			createdAt: START + 1,
-			appKey: "legacy",
+			appKey: ITEM_STATUSES[i % 4],
 		}),
 		new URL("https://a.com/" + WIDE.repeat(2000)).href,
 	);
 	const options = await t.withIdentity(ERIC).query(api.delegation.options, {});
-	expect(options.apps).toContain("legacy");
+	expect(options.apps).toEqual(expect.arrayContaining([...ITEM_STATUSES]));
 	expect(options.agents).toContainEqual(
 		expect.objectContaining({ clientId: asker.client_id }),
 	);
@@ -108,9 +107,13 @@ it("bounds the first reads across all four statuses with legacy normalized URLs"
 it("validates a save with large posts, 49 wide rules and 100 historical askers", async () => {
 	const t = setup(true);
 	const source = await base(t);
-	await bigItems(t, source, 80, () => ({
+	if (source.origin.type !== "mcp") throw new Error("Expected MCP post");
+	const origin = source.origin;
+	// Only one post by this agent, 65th newest, near the picker cutoff.
+	await bigItems(t, source, 80, (i) => ({
+		origin: i === 15 ? { ...origin, clientId: delegate.client_id } : origin,
 		status: "answered",
-		createdAt: START + 1,
+		createdAt: START + 1 + i,
 	}));
 	const apps = Array.from({ length: 100 }, (_, i) =>
 		String(i).padStart(LIMITS.app, WIDE),
@@ -120,7 +123,7 @@ it("validates a save with large posts, 49 wide rules and 100 historical askers",
 		name: "New",
 		answerer: {
 			type: "agent" as const,
-			clientId: asker.client_id,
+			clientId: delegate.client_id,
 			name: "Studio",
 		},
 		allowHighMerge: false,
@@ -145,6 +148,15 @@ it("validates a save with large posts, 49 wide rules and 100 historical askers",
 				choice: "Helm",
 				choiceIndex: 0,
 				comment: WIDE.repeat(4000),
+				checkResults: [
+					{
+						id: "large",
+						scenario: WIDE.repeat(1000),
+						expected: WIDE.repeat(1000),
+						result: "problem",
+						comment: WIDE.repeat(4000),
+					},
+				],
 				via: "app",
 				at: START,
 				waiting: false,
@@ -152,6 +164,8 @@ it("validates a save with large posts, 49 wide rules and 100 historical askers",
 			});
 	});
 	const owner = t.withIdentity(ERIC);
+	const picker = await owner.query(api.delegation.options, {});
+	expect(picker.agents.map((a) => a.clientId)).toContain(delegate.client_id);
 	const save = (ids: string[]) =>
 		owner.action(api.delegation.save, {
 			...rule,

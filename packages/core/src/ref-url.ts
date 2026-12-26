@@ -39,10 +39,7 @@ export function webUrl(value: string | undefined): string | undefined {
 	if (!value || value.length > LIMITS.url) return undefined;
 	try {
 		const url = new URL(value);
-		// Normalizing percent-encodes: 2,000 "€" grow to 18,000 characters,
-		// so the limit holds for what is stored, not only what came in.
-		return (url.protocol === "https:" || url.protocol === "http:") &&
-			url.href.length <= LIMITS.url
+		return url.protocol === "https:" || url.protocol === "http:"
 			? url.href
 			: undefined;
 	} catch {
@@ -105,4 +102,10 @@ export function refLink(
 	if (thread) return { url: thread, opens: "app" };
 	const web = webUrl(ref.url);
 	return web ? { url: web, opens: "web" } : undefined;
+}
+
+/** A link or ref being written must still fit after percent encoding. */
+export function storedUrl(value: string | undefined, ref?: RefTarget) {
+	const url = ref ? refUrl(ref, value) : webUrl(value);
+	return url && url.length <= LIMITS.url ? url : undefined;
 }

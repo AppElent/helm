@@ -5,6 +5,7 @@ import {
 	nativeAppUrl,
 	refLink,
 	refUrl,
+	storedUrl,
 	t3ThreadRefUrl,
 	t3ThreadUrl,
 	webUrl,
@@ -92,9 +93,9 @@ describe("webUrl", () => {
 	it("holds the length limit after normalizing (APP-2120)", () => {
 		const base = "https://a.com/";
 		const longest = `${base}${"a".repeat(LIMITS.url - base.length)}`;
-		expect(webUrl(longest)).toBe(longest);
+		expect(storedUrl(longest)).toBe(longest);
 		// 2,000 "€" fit as typed but grow to 18,000 percent-encoded characters.
-		expect(webUrl(`${base}${"€".repeat(2000)}`)).toBeUndefined();
+		expect(storedUrl(`${base}${"€".repeat(2000)}`)).toBeUndefined();
 	});
 });
 

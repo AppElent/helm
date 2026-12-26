@@ -14,6 +14,7 @@ import {
 	type ActionCtx,
 	action,
 	internalMutation,
+	internalQuery,
 	type MutationCtx,
 	mutation,
 	type QueryCtx,
@@ -119,15 +120,10 @@ async function* posts(
 	}
 }
 
-async function choices(
-	ctx: QueryCtx,
-	owner: string,
-	existing: Rule[],
-	answerBytes = 0,
-) {
+async function choices(ctx: QueryCtx, owner: string, existing: Rule[]) {
 	const agents = new Map<string, string>();
 	const apps = new Set<string>();
-	let remaining = 11 * 1024 * 1024 - answerBytes;
+	let remaining = 11 * 1024 * 1024;
 	for (const rule of existing) remaining -= getDocumentSize(rule);
 	const streams = ITEM_STATUSES.map((status) => posts(ctx, owner, status));
 	const recent: Pick<Doc<"items">, "origin" | "appKey" | "createdAt">[] = [];
@@ -199,6 +195,28 @@ const draft = v.object({
 });
 const toggle = v.object({ id, updatedAt: v.number(), enabled: v.boolean() });
 const change = v.union(draft, toggle);
+// Answer snapshots can be large. Read at most twelve documents per
+// transaction, independent of the picker, so save sees the same posts as
+// options. Only the server supplies these owner-scoped historical IDs.
+export const historicalAgents = internalQuery({
+	args: { clientIds: v.array(v.string()) },
+	returns: v.array(v.string()),
+	handler: async (ctx, { clientIds }) => {
+		const { userId } = await requireAppCaller(ctx);
+		const known = [];
+		for (const clientId of clientIds) {
+			const previous = await ctx.db
+				.query("answers")
+				.withIndex("by_owner_client_at", (q) =>
+					q.eq("owner", userId).eq("clientId", clientId),
+				)
+				.first();
+			if (previous) known.push(clientId);
+		}
+		return known;
+	},
+});
+
 async function submit(
 	ctx: ActionCtx,
 	caller: Caller,
@@ -207,7 +225,22 @@ async function submit(
 	device?: Infer<typeof proof>,
 ): Promise<Id<"delegationRules">> {
 	if (sessionToken) await requireRecentSignIn(sessionToken, caller.userId);
+	const historical: string[] = [];
+	if (!("enabled" in args)) {
+		if ((args.match.askers?.length ?? 0) > 100) throw appError("invalidInput");
+		const named = new Set(args.match.askers);
+		if (args.answerer.type === "agent") named.add(args.answerer.clientId);
+		const ids = [...named];
+		for (let i = 0; i < ids.length; i += 12) {
+			historical.push(
+				...(await ctx.runQuery(internal.delegation.historicalAgents, {
+					clientIds: ids.slice(i, i + 12),
+				})),
+			);
+		}
+	}
 	return ctx.runMutation(internal.delegation.applyChange, {
+		historical,
 		args,
 		recent: !!sessionToken,
 		proof: device,
@@ -275,6 +308,7 @@ async function validate(
 	ctx: MutationCtx,
 	owner: string,
 	args: Infer<typeof draft>,
+	historical: string[],
 ) {
 	const name = requiredText(args.name, LIMITS.name);
 	const { match, allowHighMerge } = args;
@@ -305,25 +339,11 @@ async function validate(
 	} else
 		answerer = { ...answerer, name: requiredText(answerer.name, LIMITS.name) };
 	const existing = await rules(ctx, owner).collect();
-	// Account for historical answers first: test snapshots can be much
-	// larger than a plain answer. Spend only what remains on recent posts.
 	const unknown = new Set(match.askers);
 	if (answerer.type === "agent") unknown.add(answerer.clientId);
-	let answerBytes = 0;
-	for (const clientId of unknown) {
-		const previous = await ctx.db
-			.query("answers")
-			.withIndex("by_owner_client_at", (q) =>
-				q.eq("owner", owner).eq("clientId", clientId),
-			)
-			.first();
-		if (previous) {
-			answerBytes += getDocumentSize(previous);
-			unknown.delete(clientId);
-		}
-	}
+	for (const id of historical) unknown.delete(id);
 	if (unknown.size) {
-		const { agents } = await choices(ctx, owner, existing, answerBytes);
+		const { agents } = await choices(ctx, owner, existing);
 		for (const { clientId } of agents) unknown.delete(clientId);
 		if (unknown.size) throw appError("invalidInput");
 	}
@@ -341,9 +361,14 @@ async function validate(
 }
 
 export const applyChange = internalMutation({
-	args: { args: change, recent: v.boolean(), proof: v.optional(proof) },
+	args: {
+		args: change,
+		historical: v.array(v.string()),
+		recent: v.boolean(),
+		proof: v.optional(proof),
+	},
 	returns: id,
-	handler: async (ctx, { args, recent, proof }) => {
+	handler: async (ctx, { args, historical, recent, proof }) => {
 		const { userId: owner } = await requireAppCaller(ctx);
 		const old = args.id ? await owned(ctx, owner, args.id) : undefined;
 		if (old?.updatedAt !== args.updatedAt) throw appError("itemChanged");
@@ -364,7 +389,7 @@ export const applyChange = internalMutation({
 			});
 			if (!args.enabled) action = "ruleDisabled";
 		} else {
-			const fields = await validate(ctx, owner, args);
+			const fields = await validate(ctx, owner, args, historical);
 			if (sensitive(fields) && !recent)
 				await confirmDevice(ctx, owner, args, proof);
 			if (old) {
@@ -382,7 +407,6 @@ export const applyChange = internalMutation({
 			} else {
 				action = "ruleCreated";
 				await refuseIfDeleted(ctx, owner);
-
 				ruleId = await ctx.db.insert("delegationRules", {
 					...fields,
 					owner,
