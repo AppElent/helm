@@ -94,8 +94,24 @@ commit still counts as soaked.
 
 The update is live, so never rerun the job; a rerun publishes again.
 
-- **`ota-production` did not move:** push it to the commit in the summary:
-  `git push -f origin <commit>:refs/tags/ota-production`. Do it before the next
-  morning, or the daily update may replace a hotfix.
+- **`ota-production` did not move:** [reconcile the publication](#recover-a-production-publication)
+  before the next morning, or the daily update may replace a hotfix.
 - **Source maps did not upload:** the published bundle is gone with the runner.
   Stack traces of this update stay minified; the next update has maps again.
+
+## Recover a production publication
+
+If a runner stops, pause retries and check the production EAS update group,
+platform, message, commit and time against the candidate and GitHub run.
+A missing receipt does not prove that EAS failed. Resolve any uncertainty
+before the next scheduled run. Never republish to repair a tag or maps.
+
+After EAS succeeds, the run stores `publication.txt` in the
+`ota-production-<platform>-<run ID>-<attempt>` artifact before uploading maps.
+Its single line is `repository:run ID:attempt:production:platform:commit:tag:previous`
+(empty previous means absent). A writer must verify the successful gates and
+publish step in that exact attempt independently, then compare the entire
+receipt with the expected values. Never execute it or use it as authorization.
+Check the remote tag. If already at the commit, leave it. Otherwise repair
+only the confirmed commit with the recorded force-with-lease, stopping if
+the tag changed. Do not retry maps without the original published bundle.
