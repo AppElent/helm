@@ -60,6 +60,10 @@ jobs:
             echo "::error::Could not list the runs of $workflow to check for a newer commit. Check that the job has actions: read, then re-run."
             exit 1
           fi
+          if jq -e '.workflow_runs == []' <<< "$runs" > /dev/null; then
+            echo "::error::GitHub returned no push runs on main for $workflow. Cannot verify freshness. Run this workflow on main instead."
+            exit 1
+          fi
           if ! newer=$(jq -er --argjson n "$GITHUB_RUN_NUMBER" --arg sha "$GITHUB_SHA" \
             '[.workflow_runs[] | select(.run_number > $n and .head_sha != $sha)] | max_by(.run_number) // {} | "\(.head_sha // "") \(.run_number // "")"' <<< "$runs"); then
             echo "::error::Could not read the runs of $workflow to check for a newer commit."
