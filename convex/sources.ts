@@ -36,7 +36,6 @@ import {
 	EDITED,
 	type EditDetail,
 	editRule,
-	legacyBudget,
 	recordEdit,
 	rowHistory,
 } from "./lib/edits";
@@ -573,22 +572,17 @@ export const applyEdit = internalMutation({
 		const sourceId = item.origin.sourceId;
 		const source = await ctx.db.get(sourceId);
 		const ruleOf = (f: EditField) => editRule(sourceId, source?.fields, f);
-		const legacy = legacyBudget();
-		const history = await rowHistory(ctx, item, ruleOf, legacy, "all");
-		const latest = history?.edits.get(field);
+		const history = await rowHistory(ctx, item, ruleOf, "all");
+		const latest = history.edits.get(field);
 		// Every edit Linear took joins the row's order, also one that does
-		// not change what it shows. A row whose order from before APP-1326
-		// is still being read gets it from the audit row below: the
-		// migration reads it after the older ones, so each answer lands in
-		// the order Helm recorded them (APP-2124).
-		if (history)
-			await recordEdit(
-				ctx,
-				item,
-				history,
-				{ rule, field, value, linearAt, at: Date.now() },
-				currentRules(ruleOf),
-			);
+		// not change what it shows.
+		await recordEdit(
+			ctx,
+			item,
+			history,
+			{ rule, field, value, linearAt, at: Date.now() },
+			currentRules(ruleOf),
+		);
 		await audit(ctx, {
 			owner,
 			actor: "user",
@@ -601,16 +595,6 @@ export const applyEdit = internalMutation({
 				rule,
 			} satisfies EditDetail),
 		});
-		// The rest of the row's order is read in the background; the sync
-		// after it shows this edit if it still counts. Also for a closed row,
-		// so its order does not stay half read.
-		if (!history) {
-			await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
-				owner,
-				itemIds: legacy.deferred,
-			});
-			return null;
-		}
 		// A row closed meanwhile stays closed; the edit still joins its order,
 		// so an older read does not reopen it (APP-1326).
 		if (item.status !== "open") return null;

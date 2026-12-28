@@ -20,8 +20,6 @@ import { encryptSecret } from "./lib/crypto";
 import {
 	CLOCK_RULES,
 	editRule,
-	LEGACY_READS,
-	legacyBudget,
 	readClock,
 	recordEdit,
 	rowHistory,
@@ -1237,26 +1235,19 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		});
 	}
 
-	/** A row from before APP-1326: its order only in audit rows. */
-	async function legacyHistory(
-		t: T,
+	/** Records an edit in the row's order, as an answer or the backfill does. */
+	async function recordOn(
+		ctx: MutationCtx,
 		itemId: Id<"items">,
-		rows: { action: string; detail?: object }[],
+		edit: Parameters<typeof recordEdit>[3],
 	) {
-		await t.run(async (ctx) => {
-			for (const entry of rows)
-				await ctx.db.insert("audit", {
-					owner: ERIC.subject,
-					actor: "helm",
-					action: entry.action,
-					itemId,
-					detail: entry.detail && JSON.stringify(entry.detail),
-					at: NOW,
-				});
-		});
+		const item = await ctx.db.get(itemId);
+		if (!item) throw new Error("no row");
+		const history = await rowHistory(ctx, item, () => edit.rule, "all");
+		await recordEdit(ctx, item, history, edit);
 	}
 
-	it("reads no audit rows once the row keeps its order", async () => {
+	it("reads no audit rows for the row's order", async () => {
 		const t = setup();
 		stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
@@ -1265,52 +1256,27 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		const { sourceId } = item.origin;
 		const ruleOf = (field: "app" | "priority" | "risk" | "type") =>
 			editRule(sourceId, GROUPS, field);
-		// A long life in the audit history, from before APP-1326.
-		const rows: { action: string; detail?: object }[] = [];
-		for (let i = 0; i < 400; i++)
-			rows.push(
-				{ action: "delivered" },
-				{ action: "synced", detail: { linearAt: NOW + i * 10 } },
-				{
-					action: "edited",
-					detail: {
-						field: "priority",
-						value: i % 2 ? "high" : "low",
-						linearAt: NOW + i * 10 + 5,
-						rule: ruleOf("priority"),
-					},
-				},
-			);
-		await legacyHistory(t, itemId, rows);
-		// A stale snapshot reads that history and leaves the row alone,
-		// unwritten: the history is read again next time.
-		await sync(t, itemId, "urgent", NOW + 3_000);
-		expect((await row(t, itemId)).issue?.priority).toBe("low");
-		expect(await clockOf(t, itemId)).toBeFalsy();
-		// A sync that writes the row writes its clock with it.
+		// Many answers, each with its audit row too.
+		for (let i = 0; i < 40; i++)
+			await answer(t, itemId, "priority", i % 2 ? "high" : "low", NOW + i * 10);
+		// A stale snapshot leaves the row alone.
+		await sync(t, itemId, "urgent", NOW + 300);
+		expect((await row(t, itemId)).issue?.priority).toBe("high");
 		await sync(t, itemId, "urgent", NOW + 3_997);
 		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
 		expect(await clockOf(t, itemId)).toMatchObject({
 			syncedAt: NOW + 3_997,
-			edits: [{ field: "priority", value: "high", linearAt: NOW + 3_995 }],
+			edits: [{ field: "priority", value: "high", linearAt: NOW + 390 }],
 		});
 		await t.run(async (ctx) => {
 			const current = await ctx.db.get(itemId);
 			if (!current) throw new Error("no row");
 			const { ctx: counted, reads } = counting(ctx);
-			const history = await rowHistory(
-				counted,
-				current,
-				ruleOf,
-				legacyBudget(),
-				"all",
-			);
-			expect(history?.edits.get("priority")).toMatchObject({ value: "high" });
-			expect(history?.syncedAt).toBe(NOW + 3_997);
+			const history = await rowHistory(counted, current, ruleOf, "all");
+			expect(history.edits.get("priority")).toMatchObject({ value: "high" });
+			expect(history.syncedAt).toBe(NOW + 3_997);
 			expect(reads).toEqual({ docs: 0, queries: 0 });
 		});
-		await sync(t, itemId, "urgent", NOW + 5_000);
-		expect((await row(t, itemId)).issue?.priority).toBe("urgent");
 	});
 
 	it("keeps each field's newest edit behind many edits of another", async () => {
@@ -1398,42 +1364,33 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect((await row(t, itemId)).app).toBe("Helm app");
 	});
 
-	it("keeps edits recorded before the row kept its order", async () => {
+	it("keeps edits a backfilled clock holds, without their audit rows", async () => {
 		const t = setup();
 		stubLinear();
 		const itemId = await pulledRow(t, GROUPS);
 		const item = await row(t, itemId);
 		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		const ruleOf = (field: "risk" | "priority") =>
-			editRule(
-				item.origin.type === "pull" ? item.origin.sourceId : "",
-				GROUPS,
-				field,
-			);
-		await t.run((ctx) => ctx.db.patch(itemId, { tier: "high" }));
-		const rows: { action: string; detail?: object }[] = [
-			{
-				action: "edited",
-				detail: {
-					field: "risk",
-					value: "high",
-					linearAt: NOW + 1_000,
-					rule: ruleOf("risk"),
-				},
-			},
-		];
-		for (let i = 0; i < 15; i++)
-			rows.push({
-				action: "edited",
-				detail: {
+		const { sourceId } = item.origin;
+		await t.run(async (ctx) => {
+			await ctx.db.patch(itemId, { tier: "high" });
+			// The order as the backfill wrote it (APP-2148): no audit rows.
+			await recordOn(ctx, itemId, {
+				rule: editRule(sourceId, GROUPS, "risk"),
+				field: "risk",
+				value: "high",
+				linearAt: NOW + 1_000,
+				at: NOW,
+			});
+			for (let i = 0; i < 15; i++)
+				await recordOn(ctx, itemId, {
+					rule: editRule(sourceId, GROUPS, "priority"),
 					field: "priority",
 					value: "urgent",
 					linearAt: NOW + 2_000 + i,
-					rule: ruleOf("priority"),
-				},
-			});
-		await legacyHistory(t, itemId, rows);
-		// A late older Risico answer, then an older run, after the deploy.
+					at: NOW,
+				});
+		});
+		// A late older Risico answer, then an older run.
 		await answer(t, itemId, "risk", "medium", NOW + 900);
 		await sync(t, itemId, "low", NOW + 500, { startedAt: NOW - 1 });
 		expect((await row(t, itemId)).tier).toBe("high");
@@ -1449,7 +1406,6 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		t: T,
 		per: number,
 		row: Partial<Doc<"items">> = {},
-		synced = 0,
 	) {
 		const sourceIds = await t.run(async (ctx) => {
 			const connectionId = await ctx.db.insert("connections", {
@@ -1507,27 +1463,11 @@ describe("sync ordering as rows age (APP-1326)", () => {
 							updatedAt: NOW,
 							...row,
 						});
-						// From before APP-1326: the order only in the audit history.
-						for (let k = 0; k < synced; k++)
-							await ctx.db.insert("audit", {
-								owner: ERIC.subject,
-								actor: "helm",
-								action: "synced",
-								itemId,
-								detail: JSON.stringify({ linearAt: NOW + k }),
-								at: NOW,
-							});
-						await ctx.db.insert("audit", {
-							owner: ERIC.subject,
-							actor: "user",
-							action: "edited",
-							itemId,
-							detail: JSON.stringify({
-								field: "priority",
-								value: "high",
-								linearAt: NOW + 1_000,
-								rule: editRule(sourceId, GROUPS, "priority"),
-							}),
+						await recordOn(ctx, itemId, {
+							rule: editRule(sourceId, GROUPS, "priority"),
+							field: "priority",
+							value: "high",
+							linearAt: NOW + 1_000,
 							at: NOW,
 						});
 					}
@@ -1563,40 +1503,20 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		});
 	}
 
-	/** Runs the scheduled background migration calls until none is left. */
-	async function migrate(t: T) {
-		const done = new Set<string>();
-		for (;;) {
-			const next = (await scheduledMigrations(t)).find(
-				(job) => !done.has(job._id),
-			);
-			if (!next) return done.size;
-			done.add(next._id);
-			await t.mutation(
-				internal.sync.migratePullClocks,
-				next.args[0] as { owner: string; itemIds: Id<"items">[] },
-			);
-			if (done.size > 100) throw new Error("migration does not end");
-		}
-	}
-
 	/** A full clock of wide Triaged edits on the row, one per rule. */
 	async function recordEditsFor(
 		ctx: MutationCtx,
 		item: Doc<"items">,
 		value: string,
 	) {
-		for (let rule = 0; rule < CLOCK_RULES; rule++) {
-			const current = await ctx.db.get(item._id);
-			if (!current) throw new Error("no row");
-			await recordEdit(ctx, current, undefined, {
+		for (let rule = 0; rule < CLOCK_RULES; rule++)
+			await recordOn(ctx, item._id, {
 				rule: `rule-${rule}`,
 				field: "type",
 				value,
 				linearAt: NOW + rule,
 				at: NOW + rule,
 			});
-		}
 	}
 
 	/** A row's whole order, its edits included. */
@@ -1617,40 +1537,23 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			);
 		});
 
-	const scheduledMigrations = (t: T) =>
-		t.run(async (ctx) =>
-			(await ctx.db.system.query("_scheduled_functions").collect()).filter(
-				(job) => job.name.includes("migratePullClocks"),
-			),
-		);
-
 	it("applies full runs within Convex's transaction limits", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		stubLinear();
 		const per = 200;
-		// Long-lived rows: many syncs and an edit each, before APP-1326.
-		const sourceIds = await fullAccount(t, per, {}, 80);
-		// The first run reads what its budget allows; the rest of the rows stay
-		// as they show and the background migration reads their histories.
-		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
-		const first = await t.run((ctx) => ctx.db.query("items").collect());
-		const shown = first.filter(
-			(item) => item.title === `Issue at ${NOW + 2_000}`,
-		);
-		expect(shown.length).toBeGreaterThan(0);
-		expect(shown.length).toBeLessThan(first.length);
-		expect(await scheduledMigrations(t)).toHaveLength(1);
-		expect(await migrate(t)).toBeGreaterThan(1);
+		const sourceIds = await fullAccount(t, per);
+		// Every run shows every row; the order is in the row (APP-2148).
+		for (const readAt of [NOW + 2_000, NOW + 3_000]) {
+			await fullRun(t, sourceIds, per, readAt, readAt - 1_000);
+			const items = await t.run((ctx) => ctx.db.query("items").collect());
+			expect(items.every((item) => item.title === `Issue at ${readAt}`)).toBe(
+				true,
+			);
+		}
 		expect(
 			(await clocks(t)).every(
-				(clock) => clock?.edits.length === 1 && clock.legacyAfter === undefined,
+				(clock) => clock?.edits.length === 1 && clock.syncedAt === NOW + 3_000,
 			),
-		).toBe(true);
-		// The next run reads nothing but the rows, and shows them all.
-		await fullRun(t, sourceIds, per, NOW + 3_000, NOW + 2);
-		const items = await t.run((ctx) => ctx.db.query("items").collect());
-		expect(
-			items.every((item) => item.title === `Issue at ${NOW + 3_000}`),
 		).toBe(true);
 	}, 120_000);
 
@@ -1658,19 +1561,12 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		stubLinear();
 		const per = 200;
-		const sourceIds = await fullAccount(
-			t,
-			per,
-			{
-				status: "resolved",
-				outcome: { type: "obsolete" },
-				closedAt: NOW,
-			},
-			80,
-		);
+		const sourceIds = await fullAccount(t, per, {
+			status: "resolved",
+			outcome: { type: "obsolete" },
+			closedAt: NOW,
+		});
 		await fullRun(t, sourceIds, per, NOW + 2_000, NOW + 1);
-		await migrate(t);
-		await fullRun(t, sourceIds, per, NOW + 3_000, NOW + 2);
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		expect(items.every((item) => item.status === "open")).toBe(true);
 		expect((await clocks(t)).every((clock) => clock?.edits.length === 1)).toBe(
@@ -1678,94 +1574,18 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		);
 	}, 120_000);
 
-	it("reads only the rows it was given, however many items the account has", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
-		stubLinear();
-		const itemId = await pulledRow(t, GROUPS);
-		await legacyHistory(
-			t,
-			itemId,
-			Array.from({ length: LEGACY_READS + 1 }, (_, i) => ({
-				action: "synced",
-				detail: { linearAt: NOW - 5_000 + i },
-			})),
-		);
-		await sync(t, itemId, "high", NOW, { startedAt: NOW + 1 });
-		expect(await scheduledMigrations(t)).toHaveLength(1);
-		// Large closed posts, more than one transaction could read.
-		for (let b = 0; b < 9; b++)
-			await t.run(async (ctx) => {
-				for (let i = 0; i < 100; i++)
-					await ctx.db.insert("items", {
-						owner: ERIC.subject,
-						origin: { type: "mcp", clientId: "c" },
-						section: "choice",
-						kind: "choice",
-						title: "Request",
-						details: "a".repeat(20_000),
-						options: [{ label: "Ok" }],
-						links: [],
-						refs: [],
-						blocksWork: false,
-						dedupeKey: `a-${b}-${i}`,
-						postHash: "posted",
-						status: "resolved",
-						outcome: { type: "obsolete" },
-						createdAt: NOW,
-						updatedAt: NOW,
-					});
-			});
-		expect(await migrate(t)).toBe(1);
-		expect((await row(t, itemId)).pullClock?.legacyAfter).toBeUndefined();
-	}, 60_000);
-
-	it("shows an edit recorded while the row's order was read, once read", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
-		stubLinear();
-		const itemId = await pulledRow(t, GROUPS, { tier: undefined });
-		await legacyHistory(
-			t,
-			itemId,
-			Array.from({ length: LEGACY_READS }, (_, i) => ({
-				action: "synced",
-				detail: { linearAt: NOW - 5_000 + i },
-			})),
-		);
-		await answer(t, itemId, "risk", "high", NOW);
-		expect(await scheduledMigrations(t)).toHaveLength(1);
-		await migrate(t);
-		expect((await clockOf(t, itemId))?.edits[0]?.value).toBe("high");
-		// Linear's snapshot, its label cut, otherwise as the row shows.
-		for (let i = 1; i <= 2; i++)
-			await sync(t, itemId, "low", NOW, {
-				startedAt: NOW + i,
-				labelsCut: true,
-				tier: null,
-			});
-		expect((await row(t, itemId)).tier).toBe("high");
-	}, 60_000);
-
 	it("keeps when an answer was first recorded when it comes again", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
+		const t = setup();
 		stubLinear();
 		const fields = { app: { from: "project" as const } };
 		const itemId = await pulledRow(t, fields, { app: "Helm", appKey: "helm" });
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		const rule = editRule(item.origin.sourceId, fields, "app");
-		await legacyHistory(t, itemId, [
-			...Array.from({ length: LEGACY_READS }, (_, i) => ({
-				action: "synced",
-				detail: { linearAt: NOW - 5_000 + i },
-			})),
-			{
-				action: "edited",
-				detail: { field: "app", value: "Helm", linearAt: NOW, rule },
-			},
-		]);
+		// The first answer, the same one again at NOW + 10 (APP-2148: both
+		// in the clock, not one in the audit history).
+		await answer(t, itemId, "app", "Helm", NOW, fields);
+		const first = (await clockOf(t, itemId))?.edits[0]?.at;
+		expect(first).toBeLessThan(NOW + 5);
 		vi.setSystemTime(NOW + 10);
 		await answer(t, itemId, "app", "Helm", NOW, fields);
-		await migrate(t);
 		// A run that started after the first answer holds a rename since.
 		await sync(t, itemId, "low", NOW, { startedAt: NOW + 5, app: "Renamed" });
 		const result = await row(t, itemId);
@@ -1774,9 +1594,9 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			at: (await clockOf(t, itemId))?.edits[0]?.at,
 		}).toEqual({
 			name: "Renamed",
-			at: NOW,
+			at: first,
 		});
-	}, 60_000);
+	});
 
 	describe("a retry that changes no kept edit (APP-2124)", () => {
 		/** A second Triaged source in another section that also matches. */
@@ -1881,205 +1701,6 @@ describe("sync ordering as rows age (APP-1326)", () => {
 				gone: true,
 			});
 			expect((await row(t, itemId)).status).toBe("open");
-		});
-
-		for (const [name, ambiguous] of [
-			["", false],
-			[" beside an ambiguous edit of another field", true],
-		] as const)
-			for (const run of ["closes", "moves"] as const)
-				it(`${run} a row whose retry came during its migration${name}`, async () => {
-					const t = convexTest({ schema, modules, transactionLimits: true });
-					stubLinear();
-					const itemId = await pulledRow(t, GROUPS);
-					const { sourceId, other } = await otherSource(t, itemId);
-					const ruleOf = (field: "priority" | "risk") =>
-						editRule(sourceId, GROUPS, field);
-					const tied = (value: string) => ({
-						action: "edited",
-						detail: {
-							field: "priority",
-							value,
-							linearAt: NOW - 100,
-							rule: ruleOf("priority"),
-						},
-					});
-					await legacyHistory(t, itemId, [
-						// In the migration's first part: Priority stays ambiguous.
-						...(ambiguous ? [tied("high"), tied("urgent")] : []),
-						...Array.from({ length: LEGACY_READS }, (_, i) => ({
-							action: "synced",
-							detail: { linearAt: NOW - 5_000 + i },
-						})),
-						// Recorded at NOW, like every legacy row here.
-						{
-							action: "edited",
-							detail: {
-								field: "risk",
-								value: "high",
-								linearAt: NOW,
-								rule: ruleOf("risk"),
-							},
-						},
-					]);
-					vi.setSystemTime(NOW + 10);
-					await answer(t, itemId, "risk", "high", NOW);
-					await migrate(t);
-					expect(await clockOf(t, itemId)).toMatchObject({ editedAt: NOW });
-					// A run that started after the first answer, before the retry.
-					await sync(t, itemId, "low", NOW, {
-						startedAt: NOW + 5,
-						...(run === "closes" ? { gone: true } : { sourceId: other }),
-					});
-					expect(await row(t, itemId)).toMatchObject(
-						run === "closes"
-							? { status: "resolved" }
-							: { section: "new", origin: { sourceId: other } },
-					);
-				}, 60_000);
-	});
-
-	it("goes on reading a closed row's order after an edit answer", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
-		stubLinear();
-		const itemId = await pulledRow(t, GROUPS, {
-			status: "resolved",
-			outcome: { type: "obsolete" },
-			closedAt: NOW,
-		});
-		await legacyHistory(
-			t,
-			itemId,
-			Array.from({ length: LEGACY_READS + 1 }, (_, i) => ({
-				action: "synced",
-				detail: { linearAt: NOW - 5_000 + i },
-			})),
-		);
-		await answer(t, itemId, "risk", "high", NOW);
-		expect(await scheduledMigrations(t)).toHaveLength(1);
-		await migrate(t);
-		expect((await row(t, itemId)).pullClock?.legacyAfter).toBeUndefined();
-	}, 60_000);
-
-	it("keeps a legacy edit behind many later audit rows", async () => {
-		const t = setup();
-		stubLinear();
-		const itemId = await pulledRow(t, GROUPS);
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		const rule = editRule(item.origin.sourceId, GROUPS, "risk");
-		await t.run((ctx) => ctx.db.patch(itemId, { tier: "high" }));
-		await legacyHistory(t, itemId, [
-			{
-				action: "edited",
-				detail: { field: "risk", value: "high", linearAt: NOW + 1_000, rule },
-			},
-			...Array.from({ length: 30 }, () => ({ action: "delivered" })),
-		]);
-		await sync(t, itemId, "low", NOW + 1_000, {
-			startedAt: NOW + 1,
-			labelsCut: true,
-		});
-		expect((await row(t, itemId)).tier).toBe("high");
-	});
-
-	it("keeps a legacy row a run that started before its edit no longer found", async () => {
-		const t = setup();
-		stubLinear();
-		const itemId = await pulledRow(t, GROUPS);
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		await legacyHistory(t, itemId, [
-			{
-				action: "edited",
-				detail: {
-					field: "risk",
-					value: "high",
-					linearAt: NOW + 1_000,
-					rule: editRule(item.origin.sourceId, GROUPS, "risk"),
-				},
-			},
-			...Array.from({ length: 30 }, () => ({ action: "delivered" })),
-		]);
-		await sync(t, itemId, "low", NOW + 1_000, { startedAt: NOW, gone: true });
-		expect((await row(t, itemId)).status).toBe("open");
-	});
-
-	it("keeps a field's legacy edit behind many edits of another", async () => {
-		const t = setup();
-		stubLinear();
-		const itemId = await pulledRow(t, GROUPS);
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		const { sourceId } = item.origin;
-		await t.run((ctx) => ctx.db.patch(itemId, { tier: "high" }));
-		await legacyHistory(t, itemId, [
-			{
-				action: "edited",
-				detail: {
-					field: "risk",
-					value: "high",
-					linearAt: NOW + 1_000,
-					rule: editRule(sourceId, GROUPS, "risk"),
-				},
-			},
-			...Array.from({ length: 25 }, (_, i) => ({
-				action: "edited",
-				detail: {
-					field: "priority",
-					value: "urgent",
-					linearAt: NOW + 2_000 + i,
-					rule: editRule(sourceId, GROUPS, "priority"),
-				},
-			})),
-		]);
-		await answer(t, itemId, "risk", "low", NOW + 900);
-		expect((await row(t, itemId)).tier).toBe("high");
-	});
-
-	it("reads a history past one budget in the background, losing nothing", async () => {
-		const t = setup();
-		stubLinear();
-		const itemId = await pulledRow(t, GROUPS);
-		const item = await row(t, itemId);
-		if (item.origin.type !== "pull") throw new Error("pulled row expected");
-		await t.run((ctx) => ctx.db.patch(itemId, { tier: "high" }));
-		await legacyHistory(t, itemId, [
-			{
-				action: "edited",
-				detail: {
-					field: "risk",
-					value: "high",
-					linearAt: NOW + 1_000,
-					rule: editRule(item.origin.sourceId, GROUPS, "risk"),
-				},
-			},
-			...Array.from({ length: LEGACY_READS * 2 }, () => ({
-				action: "delivered",
-			})),
-		]);
-		// The sync reads one budget and leaves the row as it shows.
-		await sync(t, itemId, "urgent", NOW + 500);
-		expect(await row(t, itemId)).toMatchObject({
-			tier: "high",
-			issue: { priority: "low" },
-			pullClock: { legacyAfter: expect.any(Number) },
-		});
-		expect(await scheduledMigrations(t)).toHaveLength(1);
-		// An answer meanwhile is recorded, and shown by a sync once it counts.
-		await answer(t, itemId, "priority", "high", NOW + 600);
-		expect((await row(t, itemId)).issue?.priority).toBe("low");
-		expect(await migrate(t)).toBeGreaterThan(0);
-		expect(await clockOf(t, itemId)).toMatchObject({
-			edits: expect.arrayContaining([
-				expect.objectContaining({ field: "risk", value: "high" }),
-				expect.objectContaining({ field: "priority", value: "high" }),
-			]),
-		});
-		await sync(t, itemId, "urgent", NOW + 500);
-		expect(await row(t, itemId)).toMatchObject({
-			tier: "high",
-			issue: { priority: "high" },
 		});
 	});
 
@@ -2251,121 +1872,6 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		await second;
 		expect((await row(t, id)).app).toBe("Renamed");
 	});
-	it("asks for no run when the account deleted its data meanwhile", async () => {
-		const t = setup();
-		stubLinear();
-		const id = await pulledRow(t, GROUPS);
-		await legacyHistory(
-			t,
-			id,
-			Array.from({ length: 4000 }, (_, i) => ({
-				action: "synced",
-				detail: { linearAt: NOW - i },
-			})),
-		);
-		await sync(t, id, "low", NOW, { startedAt: NOW + 1 });
-		const [job] = await scheduledMigrations(t);
-		const me = t.withIdentity(ERIC);
-		for (let i = 0; i < 100; i++)
-			if (
-				(
-					await me.mutation(internal.account.deleteBatch, {
-						expectedSubject: ERIC.subject,
-					})
-				).done
-			)
-				break;
-		expect(await t.run((ctx) => ctx.db.get(id))).toBeNull();
-		await t.mutation(internal.sync.migratePullClocks, job.args[0]);
-	}, 60000);
-	it("finishes two migrations of the same rows", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
-		stubLinear();
-		const ids = await fullAccount(t, 40, {}, 60);
-		for (let i = 0; i < 2; i++)
-			await fullRun(t, ids, 40, NOW + 2000 + i, NOW + 1 + i);
-		expect(await scheduledMigrations(t)).toHaveLength(2);
-		await migrate(t);
-		expect(
-			(await clocks(t)).every(
-				(clock) => clock?.edits.length === 1 && clock.legacyAfter === undefined,
-			),
-		).toBe(true);
-	}, 60000);
-	it("reopens a full account of wide legacy rows within the byte limit", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
-		stubLinear();
-		const ids = await fullAccount(t, 0);
-		const wide = {
-			title: "文".repeat(200),
-			app: "集".repeat(60),
-			issue: {
-				priority: "high" as const,
-				type: "事".repeat(100),
-				state: "程".repeat(50),
-			},
-			uncertainty: `label:${"例".repeat(100)}`,
-		};
-		const run = (at: number, missing = false) =>
-			t.mutation(internal.sync.apply, {
-				owner: ERIC.subject,
-				startedAt: at,
-				results: ids.map((sourceId, s) => ({
-					sourceId,
-					provider: "linear",
-					sourceVersion: NOW,
-					rows: missing
-						? []
-						: Array.from({ length: 200 }, (_, i) => ({
-								externalId:
-									"52bc3ddc-9d18-4703-9256-" +
-									String(200 * s + i).padStart(12, "0"),
-								key: `ENG-${200 * s + i}`,
-								url:
-									"https://linear.app/acme/issue/ENG-" +
-									(200 * s + i) +
-									"/" +
-									"a".repeat(80),
-								...wide,
-								tier: "low" as const,
-								sourceCreatedAt: NOW,
-								providerUpdatedAt: at,
-							})),
-				})),
-			});
-		expect((await run(NOW)).inserted).toBe(1000);
-		// Simulate deployment after APP-1198 had inserted and closed the rows.
-		expect((await run(NOW + 1, true)).closed).toBe(1000);
-		const items = await t.run((ctx) => ctx.db.query("items").collect());
-		for (let b = 0; b < 10; b++)
-			await t.run(async (ctx) => {
-				for (const item of items.slice(100 * b, 100 * b + 100)) {
-					if (item.origin.type !== "pull")
-						throw new Error("pulled row expected");
-					if (item.pullClock)
-						await ctx.db.patch(item._id, { pullClock: undefined });
-					for (const [field, value] of [
-						["priority", "high"],
-						["type", wide.issue.type],
-					] as const)
-						await ctx.db.insert("audit", {
-							owner: ERIC.subject,
-							actor: "user",
-							action: "edited",
-							itemId: item._id,
-							at: NOW,
-							detail: JSON.stringify({
-								field,
-								value,
-								linearAt: NOW,
-								rule: editRule(item.origin.sourceId, GROUPS, field),
-							}),
-						});
-				}
-			});
-		expect((await run(NOW + 2)).updated).toBe(1000);
-	}, 120000);
-
 	// Also an older rule's answer stamped like the current rule's: both may
 	// be the current one, so neither goes (recheck 9).
 	it.each([
@@ -2466,9 +1972,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 					...other,
 					dedupeKey: `other-${i}`,
 				});
-				const fresh = await ctx.db.get(other_);
-				if (!fresh) throw new Error("no row");
-				await recordEdit(ctx, fresh, undefined, {
+				await recordOn(ctx, other_, {
 					rule: "rule",
 					field: "priority",
 					value: "high",
@@ -2566,135 +2070,6 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect(result.updated).toBe(1000);
 	}, 120000);
 
-	it("migrates a replaced full account of wide rows within the byte limit", async () => {
-		const t = convexTest({ schema, modules, transactionLimits: true });
-		stubLinear();
-		const ids = await fullAccount(t, 200, {
-			status: "resolved",
-			outcome: { type: "obsolete" },
-			closedAt: NOW,
-			title: "文".repeat(200),
-			app: "集".repeat(60),
-			appKey: "集".repeat(60),
-			issue: {
-				priority: "high",
-				type: "事".repeat(120),
-				state: "程".repeat(60),
-			},
-			uncertainty: "label:" + "例".repeat(120),
-			refs: [
-				{
-					kind: "issue",
-					provider: "linear",
-					externalId: "ENG-1000",
-					url: "https://linear.app/acme/issue/ENG-1000/" + "a".repeat(80),
-				},
-			],
-		});
-		const items = await t.run((ctx) => ctx.db.query("items").collect());
-		const values = (offset: number) =>
-			Array.from(
-				{ length: 50 },
-				(_, i) =>
-					"52bc3ddc-9d18-4703-9256-" + String(offset + i).padStart(12, "0"),
-			);
-		await t.run(async (ctx) => {
-			for (const id of ids)
-				await ctx.db.patch(id, {
-					filter: {
-						labels: values(0),
-						excludeLabels: values(100),
-						states: values(200),
-					},
-					unsure: { labels: values(300) },
-				});
-		});
-		for (let b = 0; b < 10; b++)
-			await t.run(async (ctx) => {
-				for (const {
-					_id,
-					_creationTime,
-					outcome,
-					closedAt,
-					...rest
-				} of items.slice(b * 100, b * 100 + 100)) {
-					if (rest.origin.type !== "pull") throw new Error("expected pull");
-					const itemId = await ctx.db.insert("items", {
-						...rest,
-						status: "open",
-						origin: {
-							...rest.origin,
-							externalId: "other-" + rest.origin.externalId,
-						},
-						dedupeKey: "linear:other-" + rest.origin.externalId,
-					});
-					await ctx.db.insert("audit", {
-						owner: ERIC.subject,
-						actor: "helm",
-						action: "posted",
-						itemId,
-						at: NOW,
-					});
-				}
-			});
-		await legacyHistory(
-			t,
-			items[0]?._id ??
-				(() => {
-					throw new Error("no item");
-				})(),
-			Array.from({ length: 4000 }, (_, i) => ({
-				action: "synced",
-				detail: { linearAt: NOW - 5000 + i },
-			})),
-		);
-		await fullRun(t, ids, 200, NOW + 2000, NOW + 1);
-		const jobs = await scheduledMigrations(t);
-		expect(jobs[0]?.args[0].itemIds).toHaveLength(2000);
-		await migrate(t);
-	}, 120000);
-	it.each([200, 36])(
-		"migrates a full account whose sources hold wide filters (%i-character ids) within the byte limit",
-		async (len) => {
-			const t = convexTest({ schema, modules, transactionLimits: true });
-			stubLinear();
-			const ids = await fullAccount(t, 200);
-			const items = await t.run((ctx) => ctx.db.query("items").collect());
-			const values = (offset: number) =>
-				Array.from({ length: 50 }, (_, i) =>
-					(
-						"52bc3ddc-9d18-4703-9256-" + String(offset + i).padStart(12, "0")
-					).padEnd(len, "x"),
-				);
-			await t.run(async (ctx) => {
-				for (const id of ids)
-					await ctx.db.patch(id, {
-						filter: {
-							labels: values(0),
-							excludeLabels: values(100),
-							states: values(200),
-						},
-						unsure: { labels: values(300) },
-					});
-			});
-			await legacyHistory(
-				t,
-				items[0]?._id ??
-					(() => {
-						throw new Error("no item");
-					})(),
-				Array.from({ length: 4000 }, (_, i) => ({
-					action: "synced",
-					detail: { linearAt: NOW - 5000 + i },
-				})),
-			);
-			await fullRun(t, ids, 200, NOW + 2000, NOW + 1);
-			const jobs = await scheduledMigrations(t);
-			expect(jobs[0]?.args[0].itemIds).toHaveLength(1000);
-			await migrate(t);
-		},
-		120000,
-	);
 	it.each([true, false])(
 		"keeps the row's own rule when a sync's move is refused (other source: %s)",
 		async (otherSource) => {
@@ -2714,43 +2089,19 @@ describe("sync ordering as rows age (APP-1326)", () => {
 					section: "new",
 				});
 			});
-			await legacyHistory(t, itemId, [
-				{
-					action: "edited",
-					detail: {
-						field: "risk",
-						value: "high",
-						rule: editRule(sourceId, GROUPS, "risk"),
-						linearAt: NOW + 1000,
-					},
-				},
-				{
-					action: "edited",
-					detail: {
-						field: "risk",
-						value: "low",
-						rule: editRule(
-							sourceId,
-							{ risk: { labelGroup: "old-risk" } },
-							"risk",
-						),
-						linearAt: NOW + 1100,
-					},
-				},
-				...Array.from({ length: 15 }, (_, i) => ({
-					action: "edited",
-					detail: {
-						field: "type",
-						value: "Feature",
-						rule: editRule(
-							sourceId,
-							{ type: { labelGroup: "type-" + i } },
-							"type",
-						),
-						linearAt: NOW + 1200 + i,
-					},
-				})),
-			]);
+			// The row's own Risico edit, then more rules than the clock keeps:
+			// the own rule stays (APP-2148: no longer read from audit rows).
+			await answer(t, itemId, "risk", "high", NOW + 1000);
+			await answer(t, itemId, "risk", "low", NOW + 1100, {
+				...GROUPS,
+				risk: { labelGroup: "old-risk" },
+			});
+			for (let i = 0; i < 15; i++)
+				await answer(t, itemId, "type", "Feature", NOW + 1200 + i, {
+					...GROUPS,
+					type: { labelGroup: `type-${i}` },
+				});
+			expect((await clockOf(t, itemId))?.edits.length).toBe(CLOCK_RULES);
 			await sync(t, itemId, "low", NOW, {
 				sourceId: otherSource ? other : sourceId,
 				startedAt: NOW - 1,
@@ -2814,7 +2165,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		);
 	});
 
-	it("closes a full account of wide legacy rows and reopens others within the byte limit", async () => {
+	it("closes a full account of wide edited rows and reopens others within the byte limit", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		stubLinear();
 		const ids = await fullAccount(t, 0);
@@ -2856,27 +2207,19 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect((await run(NOW - 2, "a")).inserted).toBe(770);
 		expect((await run(NOW - 1, "empty")).closed).toBe(770);
 		expect((await run(NOW, "b")).inserted).toBe(1000);
-		// Before APP-1326 each row has a posted event and one type edit.
+		// Each row has one type edit in its order (APP-2148).
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		for (let b = 0; b < items.length; b += 100)
 			await t.run(async (ctx) => {
 				for (const item of items.slice(b, b + 100)) {
 					if (item.origin.type !== "pull") throw new Error("expected pull");
-					if (item.pullClock)
-						await ctx.db.patch(item._id, { pullClock: undefined });
 					const at = item.status === "open" ? NOW + 1 : NOW - 2;
-					await ctx.db.insert("audit", {
-						owner: ERIC.subject,
-						actor: "user",
-						action: "edited",
-						itemId: item._id,
+					await recordOn(ctx, item._id, {
+						rule: editRule(item.origin.sourceId, GROUPS, "type"),
+						field: "type",
+						value: type,
+						linearAt: at,
 						at,
-						detail: JSON.stringify({
-							field: "type",
-							value: type,
-							linearAt: at,
-							rule: editRule(item.origin.sourceId, GROUPS, "type"),
-						}),
 					});
 				}
 			});
@@ -2886,7 +2229,7 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		});
 	}, 120000);
 
-	it("syncs label-cut ties of a full account of legacy rows within the index-range limit", async () => {
+	it("syncs label-cut ties of a full account of edited rows within the index-range limit", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
 		stubLinear();
 		const ids = await fullAccount(t, 0);
@@ -2921,26 +2264,19 @@ describe("sync ordering as rows age (APP-1326)", () => {
 		expect((await run(NOW - 400, "first")).inserted).toBe(600);
 		expect((await run(NOW - 200, "empty")).closed).toBe(600);
 		expect((await run(NOW, "current")).inserted).toBe(1000);
+		// Each row has one type edit in its order (APP-2148).
 		const items = await t.run((ctx) => ctx.db.query("items").collect());
 		for (let b = 0; b < items.length; b += 100)
 			await t.run(async (ctx) => {
 				for (const item of items.slice(b, b + 100)) {
 					if (item.origin.type !== "pull") throw new Error("expected pull");
-					if (item.pullClock)
-						await ctx.db.patch(item._id, { pullClock: undefined });
 					const at = item.status === "open" ? NOW + 100 : NOW - 300;
-					await ctx.db.insert("audit", {
-						owner: ERIC.subject,
-						actor: "user",
-						action: "edited",
-						itemId: item._id,
+					await recordOn(ctx, item._id, {
+						rule: editRule(item.origin.sourceId, GROUPS, "type"),
+						field: "type",
+						value: "Feature",
+						linearAt: at,
 						at,
-						detail: JSON.stringify({
-							field: "type",
-							value: "Feature",
-							linearAt: at,
-							rule: editRule(item.origin.sourceId, GROUPS, "type"),
-						}),
 					});
 				}
 			});

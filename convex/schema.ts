@@ -288,13 +288,7 @@ export default defineSchema({
 		.index("by_owner_status_updated", ["owner", "status", "updatedAt"])
 		.index("by_owner_updated", ["owner", "updatedAt"])
 		/** Across owners: the sweep of stale Claude Code prompts (APP-1898). */
-		.index("by_status_kind_created", ["status", "kind", "createdAt"])
-		/**
-		 * Rows whose audit history from before the clock is still being read
-		 * (APP-2148): the deploy's migration status waits for none to be left.
-		 * Retired with the legacy fold.
-		 */
-		.index("by_legacy_clock", ["pullClock.legacyAfter"]),
+		.index("by_status_kind_created", ["status", "kind", "createdAt"]),
 
 	/** The user's answer to an item. An item has at most one current answer. */
 	answers: defineTable({

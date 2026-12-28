@@ -12,7 +12,7 @@
 import { MESSAGES } from "@helm/core/messages";
 import { USER_LIMITS } from "@helm/core/model";
 import { SOURCE_ERRORS, type SourceError } from "@helm/core/sources";
-import { getDocumentSize, type Infer, v } from "convex/values";
+import { type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -21,17 +21,14 @@ import {
 	internalMutation,
 	internalQuery,
 } from "./_generated/server";
-import { isDeleted, refuseIfDeleted } from "./lib/accountDeletion";
+import { refuseIfDeleted } from "./lib/accountDeletion";
 import { linearConfinement, teamAllowed } from "./lib/confine";
 import {
 	editedSince,
 	editRule,
 	keepNewerEdits,
 	labelFields,
-	legacyBudget,
 	rowHistory,
-	settleClock,
-	sourceRules,
 	stale,
 	syncedClock,
 } from "./lib/edits";
@@ -606,8 +603,6 @@ export const apply = internalMutation({
 		let closed = 0;
 		// New and reopened rows a notification may be due for (APP-2016).
 		const opened: Doc<"items">[] = [];
-		// What this run may read of audit histories from before APP-1326.
-		const legacy = legacyBudget();
 		const open = await openPulledItems(ctx, owner);
 		const byKey = new Map(open.map((item) => [item.dedupeKey, item]));
 
@@ -688,16 +683,10 @@ export const apply = internalMutation({
 					ctx,
 					existing,
 					(field) => editRule(source._id, source.fields, field),
-					legacy,
 					row.providerUpdatedAt,
 					startedAt,
 					row.labelsCut ? labelFields(source.fields) : undefined,
-					// A move the sync may refuse: the row's own rules stay too.
-					sourceRules(sources.get(existing.origin.sourceId)),
 				);
-				// A row whose order from before APP-1326 is still being read stays
-				// as it shows until the background migration is done.
-				if (!history) continue;
 				// A snapshot older than one the row already shows changes nothing.
 				if (stale(history, row.providerUpdatedAt)) {
 					continue;
@@ -716,12 +705,11 @@ export const apply = internalMutation({
 				}
 				// Also a read that changes nothing outdates an older edit; the
 				// clock goes in the row's one write.
-				const pullClock = await syncedClock(history, row.providerUpdatedAt);
+				const pullClock = syncedClock(history, row.providerUpdatedAt);
 				const withClock = pullClock ? { pullClock } : {};
 				// An edit Linear took after this snapshot keeps its value; one
 				// stamped alike only while the snapshot may predate it or miss
-				// its label. Compared after that: the row may not show an edit
-				// recorded while its order was still being read.
+				// its label.
 				const kept = keepNewerEdits(
 					fields,
 					history.edits,
@@ -768,15 +756,10 @@ export const apply = internalMutation({
 				ctx,
 				existing,
 				(field) => editRule(source._id, source.fields, field),
-				legacy,
 				row.providerUpdatedAt,
 				startedAt,
 				row.labelsCut ? labelFields(source.fields) : undefined,
-				// A move the sync may refuse: the row's own rules stay too.
-				sourceRules(sources.get(existing.origin.sourceId)),
 			);
-			// Its order from before APP-1326 is still being read: it stays closed.
-			if (!history) continue;
 			// A snapshot read before a newer sync or an edit does not reopen
 			// the row: the edit may be why it stopped matching.
 			const readAt = row.providerUpdatedAt;
@@ -823,7 +806,7 @@ export const apply = internalMutation({
 					action: "reopened",
 					itemId: existing._id,
 				});
-			const pullClock = await syncedClock(history, readAt);
+			const pullClock = syncedClock(history, readAt);
 			const reopened = {
 				// An edit stamped like this read keeps its value, as on an
 				// open row.
@@ -856,86 +839,11 @@ export const apply = internalMutation({
 			const source = sources.get(item.origin.sourceId);
 			if (source?.enabled && !ran.has(source._id)) continue;
 			// An edit after the run read Linear may have made it match again.
-			// A clock just read from its history goes in the row's one write.
-			const since =
-				startedAt === undefined
-					? { edited: false }
-					: await editedSince(
-							ctx,
-							item,
-							startedAt,
-							legacy,
-							sourceRules(source),
-						);
-			// A row left open is not written: its history is read again next time.
-			if (since.edited) continue;
-			const extra = since.persist ? { pullClock: await since.persist() } : {};
-			await closePulled(ctx, item, extra);
+			if (startedAt !== undefined && editedSince(item, startedAt)) continue;
+			await closePulled(ctx, item);
 			closed++;
 		}
-		// Rows whose order from before APP-1326 this run could not read in
-		// full: the background migration reads the rest.
-		if (legacy.deferred.length)
-			await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
-				owner,
-				itemIds: legacy.deferred,
-			});
 		await queuePushes(ctx, opened);
 		return { inserted, updated, closed, newFailures };
-	},
-});
-
-/**
- * Reads the order of rows from before `items.pullClock` that a sync run or
- * edit could not read in its own budget ({@link legacyBudget} per call), and
- * goes on with the rest in a next call (APP-1326). Only those rows: the
- * sync leaves them as they show until then, so it asks for a run once done.
- */
-/** What one migration call reads of rows before it goes on in a next. */
-const MIGRATION_BYTES = 8 * 1024 * 1024;
-
-export const migratePullClocks = internalMutation({
-	args: { owner: v.string(), itemIds: v.array(v.id("items")) },
-	returns: v.null(),
-	handler: async (ctx, { owner, itemIds }) => {
-		const budget = legacyBudget();
-		let read = false;
-		// Each source read once: many rows share one.
-		const seen = new Map<Id<"sources">, Doc<"sources"> | null>();
-		// What this call read of rows and sources: a row is read and written,
-		// and long rows fill Convex's 16 MiB long before the document budget.
-		let bytes = 0;
-		const next = (i: number) =>
-			ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
-				owner,
-				itemIds: itemIds.slice(i),
-			});
-		for (const [i, itemId] of itemIds.entries()) {
-			if (bytes >= MIGRATION_BYTES) {
-				await next(i);
-				return null;
-			}
-			const item = await ctx.db.get(itemId);
-			budget.left--;
-			if (!item || item.owner !== owner) continue;
-			bytes += 2 * getDocumentSize(item);
-			read = true;
-			const sourceId =
-				item.origin.type === "pull" ? item.origin.sourceId : undefined;
-			if (sourceId && !seen.has(sourceId)) {
-				const source = await ctx.db.get(sourceId);
-				seen.set(sourceId, source);
-				budget.left--;
-				if (source) bytes += getDocumentSize(source);
-			}
-			const source = sourceId ? seen.get(sourceId) : undefined;
-			if (!(await settleClock(ctx, item, budget, true, sourceRules(source)))) {
-				await next(i);
-				return null;
-			}
-		}
-		// Rows gone (the account deleted its data, say) need no run.
-		if (read && !(await isDeleted(ctx, owner))) await requestSync(ctx, owner);
-		return null;
 	},
 });
