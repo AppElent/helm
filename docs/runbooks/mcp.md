@@ -1,7 +1,7 @@
 ---
 type: runbook
 description: Read when connecting Helm agents, handling callbacks or checking MCP behavior.
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Helm MCP server
@@ -244,11 +244,26 @@ one from the latest content version or effective rule change. An optional
 toggle. Existing rules use `updatedAt`. Jobs check the deadline again when
 they run, including jobs created before rollout.
 
-Decide later adds one item callback delivery in the withdrawal transaction.
-The optional `deliveries.event` is `reversed` for this notification. Missing
-means the original answer path. The index on item, callback flag and state
-keeps pending item callbacks in creation order, including across retries.
-A terminal failure releases the next event. Routes are independent.
+Decide later adds withdrawal deliveries in the withdrawal transaction
+(`scheduleWithdrawal` in `convex/lib/deliveries.ts`): one for the item
+callback, and, since APP-2252, one per callback connection a route notified
+for the withdrawn answer. Route receivers come from that answer's own
+deliveries, never from the current routes, so a route change adds no
+receivers. Like the item callback, a route receiver gets one whether or not
+the original arrived (a manual retry or an expired claim leaves no proof it
+never left), but only while its connection is the owner's and not revoked. A connection the item callback already reaches gets
+one event. Issue actions are not replayed, and the draft note is never sent.
+The optional `deliveries.event` is `reversed` for these. Missing means the
+original answer path.
+
+Each receiver hears about an item in order: the item's own URL, or one
+callback connection, whether the item callback or a route reaches it. A
+pending `callback.notify` waits for every older pending one to the same
+receiver of another answer or event, so a withdrawal waits for an original
+still out, and a later answer waits through the withdrawal's retries. The
+index on item, callback flag and state finds them. A terminal failure
+releases the next event. Two deliveries of the same answer and event (an
+item callback and a route to one connection) do not wait for each other.
 
 Receivers should accept `helm.item.reversed` with `itemId`, the withdrawn
 `answerId` and ISO `reversedAt`. Verify signatures as for `helm.item.answered`.
@@ -257,7 +272,8 @@ A timeout can still reach the receiver. A reversal cannot undo work already
 performed. Answer payloads and the `list_answers` cursor are unchanged.
 
 To roll back, stop enqueueing reversals first and let pending events drain
-with the event-aware worker. Keep the widened schema and index when reverting
+with the event-aware worker. Rolling back APP-2252 alone: a worker from before
+it fails pending route withdrawals as invalid, which only drops them. Keep the widened schema and index when reverting
 the logic. An older worker would drop withdrawals as superseded. Restoring
 creation-based deadlines could answer edited items early, so retain the
 deadline check until their review windows expire. No backfill is required.
