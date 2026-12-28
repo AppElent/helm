@@ -12,7 +12,7 @@
 import { MESSAGES } from "@helm/core/messages";
 import { USER_LIMITS } from "@helm/core/model";
 import { SOURCE_ERRORS, type SourceError } from "@helm/core/sources";
-import { getDocumentSize, type Infer, v } from "convex/values";
+import { getConvexSize, type Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -26,7 +26,6 @@ import { isDeleted, refuseIfDeleted } from "./lib/accountDeletion";
 import { linearConfinement, teamAllowed } from "./lib/confine";
 import {
 	currentRules,
-	EDIT_READ_BYTES,
 	editedSince,
 	editRule,
 	keepNewerEdits,
@@ -605,9 +604,18 @@ export const apply = internalMutation({
 		const run = await startApplying(ctx, {
 			owner,
 			now,
-			startedAt,
+			parts: {
+				startedAt,
+				runAt: startedAt ?? now,
+				versions: [...sources.values()]
+					.filter((source) => source.enabled)
+					.map((source) => ({
+						sourceId: source._id,
+						version: source.updatedAt,
+					})),
+				failed: [...failed] as Id<"sources">[],
+			},
 			sources,
-			failed,
 			byKey: new Map(open.map((item) => [item.dedupeKey, item])),
 		});
 		const { legacy } = run;
@@ -650,12 +658,65 @@ export const apply = internalMutation({
 });
 
 /**
+ * What a part of a run leaves of Convex's 16 MiB read limit before it reads
+ * another row's edits (APP-2125): for the rows after it (a new row is read
+ * back), the close loop and the notifications.
+ */
+const EDIT_READ_RESERVE = 6 * 1024 * 1024;
+/** What one next part's arguments may hold, within Convex's 4 MiB a call. */
+const LATER_ARGS_BYTES = 3 * 1024 * 1024;
+
+/** Whether this transaction can still read a row's edits (APP-2125). */
+async function editRoom(ctx: MutationCtx) {
+	const { bytesRead, documentsRead } = await ctx.meta.getTransactionMetrics();
+	return (
+		bytesRead.remaining > EDIT_READ_RESERVE &&
+		documentsRead.remaining > LEGACY_READS + 2_000
+	);
+}
+
+/** A row a part of a run left for the next (APP-2125). */
+const laterRowValidator = v.object({
+	sourceId: v.id("sources"),
+	provider: v.string(),
+	row: pulledRowValidator,
+});
+type LaterRow = Infer<typeof laterRowValidator>;
+
+/** What a notification needs of a row the run opened (APP-2016). */
+const openedValidator = v.object({
+	itemId: v.id("items"),
+	section: v.union(v.literal("new"), v.literal("triaged")),
+	title: v.string(),
+	unsure: v.boolean(),
+});
+type OpenedRow = Infer<typeof openedValidator>;
+
+/**
+ * What every part of one run shares: when it started, the sources it read
+ * and at which version, and the sources that failed.
+ */
+const runValidator = v.object({
+	/** When the run read its sources; absent applies the run as it is. */
+	startedAt: v.optional(v.number()),
+	/** Orders the run against others: `startedAt`, else when it applied. */
+	runAt: v.number(),
+	/** Every enabled source's `updatedAt` when the run applied. */
+	versions: v.array(
+		v.object({ sourceId: v.id("sources"), version: v.number() }),
+	),
+	failed: v.array(v.id("sources")),
+});
+type RunParts = Infer<typeof runValidator>;
+
+/**
  * One transaction's state while it applies a run's rows: what it may still
  * read, what it did, and the rows it leaves for a next part.
  */
 type Applying = {
 	owner: string;
 	now: number;
+	parts: RunParts;
 	startedAt?: number;
 	sources: Map<string, Doc<"sources">>;
 	/** Sources that failed this run: their rows stay as they show. */
@@ -674,15 +735,12 @@ type Applying = {
 	/** New and reopened rows a notification may be due for (APP-2016). */
 	opened: Doc<"items">[];
 	/** Rows whose edits did not fit: the next part applies them. */
-	later: Infer<typeof laterRowValidator>[];
+	later: LaterRow[];
 };
 
 async function startApplying(
 	ctx: MutationCtx,
-	run: Pick<
-		Applying,
-		"owner" | "now" | "startedAt" | "sources" | "failed" | "byKey"
-	>,
+	run: Pick<Applying, "owner" | "now" | "parts" | "sources" | "byKey">,
 ): Promise<Applying> {
 	const profile = await ctx.db
 		.query("profiles")
@@ -690,8 +748,10 @@ async function startApplying(
 		.unique();
 	return {
 		...run,
+		startedAt: run.parts.startedAt,
+		failed: new Set(run.parts.failed),
 		confirm: MESSAGES[profile?.locale ?? "nl"].row.looksRight,
-		legacy: legacyBudget(LEGACY_READS, EDIT_READ_BYTES),
+		legacy: legacyBudget(LEGACY_READS, () => editRoom(ctx)),
 		inserted: 0,
 		updated: 0,
 		opened: [],
@@ -704,7 +764,6 @@ function later(run: Applying, existing: Doc<"items">, want: Wanted) {
 	if (!run.legacy.edits?.later.has(existing._id)) return;
 	run.later.push({
 		sourceId: want.source._id,
-		sourceVersion: want.source.updatedAt,
 		provider: want.provider,
 		row: want.row,
 	});
@@ -712,50 +771,90 @@ function later(run: Applying, existing: Doc<"items">, want: Wanted) {
 
 /**
  * Schedules what this part left: the background migration of histories
- * from before APP-1326, and the next part for rows whose edits did not fit
- * (APP-2125). Then queues the notifications.
+ * from before APP-1326, and the next parts for rows whose edits did not fit
+ * (APP-2125), each within Convex's size of one call's arguments. The rows
+ * the run opened are notified once, by its last part, so a run sends one
+ * summary as before.
  */
-async function finishApplying(ctx: MutationCtx, run: Applying) {
+async function finishApplying(
+	ctx: MutationCtx,
+	run: Applying,
+	carried: OpenedRow[] = [],
+) {
 	if (run.legacy.deferred.length)
 		await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
 			owner: run.owner,
 			itemIds: run.legacy.deferred,
 		});
-	if (run.later.length)
+	const opened = [
+		...carried,
+		...run.opened
+			.filter((item) => item.status === "open")
+			.map(
+				(item): OpenedRow => ({
+					itemId: item._id,
+					section: item.section as OpenedRow["section"],
+					title: item.title,
+					unsure: Boolean(item.uncertainty),
+				}),
+			),
+	];
+	if (!run.later.length) return notify(ctx, run.owner, opened);
+	// The run's opened rows go with its first next part; a part's rows stay
+	// apart only past one call's size.
+	const parts: LaterRow[][] = [[]];
+	let size = getConvexSize(opened);
+	for (const row of run.later) {
+		const rowSize = getConvexSize(row);
+		if (parts.at(-1)?.length && size + rowSize > LATER_ARGS_BYTES) {
+			parts.push([]);
+			size = 0;
+		}
+		parts.at(-1)?.push(row);
+		size += rowSize;
+	}
+	for (const [i, rows] of parts.entries())
 		await ctx.scheduler.runAfter(0, internal.sync.applyLater, {
 			owner: run.owner,
-			startedAt: run.startedAt,
-			failed: [...run.failed] as Id<"sources">[],
-			rows: run.later,
+			run: run.parts,
+			rows,
+			opened: i === 0 ? opened : [],
 		});
-	await queuePushes(ctx, run.opened);
 }
 
-/** A row a part of a run left for the next (APP-2125). */
-const laterRowValidator = v.object({
-	sourceId: v.id("sources"),
-	/** The source's `updatedAt` the run read its rule at. */
-	sourceVersion: v.number(),
-	provider: v.string(),
-	row: pulledRowValidator,
-});
+/** Queues the notifications for the rows a run opened (APP-2016). */
+async function notify(ctx: MutationCtx, owner: string, opened: OpenedRow[]) {
+	await queuePushes(
+		ctx,
+		opened.map((row) => ({
+			_id: row.itemId,
+			owner,
+			section: row.section,
+			title: row.title,
+			// Only whether it is unsure decides a notification.
+			uncertainty: row.unsure ? "unsure" : undefined,
+			status: "open" as const,
+		})),
+	);
+}
 
 /**
  * The next part of a run: the rows whose edits one transaction could not
- * read within {@link EDIT_READ_BYTES}, from the same snapshot and with the
- * same start, so each ends as if the run had applied them at once. It
- * closes nothing: the run's first part did. A newer run, or a source whose
- * rule changed, makes it stop: that run applies these rows itself.
+ * read, from the same snapshot and with the same start, so each ends as if
+ * the run had applied them at once. It closes nothing: the run's first part
+ * did. A newer run, or a source added, removed or changed since, makes it
+ * stop: that run applies these rows itself.
  */
 export const applyLater = internalMutation({
 	args: {
 		owner: v.string(),
-		startedAt: v.optional(v.number()),
-		failed: v.array(v.id("sources")),
+		run: runValidator,
 		rows: v.array(laterRowValidator),
+		/** Rows the run opened so far, notified by its last part. */
+		opened: v.array(openedValidator),
 	},
 	returns: v.null(),
-	handler: async (ctx, { owner, startedAt, failed, rows }) => {
+	handler: async (ctx, { owner, run: parts, rows, opened }) => {
 		const sources = new Map<string, Doc<"sources">>();
 		for (const source of await ctx.db
 			.query("sources")
@@ -768,18 +867,29 @@ export const applyLater = internalMutation({
 				(source) => source.lastRunAt ?? source.lastSyncAt ?? 0,
 			),
 		);
-		if (startedAt !== undefined && startedAt < lastRun) return null;
+		const versions = new Map(
+			parts.versions.map((entry) => [entry.sourceId as string, entry.version]),
+		);
+		const enabled = [...sources.values()].filter((source) => source.enabled);
+		const superseded =
+			parts.runAt < lastRun ||
+			enabled.length !== versions.size ||
+			enabled.some((source) => versions.get(source._id) !== source.updatedAt);
+		// What the run already opened is still notified.
+		if (superseded) {
+			await notify(ctx, owner, opened);
+			return null;
+		}
 		const run = await startApplying(ctx, {
 			owner,
 			now: Date.now(),
-			startedAt,
+			parts,
 			sources,
-			failed: new Set(failed),
 			byKey: new Map(),
 		});
-		for (const { sourceId, sourceVersion, provider, row } of rows) {
+		for (const { sourceId, provider, row } of rows) {
 			const source = sources.get(sourceId);
-			if (!source?.enabled || source.updatedAt !== sourceVersion) continue;
+			if (!source) continue;
 			const existing = await ctx.db
 				.query("items")
 				.withIndex("by_owner_dedupeKey", (q) =>
@@ -791,7 +901,7 @@ export const applyLater = internalMutation({
 			run.byKey.set(existing.dedupeKey, existing);
 			await applyRow(ctx, run, existing.dedupeKey, { source, provider, row });
 		}
-		await finishApplying(ctx, run);
+		await finishApplying(ctx, run, opened);
 		return null;
 	},
 });
@@ -1069,23 +1179,29 @@ export const migratePullClocks = internalMutation({
 		let read = false;
 		// Each source read once: many rows share one.
 		const seen = new Map<Id<"sources">, Doc<"sources"> | null>();
-		// What this call read of rows and sources: a row is read and written,
-		// and long rows fill Convex's 16 MiB long before the document budget.
-		let bytes = 0;
+		// What this call read and wrote of rows, their edits and sources: long
+		// rows fill Convex's 16 MiB long before the document budget.
+		const full = async () => {
+			const { bytesRead, bytesWritten } =
+				await ctx.meta.getTransactionMetrics();
+			return (
+				bytesRead.used >= MIGRATION_BYTES ||
+				bytesWritten.used >= MIGRATION_BYTES
+			);
+		};
 		const next = (i: number) =>
 			ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
 				owner,
 				itemIds: itemIds.slice(i),
 			});
 		for (const [i, itemId] of itemIds.entries()) {
-			if (bytes >= MIGRATION_BYTES) {
+			if (await full()) {
 				await next(i);
 				return null;
 			}
 			const item = await ctx.db.get(itemId);
 			budget.left--;
 			if (!item || item.owner !== owner) continue;
-			bytes += 2 * getDocumentSize(item);
 			read = true;
 			const sourceId =
 				item.origin.type === "pull" ? item.origin.sourceId : undefined;
@@ -1093,7 +1209,6 @@ export const migratePullClocks = internalMutation({
 				const source = await ctx.db.get(sourceId);
 				seen.set(sourceId, source);
 				budget.left--;
-				if (source) bytes += getDocumentSize(source);
 			}
 			const source = sourceId ? seen.get(sourceId) : undefined;
 			if (!(await settleClock(ctx, item, budget, true, sourceRules(source)))) {
