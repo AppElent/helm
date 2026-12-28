@@ -160,11 +160,12 @@ export async function currentAnswer(
 	ctx: QueryCtx | MutationCtx,
 	itemId: Id<"items">,
 ): Promise<Doc<"answers"> | null> {
-	const answers = await ctx.db
+	const newest = await ctx.db
 		.query("answers")
 		.withIndex("by_item", (q) => q.eq("itemId", itemId))
-		.collect();
-	return answers.find((answer) => answer.supersededAt === undefined) ?? null;
+		.order("desc")
+		.first();
+	return newest && newest.supersededAt === undefined ? newest : null;
 }
 
 export function actorOf(caller: Pick<Caller, "clientId">): string {

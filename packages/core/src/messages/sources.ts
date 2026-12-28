@@ -227,6 +227,8 @@ const en = {
 		comment: {
 			template: "[Helm] {name}: {choice}. {note}",
 			anonymous: "Helm",
+			replaces:
+				"This answer replaces the previous Helm answer, even if it appears later.",
 		},
 		banner: {
 			title: "New and Triaged cannot load.",
@@ -496,6 +498,8 @@ const nl = {
 		comment: {
 			template: "[Helm] {name}: {choice}. {note}",
 			anonymous: "Helm",
+			replaces:
+				"Dit antwoord vervangt het vorige Helm-antwoord, ook als dat later verschijnt.",
 		},
 		banner: {
 			title: "Nieuw en Triaged kunnen niet laden.",

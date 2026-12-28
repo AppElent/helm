@@ -12,7 +12,7 @@ import {
 	SECTIONS,
 	TIERS,
 } from "@helm/core/model";
-import { refUrl, t3ThreadUrl } from "@helm/core/ref-url";
+import { refUrl, storedUrl, t3ThreadUrl, webUrl } from "@helm/core/ref-url";
 import { z } from "zod";
 import { api } from "../../../../convex/_generated/api";
 import { supportsTasks, taskResult } from "../tasks";
@@ -74,7 +74,9 @@ const ref = z
 
 const link = z.object({
 	label: z.string().min(1).max(LIMITS.optionLabel),
-	url: z.string().url(),
+	url: z.string().refine((value) => !!webUrl(value), {
+		message: "Expected an HTTP(S) URL.",
+	}),
 });
 
 /** What post_item and update_item both write. */
@@ -268,7 +270,14 @@ export const itemTools = [
 		},
 		async run(args, { backend }, request) {
 			const { callback, ...rest } = args;
+			// Only Convex can recognize an exact retry of a pre-limit post.
+			const replayOnly =
+				args.links?.some((link) => !storedUrl(link.url)) ||
+				args.refs?.some(
+					(ref) => ref.url !== undefined && !storedUrl(ref.url, ref),
+				);
 			const result = await backend.action(api.items.post, {
+				...(replayOnly ? { replayOnly: true } : {}),
 				...rest,
 				callback: callback && {
 					url: callback.url,

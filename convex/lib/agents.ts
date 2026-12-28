@@ -1,4 +1,5 @@
 import { ITEM_STATUSES } from "@helm/core/model";
+import { getDocumentSize } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 
@@ -13,19 +14,14 @@ const SCAN_PER_STATUS = 100;
  */
 const SCAN_BYTES_PER_STATUS = 1024 * 1024;
 
-const encoder = new TextEncoder();
-function sizeOf(item: Doc<"items">): number {
-	return encoder.encode(JSON.stringify(item)).length;
-}
-
 /**
  * The owner's newest MCP posts, newest first, bounded per status by count and
- * bytes so a large history never makes a picker slow or the query fail. The
- * "Namens jou" agent picker, the cleanup switches in Verbindingen and the
- * mutation that sets them all name agents from these, so a switch Helm shows
- * is one `setCleanupAgent` accepts.
+ * bytes so a large history never makes the switches slow or the query fail.
+ * The cleanup switches in Verbindingen and the mutation that sets them both
+ * name agents from these, so a switch Helm shows is one `setCleanupAgent`
+ * accepts. (The "Namens jou" picker has its own bounded scan, APP-2176.)
  */
-export async function recentMcpPosts(
+async function recentMcpPosts(
 	ctx: QueryCtx,
 	owner: string,
 ): Promise<Doc<"items">[]> {
@@ -40,7 +36,7 @@ export async function recentMcpPosts(
 			)
 			.order("desc")) {
 			posts.push(item);
-			bytes += sizeOf(item);
+			bytes += getDocumentSize(item);
 			if (++taken >= SCAN_PER_STATUS || bytes >= SCAN_BYTES_PER_STATUS) break;
 		}
 	}

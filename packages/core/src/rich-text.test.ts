@@ -12,6 +12,16 @@ import {
 } from "./rich-text.ts";
 
 describe("rich-text", () => {
+	it("keeps inline Unicode links that expand past the storage limit", () => {
+		const url = "https://a.com/" + "€".repeat(240);
+		expect(parseInline(`[link](${url})`)).toEqual([
+			{
+				type: "link",
+				label: "link",
+				url: "https://a.com/" + "%E2%82%AC".repeat(240),
+			},
+		]);
+	});
 	it("parses inline bold, code, and safe http(s) links without interpreting HTML", () => {
 		expect(
 			parseInline(

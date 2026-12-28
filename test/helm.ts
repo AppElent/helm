@@ -95,8 +95,11 @@ export function clearEnv() {
 	delete process.env.CLERK_JWT_ISSUER_DOMAIN;
 }
 
-export function setup() {
-	return convexTest(schema, modules);
+/** `transactionLimits`: enforce Convex's per-transaction read limits. */
+export function setup(transactionLimits = false) {
+	return transactionLimits
+		? convexTest({ schema, modules, transactionLimits })
+		: convexTest(schema, modules);
 }
 
 export type T = ReturnType<typeof setup>;

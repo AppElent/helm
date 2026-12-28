@@ -103,3 +103,9 @@ export function refLink(
 	const web = webUrl(ref.url);
 	return web ? { url: web, opens: "web" } : undefined;
 }
+
+/** A link or ref being written must still fit after percent encoding. */
+export function storedUrl(value: string | undefined, ref?: RefTarget) {
+	const url = ref ? refUrl(ref, value) : webUrl(value);
+	return url && url.length <= LIMITS.url ? url : undefined;
+}

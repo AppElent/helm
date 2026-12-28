@@ -745,3 +745,35 @@ describe("resources, prompts and completions", () => {
 		).toEqual(["test", "triaged"]);
 	});
 });
+
+it("only allows exact replays past the normalized post_item URL limit", async () => {
+	let legacy = false;
+	const backend = fakeBackend({
+		"items:post": (args) => {
+			if ((args as { replayOnly?: boolean }).replayOnly) {
+				if (!legacy) throw new ConvexError({ code: "invalidInput" });
+				return { item: ITEM, created: false };
+			}
+			return { item: ITEM, created: true };
+		},
+	});
+	const prefix = "https://a.com/€";
+	const url = prefix + "a".repeat(2048 - new URL(prefix).href.length);
+	const post = (url: string) =>
+		callTool(backend, "post_item", {
+			dedupeKey: "url",
+			title: "URL",
+			kind: "choice",
+			links: [{ label: "link", url }],
+		});
+	expect((await post(url)).isError).toBeUndefined();
+	expect((await post(url + "a")).isError).toBe(true);
+	legacy = true;
+	expect((await post(url + "a")).structuredContent).toMatchObject({
+		created: false,
+	});
+	const calls = backend.calls.filter((c) => c.name === "items:post");
+	expect(
+		calls.map((c) => (c.args as { replayOnly?: boolean }).replayOnly),
+	).toEqual([undefined, true, true]);
+});
