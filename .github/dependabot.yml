@@ -24,12 +24,19 @@ updates:
         patterns: ["wrangler", "@cloudflare/vite-plugin", "@cloudflare/*"]
         update-types: [minor, patch]
       convex:
-        patterns: ["convex", "convex-test", "convex-helpers", "@convex-dev/migrations"]
+        patterns:
+          ["convex", "convex-test", "convex-helpers", "@convex-dev/migrations"]
         update-types: [minor, patch]
       # @modelcontextprotocol/ext-apps declares the other three as peers, and
       # client is a dev dependency while the rest are production.
       mcp:
-        patterns: ["@modelcontextprotocol/client", "@modelcontextprotocol/core", "@modelcontextprotocol/ext-apps", "@modelcontextprotocol/server"]
+        patterns:
+          [
+            "@modelcontextprotocol/client",
+            "@modelcontextprotocol/core",
+            "@modelcontextprotocol/ext-apps",
+            "@modelcontextprotocol/server",
+          ]
         update-types: [minor, patch]
       dev-minor-patch:
         dependency-type: development
@@ -44,32 +51,88 @@ updates:
         update-types: ["version-update:semver-major"]
       # Versions pinned by the Expo SDK; upgrade with `expo install --fix`.
       - dependency-name: "expo"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "expo-*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "@expo/*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "jest-expo"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "react"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "react-dom"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "@types/react"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "react-native"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "react-native-*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       - dependency-name: "@react-native/*"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       # Native module moved by hand with the SDK and a planned native build.
       - dependency-name: "@sentry/react-native"
-        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          [
+            "version-update:semver-major",
+            "version-update:semver-minor",
+            "version-update:semver-patch",
+          ]
       # Any @clerk/expo version change alters the native fingerprint, so installed
       # builds stop taking OTA updates. Moved by hand with a planned native build.
       - dependency-name: "@clerk/expo"
-        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
+        update-types:
+          ["version-update:semver-minor", "version-update:semver-patch"]
 
   # Actions are pinned to commit SHAs with a `# vX.Y.Z` comment; Dependabot
   # updates both. List composite action directories next to "/", which alone
