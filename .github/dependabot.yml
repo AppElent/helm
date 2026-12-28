@@ -24,7 +24,12 @@ updates:
         patterns: ["wrangler", "@cloudflare/vite-plugin", "@cloudflare/*"]
         update-types: [minor, patch]
       convex:
-        patterns: ["convex", "convex-test", "convex-helpers"]
+        patterns: ["convex", "convex-test", "convex-helpers", "@convex-dev/migrations"]
+        update-types: [minor, patch]
+      # @modelcontextprotocol/ext-apps declares the other three as peers, and
+      # client is a dev dependency while the rest are production.
+      mcp:
+        patterns: ["@modelcontextprotocol/client", "@modelcontextprotocol/core", "@modelcontextprotocol/ext-apps", "@modelcontextprotocol/server"]
         update-types: [minor, patch]
       dev-minor-patch:
         dependency-type: development
