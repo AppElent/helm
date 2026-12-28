@@ -1361,12 +1361,13 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			startedAt: NOW + 5,
 		});
 		expect((await row(t, itemId)).app).toBe("Helm app");
-		// Yet a run that started before the late answer does not close it.
+		// The late answer changes no kept edit (APP-2124): a run that started
+		// before it can still close the row.
 		await sync(t, itemId, "low", NOW + 1_000, {
 			startedAt: NOW + 5,
 			gone: true,
 		});
-		expect((await row(t, itemId)).status).toBe("open");
+		expect((await row(t, itemId)).status).toBe("resolved");
 	});
 
 	it("keeps an edit a same-time snapshot may have cut a label from", async () => {
@@ -1776,6 +1777,141 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			at: NOW,
 		});
 	}, 60_000);
+
+	describe("a retry that changes no kept edit (APP-2124)", () => {
+		/** A second Triaged source in another section that also matches. */
+		async function otherSource(t: T, itemId: Id<"items">) {
+			const item = await row(t, itemId);
+			if (item.origin.type !== "pull") throw new Error("pulled row expected");
+			const { sourceId } = item.origin;
+			const other = await t.run(async (ctx) => {
+				const source = await ctx.db.get(sourceId);
+				if (!source) throw new Error("no source");
+				const { _id, _creationTime, ...rest } = source;
+				return await ctx.db.insert("sources", {
+					...rest,
+					name: "Nieuw",
+					section: "new",
+				});
+			});
+			return { sourceId, other };
+		}
+
+		/** Answers `answers` in order, each 10 ms after the one before. */
+		async function answers(
+			t: T,
+			itemId: Id<"items">,
+			list: { value: string; linearAt: number }[],
+		) {
+			for (const [i, { value, linearAt }] of list.entries()) {
+				vi.setSystemTime(NOW + 10 * i);
+				await answer(t, itemId, "priority", value, linearAt);
+			}
+		}
+
+		// High, then Urgent at the same Linear time; the sync starts after
+		// both (NOW + 15) and Urgent comes again while it runs (NOW + 20).
+		const tied = [
+			{ value: "high", linearAt: NOW + 1_000 },
+			{ value: "urgent", linearAt: NOW + 1_000 },
+			{ value: "urgent", linearAt: NOW + 1_000 },
+		];
+		// Urgent, then a newer High; the older Urgent comes again (NOW + 20)
+		// after the sync started (NOW + 15).
+		const older = [
+			{ value: "urgent", linearAt: NOW + 1_000 },
+			{ value: "high", linearAt: NOW + 2_000 },
+			{ value: "urgent", linearAt: NOW + 1_000 },
+		];
+
+		for (const [name, list] of [
+			["a different value at a tied time", tied],
+			["an older answer", older],
+		] as const) {
+			it(`closes the row after a retry of ${name}`, async () => {
+				const t = setup();
+				stubLinear();
+				const itemId = await pulledRow(t, GROUPS);
+				await answers(t, itemId, list);
+				await sync(t, itemId, "low", NOW + 3_000, {
+					startedAt: NOW + 15,
+					gone: true,
+				});
+				expect((await row(t, itemId)).status).toBe("resolved");
+			});
+
+			it(`moves the row after a retry of ${name}`, async () => {
+				const t = setup();
+				stubLinear();
+				const itemId = await pulledRow(t, GROUPS);
+				const { other } = await otherSource(t, itemId);
+				await answers(t, itemId, list);
+				await sync(t, itemId, "high", NOW + 3_000, {
+					startedAt: NOW + 15,
+					sourceId: other,
+				});
+				expect(await row(t, itemId)).toMatchObject({
+					section: "new",
+					origin: { sourceId: other },
+				});
+			});
+		}
+
+		it("still keeps a row a new edit after the run started reaches", async () => {
+			const t = setup();
+			stubLinear();
+			const itemId = await pulledRow(t, GROUPS);
+			const { sourceId, other } = await otherSource(t, itemId);
+			await answers(t, itemId, [
+				{ value: "high", linearAt: NOW + 1_000 },
+				{ value: "urgent", linearAt: NOW + 1_000 },
+				// New at its time: the order now keeps it.
+				{ value: "low", linearAt: NOW + 2_000 },
+			]);
+			await sync(t, itemId, "high", NOW + 3_000, {
+				startedAt: NOW + 15,
+				sourceId: other,
+			});
+			expect(await row(t, itemId)).toMatchObject({
+				section: "triaged",
+				origin: { sourceId },
+			});
+			await sync(t, itemId, "high", NOW + 3_000, {
+				startedAt: NOW + 15,
+				gone: true,
+			});
+			expect((await row(t, itemId)).status).toBe("open");
+		});
+
+		it("closes a row whose retry came during its migration", async () => {
+			const t = convexTest({ schema, modules, transactionLimits: true });
+			stubLinear();
+			const itemId = await pulledRow(t, GROUPS);
+			const item = await row(t, itemId);
+			if (item.origin.type !== "pull") throw new Error("pulled row expected");
+			const rule = editRule(item.origin.sourceId, GROUPS, "risk");
+			await legacyHistory(t, itemId, [
+				...Array.from({ length: LEGACY_READS }, (_, i) => ({
+					action: "synced",
+					detail: { linearAt: NOW - 5_000 + i },
+				})),
+				// Recorded at NOW, like every legacy row here.
+				{
+					action: "edited",
+					detail: { field: "risk", value: "high", linearAt: NOW, rule },
+				},
+			]);
+			vi.setSystemTime(NOW + 10);
+			await answer(t, itemId, "risk", "high", NOW);
+			await migrate(t);
+			expect(await clockOf(t, itemId)).toMatchObject({
+				editedAt: NOW,
+				edits: [{ at: NOW }],
+			});
+			await sync(t, itemId, "low", NOW, { startedAt: NOW + 5, gone: true });
+			expect((await row(t, itemId)).status).toBe("resolved");
+		}, 60_000);
+	});
 
 	it("goes on reading a closed row's order after an edit answer", async () => {
 		const t = convexTest({ schema, modules, transactionLimits: true });
