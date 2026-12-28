@@ -10,9 +10,15 @@ import {
 	type MigrationFunctionReference,
 	Migrations,
 } from "@convex-dev/migrations";
+import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { internalQuery, type MutationCtx } from "./_generated/server";
+import {
+	internalMutation,
+	internalQuery,
+	type MutationCtx,
+	type QueryCtx,
+} from "./_generated/server";
 import { legacyBudget, settleClock, sourceRules } from "./lib/edits";
 import schema from "./schema";
 
@@ -50,8 +56,8 @@ async function settle(ctx: MutationCtx, item: Doc<"items">) {
  * row is ever read through the clock. A row whose history is longer than
  * one {@link legacyBudget} keeps what was read and goes on in the background
  * migration (`sync.migratePullClocks`), which reads the rest in further
- * calls; {@link checkPullClocks} keeps the series unfinished until it is
- * done. Retired by the APP-2148 follow-up that removes the legacy fold, once
+ * calls; {@link finishPullClocks} and `status` keep the series unfinished
+ * until it is done. Retired by the APP-2148 follow-up that removes the legacy fold, once
  * every deployment's run shows the series complete.
  */
 export const backfillPullClocks = migrations.define({
@@ -73,31 +79,75 @@ export const backfillPullClocks = migrations.define({
 });
 
 /**
- * Fails while a pulled row still needs the legacy fold, naming it, so the
- * deploy cannot show the series complete before the background migration
- * has read every long history {@link backfillPullClocks} handed it. It
- * first reads what is left itself, within one budget; a row with more left
- * fails the run, which goes on from that row the next time it runs.
- * Retired with {@link backfillPullClocks}.
+ * A second pass after {@link backfillPullClocks}, for the rows it handed to
+ * the background migration: whatever is still left, it reads within one
+ * budget and hands on again, so a background call that was lost or failed
+ * starts over with the next deploy ({@link runAll}). `status` shows it in progress until no row
+ * is left ({@link leftToSettle}). Retired with {@link backfillPullClocks}.
  */
-export const checkPullClocks = migrations.define({
+export const finishPullClocks = migrations.define({
 	table: "items",
 	batchSize: 2,
 	migrateOne: async (ctx, item) => {
 		if (!unsettled(item) || (await settle(ctx, item))) return;
-		throw new Error(
-			`checkPullClocks: ${item._id} still has history to read; sync.migratePullClocks is reading it. Run the deploy again once it is done.`,
-		);
+		await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+			owner: item.owner,
+			itemIds: [item._id],
+		});
 	},
 });
+
+/**
+ * Whether a row's history from before the clock is still being read. Once
+ * both passes ran every pulled row has a clock, so a row left has
+ * `legacyAfter` set (0 or more).
+ */
+async function leftToSettle(ctx: QueryCtx) {
+	const row = await ctx.db
+		.query("items")
+		.withIndex("by_legacy_clock", (q) => q.gte("pullClock.legacyAfter", 0))
+		.first();
+	return row !== null;
+}
 
 // The migrations each deploy runs, in order.
 const series: MigrationFunctionReference[] = [
 	internal.migrations.backfillPullClocks,
-	internal.migrations.checkPullClocks,
+	internal.migrations.finishPullClocks,
 ];
-export const runAll = migrations.runner(series);
+/**
+ * Starts the series, or goes on where it stopped. While a row is still left
+ * after both passes (its background call was lost, say), it runs
+ * {@link finishPullClocks} again from the start, so every deploy can finish
+ * what the last one could not.
+ */
+export const runAll = internalMutation({
+	args: {},
+	returns: v.null(),
+	handler: async (ctx) => {
+		const status = await migrations.getStatus(ctx, { migrations: series });
+		const finish = status.find(
+			(row) => row.name === "migrations:finishPullClocks",
+		);
+		if (finish?.state === "success" && (await leftToSettle(ctx)))
+			await migrations.runOne(ctx, internal.migrations.finishPullClocks, {
+				reset: true,
+			});
+		else await migrations.runSerially(ctx, series);
+		return null;
+	},
+});
 export const status = internalQuery({
 	args: {},
-	handler: (ctx) => migrations.getStatus(ctx, { migrations: series }),
+	handler: async (ctx) => {
+		const status = await migrations.getStatus(ctx, { migrations: series });
+		// Done only once the background migration has read every history
+		// handed to it: the deploy keeps waiting, then fails, until then.
+		if (!(await leftToSettle(ctx))) return status;
+		return status.map((row) =>
+			row.name === "migrations:finishPullClocks" && row.state === "success"
+				? { ...row, state: "inProgress" as const, isDone: false }
+				: row,
+		);
+	},
 });

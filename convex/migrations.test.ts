@@ -40,7 +40,7 @@ async function run(
 	t: T,
 	migration:
 		| typeof internal.migrations.backfillPullClocks
-		| typeof internal.migrations.checkPullClocks,
+		| typeof internal.migrations.finishPullClocks,
 ) {
 	let cursor: string | null = null;
 	for (;;) {
@@ -55,7 +55,7 @@ async function run(
 	}
 }
 const backfill = (t: T) => run(t, internal.migrations.backfillPullClocks);
-const check = (t: T) => run(t, internal.migrations.checkPullClocks);
+const finish = (t: T) => run(t, internal.migrations.finishPullClocks);
 
 /** The background migration calls waiting in the scheduler. */
 const continuations = (t: T) =>
@@ -166,7 +166,7 @@ describe("the series", () => {
 		// Status lists the newest first; they ran in the series' order.
 		expect(status.map((row) => [row.name, row.state]).reverse()).toEqual([
 			["migrations:backfillPullClocks", "success"],
-			["migrations:checkPullClocks", "success"],
+			["migrations:finishPullClocks", "success"],
 		]);
 	});
 });
@@ -238,7 +238,7 @@ describe("backfillPullClocks", () => {
 					processed: 5,
 				}),
 				expect.objectContaining({
-					name: "migrations:checkPullClocks",
+					name: "migrations:finishPullClocks",
 					state: "success",
 				}),
 			]),
@@ -276,12 +276,11 @@ describe("backfillPullClocks", () => {
 		expect(await snapshot(t)).toEqual(after);
 	});
 
-	it("hands a history longer than one budget to the background migration, and the check waits for it", async () => {
+	it("hands a history longer than one budget to the background migration", async () => {
 		const t = start(true);
 		const {
 			itemIds: [long, short],
 		} = await seed(t, [{}, {}]);
-		// More than the backfill and the check read together.
 		await history(
 			t,
 			long,
@@ -301,19 +300,12 @@ describe("backfillPullClocks", () => {
 			{ owner: ERIC.subject, itemIds: [long] },
 		]);
 		expect(await unsettled(t)).toEqual([long]);
-		// Until it is done the series cannot complete: the check fails, naming
-		// only the row's id, and leaves the row as the background migration has it.
-		const before = await t.run((ctx) => ctx.db.get(long));
-		await expect(check(t)).rejects.toThrow(
-			`checkPullClocks: ${long} still has history to read`,
-		);
-		expect(await t.run((ctx) => ctx.db.get(long))).toEqual(before);
+		// The second pass reads on too, and hands on what is left.
+		await finish(t);
+		expect(await unsettled(t)).toEqual([long]);
+		expect(await continuations(t)).toHaveLength(2);
 
-		for (
-			let job = (await continuations(t))[0];
-			job;
-			job = (await continuations(t))[0]
-		) {
+		for (const job of await continuations(t)) {
 			await t.run((ctx) => ctx.scheduler.cancel(job._id));
 			await t.mutation(
 				internal.sync.migratePullClocks,
@@ -321,39 +313,67 @@ describe("backfillPullClocks", () => {
 			);
 		}
 		expect(await unsettled(t)).toEqual([]);
-		await check(t);
 		const item = await t.run((ctx) => ctx.db.get(long));
 		expect(item?.pullClock).toEqual({
 			syncedAt: NOW - 10_000 + 2 * LEGACY_READS,
 		});
 	}, 60_000);
 
-	it("finishes a short remainder itself when the background call is gone", async () => {
+	it("stays in progress while a history is left, and the next deploy finishes it", async () => {
 		const t = start(true);
 		const {
 			itemIds: [long],
 		} = await seed(t, [{}]);
+		// More than both passes read together.
 		await history(
 			t,
 			long,
-			Array.from({ length: LEGACY_READS + 1 }, (_, i) => ({
+			Array.from({ length: 3 * LEGACY_READS + 1 }, (_, i) => ({
 				action: "synced",
 				detail: { linearAt: NOW - 10_000 + i },
 			})),
 		);
-		await backfill(t);
+
+		// A deploy whose background calls are lost.
+		await t.mutation(internal.migrations.runAll, {});
+		// The series' own batches wait in the component's scheduler, out of
+		// sight here: step the clock until both passes ran, dropping each
+		// background call as it is scheduled.
+		for (let step = 0; step < 20; step++) {
+			for (const job of await continuations(t))
+				await t.run((ctx) => ctx.scheduler.cancel(job._id));
+			vi.runOnlyPendingTimers();
+			await t.finishInProgressScheduledFunctions();
+		}
 		for (const job of await continuations(t))
 			await t.run((ctx) => ctx.scheduler.cancel(job._id));
 		expect(await unsettled(t)).toEqual([long]);
-		await check(t);
+		const status = await t.query(internal.migrations.status, {});
+		expect(status.map((row) => [row.name, row.state]).reverse()).toEqual([
+			["migrations:backfillPullClocks", "success"],
+			["migrations:finishPullClocks", "inProgress"],
+		]);
+
+		// The next deploy runs the second pass again, and its call is not lost.
+		expect(await runAll(t)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					name: "migrations:finishPullClocks",
+					state: "success",
+				}),
+			]),
+		);
 		expect(await unsettled(t)).toEqual([]);
 		const item = await t.run((ctx) => ctx.db.get(long));
-		expect(item?.pullClock).toEqual({ syncedAt: NOW - 10_000 + LEGACY_READS });
+		expect(item?.pullClock).toEqual({
+			syncedAt: NOW - 10_000 + 3 * LEGACY_READS,
+		});
 	}, 60_000);
 
 	it("stays within Convex's limits for a batch of full budgets of large rows", async () => {
 		const t = start(true);
-		const { sourceId, itemIds } = await seed(t, [{}, {}]);
+		// Four rows: the configured batch size decides how many one batch reads.
+		const { sourceId, itemIds } = await seed(t, [{}, {}, {}, {}]);
 		// Edits under long multibyte rules and values: over 1 KiB a row.
 		const rule = `${editRule(sourceId, undefined, "type")}${"é".repeat(300)}`;
 		const value = "ü".repeat(200);
@@ -373,6 +393,5 @@ describe("backfillPullClocks", () => {
 		expect(size).toBeGreaterThan(1_200);
 		await backfill(t);
 		expect(await unsettled(t)).toEqual([]);
-		await check(t);
-	}, 120_000);
+	}, 240_000);
 });
