@@ -130,6 +130,22 @@ describe("Convex dev workflow", () => {
 		expect(web).toMatch(/^ {4}timeout-minutes: 50$/m);
 	});
 
+	// The polling loop is the toolkit's: it fails the run on a failed,
+	// canceled, stale or unfinished migration. Each copy must stay the same.
+	it("keeps each Run migrations step as the toolkit template has it", () => {
+		const step = (path: string) => {
+			const text = readFileSync(join(root, path), "utf8");
+			const start = text.indexOf("      - name: Run migrations\n");
+			expect(start).toBeGreaterThan(-1);
+			return text.slice(start, text.indexOf("\n\n", start));
+		};
+		const templates = "docs/standards/deployments/templates";
+		for (const name of ["convex-dev.yml", "deploy-web.yml"])
+			expect(step(`.github/workflows/${name}`)).toBe(
+				step(`${templates}/${name}`),
+			);
+	});
+
 	it("blocks a re-run of an older commit after checkout, before install and push", () => {
 		const checkout = steps.indexOf("actions/checkout@");
 		const guard = steps.indexOf("- name: Guard stale re-run");

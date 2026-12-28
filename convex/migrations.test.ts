@@ -2,6 +2,7 @@
 // success, and `backfillPullClocks` over rows before and after, with a
 // second run that changes nothing (APP-2148).
 import migrationsTest from "@convex-dev/migrations/test";
+import { getDocumentSize } from "convex/values";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ERIC, setup, type T } from "../test/helm";
 import { internal } from "./_generated/api";
@@ -32,13 +33,18 @@ async function runAll(t: T) {
 }
 
 /**
- * Runs `backfillPullClocks` over the whole table, a batch at a time, as
- * `runAll` does, also once it has completed before.
+ * Runs one migration of the series over the whole table, a batch at a time,
+ * as `runAll` does, also once it has completed before.
  */
-async function backfill(t: T) {
+async function run(
+	t: T,
+	migration:
+		| typeof internal.migrations.backfillPullClocks
+		| typeof internal.migrations.checkPullClocks,
+) {
 	let cursor: string | null = null;
 	for (;;) {
-		const batch = (await t.mutation(internal.migrations.backfillPullClocks, {
+		const batch = (await t.mutation(migration, {
 			cursor,
 			dryRun: false,
 			oneBatchOnly: true,
@@ -48,6 +54,17 @@ async function backfill(t: T) {
 		cursor = batch.continueCursor;
 	}
 }
+const backfill = (t: T) => run(t, internal.migrations.backfillPullClocks);
+const check = (t: T) => run(t, internal.migrations.checkPullClocks);
+
+/** The background migration calls waiting in the scheduler. */
+const continuations = (t: T) =>
+	t.run(async (ctx) =>
+		(await ctx.db.system.query("_scheduled_functions").collect()).filter(
+			(job) =>
+				job.name.includes("migratePullClocks") && job.state.kind === "pending",
+		),
+	);
 
 /** A source and one pulled row of it per `rows` entry. */
 async function seed(t: T, rows: Partial<Doc<"items">>[]) {
@@ -146,8 +163,10 @@ describe("the series", () => {
 	it("runs every migration to success", async () => {
 		const t = start();
 		const status = await runAll(t);
-		expect(status.map((row) => [row.name, row.state])).toEqual([
+		// Status lists the newest first; they ran in the series' order.
+		expect(status.map((row) => [row.name, row.state]).reverse()).toEqual([
 			["migrations:backfillPullClocks", "success"],
+			["migrations:checkPullClocks", "success"],
 		]);
 	});
 });
@@ -211,9 +230,19 @@ describe("backfillPullClocks", () => {
 		expect(await unsettled(t)).toEqual([fresh, partial, quiet]);
 		const before = await snapshot(t);
 
-		expect(await runAll(t)).toMatchObject([
-			{ name: "migrations:backfillPullClocks", state: "success", processed: 5 },
-		]);
+		expect(await runAll(t)).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					name: "migrations:backfillPullClocks",
+					state: "success",
+					processed: 5,
+				}),
+				expect.objectContaining({
+					name: "migrations:checkPullClocks",
+					state: "success",
+				}),
+			]),
+		);
 
 		expect(await unsettled(t)).toEqual([]);
 		const clock = (itemId: Id<"items">) =>
@@ -247,15 +276,16 @@ describe("backfillPullClocks", () => {
 		expect(await snapshot(t)).toEqual(after);
 	});
 
-	it("hands a history longer than one budget to the background migration", async () => {
+	it("hands a history longer than one budget to the background migration, and the check waits for it", async () => {
 		const t = start(true);
 		const {
 			itemIds: [long, short],
 		} = await seed(t, [{}, {}]);
+		// More than the backfill and the check read together.
 		await history(
 			t,
 			long,
-			Array.from({ length: LEGACY_READS + 1 }, (_, i) => ({
+			Array.from({ length: 2 * LEGACY_READS + 1 }, (_, i) => ({
 				action: "synced",
 				detail: { linearAt: NOW - 10_000 + i },
 			})),
@@ -266,38 +296,83 @@ describe("backfillPullClocks", () => {
 
 		await backfill(t);
 		// The long one keeps what was read; the background migration reads on.
-		const jobs = await t.run(async (ctx) =>
-			(await ctx.db.system.query("_scheduled_functions").collect()).filter(
-				(job) => job.name.includes("migratePullClocks"),
-			),
-		);
+		const jobs = await continuations(t);
 		expect(jobs.map((job) => job.args[0])).toEqual([
 			{ owner: ERIC.subject, itemIds: [long] },
 		]);
 		expect(await unsettled(t)).toEqual([long]);
-
-		await t.mutation(
-			internal.sync.migratePullClocks,
-			jobs[0]?.args[0] as { owner: string; itemIds: Id<"items">[] },
+		// Until it is done the series cannot complete: the check fails, naming
+		// only the row's id, and leaves the row as the background migration has it.
+		const before = await t.run((ctx) => ctx.db.get(long));
+		await expect(check(t)).rejects.toThrow(
+			`checkPullClocks: ${long} still has history to read`,
 		);
+		expect(await t.run((ctx) => ctx.db.get(long))).toEqual(before);
+
+		for (
+			let job = (await continuations(t))[0];
+			job;
+			job = (await continuations(t))[0]
+		) {
+			await t.run((ctx) => ctx.scheduler.cancel(job._id));
+			await t.mutation(
+				internal.sync.migratePullClocks,
+				job.args[0] as { owner: string; itemIds: Id<"items">[] },
+			);
+		}
+		expect(await unsettled(t)).toEqual([]);
+		await check(t);
+		const item = await t.run((ctx) => ctx.db.get(long));
+		expect(item?.pullClock).toEqual({
+			syncedAt: NOW - 10_000 + 2 * LEGACY_READS,
+		});
+	}, 60_000);
+
+	it("finishes a short remainder itself when the background call is gone", async () => {
+		const t = start(true);
+		const {
+			itemIds: [long],
+		} = await seed(t, [{}]);
+		await history(
+			t,
+			long,
+			Array.from({ length: LEGACY_READS + 1 }, (_, i) => ({
+				action: "synced",
+				detail: { linearAt: NOW - 10_000 + i },
+			})),
+		);
+		await backfill(t);
+		for (const job of await continuations(t))
+			await t.run((ctx) => ctx.scheduler.cancel(job._id));
+		expect(await unsettled(t)).toEqual([long]);
+		await check(t);
 		expect(await unsettled(t)).toEqual([]);
 		const item = await t.run((ctx) => ctx.db.get(long));
 		expect(item?.pullClock).toEqual({ syncedAt: NOW - 10_000 + LEGACY_READS });
 	}, 60_000);
 
-	it("stays within Convex's limits for a batch of full budgets", async () => {
+	it("stays within Convex's limits for a batch of full budgets of large rows", async () => {
 		const t = start(true);
-		const { itemIds } = await seed(t, [{}, {}, {}, {}]);
+		const { sourceId, itemIds } = await seed(t, [{}, {}]);
+		// Edits under long multibyte rules and values: over 1 KiB a row.
+		const rule = `${editRule(sourceId, undefined, "type")}${"é".repeat(300)}`;
+		const value = "ü".repeat(200);
 		for (const itemId of itemIds)
 			await history(
 				t,
 				itemId,
 				Array.from({ length: LEGACY_READS - 1 }, (_, i) => ({
-					action: "synced",
-					detail: { linearAt: NOW - 10_000 + i },
+					action: "edited",
+					detail: { field: "type", value, linearAt: NOW - 10_000 + i, rule },
 				})),
 			);
+		const size = await t.run(async (ctx) => {
+			const row = await ctx.db.query("audit").first();
+			return row ? getDocumentSize(row) : 0;
+		});
+		expect(size).toBeGreaterThan(1_200);
 		await backfill(t);
 		expect(await unsettled(t)).toEqual([]);
+		await check(t);
 	}, 120_000);
 });
