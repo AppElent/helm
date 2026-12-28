@@ -20,14 +20,18 @@ import {
 	internalAction,
 	internalMutation,
 	internalQuery,
+	type MutationCtx,
 } from "./_generated/server";
 import { isDeleted, refuseIfDeleted } from "./lib/accountDeletion";
 import { linearConfinement, teamAllowed } from "./lib/confine";
 import {
 	currentRules,
+	EDIT_READ_BYTES,
 	editedSince,
 	editRule,
 	keepNewerEdits,
+	LEGACY_READS,
+	type LegacyBudget,
 	labelFields,
 	legacyBudget,
 	rowHistory,
@@ -596,257 +600,19 @@ export const apply = internalMutation({
 			}
 		}
 
-		const profile = await ctx.db
-			.query("profiles")
-			.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", owner))
-			.unique();
-		const confirm = MESSAGES[profile?.locale ?? "nl"].row.looksRight;
-		let inserted = 0;
-		let updated = 0;
 		let closed = 0;
-		// New and reopened rows a notification may be due for (APP-2016).
-		const opened: Doc<"items">[] = [];
-		// What this run may read of audit histories from before APP-1326.
-		const legacy = legacyBudget();
 		const open = await openPulledItems(ctx, owner);
-		const byKey = new Map(open.map((item) => [item.dedupeKey, item]));
-
-		for (const [dedupeKey, want] of wanted) {
-			const { source, row, provider } = want;
-			const fields = {
-				origin: {
-					type: "pull" as const,
-					sourceId: source._id,
-					externalId: row.externalId,
-				},
-				section: source.section,
-				title: row.title,
-				app: row.app,
-				appKey: row.app?.trim().toLowerCase() || undefined,
-				tier: row.tier,
-				uncertainty: row.uncertainty,
-				refs: [
-					{
-						kind: "issue" as const,
-						provider,
-						externalId: row.key,
-						url: row.url,
-					},
-				],
-				issue: row.issue,
-				sourceCreatedAt: row.sourceCreatedAt,
-			};
-			const existing =
-				byKey.get(dedupeKey) ??
-				(await ctx.db
-					.query("items")
-					.withIndex("by_owner_dedupeKey", (q) =>
-						q.eq("owner", owner).eq("dedupeKey", dedupeKey),
-					)
-					.unique());
-			if (!existing) {
-				await refuseIfDeleted(ctx, owner);
-				const id = await ctx.db.insert("items", {
-					owner,
-					...fields,
-					kind: "triage",
-					options: [{ label: confirm }],
-					recommended: 0,
-					links: [],
-					blocksWork: false,
-					dedupeKey,
-					postHash: "pull",
-					status: "open",
-					// The first read is in the row's order: an older one changes
-					// nothing (APP-1326).
-					pullClock:
-						row.providerUpdatedAt === undefined
-							? {}
-							: { syncedAt: row.providerUpdatedAt },
-					createdAt: now,
-					updatedAt: now,
-				});
-				await audit(ctx, {
-					owner,
-					actor: "helm",
-					action: "posted",
-					itemId: id,
-				});
-				const item = await ctx.db.get(id);
-				if (item) opened.push(item);
-				inserted++;
-				continue;
-			}
-			// Only pulled rows are the sync's to change.
-			if (existing.origin.type !== "pull") continue;
-			if (existing.status === "open") {
-				// A failing source's rows stay as shown, also when another
-				// source now matches the issue.
-				if (!sameRow(existing, want) && failed.has(existing.origin.sourceId))
-					continue;
-				const history = await rowHistory(
-					ctx,
-					existing,
-					(field) => editRule(source._id, source.fields, field),
-					legacy,
-					row.providerUpdatedAt,
-					startedAt,
-					row.labelsCut ? labelFields(source.fields) : undefined,
-					// A move the sync may refuse: the row's own rules stay too.
-					sourceRules(sources.get(existing.origin.sourceId)),
-				);
-				// A row whose order from before APP-1326 is still being read stays
-				// as it shows until the background migration is done.
-				if (!history) continue;
-				// A snapshot older than one the row already shows changes nothing.
-				if (stale(history, row.providerUpdatedAt)) {
-					continue;
-				}
-				// A run that started before an edit of the row does not move it
-				// to another source or section: the edit may change which
-				// source matches.
-				if (
-					(existing.origin.sourceId !== source._id ||
-						existing.section !== source.section) &&
-					startedAt !== undefined &&
-					history.editedAt !== undefined &&
-					history.editedAt >= startedAt
-				) {
-					continue;
-				}
-				// Also a read that changes nothing outdates an older edit; the
-				// clock goes in the row's one write.
-				const pullClock = await syncedClock(history, row.providerUpdatedAt);
-				const withClock = pullClock ? { pullClock } : {};
-				// An edit Linear took after this snapshot keeps its value; one
-				// stamped alike only while the snapshot may predate it or miss
-				// its label. Compared after that: the row may not show an edit
-				// recorded while its order was still being read.
-				const kept = keepNewerEdits(
-					fields,
-					history.edits,
-					row.providerUpdatedAt,
-					startedAt,
-					row.labelsCut ? labelFields(source.fields) : undefined,
-				);
-				const unchanged =
-					(sameRow(existing, want) &&
-						EDITABLE.every(
-							(key) =>
-								JSON.stringify(kept[key] ?? null) ===
-								JSON.stringify(fields[key] ?? null),
-						)) ||
-					(Object.keys(kept) as (keyof typeof kept)[]).every(
-						(key) =>
-							JSON.stringify(kept[key] ?? null) ===
-							JSON.stringify(existing[key] ?? null),
-					);
-				if (unchanged) {
-					if (pullClock) await ctx.db.patch(existing._id, withClock);
-					continue;
-				}
-				await ctx.db.patch(existing._id, {
-					...kept,
-					...withClock,
-					updatedAt: nextVersion(existing),
-				});
-				updated++;
-				continue;
-			}
-			// A row the sync closed opens again. An answered one stays answered
-			// unless the issue now belongs in another section: an answer in
-			// Nieuw that labels the issue triaged moves it to Triaged. Its
-			// deliveries already reached Linear (that is why it moved); the
-			// earlier answer stops counting.
-			const moved = existing.section !== source.section;
-			const reopen =
-				(existing.status === "resolved" &&
-					(existing.outcome?.type === "obsolete" || moved)) ||
-				(existing.status === "answered" && moved);
-			if (!reopen) continue;
-			const history = await rowHistory(
-				ctx,
-				existing,
-				(field) => editRule(source._id, source.fields, field),
-				legacy,
-				row.providerUpdatedAt,
-				startedAt,
-				row.labelsCut ? labelFields(source.fields) : undefined,
-				// A move the sync may refuse: the row's own rules stay too.
-				sourceRules(sources.get(existing.origin.sourceId)),
-			);
-			// Its order from before APP-1326 is still being read: it stays closed.
-			if (!history) continue;
-			// A snapshot read before a newer sync or an edit does not reopen
-			// the row: the edit may be why it stopped matching.
-			const readAt = row.providerUpdatedAt;
-			if (
-				stale(history, readAt) ||
-				(readAt !== undefined &&
-					[...history.edits.values()].some((e) => e.linearAt > readAt))
-			) {
-				continue;
-			}
-			const answers = await ctx.db
-				.query("answers")
-				.withIndex("by_item", (q) => q.eq("itemId", existing._id))
-				.collect();
-			// Each answer can send deliveries: a row answered
-			// `answersPerItem` times stays closed (APP-1961), as a manual
-			// reopen would be refused.
-			if (answers.length >= USER_LIMITS.answersPerItem) {
-				continue;
-			}
-			const current = answers.filter((a) => a.supersededAt === undefined);
-			// An answer still on its way to Linear (or that did not arrive)
-			// keeps its row until its deliveries settle: "Opnieuw versturen"
-			// or "Item heropenen" gets it moving (designs/sources).
-			let unsettled = false;
-			for (const answer of current)
-				for (const delivery of await ctx.db
-					.query("deliveries")
-					.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
-					.collect())
-					if (delivery.state !== "done") unsettled = true;
-			if (unsettled) {
-				continue;
-			}
-			for (const answer of current)
-				await ctx.db.patch(answer._id, {
-					supersededAt: now,
-					waiting: false,
-				});
-			if (current.length)
-				await audit(ctx, {
-					owner,
-					actor: "helm",
-					action: "reopened",
-					itemId: existing._id,
-				});
-			const pullClock = await syncedClock(history, readAt);
-			const reopened = {
-				// An edit stamped like this read keeps its value, as on an
-				// open row.
-				...keepNewerEdits(
-					fields,
-					history.edits,
-					row.providerUpdatedAt,
-					startedAt,
-					row.labelsCut ? labelFields(source.fields) : undefined,
-				),
-				status: "open" as const,
-				answeredAt: undefined,
-				closedAt: undefined,
-				outcome: undefined,
-				...(pullClock ? { pullClock } : {}),
-				updatedAt: nextVersion(existing),
-			};
-			// One write per row: a full account's reopen stays within
-			// Convex's read limits.
-			await ctx.db.patch(existing._id, reopened);
-			opened.push({ ...existing, ...reopened });
-			updated++;
-		}
+		const run = await startApplying(ctx, {
+			owner,
+			now,
+			startedAt,
+			sources,
+			failed,
+			byKey: new Map(open.map((item) => [item.dedupeKey, item])),
+		});
+		const { legacy } = run;
+		for (const [dedupeKey, want] of wanted)
+			await applyRow(ctx, run, dedupeKey, want);
 
 		for (const item of open) {
 			if (item.origin.type !== "pull" || wanted.has(item.dedupeKey)) continue;
@@ -873,17 +639,411 @@ export const apply = internalMutation({
 			await closePulled(ctx, item, extra);
 			closed++;
 		}
-		// Rows whose order from before APP-1326 this run could not read in
-		// full: the background migration reads the rest.
-		if (legacy.deferred.length)
-			await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
-				owner,
-				itemIds: legacy.deferred,
-			});
-		await queuePushes(ctx, opened);
-		return { inserted, updated, closed, newFailures };
+		await finishApplying(ctx, run);
+		return {
+			inserted: run.inserted,
+			updated: run.updated,
+			closed,
+			newFailures,
+		};
 	},
 });
+
+/**
+ * One transaction's state while it applies a run's rows: what it may still
+ * read, what it did, and the rows it leaves for a next part.
+ */
+type Applying = {
+	owner: string;
+	now: number;
+	startedAt?: number;
+	sources: Map<string, Doc<"sources">>;
+	/** Sources that failed this run: their rows stay as they show. */
+	failed: ReadonlySet<string>;
+	/** The owner's open pulled rows, by `dedupeKey`. */
+	byKey: Map<string, Doc<"items">>;
+	/** The label of a new row's one option, in the owner's language. */
+	confirm: string;
+	/**
+	 * What it may read of audit histories from before APP-1326 and of rows'
+	 * edits (APP-2125).
+	 */
+	legacy: LegacyBudget;
+	inserted: number;
+	updated: number;
+	/** New and reopened rows a notification may be due for (APP-2016). */
+	opened: Doc<"items">[];
+	/** Rows whose edits did not fit: the next part applies them. */
+	later: Infer<typeof laterRowValidator>[];
+};
+
+async function startApplying(
+	ctx: MutationCtx,
+	run: Pick<
+		Applying,
+		"owner" | "now" | "startedAt" | "sources" | "failed" | "byKey"
+	>,
+): Promise<Applying> {
+	const profile = await ctx.db
+		.query("profiles")
+		.withIndex("by_clerkUserId", (q) => q.eq("clerkUserId", run.owner))
+		.unique();
+	return {
+		...run,
+		confirm: MESSAGES[profile?.locale ?? "nl"].row.looksRight,
+		legacy: legacyBudget(LEGACY_READS, EDIT_READ_BYTES),
+		inserted: 0,
+		updated: 0,
+		opened: [],
+		later: [],
+	};
+}
+
+/** Leaves a row whose edits did not fit this transaction to the next part. */
+function later(run: Applying, existing: Doc<"items">, want: Wanted) {
+	if (!run.legacy.edits?.later.has(existing._id)) return;
+	run.later.push({
+		sourceId: want.source._id,
+		sourceVersion: want.source.updatedAt,
+		provider: want.provider,
+		row: want.row,
+	});
+}
+
+/**
+ * Schedules what this part left: the background migration of histories
+ * from before APP-1326, and the next part for rows whose edits did not fit
+ * (APP-2125). Then queues the notifications.
+ */
+async function finishApplying(ctx: MutationCtx, run: Applying) {
+	if (run.legacy.deferred.length)
+		await ctx.scheduler.runAfter(0, internal.sync.migratePullClocks, {
+			owner: run.owner,
+			itemIds: run.legacy.deferred,
+		});
+	if (run.later.length)
+		await ctx.scheduler.runAfter(0, internal.sync.applyLater, {
+			owner: run.owner,
+			startedAt: run.startedAt,
+			failed: [...run.failed] as Id<"sources">[],
+			rows: run.later,
+		});
+	await queuePushes(ctx, run.opened);
+}
+
+/** A row a part of a run left for the next (APP-2125). */
+const laterRowValidator = v.object({
+	sourceId: v.id("sources"),
+	/** The source's `updatedAt` the run read its rule at. */
+	sourceVersion: v.number(),
+	provider: v.string(),
+	row: pulledRowValidator,
+});
+
+/**
+ * The next part of a run: the rows whose edits one transaction could not
+ * read within {@link EDIT_READ_BYTES}, from the same snapshot and with the
+ * same start, so each ends as if the run had applied them at once. It
+ * closes nothing: the run's first part did. A newer run, or a source whose
+ * rule changed, makes it stop: that run applies these rows itself.
+ */
+export const applyLater = internalMutation({
+	args: {
+		owner: v.string(),
+		startedAt: v.optional(v.number()),
+		failed: v.array(v.id("sources")),
+		rows: v.array(laterRowValidator),
+	},
+	returns: v.null(),
+	handler: async (ctx, { owner, startedAt, failed, rows }) => {
+		const sources = new Map<string, Doc<"sources">>();
+		for (const source of await ctx.db
+			.query("sources")
+			.withIndex("by_owner", (q) => q.eq("owner", owner))
+			.collect())
+			sources.set(source._id, source);
+		const lastRun = Math.max(
+			0,
+			...[...sources.values()].map(
+				(source) => source.lastRunAt ?? source.lastSyncAt ?? 0,
+			),
+		);
+		if (startedAt !== undefined && startedAt < lastRun) return null;
+		const run = await startApplying(ctx, {
+			owner,
+			now: Date.now(),
+			startedAt,
+			sources,
+			failed: new Set(failed),
+			byKey: new Map(),
+		});
+		for (const { sourceId, sourceVersion, provider, row } of rows) {
+			const source = sources.get(sourceId);
+			if (!source?.enabled || source.updatedAt !== sourceVersion) continue;
+			const existing = await ctx.db
+				.query("items")
+				.withIndex("by_owner_dedupeKey", (q) =>
+					q.eq("owner", owner).eq("dedupeKey", `${provider}:${row.externalId}`),
+				)
+				.unique();
+			// Only rows the first part left: a row gone since stays gone.
+			if (!existing) continue;
+			run.byKey.set(existing.dedupeKey, existing);
+			await applyRow(ctx, run, existing.dedupeKey, { source, provider, row });
+		}
+		await finishApplying(ctx, run);
+		return null;
+	},
+});
+
+/**
+ * Applies one wanted row: inserts it, updates or moves an open row, or
+ * reopens a closed one. A row whose order cannot be read in this
+ * transaction stays as it shows.
+ */
+async function applyRow(
+	ctx: MutationCtx,
+	run: Applying,
+	dedupeKey: string,
+	want: Wanted,
+): Promise<void> {
+	const { source, row, provider } = want;
+	const fields = {
+		origin: {
+			type: "pull" as const,
+			sourceId: source._id,
+			externalId: row.externalId,
+		},
+		section: source.section,
+		title: row.title,
+		app: row.app,
+		appKey: row.app?.trim().toLowerCase() || undefined,
+		tier: row.tier,
+		uncertainty: row.uncertainty,
+		refs: [
+			{
+				kind: "issue" as const,
+				provider,
+				externalId: row.key,
+				url: row.url,
+			},
+		],
+		issue: row.issue,
+		sourceCreatedAt: row.sourceCreatedAt,
+	};
+	const existing =
+		run.byKey.get(dedupeKey) ??
+		(await ctx.db
+			.query("items")
+			.withIndex("by_owner_dedupeKey", (q) =>
+				q.eq("owner", run.owner).eq("dedupeKey", dedupeKey),
+			)
+			.unique());
+	if (!existing) {
+		await refuseIfDeleted(ctx, run.owner);
+		const id = await ctx.db.insert("items", {
+			owner: run.owner,
+			...fields,
+			kind: "triage",
+			options: [{ label: run.confirm }],
+			recommended: 0,
+			links: [],
+			blocksWork: false,
+			dedupeKey,
+			postHash: "pull",
+			status: "open",
+			// The first read is in the row's order: an older one changes
+			// nothing (APP-1326).
+			pullClock:
+				row.providerUpdatedAt === undefined
+					? {}
+					: { syncedAt: row.providerUpdatedAt },
+			createdAt: run.now,
+			updatedAt: run.now,
+		});
+		await audit(ctx, {
+			owner: run.owner,
+			actor: "helm",
+			action: "posted",
+			itemId: id,
+		});
+		const item = await ctx.db.get(id);
+		if (item) run.opened.push(item);
+		run.inserted++;
+		return;
+	}
+	// Only pulled rows are the sync's to change.
+	if (existing.origin.type !== "pull") return;
+	if (existing.status === "open") {
+		// A failing source's rows stay as shown, also when another
+		// source now matches the issue.
+		if (!sameRow(existing, want) && run.failed.has(existing.origin.sourceId))
+			return;
+		const history = await rowHistory(
+			ctx,
+			existing,
+			(field) => editRule(source._id, source.fields, field),
+			run.legacy,
+			row.providerUpdatedAt,
+			run.startedAt,
+			row.labelsCut ? labelFields(source.fields) : undefined,
+			// A move the sync may refuse: the row's own rules stay too.
+			sourceRules(run.sources.get(existing.origin.sourceId)),
+		);
+		// A row whose order from before APP-1326 is still being read stays
+		// as it shows until the background migration is done; one whose
+		// edits did not fit this transaction, until the next part.
+		if (!history) return later(run, existing, want);
+		// A snapshot older than one the row already shows changes nothing.
+		if (stale(history, row.providerUpdatedAt)) {
+			return;
+		}
+		// A run that started before an edit of the row does not move it
+		// to another source or section: the edit may change which
+		// source matches.
+		if (
+			(existing.origin.sourceId !== source._id ||
+				existing.section !== source.section) &&
+			run.startedAt !== undefined &&
+			history.editedAt !== undefined &&
+			history.editedAt >= run.startedAt
+		) {
+			return;
+		}
+		// Also a read that changes nothing outdates an older edit; the
+		// clock goes in the row's one write.
+		const pullClock = await syncedClock(history, row.providerUpdatedAt);
+		const withClock = pullClock ? { pullClock } : {};
+		// An edit Linear took after this snapshot keeps its value; one
+		// stamped alike only while the snapshot may predate it or miss
+		// its label. Compared after that: the row may not show an edit
+		// recorded while its order was still being read.
+		const kept = keepNewerEdits(
+			fields,
+			history.edits,
+			row.providerUpdatedAt,
+			run.startedAt,
+			row.labelsCut ? labelFields(source.fields) : undefined,
+		);
+		const unchanged =
+			(sameRow(existing, want) &&
+				EDITABLE.every(
+					(key) =>
+						JSON.stringify(kept[key] ?? null) ===
+						JSON.stringify(fields[key] ?? null),
+				)) ||
+			(Object.keys(kept) as (keyof typeof kept)[]).every(
+				(key) =>
+					JSON.stringify(kept[key] ?? null) ===
+					JSON.stringify(existing[key] ?? null),
+			);
+		if (unchanged) {
+			if (pullClock) await ctx.db.patch(existing._id, withClock);
+			return;
+		}
+		await ctx.db.patch(existing._id, {
+			...kept,
+			...withClock,
+			updatedAt: nextVersion(existing),
+		});
+		run.updated++;
+		return;
+	}
+	// A row the sync closed opens again. An answered one stays answered
+	// unless the issue now belongs in another section: an answer in
+	// Nieuw that labels the issue triaged moves it to Triaged. Its
+	// deliveries already reached Linear (that is why it moved); the
+	// earlier answer stops counting.
+	const moved = existing.section !== source.section;
+	const reopen =
+		(existing.status === "resolved" &&
+			(existing.outcome?.type === "obsolete" || moved)) ||
+		(existing.status === "answered" && moved);
+	if (!reopen) return;
+	const history = await rowHistory(
+		ctx,
+		existing,
+		(field) => editRule(source._id, source.fields, field),
+		run.legacy,
+		row.providerUpdatedAt,
+		run.startedAt,
+		row.labelsCut ? labelFields(source.fields) : undefined,
+		// A move the sync may refuse: the row's own rules stay too.
+		sourceRules(run.sources.get(existing.origin.sourceId)),
+	);
+	// Its order from before APP-1326 is still being read, or its edits did
+	// not fit this transaction: it stays closed for now.
+	if (!history) return later(run, existing, want);
+	// A snapshot read before a newer sync or an edit does not reopen
+	// the row: the edit may be why it stopped matching.
+	const readAt = row.providerUpdatedAt;
+	if (
+		stale(history, readAt) ||
+		(readAt !== undefined &&
+			[...history.edits.values()].some((e) => e.linearAt > readAt))
+	) {
+		return;
+	}
+	const answers = await ctx.db
+		.query("answers")
+		.withIndex("by_item", (q) => q.eq("itemId", existing._id))
+		.collect();
+	// Each answer can send deliveries: a row answered
+	// `answersPerItem` times stays closed (APP-1961), as a manual
+	// reopen would be refused.
+	if (answers.length >= USER_LIMITS.answersPerItem) {
+		return;
+	}
+	const current = answers.filter((a) => a.supersededAt === undefined);
+	// An answer still on its way to Linear (or that did not arrive)
+	// keeps its row until its deliveries settle: "Opnieuw versturen"
+	// or "Item heropenen" gets it moving (designs/sources).
+	let unsettled = false;
+	for (const answer of current)
+		for (const delivery of await ctx.db
+			.query("deliveries")
+			.withIndex("by_answer", (q) => q.eq("answerId", answer._id))
+			.collect())
+			if (delivery.state !== "done") unsettled = true;
+	if (unsettled) {
+		return;
+	}
+	for (const answer of current)
+		await ctx.db.patch(answer._id, {
+			supersededAt: run.now,
+			waiting: false,
+		});
+	if (current.length)
+		await audit(ctx, {
+			owner: run.owner,
+			actor: "helm",
+			action: "reopened",
+			itemId: existing._id,
+		});
+	const pullClock = await syncedClock(history, readAt);
+	const reopened = {
+		// An edit stamped like this read keeps its value, as on an
+		// open row.
+		...keepNewerEdits(
+			fields,
+			history.edits,
+			row.providerUpdatedAt,
+			run.startedAt,
+			row.labelsCut ? labelFields(source.fields) : undefined,
+		),
+		status: "open" as const,
+		answeredAt: undefined,
+		closedAt: undefined,
+		outcome: undefined,
+		...(pullClock ? { pullClock } : {}),
+		updatedAt: nextVersion(existing),
+	};
+	// One write per row: a full account's reopen stays within
+	// Convex's read limits.
+	await ctx.db.patch(existing._id, reopened);
+	run.opened.push({ ...existing, ...reopened });
+	run.updated++;
+}
 
 /**
  * Reads the order of rows from before `items.pullClock` that a sync run or

@@ -30,7 +30,7 @@
  * Until a row's history is read the sync leaves it as it shows (no update,
  * reopen or close) and an edit answer is only recorded.
  */
-import type { Infer } from "convex/values";
+import { getDocumentSize, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { clockEditValidator, pullClockValidator } from "./validators";
@@ -213,15 +213,39 @@ export function addEdit(
  */
 export const LEGACY_READS = 4_000;
 
+/**
+ * How many bytes of rows' `pullEdits` documents one sync transaction reads
+ * (APP-2125). A full account whose snapshots cut labels reads every row's
+ * edits; with the rows themselves that passes Convex's 16 MiB. One document
+ * holds at most `CLOCK_RULES` edits of short values (`LIMITS.name`), so this
+ * stays a few hundred rows per transaction.
+ */
+export const EDIT_READ_BYTES = 4 * 1024 * 1024;
+
 /** What one transaction may still read of legacy audit histories. */
 export type LegacyBudget = {
 	left: number;
 	/** Rows whose history is left for the background migration. */
 	deferred: Id<"items">[];
+	/**
+	 * What it may still read of `pullEdits`, when bounded: rows whose edits
+	 * no longer fit go in `later`, left as they show for a next transaction.
+	 */
+	edits?: { left: number; later: Set<Id<"items">> };
 };
 
-export function legacyBudget(left = LEGACY_READS): LegacyBudget {
-	return { left, deferred: [] };
+export function legacyBudget(
+	left = LEGACY_READS,
+	/** Bounds the bytes of `pullEdits` it reads too. */
+	editBytes?: number,
+): LegacyBudget {
+	return {
+		left,
+		deferred: [],
+		...(editBytes === undefined
+			? {}
+			: { edits: { left: editBytes, later: new Set() } }),
+	};
 }
 
 /** The clock with these audit rows of a row from before it folded in. */
@@ -269,13 +293,16 @@ function defined<T extends object>(value: T): T {
 	) as T;
 }
 
-/** The row's edits, from its `pullEdits` document. */
+/** The row's edits, from its `pullEdits` document, counted in `budget`. */
 async function readEdits(
 	ctx: MutationCtx,
 	row: RowClock | undefined,
+	budget?: LegacyBudget,
 ): Promise<ClockEdit[]> {
 	if (!row?.edits) return [];
-	return (await ctx.db.get(row.edits))?.edits ?? [];
+	const doc = await ctx.db.get(row.edits);
+	if (doc && budget?.edits) budget.edits.left -= getDocumentSize(doc);
+	return doc?.edits ?? [];
 }
 
 /** The whole order of what a row keeps and its edits. */
@@ -357,7 +384,7 @@ async function settle(
 > {
 	const stored = item.pullClock;
 	if (stored && stored.legacyAfter === undefined) return { row: stored };
-	const before = await readEdits(ctx, stored);
+	const before = await readEdits(ctx, stored, budget);
 	let clock: PullClock = {
 		...whole(stored, before),
 		legacyAfter: stored?.legacyAfter ?? 0,
@@ -405,7 +432,8 @@ async function settle(
  * only when one can outweigh a snapshot read at `readAt` by a run that
  * started at `startedAt`, as {@link keepNewerEdits} weighs them (or always,
  * with `readAt` "all"); `undefined` while its history from before the
- * clock is still being read ({@link settleClock}).
+ * clock is still being read ({@link settleClock}), or when its edits are
+ * needed past what `budget` may read of them (the row is in its `later`).
  */
 export async function rowHistory(
 	ctx: MutationCtx,
@@ -447,8 +475,21 @@ export async function rowHistory(
 		row,
 		changed: row !== item.pullClock,
 	};
-	// Edits just folded from the audit history need no read back.
-	const edits = needed ? (settled.edits ?? (await readEdits(ctx, row))) : [];
+	// Edits just folded from the audit history need no read back. Past the
+	// budget the row waits: deciding it without them could undo an edit.
+	if (
+		needed &&
+		!settled.edits &&
+		row.edits &&
+		budget.edits &&
+		budget.edits.left <= 0
+	) {
+		budget.edits.later.add(item._id);
+		return undefined;
+	}
+	const edits = needed
+		? (settled.edits ?? (await readEdits(ctx, row, budget)))
+		: [];
 	if (needed) history.stored = edits;
 	if (settled.persist) history.persist = settled.persist;
 	for (const edit of edits) {
