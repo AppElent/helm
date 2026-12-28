@@ -8,6 +8,7 @@ import { ERIC } from "../test/helm";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { CLOCK_RULES, editRule } from "./lib/edits";
+import { closePulled } from "./lib/sources";
 import schema from "./schema";
 
 afterEach(() => {
@@ -32,7 +33,10 @@ const CALL_ARGS = 4 * 1024 * 1024;
  * every row with `CLOCK_RULES` settled wide type edits stamped like the
  * snapshot, labels cut, and the project the app is read from renamed.
  */
-async function fullAccount() {
+async function fullAccount(
+	/** Short titles and no uncertainty: room for long details elsewhere. */
+	compact = false,
+) {
 	vi.useFakeTimers();
 	vi.setSystemTime(NOW - 30_000);
 	const t = convexTest({ schema, modules, transactionLimits: true });
@@ -88,8 +92,8 @@ async function fullAccount() {
 						externalId: `${`${i}`.padStart(8, "0")}-0000-4000-8000-000000000000`,
 						key: `ENG-${i}`,
 						url: `https://linear.app/acme/issue/ENG-${i}/${"s".repeat(80)}`,
-						title: "題".repeat(LIMITS.title),
-						uncertainty: "不".repeat(LIMITS.uncertainty),
+						title: compact ? "Issue" : "題".repeat(LIMITS.title),
+						uncertainty: compact ? undefined : "不".repeat(LIMITS.uncertainty),
 						app: APP(app),
 						issue: { type: SNAPSHOT_TYPE, state: WIDE("状") },
 						sourceCreatedAt: NOW - 600_000,
@@ -225,6 +229,66 @@ it("defers before the read limit when rows carry long details too (APP-2125)", a
 	await expectRows(await items(), "Renamed project", WIDE("類"), total);
 }, 120_000);
 
+it("closes long rows nothing matches before it reads edits (APP-2125)", async () => {
+	const { t, run, items, seed, total } = await fullAccount(true);
+	await seed();
+	// Each source's last 22 rows no longer match: 110 rows with long details.
+	const matched = 178;
+	const unmatched = (await items()).filter(
+		(item) =>
+			Number(item.refs[0]?.externalId.slice(4)) % SOURCE_MAX_ISSUES >= matched,
+	);
+	expect(unmatched).toHaveLength(total - SOURCE_MAX_ENABLED * matched);
+	for (const item of unmatched)
+		await t.withIdentity(ERIC).mutation(api.items.update, {
+			itemId: item._id,
+			patch: { details: "文".repeat(LIMITS.details) },
+		});
+	vi.setSystemTime(NOW);
+
+	expect((await run(NOW, "Renamed project", true, matched)).closed).toBe(
+		unmatched.length,
+	);
+	await t.finishAllScheduledFunctions(vi.runAllTimers);
+	const gone = new Set(unmatched.map((item) => item._id));
+	const rows = await items();
+	expect(
+		rows
+			.filter((item) => gone.has(item._id))
+			.every((item) => item.status === "resolved"),
+	).toBe(true);
+	await expectRows(
+		rows.filter((item) => !gone.has(item._id)),
+		"Renamed project",
+		WIDE("類"),
+		total - unmatched.length,
+	);
+}, 120_000);
+
+it("reopens long closed rows within the read limit (APP-2125)", async () => {
+	const { t, run, items, seed, total } = await fullAccount(true);
+	await seed();
+	// The last 110 rows carry long details and were closed as obsolete.
+	const closed = (await items()).slice(-110);
+	for (const item of closed) {
+		await t.withIdentity(ERIC).mutation(api.items.update, {
+			itemId: item._id,
+			patch: { details: "文".repeat(LIMITS.details) },
+		});
+		await t.run(async (ctx) => {
+			const row = await ctx.db.get(item._id);
+			if (row) await closePulled(ctx, row);
+		});
+	}
+	vi.setSystemTime(NOW);
+
+	await run(NOW, "Renamed project");
+	await t.finishAllScheduledFunctions(vi.runAllTimers);
+	const rows = await items();
+	expect(rows.every((item) => item.status === "open")).toBe(true);
+	await expectRows(rows, "Renamed project", WIDE("類"), total);
+}, 120_000);
+
 it("applies a full account in one transaction when no label is cut (APP-2125)", async () => {
 	const { run, items, parts, seed, total } = await fullAccount();
 	await seed();
@@ -256,8 +320,13 @@ it.each([
 		// Without a start the newer run cannot trust its tied snapshot either
 		// and reads in parts of its own; the older run's parts change nothing.
 		if (startedAt) expect(await parts()).toBe(scheduled);
-		const rows = await items();
-		expect(rows.every((item) => item.app === APP("Newer project"))).toBe(true);
+		// Without a start the newer run keeps the tied edit too (APP-1326).
+		await expectRows(
+			await items(),
+			"Newer project",
+			startedAt ? SNAPSHOT_TYPE : WIDE("類"),
+			total,
+		);
 	},
 	120_000,
 );
@@ -288,7 +357,11 @@ it("leaves rows whose history is still being read to the migration within the re
 	await seed({ legacyAfter: 1 });
 
 	await run(NOW, "Renamed project");
-	// The migration reads every row's history, in as many calls as it takes.
+	// Its parts leave such rows to the migration too; that reads every
+	// row's history, in as many calls as it takes.
+	await drain(t, "applyLater", (args) =>
+		t.mutation(internal.sync.applyLater, args as never),
+	);
 	await drain(t, "migratePullClocks", (args) =>
 		t.mutation(internal.sync.migratePullClocks, args as never),
 	);

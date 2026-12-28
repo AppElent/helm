@@ -2487,9 +2487,26 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			})),
 		);
 		await fullRun(t, ids, 200, NOW + 2000, NOW + 1);
-		const jobs = await scheduledMigrations(t);
-		expect(jobs[0]?.args[0].itemIds).toHaveLength(2000);
+		// Rows the run had no room for go to its next parts (APP-2125), which
+		// read their histories or leave them to the migration in turn.
+		const parts = new Set<string>();
+		for (;;) {
+			const part = (
+				await t.run((ctx) =>
+					ctx.db.system.query("_scheduled_functions").collect(),
+				)
+			).find((job) => job.name.includes("applyLater") && !parts.has(job._id));
+			if (!part) break;
+			parts.add(part._id);
+			await t.mutation(internal.sync.applyLater, part.args[0]);
+		}
 		await migrate(t);
+		const rows = await t.run((ctx) => ctx.db.query("items").collect());
+		expect(rows).toHaveLength(2000);
+		for (const row of rows) {
+			expect(row.pullClock).toBeDefined();
+			expect(row.pullClock?.legacyAfter).toBeUndefined();
+		}
 	}, 120000);
 	it.each([200, 36])(
 		"migrates a full account whose sources hold wide filters (%i-character ids) within the byte limit",

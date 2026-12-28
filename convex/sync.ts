@@ -619,9 +619,9 @@ export const apply = internalMutation({
 			byKey: new Map(open.map((item) => [item.dedupeKey, item])),
 		});
 		const { legacy } = run;
-		for (const [dedupeKey, want] of wanted)
-			await applyRow(ctx, run, dedupeKey, want);
-
+		// Rows nothing matches close first: what the run must do. What is
+		// left of the transaction then goes to the matches, and those that do
+		// not fit go to a next part (APP-2125).
 		for (const item of open) {
 			if (item.origin.type !== "pull" || wanted.has(item.dedupeKey)) continue;
 			// A failed source keeps the rows already shown.
@@ -647,6 +647,8 @@ export const apply = internalMutation({
 			await closePulled(ctx, item, extra);
 			closed++;
 		}
+		for (const [dedupeKey, want] of wanted)
+			await applyRow(ctx, run, dedupeKey, want);
 		await finishApplying(ctx, run);
 		return {
 			inserted: run.inserted,
@@ -658,20 +660,23 @@ export const apply = internalMutation({
 });
 
 /**
- * What a part of a run leaves of Convex's 16 MiB read limit before it reads
- * another row's edits (APP-2125): for the rows after it (a new row is read
- * back), the close loop and the notifications.
+ * What a part of a run keeps of Convex's 16 MiB read limit before it takes
+ * on another row (APP-2125): the row itself (well under 1 MiB), its edits,
+ * its write and the notifications.
  */
-const EDIT_READ_RESERVE = 6 * 1024 * 1024;
+const ROW_RESERVE = 2 * 1024 * 1024;
 /** What one next part's arguments may hold, within Convex's 4 MiB a call. */
 const LATER_ARGS_BYTES = 3 * 1024 * 1024;
 
-/** Whether this transaction can still read a row's edits (APP-2125). */
-async function editRoom(ctx: MutationCtx) {
+/**
+ * Whether this transaction can still take on a row and read its edits
+ * (APP-2125).
+ */
+async function room(ctx: MutationCtx) {
 	const { bytesRead, documentsRead } = await ctx.meta.getTransactionMetrics();
 	return (
-		bytesRead.remaining > EDIT_READ_RESERVE &&
-		documentsRead.remaining > LEGACY_READS + 2_000
+		bytesRead.remaining > ROW_RESERVE &&
+		documentsRead.remaining > LEGACY_READS + 1_000
 	);
 }
 
@@ -734,8 +739,10 @@ type Applying = {
 	updated: number;
 	/** New and reopened rows a notification may be due for (APP-2016). */
 	opened: Doc<"items">[];
-	/** Rows whose edits did not fit: the next part applies them. */
+	/** Rows that did not fit: the next part applies them. */
 	later: LaterRow[];
+	/** Out of room: every row left goes to the next part. */
+	full: boolean;
 };
 
 async function startApplying(
@@ -751,17 +758,22 @@ async function startApplying(
 		startedAt: run.parts.startedAt,
 		failed: new Set(run.parts.failed),
 		confirm: MESSAGES[profile?.locale ?? "nl"].row.looksRight,
-		legacy: legacyBudget(LEGACY_READS, () => editRoom(ctx)),
+		legacy: legacyBudget(LEGACY_READS, () => room(ctx)),
 		inserted: 0,
 		updated: 0,
 		opened: [],
 		later: [],
+		full: false,
 	};
 }
 
 /** Leaves a row whose edits did not fit this transaction to the next part. */
 function later(run: Applying, existing: Doc<"items">, want: Wanted) {
-	if (!run.legacy.edits?.later.has(existing._id)) return;
+	if (run.legacy.edits?.later.has(existing._id)) leave(run, want);
+}
+
+/** Leaves a row to the next part. */
+function leave(run: Applying, want: Wanted) {
 	run.later.push({
 		sourceId: want.source._id,
 		provider: want.provider,
@@ -774,7 +786,8 @@ function later(run: Applying, existing: Doc<"items">, want: Wanted) {
  * from before APP-1326, and the next parts for rows whose edits did not fit
  * (APP-2125), each within Convex's size of one call's arguments. The rows
  * the run opened are notified once, by its last part, so a run sends one
- * summary as before.
+ * summary as before. Only rows past one call's size start a second chain
+ * of parts, which then notifies its own rows apart.
  */
 async function finishApplying(
 	ctx: MutationCtx,
@@ -843,7 +856,8 @@ async function notify(ctx: MutationCtx, owner: string, opened: OpenedRow[]) {
  * read, from the same snapshot and with the same start, so each ends as if
  * the run had applied them at once. It closes nothing: the run's first part
  * did. A newer run, or a source added, removed or changed since, makes it
- * stop: that run applies these rows itself.
+ * stop: that run applies these rows itself; so does an account that deleted
+ * its data.
  */
 export const applyLater = internalMutation({
 	args: {
@@ -875,6 +889,7 @@ export const applyLater = internalMutation({
 			parts.runAt < lastRun ||
 			enabled.length !== versions.size ||
 			enabled.some((source) => versions.get(source._id) !== source.updatedAt);
+		if (await isDeleted(ctx, owner)) return null;
 		// What the run already opened is still notified.
 		if (superseded) {
 			await notify(ctx, owner, opened);
@@ -890,16 +905,11 @@ export const applyLater = internalMutation({
 		for (const { sourceId, provider, row } of rows) {
 			const source = sources.get(sourceId);
 			if (!source) continue;
-			const existing = await ctx.db
-				.query("items")
-				.withIndex("by_owner_dedupeKey", (q) =>
-					q.eq("owner", owner).eq("dedupeKey", `${provider}:${row.externalId}`),
-				)
-				.unique();
-			// Only rows the first part left: a row gone since stays gone.
-			if (!existing) continue;
-			run.byKey.set(existing.dedupeKey, existing);
-			await applyRow(ctx, run, existing.dedupeKey, { source, provider, row });
+			await applyRow(ctx, run, `${provider}:${row.externalId}`, {
+				source,
+				provider,
+				row,
+			});
 		}
 		await finishApplying(ctx, run, opened);
 		return null;
@@ -908,8 +918,8 @@ export const applyLater = internalMutation({
 
 /**
  * Applies one wanted row: inserts it, updates or moves an open row, or
- * reopens a closed one. A row whose order cannot be read in this
- * transaction stays as it shows.
+ * reopens a closed one. A row this transaction has no room for, or whose
+ * order it cannot read, stays as it shows.
  */
 async function applyRow(
 	ctx: MutationCtx,
@@ -917,6 +927,11 @@ async function applyRow(
 	dedupeKey: string,
 	want: Wanted,
 ): Promise<void> {
+	// Out of room: this row and the rest wait for the next part.
+	if (run.full || !(await room(ctx))) {
+		run.full = true;
+		return leave(run, want);
+	}
 	const { source, row, provider } = want;
 	const fields = {
 		origin: {
