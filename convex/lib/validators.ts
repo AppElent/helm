@@ -412,11 +412,6 @@ export const pullClockValidator = v.object({
 	newestEditAt: v.optional(v.number()),
 	/** The row's `pullEdits` document, once it has an edit. */
 	edits: v.optional(v.id("pullEdits")),
-	/**
-	 * A row from before the clock whose audit history is still being read:
-	 * the creation time of the last audit row read. Gone once all are read.
-	 */
-	legacyAfter: v.optional(v.number()),
 });
 
 const check = { id: v.string(), scenario: v.string(), expected: v.string() };
