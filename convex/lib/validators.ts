@@ -406,7 +406,7 @@ export const clockEditValidator = v.object({
  */
 export const pullClockValidator = v.object({
 	syncedAt: v.optional(v.number()),
-	/** When Helm recorded the newest edit answer, kept or not. */
+	/** When Helm recorded the newest change to the kept edits (APP-2124). */
 	editedAt: v.optional(v.number()),
 	/** The newest Linear time of an edit in `edits`. */
 	newestEditAt: v.optional(v.number()),

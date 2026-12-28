@@ -1883,34 +1883,60 @@ describe("sync ordering as rows age (APP-1326)", () => {
 			expect((await row(t, itemId)).status).toBe("open");
 		});
 
-		it("closes a row whose retry came during its migration", async () => {
-			const t = convexTest({ schema, modules, transactionLimits: true });
-			stubLinear();
-			const itemId = await pulledRow(t, GROUPS);
-			const item = await row(t, itemId);
-			if (item.origin.type !== "pull") throw new Error("pulled row expected");
-			const rule = editRule(item.origin.sourceId, GROUPS, "risk");
-			await legacyHistory(t, itemId, [
-				...Array.from({ length: LEGACY_READS }, (_, i) => ({
-					action: "synced",
-					detail: { linearAt: NOW - 5_000 + i },
-				})),
-				// Recorded at NOW, like every legacy row here.
-				{
-					action: "edited",
-					detail: { field: "risk", value: "high", linearAt: NOW, rule },
-				},
-			]);
-			vi.setSystemTime(NOW + 10);
-			await answer(t, itemId, "risk", "high", NOW);
-			await migrate(t);
-			expect(await clockOf(t, itemId)).toMatchObject({
-				editedAt: NOW,
-				edits: [{ at: NOW }],
-			});
-			await sync(t, itemId, "low", NOW, { startedAt: NOW + 5, gone: true });
-			expect((await row(t, itemId)).status).toBe("resolved");
-		}, 60_000);
+		for (const [name, ambiguous] of [
+			["", false],
+			[" beside an ambiguous edit of another field", true],
+		] as const)
+			for (const run of ["closes", "moves"] as const)
+				it(`${run} a row whose retry came during its migration${name}`, async () => {
+					const t = convexTest({ schema, modules, transactionLimits: true });
+					stubLinear();
+					const itemId = await pulledRow(t, GROUPS);
+					const { sourceId, other } = await otherSource(t, itemId);
+					const ruleOf = (field: "priority" | "risk") =>
+						editRule(sourceId, GROUPS, field);
+					const tied = (value: string) => ({
+						action: "edited",
+						detail: {
+							field: "priority",
+							value,
+							linearAt: NOW - 100,
+							rule: ruleOf("priority"),
+						},
+					});
+					await legacyHistory(t, itemId, [
+						// In the migration's first part: Priority stays ambiguous.
+						...(ambiguous ? [tied("high"), tied("urgent")] : []),
+						...Array.from({ length: LEGACY_READS }, (_, i) => ({
+							action: "synced",
+							detail: { linearAt: NOW - 5_000 + i },
+						})),
+						// Recorded at NOW, like every legacy row here.
+						{
+							action: "edited",
+							detail: {
+								field: "risk",
+								value: "high",
+								linearAt: NOW,
+								rule: ruleOf("risk"),
+							},
+						},
+					]);
+					vi.setSystemTime(NOW + 10);
+					await answer(t, itemId, "risk", "high", NOW);
+					await migrate(t);
+					expect(await clockOf(t, itemId)).toMatchObject({ editedAt: NOW });
+					// A run that started after the first answer, before the retry.
+					await sync(t, itemId, "low", NOW, {
+						startedAt: NOW + 5,
+						...(run === "closes" ? { gone: true } : { sourceId: other }),
+					});
+					expect(await row(t, itemId)).toMatchObject(
+						run === "closes"
+							? { status: "resolved" }
+							: { section: "new", origin: { sourceId: other } },
+					);
+				}, 60_000);
 	});
 
 	it("goes on reading a closed row's order after an edit answer", async () => {

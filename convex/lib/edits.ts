@@ -102,7 +102,7 @@ export type LatestEdit = EditDetail & { ambiguous: boolean; at: number };
 export type RowHistory = {
 	/** Each field's newest edit under its current rule. */
 	edits: Map<EditField, LatestEdit>;
-	/** When Helm recorded the row's newest edit answer, under any rule. */
+	/** When Helm recorded the newest change to the kept edits (APP-2124). */
 	editedAt?: number;
 	/** The newest Linear time a sync read. */
 	syncedAt?: number;
@@ -137,8 +137,7 @@ function parse(
  * (APP-2124): it moves on only when the kept edits change, so an answer
  * that comes again, at its own time with another value or at an older
  * time, lets a run that started after the first still close or move the
- * row. An audit row read later that shows the same edit recorded earlier
- * moves `editedAt` back to it.
+ * row.
  */
 export function addEdit(
 	clock: PullClock,
@@ -148,8 +147,6 @@ export function addEdit(
 ): PullClock {
 	const seen = clock.edits.find((e) => e.rule === edit.rule);
 	let edits: ClockEdit[];
-	// Only Helm's first record of the kept edit moved earlier.
-	let earlier: ClockEdit | undefined;
 	if (!seen || edit.linearAt > seen.linearAt)
 		edits = [...clock.edits.filter((e) => e !== seen), edit];
 	else if (edit.linearAt === seen.linearAt) {
@@ -161,7 +158,6 @@ export function addEdit(
 			edits = clock.edits;
 		else {
 			const next = { ...seen, at, ...(ambiguous ? { ambiguous: true } : {}) };
-			if (ambiguous === (seen.ambiguous ?? false)) earlier = next;
 			edits = clock.edits.map((e) => (e === seen ? next : e));
 		}
 	} else edits = clock.edits;
@@ -206,15 +202,9 @@ export function addEdit(
 	const changed =
 		edits.length !== clock.edits.length ||
 		edits.some((e) => !clock.edits.includes(e));
-	let editedAt = clock.editedAt;
-	if (earlier && seen) {
-		// The same edit, recorded earlier than the row knew (an audit row the
-		// migration reads after a retry). Back to the newest first record,
-		// when only this edit set `editedAt` and no kept edit is ambiguous
-		// (when its second value came is not kept).
-		if (clock.editedAt === seen.at && !edits.some((e) => e.ambiguous))
-			editedAt = Math.max(...edits.map((e) => e.at));
-	} else if (changed) editedAt = Math.max(clock.editedAt ?? edit.at, edit.at);
+	const editedAt = changed
+		? Math.max(clock.editedAt ?? edit.at, edit.at)
+		: clock.editedAt;
 	return { ...clock, editedAt, edits };
 }
 
