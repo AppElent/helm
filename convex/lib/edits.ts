@@ -102,7 +102,7 @@ export type LatestEdit = EditDetail & { ambiguous: boolean; at: number };
 export type RowHistory = {
 	/** Each field's newest edit under its current rule. */
 	edits: Map<EditField, LatestEdit>;
-	/** When Helm recorded the row's newest edit answer, under any rule. */
+	/** When Helm recorded the newest change to the kept edits (APP-2124). */
 	editedAt?: number;
 	/** The newest Linear time a sync read. */
 	syncedAt?: number;
@@ -133,8 +133,11 @@ function parse(
 
 /**
  * The clock with this edit in it: per rule the newest by Linear time, with
- * when Helm first recorded it. An older answer changes only `editedAt`;
- * the same answer again keeps the earliest time it was recorded.
+ * when Helm first recorded it. `editedAt` follows what the order keeps
+ * (APP-2124): it moves on only when the kept edits change, so an answer
+ * that comes again, at its own time with another value or at an older
+ * time, lets a run that started after the first still close or move the
+ * row.
  */
 export function addEdit(
 	clock: PullClock,
@@ -143,28 +146,21 @@ export function addEdit(
 	current: ReadonlySet<string> = new Set(),
 ): PullClock {
 	const seen = clock.edits.find((e) => e.rule === edit.rule);
-	// The same answer again is no new edit: a run that started after the
-	// first can still close the row.
-	const repeat = seen?.linearAt === edit.linearAt && seen.value === edit.value;
-	const editedAt = repeat
-		? clock.editedAt
-		: Math.max(clock.editedAt ?? edit.at, edit.at);
 	let edits: ClockEdit[];
 	if (!seen || edit.linearAt > seen.linearAt)
 		edits = [...clock.edits.filter((e) => e !== seen), edit];
-	else if (edit.linearAt === seen.linearAt)
+	else if (edit.linearAt === seen.linearAt) {
 		// The same time again: two values make it ambiguous, and Helm first
 		// recorded it at the earliest of the two, whichever was read first.
-		edits = clock.edits.map((e) =>
-			e === seen
-				? {
-						...seen,
-						at: Math.min(seen.at, edit.at),
-						...(edit.value !== seen.value ? { ambiguous: true } : {}),
-					}
-				: e,
-		);
-	else edits = clock.edits;
+		const at = Math.min(seen.at, edit.at);
+		const ambiguous = (seen.ambiguous ?? false) || edit.value !== seen.value;
+		if (at === seen.at && ambiguous === (seen.ambiguous ?? false))
+			edits = clock.edits;
+		else {
+			const next = { ...seen, at, ...(ambiguous ? { ambiguous: true } : {}) };
+			edits = clock.edits.map((e) => (e === seen ? next : e));
+		}
+	} else edits = clock.edits;
 	// Past the cap the rules longest without an edit go, a source rarely
 	// returns to a rule that old. What stays: the current rules' edits, and
 	// per field its newest by when Helm recorded it and every edit at its
@@ -203,6 +199,12 @@ export function addEdit(
 			if (drop < 0) break;
 			edits.splice(drop, 1);
 		}
+	const changed =
+		edits.length !== clock.edits.length ||
+		edits.some((e) => !clock.edits.includes(e));
+	const editedAt = changed
+		? Math.max(clock.editedAt ?? edit.at, edit.at)
+		: clock.editedAt;
 	return { ...clock, editedAt, edits };
 }
 

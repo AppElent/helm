@@ -578,14 +578,17 @@ export const applyEdit = internalMutation({
 		const latest = history?.edits.get(field);
 		// Every edit Linear took joins the row's order, also one that does
 		// not change what it shows. A row whose order from before APP-1326
-		// is still being read keeps what it read so far.
-		await recordEdit(
-			ctx,
-			item,
-			history,
-			{ rule, field, value, linearAt, at: Date.now() },
-			currentRules(ruleOf),
-		);
+		// is still being read gets it from the audit row below: the
+		// migration reads it after the older ones, so each answer lands in
+		// the order Helm recorded them (APP-2124).
+		if (history)
+			await recordEdit(
+				ctx,
+				item,
+				history,
+				{ rule, field, value, linearAt, at: Date.now() },
+				currentRules(ruleOf),
+			);
 		await audit(ctx, {
 			owner,
 			actor: "user",
