@@ -6,11 +6,11 @@ import type { QueryCtx } from "../_generated/server";
 /** How many of the newest MCP posts per status name the agents. */
 const SCAN_PER_STATUS = 100;
 /**
- * How many bytes of items one status reads at most: 1 MiB, so a whole scan
- * stays near 4 MiB, well under Convex's 16 MiB read limit, however large the
- * posts are. Each status has its own share, so a few large open posts never
- * hide an agent whose only post was just resolved. Items are capped at about
- * 100 KB each, and a status stops after the item that crosses its share.
+ * The bytes one status reads before it stops: 1 MiB. A status stops after
+ * the item that crosses it, and one item can exceed 500 KiB (legacy URLs), so
+ * a status reads under 2 MiB and a whole scan under 8 MiB, well under
+ * Convex's 16 MiB read limit. Each status has its own share, so a few large
+ * open posts never hide an agent whose only post was just resolved.
  */
 const SCAN_BYTES_PER_STATUS = 1024 * 1024;
 
