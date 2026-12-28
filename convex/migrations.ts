@@ -125,15 +125,23 @@ export const runAll = internalMutation({
 	args: {},
 	returns: v.null(),
 	handler: async (ctx) => {
-		const status = await migrations.getStatus(ctx, { migrations: series });
-		const finish = status.find(
-			(row) => row.name === "migrations:finishPullClocks",
-		);
-		if (finish?.state === "success" && (await leftToSettle(ctx)))
-			await migrations.runOne(ctx, internal.migrations.finishPullClocks, {
-				reset: true,
-			});
-		else await migrations.runSerially(ctx, series);
+		// Read only when a row is left, and from a stale snapshot, as the
+		// component's own check does: a read of its advancing batches would
+		// conflict with them.
+		if (await leftToSettle(ctx)) {
+			const [finish] = await ctx.runQuery(
+				components.migrations.lib.getStatus,
+				{ names: ["migrations:finishPullClocks"] },
+				{ useStaleSnapshot: true },
+			);
+			if (finish?.state === "success") {
+				await migrations.runOne(ctx, internal.migrations.finishPullClocks, {
+					reset: true,
+				});
+				return null;
+			}
+		}
+		await migrations.runSerially(ctx, series);
 		return null;
 	},
 });
