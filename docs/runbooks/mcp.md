@@ -1,7 +1,7 @@
 ---
 type: runbook
 description: Read when connecting Helm agents, handling callbacks or checking MCP behavior.
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Helm MCP server
@@ -249,9 +249,9 @@ Decide later adds withdrawal deliveries in the withdrawal transaction
 callback, and, since APP-2252, one per callback connection a route notified
 for the withdrawn answer. Route receivers come from that answer's own
 deliveries, never from the current routes, so a route change adds no
-receivers. A route receiver gets one only when the original may have reached
-it (sent, attempted, or out now), and only while its connection is the
-owner's and not revoked. A connection the item callback already reaches gets
+receivers. Like the item callback, a route receiver gets one whether or not
+the original arrived (a manual retry or an expired claim leaves no proof it
+never left), but only while its connection is the owner's and not revoked. A connection the item callback already reaches gets
 one event. Issue actions are not replayed, and the draft note is never sent.
 The optional `deliveries.event` is `reversed` for these. Missing means the
 original answer path.

@@ -12,7 +12,7 @@ import {
 	type T,
 } from "../test/helm";
 import { clearLinearEnv, connectLinear, setupLinearEnv } from "../test/linear";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 
 // APP-2252: Decide later also tells the callback connections a route
@@ -200,43 +200,63 @@ it("withdraws to the original receivers, not today's routes", async () => {
 	expect(byUrl(sent, "https://second.example.com/helm")).toEqual([]);
 });
 
-it("skips receivers that never heard, lost access or are someone else's", async () => {
+it("skips receivers that lost access or are someone else's", async () => {
 	const f = await fixture();
 	const revoked = await f.connect("revoked");
-	const unsent = await f.connect("unsent");
 	const annas = await f.connect("annas", ANNA);
 	await f.route(revoked);
 	const sent = stubFetch();
-	const heard = await f.ask();
+	const { item, answer } = await f.ask();
 	await drain(f.t);
 	await f.t.run((ctx) => ctx.db.patch(revoked, { status: "revoked" }));
 	// A delivery naming another account's connection never reaches it.
 	await f.t.run(async (ctx) => {
 		const [row] = await ctx.db
 			.query("deliveries")
-			.withIndex("by_answer", (q) => q.eq("answerId", heard.answer.id))
+			.withIndex("by_answer", (q) => q.eq("answerId", answer.id))
 			.collect();
 		if (!row) throw new Error("missing delivery");
 		const { _id, _creationTime, ...fields } = row;
 		await ctx.db.insert("deliveries", { ...fields, connectionId: annas });
 	});
-	await f.later(heard.answer.id, heard.item.id);
-	// Withdrawn before its first attempt: the receiver never heard of it.
-	await f.route(
-		unsent,
-		(await f.t.run((ctx) => ctx.db.query("routes").first()))?._id,
-	);
-	const quiet = await f.ask();
-	await f.later(quiet.answer.id, quiet.item.id);
+	await f.later(answer.id, item.id);
 	await drain(f.t);
 	expect(
-		[
-			...(await rowsOf(f.t, heard.answer.id)),
-			...(await rowsOf(f.t, quiet.answer.id)),
-		].filter((row) => row.event === "reversed"),
+		(await rowsOf(f.t, answer.id)).filter((row) => row.event === "reversed"),
 	).toEqual([]);
 	expect(sent.filter((s) => s.type === "helm.item.reversed")).toEqual([]);
 });
+
+it.each(["queued", "retried"] as const)(
+	"withdraws an original that may have left: %s",
+	async (history) => {
+		const f = await fixture();
+		const routed = await f.connect("routed");
+		await f.route(routed);
+		const { item, answer } = await f.ask();
+		const [original] = await rowsOf(f.t, answer.id);
+		if (!original) throw new Error("missing delivery");
+		// A manual retry resets attempts and the claim: no proof it never left.
+		if (history === "retried") {
+			await f.t.run((ctx) =>
+				ctx.db.patch(original._id, {
+					state: "failed",
+					attempts: 6,
+					lastError: "The callback did not answer within 10 seconds.",
+				}),
+			);
+			await f.owner.mutation(api.deliveries.retry, {
+				deliveryId: original._id,
+			});
+		}
+		await f.later(answer.id, item.id);
+		const sent = stubFetch();
+		await drain(f.t);
+		expect(byUrl(sent, "https://routed.example.com/helm")).toEqual([
+			`helm.item.reversed:${answer.id}`,
+		]);
+	},
+);
 
 it("does not replay issue actions", async () => {
 	setupLinearEnv();
@@ -315,6 +335,57 @@ it.each(["route", "overlap"] as const)(
 			`helm.item.reversed:${answer.id}`,
 			...twice(`helm.item.answered:${next}`),
 		]);
+	},
+);
+
+it.each(["route", "overlap via route", "overlap via item"] as const)(
+	"holds the withdrawal while the original is out, then the next answer: %s",
+	async (shape) => {
+		const f = await fixture();
+		const routed = await f.connect("routed");
+		await f.route(routed);
+		const { item, answer } = await f.ask(
+			shape === "route" ? undefined : { connectionId: routed },
+		);
+		const claim = (deliveryId: Id<"deliveries">, attempt = 0) =>
+			f.t.mutation(internal.deliveries.claim, { deliveryId, attempt });
+		const done = (deliveryId: Id<"deliveries">, claimId: string) =>
+			f.t.mutation(internal.deliveries.record, {
+				deliveryId,
+				attempt: 0,
+				claimId,
+				ok: true,
+				result: "HTTP 200",
+			});
+		const originals = await rowsOf(f.t, answer.id);
+		const held = originals.find(
+			(row) => row.itemCallback === (shape === "overlap via item"),
+		);
+		if (!held) throw new Error("missing original");
+		const out = await claim(held._id);
+		if (!out) throw new Error("original not claimed");
+		await f.later(answer.id, item.id);
+		const withdrawals = (await rowsOf(f.t, answer.id)).filter(
+			(row) => row.event === "reversed",
+		);
+		expect(withdrawals).toHaveLength(1);
+		const [withdrawal] = withdrawals;
+		if (!withdrawal) throw new Error("missing withdrawal");
+		expect(withdrawal.itemCallback).toBe(shape !== "route");
+		expect(await claim(withdrawal._id)).toBeNull();
+		await done(held._id, out.claimId);
+		// The next answer waits behind the withdrawal.
+		const next = await f.answerAgain(item.id);
+		const nextRows = await rowsOf(f.t, next.id);
+		expect(nextRows).toHaveLength(shape === "route" ? 1 : 2);
+		const sending = await claim(withdrawal._id);
+		if (!sending) throw new Error("withdrawal still held");
+		for (const row of nextRows) expect(await claim(row._id)).toBeNull();
+		await done(withdrawal._id, sending.claimId);
+		for (const row of nextRows) {
+			const run = await claim(row._id);
+			expect(run).not.toBeNull();
+		}
 	},
 );
 

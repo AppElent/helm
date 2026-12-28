@@ -99,33 +99,23 @@ export async function scheduleDeliveries(
 }
 
 /**
- * Whether an original delivery may have reached its receiver: it succeeded,
- * an attempt went out (a timeout can still land), or one is out now.
- */
-function mayHaveReached(delivery: Doc<"deliveries">, now: number) {
-	return (
-		delivery.state === "done" ||
-		delivery.attempts > 0 ||
-		(delivery.state === "pending" && (delivery.claimedUntil ?? 0) > now)
-	);
-}
-
-/**
  * Decide later (APP-2229, APP-2252): tells everyone who was told about the
  * answer that it was withdrawn, with `helm.item.reversed`. That is the
  * item's own callback, as before, and each callback connection a route
  * notified for this answer, read from the answer's own deliveries, never
- * from today's routes: a route change adds no receivers. Issue actions are
- * not replayed. A connection that is gone, revoked or another owner's gets
- * nothing, and one the item callback already reaches gets one event. Call
- * after `withdrawAnswer`, in the same mutation.
+ * from today's routes: a route change adds no receivers. Like the item
+ * callback, each gets it whether or not the original arrived: a manual
+ * retry or an expired claim leaves no proof that it never left, and an
+ * extra withdrawal is harmless. Issue actions are not replayed. A
+ * connection that is gone, revoked or another owner's gets nothing, and one
+ * the item callback already reaches gets one event. Call after
+ * `withdrawAnswer`, in the same mutation.
  */
 export async function scheduleWithdrawal(
 	ctx: MutationCtx,
 	item: Doc<"items">,
 	answerId: Id<"answers">,
 ) {
-	const now = Date.now();
 	const planned: Planned[] = [];
 	const reached = new Set<Id<"connections">>();
 	if (item.callback) {
@@ -155,8 +145,7 @@ export async function scheduleWithdrawal(
 			original.owner !== item.owner ||
 			original.itemId !== item._id ||
 			!connectionId ||
-			reached.has(connectionId) ||
-			!mayHaveReached(original, now)
+			reached.has(connectionId)
 		)
 			continue;
 		const connection = await ctx.db.get(connectionId);
