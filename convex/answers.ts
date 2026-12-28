@@ -19,7 +19,7 @@ import {
 } from "./items";
 import { type Caller, requireAppCaller, requireCaller } from "./lib/auth";
 import { behalfAnswers } from "./lib/behalf";
-import { scheduleDeliveries } from "./lib/deliveries";
+import { scheduleWithdrawal } from "./lib/deliveries";
 import { appError } from "./lib/errors";
 import {
 	actorOf,
@@ -412,8 +412,7 @@ async function reverseAnswer(
 	const agentActed = answer.ack?.outcome === "done";
 	if (choiceIndex === undefined) {
 		await reopenItem(ctx, item);
-		if (item.callback)
-			await scheduleDeliveries(ctx, item, answer._id, "reversed");
+		await scheduleWithdrawal(ctx, item, answer._id);
 		const reopened = await ctx.db.get(item._id);
 		if (!reopened) throw appError("notFound");
 		return { item: publicItem(reopened), answer: null, agentActed };
