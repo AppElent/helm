@@ -44,6 +44,7 @@ import type * as lib_stamps from "../lib/stamps.js";
 import type * as lib_threadStarts from "../lib/threadStarts.js";
 import type * as lib_tokens from "../lib/tokens.js";
 import type * as lib_validators from "../lib/validators.js";
+import type * as migrations from "../migrations.js";
 import type * as notes from "../notes.js";
 import type * as profiles from "../profiles.js";
 import type * as prompts from "../prompts.js";
@@ -99,6 +100,7 @@ declare const fullApi: ApiFromModules<{
   "lib/threadStarts": typeof lib_threadStarts;
   "lib/tokens": typeof lib_tokens;
   "lib/validators": typeof lib_validators;
+  migrations: typeof migrations;
   notes: typeof notes;
   profiles: typeof profiles;
   prompts: typeof prompts;
@@ -138,4 +140,6 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  migrations: import("@convex-dev/migrations/_generated/component.js").ComponentApi<"migrations">;
+};

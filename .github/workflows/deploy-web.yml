@@ -2,7 +2,9 @@ name: Deploy web
 
 # One web target, called by deploy.yml. Production: Convex functions first,
 # then the Worker, so the backend is complete before the new frontend can be
-# reached. Staging is a frontend on production Convex and ships only its Worker.
+# reached, and the backfills in convex/migrations.ts run in between (Run
+# migrations). Staging is a frontend on production Convex and ships only its
+# Worker.
 # Ends with a smoke check of the custom domain and the MCP OAuth discovery.
 #
 # Called workflows see the caller's run: github.workflow_ref, run_number and
@@ -21,7 +23,8 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 20 minutes for the deploy plus 30 for Run migrations (production only).
+    timeout-minutes: 50
     environment:
       name: ${{ inputs.environment }}
       url: ${{ inputs.url }}
@@ -121,6 +124,136 @@ jobs:
           pnpm exec convex deploy \
             --cmd-url-env-var-name CONVEX_URL \
             --cmd 'VITE_CONVEX_URL=$CONVEX_URL pnpm build'
+
+      # Backfills (convex.md, Migrations): start every migration listed in
+      # `runAll` in convex/migrations.ts, then wait on `status` until each one
+      # is complete. `runAll` returns after the first batch, so its exit code
+      # proves nothing. A failed or canceled migration, or one still running at
+      # MIGRATION_TIMEOUT, fails the run and names it; the next run resumes where it
+      # stopped. Run it for the newest commit on main: the stale re-run guard
+      # fails a re-run of an older commit. A status that lists another series than the first read means
+      # another deploy changed the backend, and fails the run too. Leave the step out while the app has no convex/migrations.ts.
+      # Staging is a frontend on production Convex, so only production
+      # migrates; staging never gets a deploy key.
+      - name: Run migrations
+        if: inputs.environment == 'production'
+        timeout-minutes: 30
+        env:
+          MIGRATION_TIMEOUT: 1200 # seconds to wait for every listed migration
+          MIGRATION_POLL: 10
+          MIGRATION_STALE: 300 # seconds a failure from before this run may stay unchanged
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          out="$RUNNER_TEMP/migrations.json"
+          before="$RUNNER_TEMP/migrations-before.json"
+          status() {
+            if ! pnpm exec convex run migrations:status > "$out" 2>/dev/null; then
+              echo "::error::Could not read migrations:status. Check the backend logs."
+              exit 1
+            fi
+            jq -es 'length == 1 and (.[0] | type == "array" and all(.[];
+              (.name | type == "string" and length > 0) and
+              (.state | type == "string") and (.processed | type == "number") and
+              (.state != "success" or .isDone == true)))' "$out" > /dev/null || {
+              echo "::error::Invalid migrations:status response."
+              exit 1
+            }
+          }
+          report() {
+            {
+              echo "### Migrations"
+              echo
+              echo "| Migration | Status | Processed |"
+              echo "| --- | --- | --- |"
+              jq -r '.[] | "| \(.name) | \(.state) | \(.processed) |"' "$out"
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
+          # Each failed or canceled migration, as "name state", whose
+          # entry is (stale) or is not (current) what it was before runAll.
+          stopped() {
+            jq -r --arg cmp "$1" --slurpfile b "$before" '
+              ($b[0] | map({key: .name, value: {state, error, cursor, processed}}) | from_entries) as $was
+              | .[] | select(.state == "failed" or .state == "canceled")
+              | select(({state, error, cursor, processed} == $was[.name]) == ($cmp == "stale"))
+              | "\(.name) \(.state)"' "$out"
+          }
+          status
+          if [ "$(jq length "$out")" -eq 0 ]; then
+            echo "### Migrations: none listed in runAll" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cp "$out" "$before"
+          series=$(jq -c '[.[].name]' "$before")
+          # The CLI can print a first-batch error even on exit 0. Only
+          # publish the status fields below, never the raw return value.
+          start_series() {
+            if ! pnpm exec convex run migrations:runAll > /dev/null 2>&1; then
+              echo "::error::Could not start migrations:runAll. Check the backend logs."
+              exit 1
+            fi
+          }
+          inherited=$(jq 'any(.[]; .state == "inProgress")' "$before")
+          start_series
+          deadline=$((SECONDS + MIGRATION_TIMEOUT))
+          stale_since=""
+          while :; do
+            sleep "$MIGRATION_POLL"
+            status
+            # Another run that deployed this backend meanwhile answers with
+            # its own series: its status proves nothing about this one.
+            listed=$(jq -c '[.[].name]' "$out")
+            if [ "$listed" != "$series" ]; then
+              echo "::error::migrations:status now lists $listed, not the series this run started: $series. Another deploy changed this backend; once it is done, run this workflow again for the newest commit on main."
+              exit 1
+            fi
+            open=$(jq -r '[.[] | select(.state != "success") | .name] | join(", ")' "$out")
+            if [ -z "$open" ] && [ "$SECONDS" -lt "$deadline" ]; then
+              report
+              echo "Every migration is complete."
+              exit 0
+            fi
+            # A failure written during this run fails it at once.
+            failed=$(stopped current)
+            if [ -n "$failed" ]; then
+              report
+              while IFS= read -r line; do
+                echo "::error::Migration $line. Fix it and run this workflow again for the newest commit on main; it resumes where it stopped."
+              done <<< "$failed"
+              exit 1
+            fi
+            # runAll is a no-op while an older worker runs. That worker
+            # only knows its original series. Start any remaining work once
+            # when it goes idle, keeping the original deadline.
+            active=$(jq 'any(.[]; .state == "inProgress")' "$out")
+            if [ "$inherited" = true ] && [ "$SECONDS" -lt "$deadline" ] && [ "$active" = false ]; then
+              inherited=false
+              start_series
+              continue
+            fi
+            # A migration that had failed before this run keeps that status
+            # until its resumed batch runs, which waits in the scheduler behind
+            # the migrations before it. Once no worker is active, an
+            # unchanged failure for MIGRATION_STALE means its batch failed
+            # again on the same row, or never started.
+            stale=$(stopped stale)
+            if [ -n "$stale" ] && [ "$active" = false ]; then
+              stale_since=${stale_since:-$SECONDS}
+              if [ $((SECONDS - stale_since)) -ge "$MIGRATION_STALE" ]; then
+                report
+                while IFS= read -r line; do
+                  echo "::error::Migration $line, unchanged for ${MIGRATION_STALE}s since this run resumed it: it failed again on the same row, or its batch never started. Fix it and run this workflow again for the newest commit on main; it resumes where it stopped."
+                done <<< "$stale"
+                exit 1
+              fi
+            else
+              stale_since=""
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              report
+              echo "::error::Migrations not complete after ${MIGRATION_TIMEOUT}s: $open. Check the summary and run this workflow again for the newest commit on main to resume."
+              exit 1
+            fi
+          done
 
       # Staging is a frontend on production Convex: VITE_CONVEX_URL comes from
       # the staging Environment as the production URL, and no deploy key

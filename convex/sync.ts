@@ -24,7 +24,6 @@ import {
 import { isDeleted, refuseIfDeleted } from "./lib/accountDeletion";
 import { linearConfinement, teamAllowed } from "./lib/confine";
 import {
-	currentRules,
 	editedSince,
 	editRule,
 	keepNewerEdits,
@@ -32,6 +31,7 @@ import {
 	legacyBudget,
 	rowHistory,
 	settleClock,
+	sourceRules,
 	stale,
 	syncedClock,
 } from "./lib/edits";
@@ -893,13 +893,6 @@ export const apply = internalMutation({
  */
 /** What one migration call reads of rows before it goes on in a next. */
 const MIGRATION_BYTES = 8 * 1024 * 1024;
-
-/** A source's current edit rules, also for a source that is gone. */
-function sourceRules(source: Doc<"sources"> | null | undefined) {
-	return source
-		? currentRules((field) => editRule(source._id, source.fields, field))
-		: new Set<string>();
-}
 
 export const migratePullClocks = internalMutation({
 	args: { owner: v.string(), itemIds: v.array(v.id("items")) },
