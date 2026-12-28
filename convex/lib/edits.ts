@@ -27,6 +27,8 @@
  * bounded parts ({@link settleClock}), and kept once something writes the
  * row: a sync that leaves the row alone reads it again next time. A sync or edit reads within its own
  * budget; what is left `sync.migratePullClocks` reads in the background.
+ * Each deploy folds every row still left with `migrations.backfillPullClocks`
+ * (APP-2148).
  * Until a row's history is read the sync leaves it as it shows (no update,
  * reopen or close) and an edit answer is only recorded.
  */
@@ -91,6 +93,13 @@ const EDIT_FIELDS: EditField[] = ["app", "priority", "risk", "type"];
 /** Each field's current rule: an edit under it is never dropped. */
 export function currentRules(ruleOf: RuleOf): ReadonlySet<string> {
 	return new Set(EDIT_FIELDS.map(ruleOf));
+}
+
+/** A source's current edit rules, also for a source that is gone. */
+export function sourceRules(source: Doc<"sources"> | null | undefined) {
+	return source
+		? currentRules((field) => editRule(source._id, source.fields, field))
+		: new Set<string>();
 }
 
 /**

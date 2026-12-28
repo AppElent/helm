@@ -83,7 +83,8 @@ describe("Convex dev workflow", () => {
 			workflow.indexOf("    steps:"),
 		);
 		expect(job).not.toMatch(/^ {4}env:/m);
-		expect(job).toMatch(/^ {4}timeout-minutes: 15$/m);
+		// 15 minutes for the push plus 30 for Run migrations.
+		expect(job).toMatch(/^ {4}timeout-minutes: 45$/m);
 		const keyed = [
 			...steps.matchAll(
 				/\n {6}- name: ([^\n]+)\n(?:(?! {6}- )[^\n]*\n)*? {10}CONVEX_DEPLOY_KEY: \$\{\{ secrets\.CONVEX_DEPLOY_KEY \}\}/g,
@@ -92,6 +93,7 @@ describe("Convex dev workflow", () => {
 		expect(keyed).toEqual([
 			"Check dev key",
 			"Push functions to dev",
+			"Run migrations",
 			"Function spec",
 		]);
 		expect(workflow.match(/secrets\.CONVEX_DEPLOY_KEY/g)).toHaveLength(
@@ -101,6 +103,31 @@ describe("Convex dev workflow", () => {
 			/- name: Push functions to dev\n {8}timeout-minutes: 10\n/,
 		);
 		expect(steps).toMatch(/- name: Function spec\n {8}shell: bash\n/);
+	});
+
+	// APP-2148: the series in convex/migrations.ts runs on dev after each push,
+	// and production runs it after its functions and before its Worker.
+	it("runs the migration series after the push and waits on its status", () => {
+		const push = steps.indexOf("- name: Push functions to dev");
+		const migrate = steps.indexOf("- name: Run migrations");
+		expect(migrate).toBeGreaterThan(push);
+		expect(migrate).toBeLessThan(steps.indexOf("- name: Function spec"));
+		const step = steps.slice(migrate, steps.indexOf("- name: Function spec"));
+		expect(step).toMatch(/\n {8}timeout-minutes: 30\n/);
+		expect(step).toContain("pnpm exec convex run migrations:runAll");
+		expect(step).toContain("pnpm exec convex run migrations:status");
+
+		const web = readFileSync(
+			join(root, ".github/workflows/deploy-web.yml"),
+			"utf8",
+		);
+		const at = (name: string) => web.indexOf(`- name: ${name}\n`);
+		expect(at("Run migrations")).toBeGreaterThan(at("Convex deploy + build"));
+		expect(at("Run migrations")).toBeLessThan(at("Deploy Worker"));
+		expect(web.slice(at("Run migrations"))).toMatch(
+			/^- name: Run migrations\n {8}if: inputs\.environment == 'production'\n {8}timeout-minutes: 30\n/,
+		);
+		expect(web).toMatch(/^ {4}timeout-minutes: 50$/m);
 	});
 
 	it("blocks a re-run of an older commit after checkout, before install and push", () => {
