@@ -89,13 +89,6 @@ export function currentRules(ruleOf: RuleOf): ReadonlySet<string> {
 	return new Set(EDIT_FIELDS.map(ruleOf));
 }
 
-/** A source's current edit rules, also for a source that is gone. */
-export function sourceRules(source: Doc<"sources"> | null | undefined) {
-	return source
-		? currentRules((field) => editRule(source._id, source.fields, field))
-		: new Set<string>();
-}
-
 /**
  * The newest edit of a field; `ambiguous` when two differ at that time.
  * `at` is when Helm recorded it, after Linear took it.
@@ -165,9 +158,8 @@ export function addEdit(
 	]);
 	// Still past the cap (many rules stamped alike): ties go too, oldest
 	// first, but one edit at each field's newest Linear time stays. With
-	// the current rules (of two sources at most: a move the sync may refuse)
-	// and each field's newest by `at` that is at most sixteen, so the cap
-	// always holds.
+	// the current rules (of the row's source) and each field's newest by
+	// `at` that is at most sixteen, so the cap always holds.
 	const strong = new Set([
 		...new Map(edits.map((e) => [e.field, e])).values(),
 		...new Map(
