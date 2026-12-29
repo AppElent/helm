@@ -235,12 +235,15 @@ function saveState(path, state) {
   } catch { /* state is a cache; losing it only costs a re-run */ }
 }
 
-// Result: { exitCode, stderr?, stdout? }. `deps` is injectable for tests.
+// Result: { exitCode, stderr?, stdout? }. `deps` is injectable for tests;
+// `deps.plan(root, files, deleted)` replaces planChecks.
 export function stopChecks(input, deps = {}) {
   const env = deps.env ?? process.env;
   const now = deps.now ?? Date.now;
   const run = deps.run ?? runCommand;
   const read = deps.read ?? readJson;
+  // A repository with other checks (developer-home) passes its own plan.
+  const plan = deps.plan ?? ((root, files, deleted) => planChecks(root, files, read, process, deleted));
   if (/^(off|0|false)$/i.test(env.APPELENT_STOP_CHECKS ?? '')) return { exitCode: 0 };
   const start = now();
   const budget = Number(env.APPELENT_STOP_CHECKS_BUDGET_MS) || DEFAULT_BUDGET_MS;
@@ -269,7 +272,7 @@ export function stopChecks(input, deps = {}) {
 
   const failures = [];
   let stopped = null;
-  for (const check of planChecks(root, files, read, process, deleted)) {
+  for (const check of plan(root, files, deleted)) {
     const left = budget - (now() - start);
     if (left <= 0) { stopped = `the ${budget / 1000}s budget ran out before ${check.name}`; break; }
     const result = run(check, left);

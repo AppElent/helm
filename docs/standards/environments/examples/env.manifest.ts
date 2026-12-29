@@ -80,6 +80,18 @@ export const ENTRIES = [
 		lands: { "vite-build": { name: "VITE_TEST_USER_EMAIL", environments: ["local"] } },
 	},
 	{
+		// docs/standards/test-data.md. Infisical dev and staging hold the shared
+		// test account, prod the owner's account. Its own list, not WEB: add "dev"
+		// when ENVIRONMENTS lists it, never "staging" (it would read prod's list).
+		// Revoke with the value "," (env:apply skips empty values).
+		key: "testDataEmails",
+		infisicalKey: "test-data-emails",
+		description: "Comma-separated accounts that may load and clear test data; set \",\" to turn it off (an empty value is skipped)",
+		optional: true,
+		secret: false,
+		lands: { "convex-functions": { name: "TEST_DATA_EMAILS", environments: ["local", "preview", "production"] } },
+	},
+	{
 		key: "sentryDsn",
 		infisicalKey: "sentry-dsn",
 		description: "Public Sentry DSN",

@@ -1,0 +1,336 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// deployments.md: every web deploy job's `Guard stale re-run` refuses a re-run that
+// could deploy an older commit (APP-1916, APP-2254). The apps copy the guard from
+// deploy-web.yml and own their copies, so check-project runs each copy against the
+// simulated GitHub answers in SCENARIOS below instead of comparing text. A chained
+// non-web job that follows deploy-chained.yml (mobile OTA) runs the same scenarios
+// from Deploy, plus MANUAL_SCENARIOS for a manual run of its own workflow.
+//
+// A web deploy job is a job in a deploy*.yml workflow whose steps run
+// `wrangler deploy`. It must carry the guard. Other guards, such as Convex dev's
+// check of main's head or a mobile guard that predates deploy-chained.yml, are
+// left alone.
+
+const CURRENT = 'aaa1111';
+const NEWER = 'bbb2222';
+const OLDER = 'ccc3333';
+const RUN = 10;
+const run = (number, sha) => ({ run_number: number, head_sha: sha, event: 'push', head_branch: 'main' });
+
+// Each scenario: what GitHub answers (`runs`: the push runs listing, null when the
+// call fails; `head`: main's head commit, null when that call fails) and whether a
+// re-run of run #10 on CURRENT may go on. A refusal must print a `::error::` that
+// matches `reason`; `workflow` also requires it to name the listed workflow file.
+export const SCENARIOS = [
+  { name: 'a re-run of the current commit', runs: [run(RUN, CURRENT), run(9, OLDER)], allow: true },
+  { name: 'a re-run when a newer run is of the same commit', runs: [run(11, CURRENT), run(RUN, CURRENT), run(9, OLDER)], allow: true },
+  { name: 'a re-run when a newer commit has its own run', runs: [run(11, NEWER), run(RUN, CURRENT)], allow: false, reason: new RegExp(NEWER) },
+  { name: 'a re-run when GitHub lists no push runs', runs: [], allow: false, reason: /no push runs|push history/i, workflow: true },
+  { name: 'a re-run when the runs listing fails', runs: null, allow: false, reason: /could not (list|read)\b.*\bruns\b/i, workflow: true },
+];
+
+// A manual run of the chained workflow has no push runs of its own: only main's head
+// decides. These keep that eligibility as deploy-chained.yml sets it.
+export const MANUAL_SCENARIOS = [
+  { name: 'a manual re-run at main\'s head, without push history', runs: [], head: CURRENT, allow: true },
+  { name: 'a manual re-run once main has moved on', runs: [], head: NEWER, allow: false, reason: new RegExp(NEWER) },
+  { name: 'a manual re-run when main\'s head cannot be read', runs: [], head: null, allow: false, reason: /could not\b.*\bhead\b/i },
+];
+
+const width = line => line.length - line.trimStart().length;
+const isComment = line => line.trimStart().startsWith('#');
+const unquote = value => value.trim().replace(/^(['"])(.*)\1$/, '$2');
+const KEY = /^(\s*)(?:-\s+)?("[^"]*"|'[^']*'|[A-Za-z0-9_.-]+)\s*:(?:\s+(.*))?$/;
+
+const valueOf = line => (KEY.exec(line)?.[3] ?? '').replace(/(^|\s+)#.*$/, '').trim();
+
+// The lines after `lines[i]` that are deeper than it (blank and comment lines kept).
+// YAML lets a key's sequence put its dashes at the key's own indentation.
+function childLines(lines, i) {
+  const out = [];
+  const indent = width(lines[i]);
+  const sequence = KEY.test(lines[i]) && !valueOf(lines[i]);
+  for (const line of lines.slice(i + 1)) {
+    const content = line.trim() && !isComment(line);
+    if (content && width(line) < indent) break;
+    if (content && width(line) === indent && !(sequence && /^\s*-(\s|$)/.test(line))) break;
+    out.push(line);
+  }
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  return out;
+}
+
+// The keys at the first indentation of `lines`, each with its inline value and its
+// child lines. A `- ` item counts its first key at the item's key column.
+function mapping(lines) {
+  const out = new Map();
+  const first = lines.find(line => line.trim() && !isComment(line));
+  if (!first) return out;
+  const indent = width(first.replace(/^(\s*)-\s+/, (_, s) => `${s}  `));
+  lines = lines.map((line, i) => (i === lines.indexOf(first) ? line.replace(/^(\s*)-\s+/, (_, s) => `${s}  `) : line));
+  lines.forEach((line, i) => {
+    if (!line.trim() || isComment(line) || width(line) !== indent) return;
+    const match = KEY.exec(line);
+    if (match) out.set(unquote(match[2]), { value: valueOf(line), children: childLines(lines, i) });
+  });
+  return out;
+}
+
+// A literal block scalar's text (`|`, `|-`), dedented, or the inline value. A folded
+// one (`>`) joins its lines, so it is never run as written: callers reject it.
+function scalarText(entry) {
+  if (!entry) return undefined;
+  if (!/^\|/.test(entry.value)) return unquote(entry.value);
+  const body = entry.children;
+  const indent = Math.min(...body.filter(line => line.trim()).map(width));
+  return body.map(line => line.slice(indent)).join('\n');
+}
+
+// `{ A: b, C: d }` or a block mapping, as plain strings.
+function envOf(entry) {
+  const env = {};
+  if (!entry) return env;
+  if (entry.value.startsWith('{')) {
+    for (const part of entry.value.replace(/^\{|\}$/g, '').split(',')) {
+      const at = part.indexOf(':');
+      if (at > 0) env[unquote(part.slice(0, at))] = unquote(part.slice(at + 1));
+    }
+    return env;
+  }
+  for (const [key, child] of mapping(entry.children)) env[key] = scalarText(child) ?? '';
+  return env;
+}
+
+// The `- ` items of a block sequence under a key.
+function items(lines) {
+  const first = lines.find(line => line.trim() && !isComment(line));
+  if (!first) return [];
+  const dash = width(first);
+  const out = [];
+  for (const line of lines) {
+    if (line.trim() && !isComment(line) && width(line) === dash && /^\s*-(\s|$)/.test(line)) out.push([line]);
+    else if (out.length) out[out.length - 1].push(line);
+  }
+  return out;
+}
+
+// Every job with its steps: name, if, run, env, continue-on-error.
+export function workflowSteps(yaml) {
+  const lines = yaml.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const at = lines.findIndex(line => /^("jobs"|'jobs'|jobs)\s*:/.test(line));
+  if (at < 0) return [];
+  // A flow-style `jobs: {...}` is not read: one stand-in job carries its text, so the
+  // unreadable-steps check below sees it.
+  if (valueOf(lines[at])) return [{ job: 'jobs', text: lines.slice(at).join('\n'), env: {}, steps: [] }];
+  return [...mapping(childLines(lines, at))].map(([job, entry]) => {
+    const settings = mapping(entry.children);
+    const steps = settings.has('steps') ? items(settings.get('steps').children).map(item => {
+      const step = mapping(item);
+      return {
+        name: scalarText(step.get('name')),
+        if: scalarText(step.get('if')),
+        run: scalarText(step.get('run')),
+        folded: /^>/.test(step.get('run')?.value ?? ''),
+        uses: scalarText(step.get('uses')),
+        env: envOf(step.get('env')),
+        continueOnError: scalarText(step.get('continue-on-error')),
+      };
+    }) : [];
+    return { job, text: [entry.value, ...entry.children].join('\n'), env: envOf(settings.get('env')), continueOnError: scalarText(settings.get('continue-on-error')), steps };
+  });
+}
+
+const DEPLOYS = /\b(wrangler\s+deploy|convex\s+deploy)\b/;
+const WEB = /\bwrangler\s+deploy\b(?![^\n]*--dry-run)/;
+const GUARD = 'Guard stale re-run';
+
+// bash and jq from the host, found once. Nothing else from the host's PATH reaches a
+// guard: it runs with a PATH of these, a fake `gh` and a failing `git`, an empty HOME
+// and no inherited env, so a guard that calls pnpm, wrangler or curl by name fails
+// here instead of acting. It is still the repository's own code, as CI runs it.
+let hostTools;
+function tools() {
+  if (hostTools !== undefined) return hostTools;
+  const found = spawnSync('bash', ['--noprofile', '--norc', '-c', 'command -v bash && command -v jq'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } });
+  const [bash, jq] = (found.stdout ?? '').trim().split('\n');
+  hostTools = found.status === 0 && bash?.startsWith('/') && jq?.startsWith('/') ? { bash, jq } : null;
+  return hostTools;
+}
+
+// Runs one guard script against one scenario with a fake `gh` and returns what it did.
+// The fake answers the runs listing only for `workflowFile`, as GitHub would for the
+// caller's file, and fails a listing of any other workflow.
+export function runGuard(script, env, scenario, workflowFile) {
+  const { bash, jq } = tools();
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-guard-'));
+  try {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    symlinkSync(bash, join(bin, 'bash'));
+    symlinkSync(jq, join(bin, 'jq'));
+    writeFileSync(join(dir, 'runs.json'), JSON.stringify({ total_count: scenario.runs?.length ?? 0, workflow_runs: scenario.runs ?? [] }));
+    if (scenario.runs === null) writeFileSync(join(dir, 'runs-fail'), '');
+    if (scenario.head === null) writeFileSync(join(dir, 'head-fail'), '');
+    // `gh api ENDPOINT [--jq FILTER]`: the caller's push-runs listing and main's head
+    // commit answer as GitHub would, with --jq applied; anything else is a 404.
+    writeFileSync(join(dir, 'commit.json'), JSON.stringify({ sha: scenario.head ?? CURRENT }));
+    writeFileSync(join(bin, 'gh'), `#!${bash}
+printf '%s\\n' "$*" >> "${dir}/calls"
+[ "$1" = api ] || { echo "unexpected gh call: $*" >&2; exit 9; }
+endpoint=$2; shift 2; filter=
+while [ $# -gt 0 ]; do case $1 in --jq) filter=$2; shift 2 ;; *) shift ;; esac; done
+case "$endpoint" in
+  "repos/AppElent/example/actions/workflows/${workflowFile}/runs?"*) [ -e "${dir}/runs-fail" ] && { echo "HTTP 403" >&2; exit 1; }; body="$(< "${dir}/runs.json")" ;;
+  repos/AppElent/example/commits/main) [ -e "${dir}/head-fail" ] && { echo "HTTP 403" >&2; exit 1; }; body="$(< "${dir}/commit.json")" ;;
+  *) echo "HTTP 404: Not Found ($endpoint)" >&2; exit 1 ;;
+esac
+if [ -n "$filter" ]; then jq -r "$filter" <<< "$body"; else printf '%s\\n' "$body"; fi
+`);
+    chmodSync(join(bin, 'gh'), 0o755);
+    writeFileSync(join(bin, 'git'), `#!${bash}\necho "unexpected git call: $*" >&2\nexit 9\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    // Expressions have no value here: `${{ x }}` becomes a plain stand-in.
+    const resolved = Object.fromEntries(Object.entries(env).map(([key, value]) => [key, String(value).replace(/\$\{\{[^}]*\}\}/g, 'value')]));
+    const result = spawnSync(join(bin, 'bash'), ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+      cwd: dir,
+      env: {
+        ...resolved,
+        PATH: bin,
+        HOME: dir,
+        GH_TOKEN: 'token',
+        GITHUB_REPOSITORY: 'AppElent/example',
+        GITHUB_WORKFLOW_REF: `AppElent/example/.github/workflows/${workflowFile}@refs/heads/main`,
+        GITHUB_RUN_NUMBER: String(RUN),
+        GITHUB_RUN_ATTEMPT: '2',
+        GITHUB_SHA: CURRENT,
+        GITHUB_REF: 'refs/heads/main',
+        GITHUB_OUTPUT: join(dir, 'output'),
+        GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+        RUNNER_TEMP: dir,
+      },
+      encoding: 'utf8',
+      timeout: 10_000,
+    });
+    let calls = [];
+    try { calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n').filter(Boolean); } catch {}
+    return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '', error: result.error, calls };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// What is wrong with one scenario's outcome, or null.
+function verdict(scenario, outcome, workflowFile) {
+  if (outcome.error) return `could not run (${outcome.error.code ?? outcome.error.message})`;
+  const errors = outcome.stdout.split('\n').filter(line => line.startsWith('::error::')).join('\n');
+  if (scenario.allow) return outcome.status === 0 ? null : `refuses it${errors ? `: ${errors.slice(9, 160)}` : ''}`;
+  if (outcome.status === 0) return 'lets it deploy';
+  if (!errors) return 'fails it without a ::error:: line';
+  if (!scenario.reason.test(errors)) return `fails it without naming the reason (${scenario.reason})`;
+  if (scenario.workflow && !errors.includes(workflowFile)) return `fails it without naming ${workflowFile}`;
+  return null;
+}
+
+const RERUN_ONLY = "github.run_attempt != '1'";
+const condition = text => text.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, '$1').replace(/\s+/g, ' ').trim();
+
+// Problems with the guards of one workflow file, as `job x: ...` strings. An empty
+// list means every guard did what deploy-web.yml and deploy-chained.yml promise.
+// `callers` are the entry workflows whose runs this file's jobs see as their own:
+// the file itself when it starts on push or dispatch, and the workflows that call it
+// (check-project reads them from `uses: ./.github/workflows/...`). Unknown callers
+// fall back to deploy.yml, the templates' caller.
+// `bash` and `jq` must be on PATH, as on GitHub's runners.
+export function deployGuardProblems(yaml, file, { callers } = {}) {
+  const problems = [];
+  const deployWorkflow = /^deploy[\w.-]*\.ya?ml$/.test(file);
+  const known = callers?.length ? callers : null;
+  for (const { job, text, env: jobEnv, steps } of workflowSteps(yaml)) {
+    const index = steps.findIndex(step => step.name === GUARD);
+    const guard = steps[index];
+    const web = deployWorkflow && steps.some(step => WEB.test(step.run ?? ''));
+    const code = text.split('\n').filter(line => !isComment(line)).join('\n');
+    // Text this parser did not read as steps must not pass unchecked.
+    if ((!guard && code.includes(GUARD)) || (deployWorkflow && !web && WEB.test(code))) {
+      problems.push(`job ${job}: could not read its steps; write them as block YAML, as deploy-web.yml does`);
+      continue;
+    }
+    // deploy-chained.yml names the caller in DEPLOY_WORKFLOW: setting it, or using it
+    // in the guard, marks a chained guard whatever the rest of the script does.
+    const chainedMark = /\bDEPLOY_WORKFLOW\b/;
+    if (!guard) {
+      if (web) problems.push(`job ${job}: deploys a Worker without a "${GUARD}" step; copy it from deploy-web.yml`);
+      else if (chainedMark.test(code)) problems.push(`job ${job}: names DEPLOY_WORKFLOW without a "${GUARD}" step; copy it from deploy-chained.yml`);
+      continue;
+    }
+    const env = { ...jobEnv, ...guard.env };
+    const chained = 'DEPLOY_WORKFLOW' in env || chainedMark.test(guard.run ?? '');
+    const say = message => problems.push(`job ${job}: "${GUARD}" ${message}`);
+    // A non-web guard written before deploy-chained.yml keeps its own rules until
+    // the app adopts the template; this check never changes mobile eligibility.
+    if (!web && !chained) continue;
+    if (guard.folded) { say('uses a folded run: >, which joins its lines; use run: |'); continue; }
+    if (chained && !unquote(env.DEPLOY_WORKFLOW ?? '')) { say('uses DEPLOY_WORKFLOW without setting it; set it to the calling workflow file, as deploy-chained.yml does'); continue; }
+    if (!/actions\/workflows\//.test(guard.run ?? '')) { say("does not list the workflow's push runs on main; copy it from " + (chained ? 'deploy-chained.yml' : 'deploy-web.yml')); continue; }
+    if (!tools()) { say('cannot run without bash and jq on PATH'); continue; }
+    if (guard.if === undefined || condition(guard.if) !== RERUN_ONLY) say(`${guard.if === undefined ? 'runs on every attempt' : `runs only if ${guard.if}`}; use if: ${RERUN_ONLY}, so a first attempt is never blocked`);
+    if (guard.continueOnError && guard.continueOnError !== 'false') say('sets continue-on-error; a refusal must stop the job');
+    const deploysFirst = steps.slice(0, index).find(step => DEPLOYS.test(step.run ?? ''));
+    if (deploysFirst) say(`comes after "${deploysFirst.name ?? deploysFirst.run.split('\n')[0]}", which deploys; move it before every deploy step`);
+    // The workflows whose runs a re-run of this job lists: the real callers when
+    // known. A chained guard's own file is its manual case, checked below.
+    let froms;
+    if (chained) {
+      const named = unquote(env.DEPLOY_WORKFLOW);
+      const others = known?.filter(caller => caller !== file);
+      if (others?.length && !others.includes(named)) say(`sets DEPLOY_WORKFLOW to ${named}, but ${file} is called from ${others.join(', ')}`);
+      froms = others?.length ? others : [named];
+    } else froms = known ?? ['deploy.yml'];
+    for (const from of froms) {
+      for (const scenario of SCENARIOS) {
+        const outcome = runGuard(guard.run ?? '', env, scenario, from);
+        const wrong = verdict(scenario, outcome, from);
+        const via = froms.length > 1 ? ` (run from ${from})` : '';
+        if (wrong) { say(`${wrong} for ${scenario.name}${via}`); continue; }
+        if (scenario.runs?.length && !outcome.calls.some(call => /actions\/workflows\/[^/]+\/runs\?/.test(call) && /[?&]branch=main(&|\s|$)/.test(call) && /[?&]event=push(&|\s|$)/.test(call))) say(`does not list only push runs on main for ${scenario.name}${via}`);
+      }
+    }
+    if (chained) {
+      const own = froms.includes(file) ? `manual-${file}` : file;
+      for (const scenario of MANUAL_SCENARIOS) {
+        const wrong = verdict(scenario, runGuard(guard.run ?? '', env, scenario, own), own);
+        if (wrong) say(`${wrong} for ${scenario.name}`);
+      }
+    }
+  }
+  return problems;
+}
+
+// The entry workflows each workflow file runs under, from every file's events and its
+// `uses: ./.github/workflows/<file>` calls, followed through nested calls. `files`
+// maps a file name to its text and `events` returns a text's trigger events.
+export function workflowCallers(files, events) {
+  const calls = new Map();
+  const entry = new Map();
+  for (const [name, text] of files) {
+    entry.set(name, events(text).some(event => event !== 'workflow_call'));
+    // Quoted keys and flow mappings count too; a stray match only adds a caller to test.
+    const code = text.split('\n').filter(line => !/^\s*#/.test(line)).join('\n');
+    for (const [, callee] of code.matchAll(/(?:^|[\s{,])['"]?uses['"]?\s*:\s*['"]?\.\/\.github\/workflows\/([\w.-]+\.ya?ml)\b/gm)) {
+      if (!calls.has(callee)) calls.set(callee, new Set());
+      calls.get(callee).add(name);
+    }
+  }
+  const callers = new Map();
+  const walk = (name, seen) => {
+    const found = new Set(entry.get(name) ? [name] : []);
+    for (const caller of calls.get(name) ?? []) if (!seen.has(caller)) for (const top of walk(caller, new Set([...seen, caller]))) found.add(top);
+    return found;
+  };
+  for (const name of files.keys()) callers.set(name, [...walk(name, new Set([name]))].sort());
+  return callers;
+}

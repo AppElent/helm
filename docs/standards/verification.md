@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read before reporting any change as complete or accepted.
-version: 3.0.0
+version: 3.0.1
 applies_to: [all]
 ---
 

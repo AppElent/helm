@@ -85,6 +85,18 @@ export const APP_DENY = Object.freeze([
   'Edit(/.claude/settings.json)',
 ]);
 
+// A direct Convex CLI allow rule without the anonymous prefix (APP-2010). The
+// local Convex guard only checks commands that run `CONVEX_AGENT_MODE=anonymous`,
+// so such a rule would auto-approve a push or `env set` to whatever cloud
+// deployment is selected. `convex-local-guard` and the local backend standard
+// allow only the prefixed forms. A path before `convex` is the executable's own
+// (`node_modules/.bin/convex`), never an option value such as `--dir=apps/convex`.
+export const CONVEX_ALLOW_PREFIX = 'Bash(CONVEX_AGENT_MODE=anonymous ';
+const CONVEX_CLI_RULE = /^Bash\((?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:npx|bunx|yarn|pnpm(?:\s+(?:exec|dlx))?)\s+)?(?:[^\s=-][^\s=]*\/)?convex(?=[\s)*]|:\*\)|$)/;
+export function isUnguardedConvexAllow(rule) {
+  return typeof rule === 'string' && !rule.startsWith(CONVEX_ALLOW_PREFIX) && CONVEX_CLI_RULE.test(rule);
+}
+
 export const GUARD_FILE = '.claude/hooks/irreversible-guard.mjs';
 export const GUARD_COMMAND = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/irreversible-guard.mjs"';
 export const GUARD_SOURCE = 'docs/standards/agent-permissions/irreversible-guard.mjs';
@@ -121,6 +133,8 @@ export function agentPermissionFindings({ settingsText, guardText, sourceText, q
   const allow = Array.isArray(settings?.permissions?.allow) ? settings.permissions.allow : [];
   const shadowed = allow.filter(rule => BASELINE_DENY.includes(rule) || APP_DENY.includes(rule));
   if (shadowed.length) findings.push({ level: 'warn', message: `.claude/settings.json: allow repeats denied rule(s): ${shadowed.join(', ')}` });
+  const unguarded = allow.filter(isUnguardedConvexAllow);
+  if (unguarded.length) findings.push({ level: 'fail', message: `.claude/settings.json: allow runs the Convex CLI without CONVEX_AGENT_MODE=anonymous, which can reach a cloud deployment: ${unguarded.join(', ')}; run node scripts/agent-settings.mjs` });
   const entries = Array.isArray(settings?.hooks?.PreToolUse) ? settings.hooks.PreToolUse : [];
   const registered = entries.some(entry =>
     entry?.matcher === 'Bash' && Array.isArray(entry.hooks) && entry.hooks.some(hook => hook?.type === 'command' && hook.command === GUARD_COMMAND));

@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when making a shared, join, or invite link open the installed app, or when setting up the associated domains that let password managers fill and save app logins.
-version: 3.0.0
+version: 4.0.0
 applies_to: [web, mobile]
 ---
 
@@ -22,7 +22,7 @@ A link on the web origin opens the installed app on the matching screen, survive
 - A link opened while signed out opens its screen after sign-in, through [`pending-link.ts`](app-links/examples/pending-link.ts). It is held in memory only.
 - The target screen validates its parameter again and handles an expired or unknown one with a message and a way home; it never assumes the link was valid.
 - Link and domain changes are native config: they need a new build, and an OTA update cannot ship them. Merge them with the build planned, per [releases](releases.md).
-- Before the first build that claims links, the owner reruns EAS credentials interactively, or signing fails ([setup](app-links/setup.md#implementation), step 7).
+- Refresh the signing profile before the first build that claims links ([setup](app-links/setup.md#implementation), step 7).
 - **Default:** iOS only. Android app links (`assetlinks.json`, `intentFilters` with `autoVerify`) wait until a project ships Android builds; park them in a sub-issue.
 
 ## Verify

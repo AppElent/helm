@@ -46,10 +46,11 @@ import {
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const appRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -376,7 +377,15 @@ function main() {
 	}
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// realpath on both sides: run through a symlinked path (macOS /tmp), the script must still run, not exit silently.
+const realPath = (file) => {
+	try {
+		return realpathSync(file);
+	} catch {
+		return resolve(file);
+	}
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) {
 	try {
 		main();
 	} catch (error) {
