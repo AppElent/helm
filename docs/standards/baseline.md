@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing repository, package-manager, formatter, type, test, or CI configuration, or when installing or updating the toolkit.
-version: 3.2.0
+version: 3.2.1
 applies_to: [all]
 ---
 
@@ -52,7 +52,7 @@ Adopt it with [baseline setup](baseline/setup.md), skills included.
 ## Verify
 
 - `node scripts/sync-devtools.mjs --check` passes.
-- `node scripts/check-project.mjs` shows no warnings (metadata and source patterns, never dotenv values); CI runs it with `--strict`.
+- `node scripts/check-project.mjs` shows no warnings (metadata, source, deploy guards; never dotenv values); CI runs it with `--strict`.
 - Install, check, typecheck, test, and build pass for every target.
 
 ## Migration

@@ -1,7 +1,7 @@
 ---
 type: standard
 kind: capability
-version: 1.0.0
+version: 2.0.0
 applies_to: [mobile]
 description: One-time profile, signing, install, update-publishing and CI build setup for an app's iOS builds.
 ---
@@ -21,8 +21,8 @@ Steps for the [mobile distribution standard](../mobile-distribution.md).
 ## First build
 
 1. Register each phone once: `eas device:create`, or confirm a paired device with `xcrun devicectl list devices`. Internal distribution allows 100 devices per family per membership year; the ad hoc profile lasts as long as the distribution certificate (about a year).
-2. Run the first build of each bundle ID interactively (`pnpm exec eas build -p ios --profile preview-internal`): its Apple login creates the ad hoc profile, after which `--non-interactive` builds work. Repeat after adding a device or an app extension (widgets, Live Activities, share or notification extensions): an extension has its own bundle ID (`<bundle>.<Target>`) and profile, so non-interactive builds fail with "couldn't find any credentials suitable for internal distribution" until then.
-3. An agent cannot show its terminal: it hands the owner the exact command (working directory, profile, `--output` path, `SENTRY_DISABLE_AUTO_UPLOAD=true` where needed), waits for the `.ipa`, then records (`builds.mjs record`) and installs it.
+2. For each affected profile, including extension targets, run `EXPO_NO_KEYCHAIN=1 APP_VARIANT=<variant> pnpm exec eas credentials:configure-build -p ios -e <profile>` in a mobile workspace PTY. Map the Mac’s ASC team profile to process-local `EXPO_ASC_API_KEY_PATH`, `EXPO_ASC_KEY_ID` and `EXPO_ASC_ISSUER_ID`. Set `EXPO_APPLE_TEAM_ID` and `EXPO_APPLE_TEAM_TYPE` from the app team. Confirm only expected profile prompts. Check capabilities. Regenerate profiles. Never rotate credentials or accept a new agreement.
+3. Ask only for App Group registration or personal login after key failure. Give the exact personal step and quote the sanitized failure under “Waarom jij”. Resolve missing environment configuration and transient errors yourself.
 
 ## Install
 

@@ -10,7 +10,8 @@
 // - force push or branch delete on `main`/`master`
 // - `convex deploy`, any Convex command with `--prod` or a deploy key
 // - `eas submit`, `--auto-submit`, production `eas build` (the default
-//   profile), and `eas update`/`channel`/`branch`/`env` writes on production
+//   profile), `eas update`/`channel`/`branch`/`env` writes on production,
+//   and `eas update` with `--auto` or without an explicit `--channel`
 // - `wrangler deploy`/`secret`/`versions deploy`/`rollback` without a
 //   non-production `--env`
 // - `wrangler pages deploy` without a preview `--branch`, Pages secrets and
@@ -760,6 +761,17 @@ function checkEas(args) {
     if (/prod/.test(profile)) deny("Production store builds ship only after Eric's card.");
     return;
   }
+  // A published update must name its channel: --auto names the EAS branch after
+  // the git branch, and a channel mapped to that branch (or to a bare --branch)
+  // may be production (APP-1998).
+  // oclif shows help, without running the command, for --help or -h before any `--`.
+  const end = args.indexOf("--");
+  const help = (end < 0 ? args : args.slice(0, end)).some((word) => word === "--help" || word === "-h");
+  if ((sub === "update" || sub === "update:roll-back-to-embedded") && !help) {
+    if (args.some((word) => word === "--auto" || (word.startsWith("--auto=") && word !== "--auto=false"))) deny("eas update --auto names the update branch after the git branch, which a production channel may map to; publish with an explicit preview --channel.");
+    const channel = optionValue(args, ["--channel"]);
+    if (!channel || channel.startsWith("-")) deny("eas update without an explicit --channel may reach a production channel through its branch; publish with an explicit preview --channel.");
+  }
   const writes = /^(update|channel|branch|env:(create|update|delete|push|unset))/;
   if (writes.test(sub) && args.some((word) => /(^|[=:/])prod(uction)?$/.test(word))) {
     deny("Production OTA updates and production EAS settings run only through the gated job.");
@@ -910,14 +922,20 @@ const refuseMerge = (reason) => {
 
 // `{ required, checks: [{ name, bucket }], headSha }` from gh: the required checks when
 // the repo has any, else every check. Throws when gh cannot tell.
-export function ghMergeChecks({ selector, repo, cwd }) {
+export function ghMergeChecks({ selector, repo, cwd }, deadline = Date.now() + 20000) {
+  // Antigravity ignores a timed-out hook. All reads must finish inside its 30s limit.
+  const read = (args) => {
+    const timeout = deadline - Date.now();
+    if (timeout <= 0) throw new Error("GitHub check deadline exceeded");
+    return execFileSync("gh", args, { cwd, encoding: "utf8", timeout, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
+  };
   const base = ["pr", "checks", ...(selector === undefined ? [] : [String(selector)]), ...(repo ? ["--repo", repo] : []), "--json", "name,bucket"];
   const run = (extra) => {
     try {
-      return { status: 0, stdout: execFileSync("gh", [...base, ...extra], { cwd, encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] }), stderr: "" };
+      return { status: 0, stdout: read([...base, ...extra]), stderr: "" };
     } catch (error) {
       // gh exits non-zero while a check fails (1) or is pending (8) but still prints the JSON.
-      return { status: error.status ?? 1, stdout: String(error.stdout ?? ""), stderr: String(error.stderr ?? error.message ?? "") };
+      return { status: error.status ?? 1, stdout: String(error.stdout ?? ""), stderr: String(error.stderr || error.message || "") };
     }
   };
   const list = (result) => {
@@ -932,9 +950,9 @@ export function ghMergeChecks({ selector, repo, cwd }) {
   // The head the checks belong to, so the merge can be bound to it.
   let headSha;
   try {
-    headSha = execFileSync("gh", ["pr", "view", ...base.slice(2, base.indexOf("--json")), "--json", "headRefOid", "--jq", ".headRefOid"], { cwd, encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"] }).trim();
+    headSha = read(["pr", "view", ...base.slice(2, base.indexOf("--json")), "--json", "headRefOid", "--jq", ".headRefOid"]).trim();
   } catch (error) {
-    throw new Error(String(error.stderr ?? error.message ?? "").trim().split("\n")[0] || "gh pr view failed");
+    throw new Error(String(error.stderr || error.message || "").trim().split("\n")[0] || "gh pr view failed");
   }
   const required = run(["--required"]);
   const requiredChecks = list(required);
@@ -962,7 +980,7 @@ export function gateMerge(target, options) {
   if (!checks.length) refuseMerge("no checks are reported on the PR head yet.");
   // Without required checks, CI's `check` job (baseline.md) must be there too, so a
   // quick side job that reports first cannot stand in for CI.
-  if (!result.required && !checks.some((check) => check?.name === "check")) refuseMerge("CI's check job is not reported on the PR head yet.");
+  if (!result.required && !checks.some((check) => check?.name === "check")) refuseMerge(`CI's check job is not reported on the PR head yet. Found: ${checks.map((check) => check?.name).join(", ")}.`);
   const open = checks.filter((check) => check?.bucket !== "pass" && check?.bucket !== "skipping");
   if (open.length) refuseMerge(`not every ${result.required ? "required " : ""}check on the PR head is green: ${open.map((check) => `${check?.name} (${check?.bucket})`).join(", ")}.`);
   // Bind the merge to the head whose checks were read, so a later push cannot ride along.
@@ -1025,6 +1043,8 @@ function checkGh(rawArgs, context, env, options) {
     }
     const url = selector?.match(PR_URL);
     if (url) [repo, selector] = [url[1], url[2]];
+    // An unresolved cd would otherwise make execFileSync use the hook's own repository.
+    if (!repo && (!context.cwd || context.uncertainMergeDir)) refuseMerge("could not resolve the working directory. Name the repository with -R or a PR URL.");
     if (/[$`]/.test(`${repo ?? ""}${selector ?? ""}`)) refuseMerge("could not tell which PR it merges.");
     return gateMerge({ selector, repo, auto: auto && !admin, cwd: context.cwd, bind: { value: match, how: "--match-head-commit SHA" } }, options);
   }
@@ -1052,7 +1072,7 @@ function checkGh(rawArgs, context, env, options) {
 }
 
 // Merge tools an MCP server offers, by the end of their name.
-export const MERGE_TOOL = /(^|__)(pull_request_merge|(github_)?merge_pull_request|MergePullRequest)$/;
+export const MERGE_TOOL = /(^|__|^mcp_.+_)(pull_request_merge|(github_)?merge_pull_request|MergePullRequest)$/;
 
 // The decision for a merge through an MCP tool, like `evaluate` for a command.
 export function evaluateMergeTool(name, input, options) {
@@ -1061,7 +1081,9 @@ export function evaluateMergeTool(name, input, options) {
     if (/MergePullRequest$/.test(name)) refuseMerge("this tool merges by a Linear PR id the guard cannot check; use pull_request_merge or gh pr merge.");
     if (/pull_request_merge$/.test(name)) {
       if (args.stack) refuseMerge("a stack merge also merges the layers below, whose checks the guard does not read; merge each PR on its own.");
-      const repository = typeof args.repository === "string" && args.repository ? args.repository : undefined;
+      if (args.repository == null && (args.owner != null || args.repo != null) && !(args.owner && args.repo)) refuseMerge("name both owner and repo.");
+      const repository = args.repository ?? (args.owner && args.repo ? `${args.owner}/${args.repo}` : undefined);
+      if (repository !== undefined && (typeof repository !== "string" || !repository.trim())) refuseMerge("could not tell which repository it merges.");
       if (args.environmentId && (args.number === undefined || !repository)) refuseMerge("on another machine, pass number and repository so the guard can read the checks.");
       const local = repository && isAbsolute(repository);
       gateMerge({ selector: args.number, repo: local ? undefined : repository, auto: args.auto === true, cwd: local ? repository : options.cwd, bind: { value: typeof args.expectedHeadSha === "string" ? args.expectedHeadSha : "", how: "expectedHeadSha SHA" } }, options);
@@ -1313,7 +1335,11 @@ export function check(command, options) {
   const hasSubshell = /[()`]/.test(command);
   // Script files a `bash < file` is reading, so a file that feeds itself stops.
   const reading = new Set();
-  const context = { get cwd() { return cwd; }, get cdSeen() { return cdSeen; }, resolvePath, isDeletable, isRoot };
+  // The parser flattens pipelines and conditionals. Only a plain && chain
+  // guarantees that a preceding cd took effect in the shell running gh.
+  const uncertainMergeDir = /(?:\b(?:pushd|popd|chdir|builtin\s+cd)|!\s*cd)\b/.test(command)
+    || (/\bcd\b/.test(command) && /[;|\n]|(?<![&>])&(?!&)/.test(command.trim()));
+  const context = { uncertainMergeDir, get cwd() { return cwd; }, get cdSeen() { return cdSeen; }, resolvePath, isDeletable, isRoot };
 
   // A secret file from the deny list, by name anywhere or by place under home.
   // A symlink counts by its target too.
@@ -1726,6 +1752,8 @@ const realPath = (path) => {
   }
 };
 function runHook() {
+  const deadline = Date.now() + 20000;
+  const mergeChecks = (target) => ghMergeChecks(target, deadline);
   const codex = process.argv.includes("--codex");
   const antigravity = process.argv.includes("--antigravity");
   let input;
@@ -1737,10 +1765,23 @@ function runHook() {
     return emit(codex ? forCodex(unread) : unread);
   }
   const call = antigravity ? antigravityCall(input) : undefined;
-  const tool = antigravity ? input?.toolCall?.name : input?.tool_name;
+  let tool = antigravity ? input?.toolCall?.name : input?.tool_name;
+  let args = antigravity ? input?.toolCall?.args : input?.tool_input;
+  if (antigravity && tool === "call_mcp_tool") {
+    tool = args?.ToolName;
+    args = args?.Arguments;
+    if (typeof tool !== "string") return emitAntigravity({ decision: "deny", reason: "missing MCP tool name" });
+  }
   if (typeof tool === "string" && MERGE_TOOL.test(tool)) {
+    if (typeof args === "string") {
+      try { args = JSON.parse(args); } catch { args = null; }
+    }
+    if (!args || typeof args !== "object" || Array.isArray(args)) {
+      const bad = { decision: "deny", reason: "cannot read MCP merge arguments" };
+      return antigravity ? emitAntigravity(bad) : emit(bad);
+    }
     const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
-    const result = evaluateMergeTool(tool, antigravity ? input.toolCall?.args : input.tool_input, { cwd, mergeChecks: ghMergeChecks });
+    const result = evaluateMergeTool(tool, args, { cwd, mergeChecks });
     if (antigravity) return emitAntigravity(result);
     return emit(result);
   }
@@ -1763,7 +1804,7 @@ function runHook() {
     tmpdir: tmpdir(),
     cdpath: process.env.CDPATH,
     secretReads: codex || antigravity,
-    mergeChecks: ghMergeChecks,
+    mergeChecks,
   });
   if (antigravity) return emitAntigravity(forAntigravity(result));
   return emit(codex ? forCodex(result) : result);

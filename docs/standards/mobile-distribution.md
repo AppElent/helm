@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when getting an iOS build onto a phone, choosing between internal distribution and TestFlight, building in CI, or publishing an over-the-air update.
-version: 5.2.0
+version: 6.1.0
 applies_to: [mobile]
 ---
 
@@ -20,7 +20,7 @@ applies_to: [mobile]
 - Preview always uses the production backend, because development deployments are reseeded and wiped.
 - Variants install side by side, picked from `APP_VARIANT`, which each `eas.json` profile sets; unset means development, so a local run never replaces another install (`check-project` checks). Register each variant's bundle ID and callback on its auth instance, or social sign-in fails ([profiles](mobile-distribution/setup.md#profiles)).
 - Native dependency, config-plugin, entitlement or runtime changes need a new build. Submission, signing, production rollout and device acceptance are separate release tasks.
-- The first build of each bundle ID, and one after adding a device or an app extension, needs an interactive Apple login the owner runs in their own Terminal ([first build](mobile-distribution/setup.md#first-build)).
+- Prepare [signing profiles](mobile-distribution/setup.md#first-build) before the first build and after changing devices, entitlements or extensions.
 - **Default:** build locally on the owner's Mac to save EAS credits ([builds tool](mobile-distribution/builds-tool.md)); cloud only when the local toolchain can't.
 - Follow [build permissions](agent-permissions.md#store-builds-on-the-mac): local iOS previews need no per-build approval; each production build and submission does. Check `pnpm builds cap <app> --json` first: three builds per app per Amsterdam day across `preview-internal` and `preview`; only the owner uses `--over-cap`.
 - **Default:** CI builds are opt-in (labels `build:ios` / `build:android` or a manual run), gated per platform at job level so an unlabelled push never starts a macOS runner; Android also needs `ANDROID_ENABLED` ([Android pause](releases.md#android-pause), [CI builds](mobile-distribution/ci.md)).

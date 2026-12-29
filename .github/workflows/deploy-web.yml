@@ -47,8 +47,9 @@ jobs:
       EXPECTED_WORKER: ${{ inputs.worker }}
     steps:
       # "Re-run jobs" on an older run keeps its older commit, which would put an
-      # older backend and Worker back. Fail a re-run when a newer commit on main
-      # has its own push run of deploy.yml. GitHub starts no run for a push
+      # older backend and Worker back. Fail a re-run when GitHub cannot list
+      # deploy.yml's push runs on main, lists none, or lists a newer commit's
+      # run; a newer run of the same commit passes. GitHub starts no run for a push
       # that only touches paths-ignore, so a failed deploy can still be retried
       # after such commits. A first attempt is never blocked. "Re-run failed
       # jobs" can re-run the production job alone, so it guards itself too.
