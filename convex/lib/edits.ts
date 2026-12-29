@@ -234,6 +234,45 @@ async function storeClock(
 }
 
 /**
+ * Whether {@link rowHistory} must weigh the row's edits against a snapshot
+ * read at `readAt` by a run that started at `startedAt`.
+ */
+function editsNeeded(
+	row: RowClock,
+	readAt: number | undefined | "all",
+	startedAt: number | undefined,
+	cut: ReadonlySet<EditField>,
+): boolean {
+	const newest = row.newestEditAt;
+	// An edit stamped like the snapshot counts only while the run may have
+	// read Linear before Helm recorded it, or missed its label.
+	return (
+		readAt === "all" ||
+		(readAt !== undefined &&
+			newest !== undefined &&
+			(newest > readAt ||
+				(newest === readAt &&
+					(startedAt === undefined ||
+						cut.size > 0 ||
+						startedAt <= (row.editedAt ?? Number.NEGATIVE_INFINITY)))))
+	);
+}
+
+/**
+ * Whether {@link rowHistory} with these arguments reads the row's edits
+ * document: what a sync checks its room for first (APP-2125).
+ */
+export function readsEdits(
+	item: Doc<"items">,
+	readAt: number | undefined,
+	startedAt?: number,
+	cut: ReadonlySet<EditField> = new Set(),
+): boolean {
+	const row = item.pullClock ?? {};
+	return row.edits !== undefined && editsNeeded(row, readAt, startedAt, cut);
+}
+
+/**
  * The row's newest edit per field and newest sync, by Linear's clock. Only
  * edits made under the field's current rule count. Reads the row's edits
  * only when one can outweigh a snapshot read at `readAt` by a run that
@@ -250,18 +289,7 @@ export async function rowHistory(
 	cut: ReadonlySet<EditField> = new Set(),
 ): Promise<RowHistory> {
 	const row = item.pullClock ?? {};
-	const newest = row.newestEditAt;
-	// An edit stamped like the snapshot counts only while the run may have
-	// read Linear before Helm recorded it, or missed its label.
-	const needed =
-		readAt === "all" ||
-		(readAt !== undefined &&
-			newest !== undefined &&
-			(newest > readAt ||
-				(newest === readAt &&
-					(startedAt === undefined ||
-						cut.size > 0 ||
-						startedAt <= (row.editedAt ?? Number.NEGATIVE_INFINITY)))));
+	const needed = editsNeeded(row, readAt, startedAt, cut);
 	const history: RowHistory = {
 		edits: new Map(),
 		editedAt: row.editedAt,
