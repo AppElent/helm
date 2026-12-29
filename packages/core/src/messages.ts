@@ -385,6 +385,8 @@ const en = {
 			"A merge item needs exactly one option with merges: true, and other items none.",
 		providerUnreachable:
 			"The issue tracker does not answer. Nothing was saved or changed. Try again soon.",
+		providerRateLimited:
+			"The issue tracker asks you to wait. Nothing was saved or changed. Try again later.",
 		providerRevoked:
 			"Access to the issue tracker was revoked. Connect again; your sources stay saved.",
 		t3NotConnected: "No T3 connection yet. Connect T3 in Connections.",
@@ -802,6 +804,8 @@ const nl = {
 			"Een merge-item heeft precies één optie met merges: true nodig, en andere items geen.",
 		providerUnreachable:
 			"Het issuesysteem antwoordt niet. Er is niets bewaard of veranderd. Probeer het zo opnieuw.",
+		providerRateLimited:
+			"Het issuesysteem vraagt je even te wachten. Er is niets bewaard of veranderd. Probeer het later opnieuw.",
 		providerRevoked:
 			"Toegang tot het issuesysteem is ingetrokken. Verbind opnieuw; je bronnen blijven bewaard.",
 		t3NotConnected: "Nog geen T3-verbinding. Koppel T3 bij Verbindingen.",

@@ -28,7 +28,7 @@ import { SegmentedControl } from "../../../ui/segmented-control";
 import { SmallButton } from "../../../ui/small-button";
 import { type as textStyles, useColors } from "../../../ui/theme";
 import { openConnectionsOnWeb } from "../components/connections-web";
-import { failureText, withSection } from "./source-draft";
+import { catalogCopy, failureText, withSection } from "./source-draft";
 import { showSourceFlash } from "./source-flash";
 import { SourceFormRow } from "./source-form-row";
 import {
@@ -230,17 +230,8 @@ export function SourceFormScreen() {
 				<Banner
 					symbol="exclamationmark.circle"
 					tone="danger"
-					title={fmt(
-						failure === "revoked"
-							? t.sources.test.revokedTitle
-							: t.sources.test.failedTitle,
-						{ provider },
-					)}
-					body={
-						failure === "revoked"
-							? t.sources.test.revokedBody
-							: t.sources.test.failedBody
-					}
+					title={fmt(t.sources.test[catalogCopy(failure)[0]], { provider })}
+					body={t.sources.test[catalogCopy(failure)[1]]}
 				>
 					{failure === "revoked" ? (
 						<SmallButton

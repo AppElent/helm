@@ -205,6 +205,8 @@ const en = {
 			failedTitle: "{provider} is not responding.",
 			failedBody: "Nothing was saved or changed. Try again in a moment.",
 			retry: "Try again",
+			rateLimitedTitle: "{provider} asks you to wait.",
+			rateLimitedBody: "Nothing was saved or changed. Try again later.",
 			revokedTitle: "Access to {provider} was revoked.",
 			revokedBody: "Connect again; your sources stay saved.",
 			reconnect: "Connect again",
@@ -476,6 +478,9 @@ const nl = {
 			failedTitle: "{provider} antwoordt niet.",
 			failedBody: "Er is niets bewaard of veranderd. Probeer het zo opnieuw.",
 			retry: "Opnieuw",
+			rateLimitedTitle: "{provider} vraagt je even te wachten.",
+			rateLimitedBody:
+				"Er is niets bewaard of veranderd. Probeer het later opnieuw.",
 			revokedTitle: "Toegang tot {provider} is ingetrokken.",
 			revokedBody: "Verbind opnieuw; je bronnen blijven bewaard.",
 			reconnect: "Opnieuw verbinden",

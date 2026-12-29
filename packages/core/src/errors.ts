@@ -34,6 +34,7 @@ const CODE_LIST = {
 	itemChanged: true,
 	mergeOptionInvalid: true,
 	providerUnreachable: true,
+	providerRateLimited: true,
 	providerRevoked: true,
 	setupNotAllowed: true,
 	setupStale: true,

@@ -11,7 +11,9 @@ import { describe, expect, it } from "vitest";
 import { FAKE_CATALOG } from "../../../data/fake-fixtures";
 import {
 	blankDraft,
+	catalogCopy,
 	exampleDraft,
+	failureCopy,
 	failureText,
 	moreCount,
 	sourceDraft,
@@ -119,7 +121,13 @@ describe("source test", () => {
 	it("words failures by code, never raw server text", () => {
 		expect(testFailure(serverError("providerRevoked"))).toBe("revoked");
 		expect(testFailure(serverError("invalidInput"))).toBe("invalid");
+		expect(testFailure(serverError("providerRateLimited"))).toBe("rateLimited");
 		expect(testFailure(new Error("network"))).toBe("failed");
+		expect(failureCopy("rateLimited")).toEqual([
+			"rateLimitedTitle",
+			"rateLimitedBody",
+		]);
+		expect(catalogCopy("invalid")).toEqual(["failedTitle", "failedBody"]);
 		expect(failureText(t, new Error("boom"), "fallback")).toBe("fallback");
 		expect(failureText(t, serverError("notFound"), "fallback")).toBe(
 			t.serverErrors.notFound,

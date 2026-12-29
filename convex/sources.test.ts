@@ -1013,6 +1013,19 @@ describe("test and options", () => {
 			t.withIdentity(ERIC).action(api.sources.options, { connectionId }),
 		).rejects.toMatchObject({ data: { code: "providerRevoked" } });
 	});
+
+	it("says Linear asks to wait when it rate-limits a manual action (APP-2203)", async () => {
+		const t = setup();
+		const linear = stubLinear();
+		const connectionId = await connectLinear(t);
+		linear.rateLimit = { status: 400 };
+		await expect(
+			t.withIdentity(ERIC).action(api.sources.test, { connectionId, ...RULE }),
+		).rejects.toMatchObject({ data: { code: "providerRateLimited" } });
+		await expect(
+			t.withIdentity(ERIC).action(api.sources.options, { connectionId }),
+		).rejects.toMatchObject({ data: { code: "providerRateLimited" } });
+	});
 });
 
 describe("answers on issue rows", () => {

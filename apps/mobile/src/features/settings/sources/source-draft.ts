@@ -105,13 +105,42 @@ export function moreCount(test: SourceTest): number {
 	return Math.max(0, test.total - test.rows.length);
 }
 
-/** How a failed test reads (W9d): revoked asks to reconnect. */
-export function testFailure(caught: unknown): "revoked" | "invalid" | "failed" {
+export type TestFailure = "revoked" | "invalid" | "rateLimited" | "failed";
+
+/**
+ * How a failed test reads (W9d): revoked asks to reconnect; Linear asking
+ * Helm to wait says so instead of "not responding" (APP-2203).
+ */
+export function testFailure(caught: unknown): TestFailure {
 	const code = serverErrorCode(caught);
 	if (code === "providerRevoked") return "revoked";
 	if (code === "invalidInput") return "invalid";
+	if (code === "providerRateLimited") return "rateLimited";
 	return "failed";
 }
+
+/** The test copy keys (title, body) for a failure. */
+export function failureCopy(
+	failure: TestFailure,
+): readonly [TestCopyKey, TestCopyKey] {
+	return FAILURE_COPY[failure];
+}
+
+/** The pickers' failure copy: an invalid rule cannot fail a catalog read. */
+export function catalogCopy(
+	failure: TestFailure,
+): readonly [TestCopyKey, TestCopyKey] {
+	return failureCopy(failure === "invalid" ? "failed" : failure);
+}
+
+type TestCopyKey = keyof Messages["sources"]["test"];
+
+const FAILURE_COPY = {
+	revoked: ["revokedTitle", "revokedBody"],
+	invalid: ["invalidTitle", "invalidBody"],
+	rateLimited: ["rateLimitedTitle", "rateLimitedBody"],
+	failed: ["failedTitle", "failedBody"],
+} as const satisfies Record<TestFailure, readonly [TestCopyKey, TestCopyKey]>;
 
 /** A known server code's message, else the fallback; never raw server text. */
 export function failureText(

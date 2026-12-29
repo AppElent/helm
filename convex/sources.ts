@@ -326,6 +326,8 @@ function providerError(error: unknown): never {
 		throw appError("providerRevoked");
 	if (error instanceof ProviderError && error.failure === "invalidRule")
 		throw appError("invalidInput");
+	if (error instanceof ProviderError && error.failure === "rateLimited")
+		throw appError("providerRateLimited");
 	throw appError("providerUnreachable");
 }
 
