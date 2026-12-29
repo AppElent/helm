@@ -10,6 +10,7 @@ import type { Doc } from "./_generated/dataModel";
 import { CLOCK_RULES, editRule, readsEdits } from "./lib/edits";
 import { closePulled } from "./lib/sources";
 import schema from "./schema";
+import { applyResults } from "./sync";
 
 afterEach(() => {
 	vi.useRealTimers();
@@ -33,13 +34,18 @@ const CALL_ARGS = 4 * 1024 * 1024;
  * every row with `CLOCK_RULES` settled wide type edits stamped like the
  * snapshot, labels cut, and the project the app is read from renamed.
  */
-async function fullAccount(
-	/** Short titles and no uncertainty: room for long details elsewhere. */
+async function fullAccount({
 	compact = false,
-) {
+	maximalRefs = false,
+	writeMiB = 16,
+} = {}) {
 	vi.useFakeTimers();
 	vi.setSystemTime(NOW - 30_000);
-	const t = convexTest({ schema, modules, transactionLimits: true });
+	const t = convexTest({
+		schema,
+		modules,
+		transactionLimits: { bytesWritten: writeMiB * 1024 * 1024 },
+	});
 	const fields = {
 		app: { from: "project" as const },
 		type: { labelGroup: group(0) },
@@ -72,13 +78,15 @@ async function fullAccount(
 			),
 		);
 	});
+	const apply = (args: Parameters<typeof applyResults>[1]) =>
+		t.action((ctx) => applyResults(ctx, args));
 	const run = (
 		startedAt: number | undefined,
 		app: string,
 		labelsCut = true,
 		count: number = SOURCE_MAX_ISSUES,
 	) =>
-		t.mutation(internal.sync.apply, {
+		apply({
 			owner: ERIC.subject,
 			startedAt,
 			results: sourceIds.map((sourceId, index) => ({
@@ -90,8 +98,15 @@ async function fullAccount(
 					// Every text field at its widest; a key and link as Linear makes them.
 					return {
 						externalId: `${`${i}`.padStart(8, "0")}-0000-4000-8000-000000000000`,
-						key: `ENG-${i}`,
-						url: `https://linear.app/acme/issue/ENG-${i}/${"s".repeat(80)}`,
+						key: maximalRefs
+							? `ENG-${i}`.padEnd(LIMITS.refExternalId, "鍵")
+							: `ENG-${i}`,
+						url: maximalRefs
+							? `https://linear.app/acme/issue/ENG-${i}/`.padEnd(
+									LIMITS.url,
+									"記",
+								)
+							: `https://linear.app/acme/issue/ENG-${i}/${"s".repeat(80)}`,
 						title: compact ? "Issue" : "題".repeat(LIMITS.title),
 						uncertainty: compact ? undefined : "不".repeat(LIMITS.uncertainty),
 						app: APP(app),
@@ -112,7 +127,9 @@ async function fullAccount(
 		).filter((job) => job.name.includes(name));
 	const parts = async () => (await jobs("applyLater")).length;
 	const total = SOURCE_MAX_ENABLED * SOURCE_MAX_ISSUES;
-	expect((await run(NOW - 30_000, "Old project")).inserted).toBe(total);
+	const initial = await run(NOW - 30_000, "Old project");
+	if (writeMiB === 16) expect(initial.inserted).toBe(total);
+	else expect(initial.inserted).toBeLessThan(total);
 
 	// Each row's edits: the current rule's and fifteen settled older ones,
 	// all stamped like the snapshot, recorded before the next run started.
@@ -229,7 +246,19 @@ it("defers before the read limit when rows carry long details too (APP-2125)", a
 }, 120_000);
 
 it("closes long rows nothing matches before it reads edits (APP-2125)", async () => {
-	const { t, run, items, seed, total } = await fullAccount(true);
+	await checkCloses(true, true);
+}, 120_000);
+
+it.each([true, false])(
+	"closes 110 long rows at full width with labelsCut=%s (APP-2284)",
+	async (cut) => {
+		await checkCloses(false, cut);
+	},
+	120_000,
+);
+
+async function checkCloses(compact: boolean, cut: boolean) {
+	const { t, run, items, seed, total } = await fullAccount({ compact });
 	await seed();
 	// Each source's last 22 rows no longer match: 110 rows with long details.
 	const matched = 178;
@@ -245,12 +274,17 @@ it("closes long rows nothing matches before it reads edits (APP-2125)", async ()
 		});
 	vi.setSystemTime(NOW);
 
-	expect((await run(NOW, "Renamed project", true, matched)).closed).toBe(
-		unmatched.length,
-	);
+	const first = await run(NOW, "Renamed project", cut, matched);
+	if (compact) expect(first.closed).toBe(unmatched.length);
+	else expect(first.closed).toBeLessThan(unmatched.length);
 	await t.finishAllScheduledFunctions(vi.runAllTimers);
 	const gone = new Set(unmatched.map((item) => item._id));
 	const rows = await items();
+	expect(rows).toHaveLength(total);
+	expect(rows.filter((item) => item.status === "open")).toHaveLength(
+		total - unmatched.length,
+	);
+	expect(new Set(rows.map((item) => item.dedupeKey)).size).toBe(total);
 	expect(
 		rows
 			.filter((item) => gone.has(item._id))
@@ -259,13 +293,13 @@ it("closes long rows nothing matches before it reads edits (APP-2125)", async ()
 	await expectRows(
 		rows.filter((item) => !gone.has(item._id)),
 		"Renamed project",
-		WIDE("類"),
+		cut ? WIDE("類") : SNAPSHOT_TYPE,
 		total - unmatched.length,
 	);
-}, 120_000);
+}
 
 it("reopens long closed rows within the read limit (APP-2125)", async () => {
-	const { t, run, items, seed, total } = await fullAccount(true);
+	const { t, run, items, seed, total } = await fullAccount({ compact: true });
 	await seed();
 	// The last 110 rows carry long details and were closed as obsolete.
 	const closed = (await items()).slice(-110);
@@ -360,7 +394,19 @@ it("stops a run's next part once a source changed (APP-2125)", async () => {
 }, 120_000);
 
 it("sends one summary for the rows a run reopens across its parts (APP-2125)", async () => {
-	const { t, run, items, jobs, seed, total } = await fullAccount();
+	await checkSummary(0);
+}, 120_000);
+
+it.each([30, 60])(
+	"sends one summary with %i long closed rows (APP-2284)",
+	async (long) => {
+		await checkSummary(long);
+	},
+	120_000,
+);
+
+async function checkSummary(long: number) {
+	const { t, run, items, jobs, seed, total, parts } = await fullAccount();
 	await seed();
 	await t.run(async (ctx) => {
 		await ctx.db.insert("devices", {
@@ -385,9 +431,16 @@ it("sends one summary for the rows a run reopens across its parts (APP-2125)", a
 	vi.setSystemTime(NOW - 10_000);
 	expect((await run(NOW - 10_000, "Old project", true, 0)).closed).toBe(total);
 	vi.setSystemTime(NOW);
+	// Put the details on already closed rows, isolating the reopen budget.
+	for (const item of (await items()).slice(0, long))
+		await t.run((ctx) =>
+			ctx.db.patch(item._id, { details: "文".repeat(LIMITS.details) }),
+		);
 
 	await run(NOW, "Renamed project");
-	expect(await jobs("push:send")).toHaveLength(0);
+	// Only the last part may send, whether direct or scheduled.
+	if (!long) expect(await parts()).toBeGreaterThan(0);
+	if (await parts()) expect(await jobs("push:send")).toHaveLength(0);
 	// The parts only: a send would call Expo.
 	await drain(t, "applyLater", (args) =>
 		t.mutation(internal.sync.applyLater, args as never),
@@ -403,4 +456,58 @@ it("sends one summary for the rows a run reopens across its parts (APP-2125)", a
 	expect(messages).toHaveLength(1);
 	expect(messages[0]?.data.section).toBe("triaged");
 	expect(messages[0]?.items).toHaveLength(total);
+	expect(new Set(messages[0]?.items)).toEqual(new Set(rows.map((r) => r._id)));
+	for (const job of await jobs("applyLater"))
+		expect(getConvexSize(job.args)).toBeLessThan(CALL_ARGS);
+}
+
+// Also force a tight budget so a first sync must continue across transactions.
+it.each([16, 5])(
+	"inserts maximum keys and URLs once with a %i MiB write budget (APP-2284)",
+	async (writeMiB) => {
+		const { t, items, total, jobs } = await fullAccount({
+			maximalRefs: true,
+			writeMiB,
+		});
+		await t.finishAllScheduledFunctions(vi.runAllTimers);
+		const rows = await items();
+		expect(rows).toHaveLength(total);
+		expect(new Set(rows.map((item) => item.dedupeKey)).size).toBe(total);
+		for (const job of await jobs("applyLater"))
+			expect(getConvexSize(job.args)).toBeLessThan(CALL_ARGS);
+		expect(
+			rows.every(
+				(item) =>
+					item.status === "open" &&
+					item.refs[0]?.externalId.length === LIMITS.refExternalId &&
+					item.refs[0]?.url?.length === LIMITS.url,
+			),
+		).toBe(true);
+	},
+	120_000,
+);
+
+it("keeps a row changed while its close was waiting (APP-2284)", async () => {
+	const { t, items, run, total, parts } = await fullAccount();
+	for (const item of (await items()).slice(-60))
+		await t.withIdentity(ERIC).mutation(api.items.update, {
+			itemId: item._id,
+			patch: { details: "文".repeat(LIMITS.details) },
+		});
+	const first = await run(NOW, "Old project", true, 0);
+	expect(first.closed).toBeLessThan(total);
+	expect(await parts()).toBeGreaterThan(0);
+	const pending = (await items()).find((item) => item.status === "open");
+	if (!pending) throw Error("expected a pending close");
+	vi.setSystemTime(NOW + 1);
+	await t.withIdentity(ERIC).mutation(api.items.update, {
+		itemId: pending._id,
+		patch: { details: "Changed" },
+	});
+	await t.finishAllScheduledFunctions(vi.runAllTimers);
+	expect(
+		(await items())
+			.filter((item) => item.status === "open")
+			.map((item) => item._id),
+	).toEqual([pending._id]);
 }, 120_000);

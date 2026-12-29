@@ -331,7 +331,7 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 		owner,
 	});
 	if (sources.length === 0) {
-		await ctx.runMutation(internal.sync.apply, { owner, results: [] });
+		await applyResults(ctx, { owner, results: [] });
 		return;
 	}
 	const tokens = new Map<
@@ -450,7 +450,7 @@ async function runSources(ctx: ActionCtx, owner: string): Promise<void> {
 			connectionId,
 			sawUntil,
 		});
-	const { newFailures } = await ctx.runMutation(internal.sync.apply, {
+	const { newFailures } = await applyResults(ctx, {
 		owner,
 		results,
 		startedAt: now,
@@ -489,6 +489,68 @@ function sameRow(item: Doc<"items">, wanted: Wanted): boolean {
 	);
 }
 
+/** A row a part of a run left for the next (APP-2125). */
+const laterRowValidator = v.object({
+	sourceId: v.id("sources"),
+	provider: v.string(),
+	row: pulledRowValidator,
+});
+type LaterRow = Infer<typeof laterRowValidator>;
+
+/** What a notification needs of a row the run opened (APP-2016). */
+const openedValidator = v.object({
+	itemId: v.id("items"),
+	section: v.union(v.literal("new"), v.literal("triaged")),
+	title: v.string(),
+	unsure: v.boolean(),
+});
+type OpenedRow = Infer<typeof openedValidator>;
+
+/**
+ * What every part of one run shares: when it started, the sources it read
+ * and at which version, and the sources that failed.
+ */
+const runValidator = v.object({
+	/** When the run read its sources; absent applies the run as it is. */
+	startedAt: v.optional(v.number()),
+	/** Orders the run against others: `startedAt`, else when it applied. */
+	runAt: v.number(),
+	/** Every enabled source's `updatedAt` when the run applied. */
+	versions: v.array(
+		v.object({ sourceId: v.id("sources"), version: v.number() }),
+	),
+	failed: v.array(v.id("sources")),
+});
+type RunParts = Infer<typeof runValidator>;
+
+const laterArgs = v.object({
+	owner: v.string(),
+	run: runValidator,
+	rows: v.array(laterRowValidator),
+	opened: v.array(openedValidator),
+	// Jobs already queued before APP-2284 have no deferred closes.
+	close: v.optional(
+		v.array(v.object({ id: v.id("items"), version: v.number() })),
+	),
+});
+type LaterArgs = Infer<typeof laterArgs>;
+
+/**
+ * A direct mutation can carry the full snapshot (16 MiB). Keep one chain
+ * until the remaining work fits in a scheduled call (4 MiB), so there is
+ * only one last part to notify the owner (APP-2284).
+ */
+export async function applyResults(
+	ctx: ActionCtx,
+	args: { owner: string; results: Result[]; startedAt?: number },
+) {
+	const { next, ...first } = await ctx.runMutation(internal.sync.apply, args);
+	let remaining = next ?? null;
+	while (remaining)
+		remaining = await ctx.runMutation(internal.sync.applyLater, remaining);
+	return first;
+}
+
 /**
  * Applies one run: upserts a row per matching issue, moves rows between
  * sections, closes rows nothing matches, and records each source's result.
@@ -501,6 +563,7 @@ export const apply = internalMutation({
 		startedAt: v.optional(v.number()),
 	},
 	returns: v.object({
+		next: v.optional(laterArgs),
 		inserted: v.number(),
 		updated: v.number(),
 		closed: v.number(),
@@ -597,9 +660,9 @@ export const apply = internalMutation({
 
 		let closed = 0;
 		const open = await openPulledItems(ctx, owner);
-		// Rows nothing matches close first: what the run must do. What is
-		// left of the transaction then goes to the matches, and those that do
-		// not fit go to a next part (APP-2125).
+		// Closing patches the whole row. Leave the remainder to a fresh
+		// transaction before a run of long details exhausts the read budget.
+		const close: NonNullable<LaterArgs["close"]> = [];
 		for (const item of open) {
 			if (item.origin.type !== "pull" || wanted.has(item.dedupeKey)) continue;
 			// A failed source keeps the rows already shown.
@@ -609,6 +672,10 @@ export const apply = internalMutation({
 			if (source?.enabled && !ran.has(source._id)) continue;
 			// An edit after the run read Linear may have made it match again.
 			if (startedAt !== undefined && editedSince(item, startedAt)) continue;
+			if (close.length || !(await room(ctx, CLOSE_RESERVE))) {
+				close.push({ id: item._id, version: item.updatedAt });
+				continue;
+			}
 			await closePulled(ctx, item);
 			closed++;
 		}
@@ -630,8 +697,9 @@ export const apply = internalMutation({
 		});
 		for (const [dedupeKey, want] of wanted)
 			await applyRow(ctx, run, dedupeKey, want);
-		await finishApplying(ctx, run);
+		const next = await finishApplying(ctx, run, [], close);
 		return {
+			next: next ?? undefined,
 			inserted: run.inserted,
 			updated: run.updated,
 			closed,
@@ -640,59 +708,22 @@ export const apply = internalMutation({
 	},
 });
 
-/**
- * What a part of a run keeps of Convex's 16 MiB read and write limits
- * before it takes on another row (APP-2125): the row itself (well under
- * 1 MiB), its edits document, its write and the notifications.
- */
-const ROW_RESERVE = 2 * 1024 * 1024;
-/** What one next part's arguments may hold, within Convex's 4 MiB a call. */
+// A close patches one already read row. A match also needs room for
+// edits and notifications. Keep scheduled calls below Convex's 4 MiB cap.
+const CLOSE_RESERVE = 1024 * 1024;
+const ROW_RESERVE = 2 * CLOSE_RESERVE;
 const LATER_ARGS_BYTES = 3 * 1024 * 1024;
 
 /** Whether this transaction can still take on a row and its edits (APP-2125). */
-async function room(ctx: MutationCtx) {
+async function room(ctx: MutationCtx, reserve = ROW_RESERVE) {
 	const { bytesRead, bytesWritten, documentsRead } =
 		await ctx.meta.getTransactionMetrics();
 	return (
-		bytesRead.remaining > ROW_RESERVE &&
-		bytesWritten.remaining > ROW_RESERVE &&
+		bytesRead.remaining > reserve &&
+		bytesWritten.remaining > reserve &&
 		documentsRead.remaining > 1_000
 	);
 }
-
-/** A row a part of a run left for the next (APP-2125). */
-const laterRowValidator = v.object({
-	sourceId: v.id("sources"),
-	provider: v.string(),
-	row: pulledRowValidator,
-});
-type LaterRow = Infer<typeof laterRowValidator>;
-
-/** What a notification needs of a row the run opened (APP-2016). */
-const openedValidator = v.object({
-	itemId: v.id("items"),
-	section: v.union(v.literal("new"), v.literal("triaged")),
-	title: v.string(),
-	unsure: v.boolean(),
-});
-type OpenedRow = Infer<typeof openedValidator>;
-
-/**
- * What every part of one run shares: when it started, the sources it read
- * and at which version, and the sources that failed.
- */
-const runValidator = v.object({
-	/** When the run read its sources; absent applies the run as it is. */
-	startedAt: v.optional(v.number()),
-	/** Orders the run against others: `startedAt`, else when it applied. */
-	runAt: v.number(),
-	/** Every enabled source's `updatedAt` when the run applied. */
-	versions: v.array(
-		v.object({ sourceId: v.id("sources"), version: v.number() }),
-	),
-	failed: v.array(v.id("sources")),
-});
-type RunParts = Infer<typeof runValidator>;
 
 /**
  * One transaction's state while it applies a run's rows: what it did, and
@@ -750,18 +781,13 @@ function leaveRest(run: Applying, want: Wanted) {
 	});
 }
 
-/**
- * Schedules the next parts for the rows this part left (APP-2125), each
- * within Convex's size of one call's arguments. The rows the run opened
- * are notified once, by its last part, so a run sends one summary as
- * before. Only rows past one call's size start a second chain of parts,
- * which then notifies its own rows apart (APP-2284).
- */
+/** Carry opened rows forward until the last part queues one summary. */
 async function finishApplying(
 	ctx: MutationCtx,
 	run: Applying,
-	carried: OpenedRow[] = [],
-) {
+	carried: OpenedRow[],
+	close: LaterArgs["close"],
+): Promise<LaterArgs | null> {
 	const opened = [
 		...carried,
 		...run.opened
@@ -775,25 +801,20 @@ async function finishApplying(
 				}),
 			),
 	];
-	if (!run.later.length) return notify(ctx, run.owner, opened);
-	const parts: LaterRow[][] = [[]];
-	let size = getConvexSize(opened);
-	for (const row of run.later) {
-		const rowSize = getConvexSize(row);
-		if (parts.at(-1)?.length && size + rowSize > LATER_ARGS_BYTES) {
-			parts.push([]);
-			size = 0;
-		}
-		parts.at(-1)?.push(row);
-		size += rowSize;
+	if (!run.later.length && !close?.length) {
+		await notify(ctx, run.owner, opened);
+		return null;
 	}
-	for (const [i, rows] of parts.entries())
-		await ctx.scheduler.runAfter(0, internal.sync.applyLater, {
-			owner: run.owner,
-			run: run.parts,
-			rows,
-			opened: i === 0 ? opened : [],
-		});
+	const next = {
+		owner: run.owner,
+		run: run.parts,
+		rows: run.later,
+		opened,
+		close: close?.length ? close : undefined,
+	};
+	if (getConvexSize(next) > LATER_ARGS_BYTES) return next;
+	await ctx.scheduler.runAfter(0, internal.sync.applyLater, next);
+	return null;
 }
 
 /** Queues the notifications for the rows a run opened (APP-2016). */
@@ -815,21 +836,14 @@ async function notify(ctx: MutationCtx, owner: string, opened: OpenedRow[]) {
 /**
  * The next part of a run: the rows one transaction had no room for, from
  * the same snapshot and with the same start, so each ends as if the run had
- * applied them at once. It closes nothing, and it reads only its own rows:
- * the run's first part did the rest. A newer run, or a source added,
- * removed or changed since, makes it stop: that run applies these rows
- * itself; so does an account that deleted its data.
+ * applied them at once. It reads only its own rows.
+ * A newer run or a change to the enabled sources supersedes this work.
+ * Account deletion stops it too.
  */
 export const applyLater = internalMutation({
-	args: {
-		owner: v.string(),
-		run: runValidator,
-		rows: v.array(laterRowValidator),
-		/** Rows the run opened so far, notified by its last part. */
-		opened: v.array(openedValidator),
-	},
-	returns: v.null(),
-	handler: async (ctx, { owner, run: parts, rows, opened }) => {
+	args: laterArgs,
+	returns: v.union(laterArgs, v.null()),
+	handler: async (ctx, { owner, run: parts, rows, opened, close = [] }) => {
 		if (await isDeleted(ctx, owner)) return null;
 		const sources = new Map<string, Doc<"sources">>();
 		for (const source of await ctx.db
@@ -862,6 +876,21 @@ export const applyLater = internalMutation({
 			parts,
 			byKey: new Map(),
 		});
+		// Never close a row that was edited or reopened while this part waited.
+		let processed = 0;
+		for (const { id, version } of close) {
+			if (!(await room(ctx))) break;
+			const item = await ctx.db.get(id);
+			if (
+				item?.owner === owner &&
+				item.origin.type === "pull" &&
+				item.status === "open" &&
+				item.updatedAt === version &&
+				(parts.startedAt === undefined || !editedSince(item, parts.startedAt))
+			)
+				await closePulled(ctx, item);
+			processed++;
+		}
 		for (const { sourceId, provider, row } of rows) {
 			const source = sources.get(sourceId);
 			if (!source) continue;
@@ -871,8 +900,7 @@ export const applyLater = internalMutation({
 				row,
 			});
 		}
-		await finishApplying(ctx, run, opened);
-		return null;
+		return finishApplying(ctx, run, opened, close.slice(processed));
 	},
 });
 
