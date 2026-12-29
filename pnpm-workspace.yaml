@@ -39,16 +39,17 @@ overrides:
   # @clerk/react (Clerk Core 3), so keep the old package out of the graph.
   "convex>@clerk/clerk-react": "-"
 
-  # APP-2297. Remove each floor when all parents resolve above it.
-  "node-forge@>=1 <1.4.4": "^1.4.4"
-  "semver@>=7 <7.8.6": "^7.8.6"
-  "tar@>=7 <7.5.24": "^7.5.24"
-  "ws@>=8 <8.23.0": "^8.23.0"
+  # APP-2297. Drop each floor once its parents resolve it unaided.
+  "node-forge@>=1 <1.4.4": "^1.4.4" # GHSA-w73w-hhm4-q25p · eas-cli
+  "semver@>=7 <7.8.6": "^7.8.6" # GHSA-rfgr-cjwv-66j6 · eas-cli and @expo/eas-json
+  "tar@>=7 <7.5.24": "^7.5.24" # GHSA-ph3c-p786-j4rp · eas-cli still needs tar 7
+  "ws@>=8 <8.23.0": "^8.23.0" # GHSA-37g9-w4hg-h9qr · eas-cli and viem/isows
 
-  # Same exceptions as Arcade Club. Expo and xcode call uuid v1/v4 via
-  # CommonJS, EAS uses diffLines, and jsdom 26 uses parse5 in tests.
+  # GHSA-w5hq-g745-h8pq · xcode, Expo bunyan and rudder use CommonJS v1/v4.
   "uuid@>=7 <11.1.1": "^11.1.1"
+  # GHSA-73rr-hh4g-fpgx · eas-cli uses only diffLines, still exported by 8.
   "diff@>=6 <8.0.3": "^8.0.3"
+  # GHSA-wp8c-jm64-5g84 · jest-expo brings jsdom 26. Node >=22.19 can require parse5 8.
   "parse5@>=7 <8.1.1": "^8.1.1"
 
 # @clerk/expo's config plugin imports @expo/config-plugins at runtime but only
