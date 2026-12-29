@@ -1,0 +1,164 @@
+# Adapt before use: <worker> (the top-level name in wrangler.jsonc, three
+# times), <deployment> (ENV_CONFIG.convex.deployments.dev without `dev:`), the
+# build command (an app without `build:development` runs `pnpm build`) and any
+# build step the web app needs first, such as `pnpm build:packages`. `/version`
+# must report `commit` (GIT_COMMIT when set, before GITHUB_SHA), `deployedAt`
+# (the build's BUILT_AT) and `convex` (the deployment name from VITE_CONVEX_URL). Pairs with
+# deployments.md and environments.md: wrangler.jsonc needs `env.dev` with
+# `"name": "<worker>-dev"`, `"workers_dev": true`, `"routes": []` and its own
+# copy of every binding, and the `dev` GitHub Environment needs the dev build
+# values and Cloudflare credentials, written by `pnpm env:apply dev --only
+# github`. Create both before this file reaches main: its own merge starts a run.
+#
+# Keeps the <worker>-dev Worker on main's web app, built against the shared dev
+# Convex deployment and the Clerk development instance, so agents can check a
+# merged change on a deployed URL. It is its own workflow, so it never blocks,
+# queues behind, or cancels a staging or production deploy, and a failed dev
+# publish leaves those untouched. Convex dev (convex-dev.yml) pushes the
+# backend on its own; a dev Worker may run a few minutes ahead of it.
+name: Worker dev
+
+on:
+  push:
+    branches: [main]
+    # The same paths deploy.yml ignores.
+    paths-ignore:
+      - "designs/**"
+      - "docs/**"
+      - "*.md"
+  # Manual rerun of main, for a missed or failed publish.
+  workflow_dispatch:
+
+# One publish at a time; a newer merge or manual rerun queues behind the running
+# one and replaces any older run still waiting (shown as cancelled). Every run
+# publishes main's head at the time it starts, not its own commit, so whichever
+# run replaces another, even a re-run of an old one, the dev Worker ends on the
+# latest main. A manual run from another ref gets its own group and fails at
+# Guard ref, never displacing main's.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'deploy-dev-worker' || format('dev-worker-refused-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  publish-dev:
+    runs-on: ubuntu-latest
+    # A hung run would hold deploy-dev-worker, and every later merge.
+    timeout-minutes: 20
+    environment:
+      name: dev
+      url: https://<worker>-dev.appelent.workers.dev
+    permissions: { contents: read }
+    env:
+      # Build values from the `dev` Environment. Secrets never go here: each
+      # step that uses one sets it, so install scripts never see them.
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+      VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL }}
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      VITE_SENTRY_ENVIRONMENT: development
+      # The Cloudflare Vite plugin picks the Wrangler env at build time and
+      # `wrangler deploy` follows dist/server/wrangler.json; --env is ignored.
+      CLOUDFLARE_ENV: dev
+      EXPECTED_WORKER: <worker>-dev
+      DEV_DEPLOYMENT: <deployment>
+      ORIGIN: https://<worker>-dev.appelent.workers.dev
+    steps:
+      - name: Guard ref
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Dev publishes run from main only (got ${GITHUB_REF})."
+          exit 1
+
+      # Dev services only: the Clerk development instance and the shared dev
+      # Convex deployment. A production value here would point the dev Worker
+      # at production data.
+      - name: Check dev services
+        run: |
+          case "$VITE_CLERK_PUBLISHABLE_KEY" in
+            pk_test_?*) ;;
+            *) echo "::error::VITE_CLERK_PUBLISHABLE_KEY in the dev Environment is missing or not a pk_test_ key."; exit 1 ;;
+          esac
+          case "$VITE_CONVEX_URL" in
+            https://<deployment>.*convex.cloud) ;;
+            *) echo "::error::VITE_CONVEX_URL in the dev Environment is '${VITE_CONVEX_URL:-missing}', not the <deployment> dev deployment."; exit 1 ;;
+          esac
+
+      # main's head when the job starts, not the commit that queued the run:
+      # a re-run or a run that replaced a newer one still publishes the latest
+      # main, so no run can roll the dev Worker back.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: main }
+
+      - name: Pick commit
+        run: |
+          commit=$(git rev-parse HEAD)
+          # GIT_COMMIT names this checkout in the build, not GITHUB_SHA.
+          { echo "COMMIT=$commit"; echo "GIT_COMMIT=$commit"; } >> "$GITHUB_ENV"
+          [ "$commit" = "$GITHUB_SHA" ] || echo "::notice::Publishing main's head $commit instead of $GITHUB_SHA, which main has moved past."
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+
+      # BUILT_AT tells this build from an earlier one of the same commit.
+      - name: Stamp build
+        run: echo "BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: pnpm build:development
+
+      # A build for another env would replace the staging or production Worker,
+      # and a route would take over another Worker's domain.
+      - name: Guard Worker name
+        run: |
+          config=dist/server/wrangler.json
+          built=$(jq -r .name "$config")
+          if [ "$built" != "$EXPECTED_WORKER" ]; then
+            echo "::error::Built Worker is $built, expected $EXPECTED_WORKER. Check CLOUDFLARE_ENV and env.dev in wrangler.jsonc."
+            exit 1
+          fi
+          if ! jq -e '.workers_dev == true and .routes == [] and (has("route") | not)' "$config" > /dev/null; then
+            echo "::error::$EXPECTED_WORKER must serve workers.dev only: set \"workers_dev\": true and \"routes\": [] in env.dev, without \"route\"."
+            exit 1
+          fi
+
+      - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm exec wrangler deploy
+
+      # /version must report this build (commit, build stamp and the dev
+      # deployment) within about a minute, then the home page must answer 200
+      # (redirects pass), so a Worker 404 fails the run.
+      - name: Smoke check
+        run: |
+          want="$COMMIT $BUILT_AT $DEV_DEPLOYMENT"
+          seen=
+          for _ in $(seq 1 12); do
+            body=$(curl -fsS --max-time 10 "$ORIGIN/version" || true)
+            seen=$(printf '%s' "$body" | jq -r '"\(.commit) \(.deployedAt) \(.convex)"' 2>/dev/null || true)
+            [ "$seen" = "$want" ] && break
+            sleep 5
+          done
+          if [ "$seen" != "$want" ]; then
+            echo "::error::$ORIGIN/version reports '${seen:-nothing}', expected '$want'."
+            exit 1
+          fi
+          status=
+          for _ in 1 2 3 4 5; do
+            status=$(curl -sSL -o /dev/null -w '%{http_code}' --max-time 20 "$ORIGIN/" || true)
+            [ "$status" = "200" ] && break
+            sleep 5
+          done
+          if [ "$status" != "200" ]; then
+            echo "::error::$ORIGIN/ answered ${status:-nothing} after the publish."
+            exit 1
+          fi
+          {
+            echo "### dev"
+            echo
+            echo '```json'
+            printf '%s\n' "$body" | jq .
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

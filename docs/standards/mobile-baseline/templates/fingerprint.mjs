@@ -7,13 +7,14 @@
 // EAS records on a build.
 //
 //   node apps/mobile/scripts/fingerprint.mjs              # this checkout, per variant
+//   node apps/mobile/scripts/fingerprint.mjs check        # verify Expo config hashes
 //   node apps/mobile/scripts/fingerprint.mjs diff <base>  # Markdown: what changed vs
 //                                                         # another checkout (CI)
 //
 // `diff` needs `<base>` installed (`pnpm install`), because native modules
 // are fingerprinted from node_modules.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -111,10 +112,33 @@ function diff(baseRepo) {
 	return lines.join("\n");
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// realpath on both sides: run through a symlinked path (macOS /tmp), the script must still run, not exit silently.
+const realPath = (file) => {
+	try {
+		return realpathSync(file);
+	} catch {
+		return resolve(file);
+	}
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) {
 	const [command, base] = process.argv.slice(2);
 	if (command === "diff" && base) {
 		console.log(diff(base));
+	} else if (command === "check") {
+		// Expo silently drops the config and plugins when app config evaluation fails.
+		for (const variant of VARIANTS) {
+			for (const platform of PLATFORMS) {
+				const { sources } = fingerprint(variant, platform);
+				if (!sources.some(({ id, hash }) =>
+					id === "expoConfig" && typeof hash === "string" && hash.length > 0
+				)) {
+					console.error(
+						`${variant} ${platform}: missing hashed expoConfig in fingerprint. Check Expo config and plugin dependencies.`,
+					);
+					process.exitCode = 1;
+				}
+			}
+		}
 	} else if (!command) {
 		for (const variant of VARIANTS) {
 			const hashes = PLATFORMS.map(
@@ -123,7 +147,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 			console.log(`${variant.padEnd(12)} ${hashes.join("  ")}`);
 		}
 	} else {
-		console.error("Usage: fingerprint.mjs [diff <base checkout>]");
+		console.error("Usage: fingerprint.mjs [check | diff <base checkout>]");
 		process.exit(1);
 	}
 }

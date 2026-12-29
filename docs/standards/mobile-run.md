@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read before running, driving, or screenshotting an app's mobile build on an iOS simulator.
-version: 4.1.0
+version: 4.1.1
 applies_to: [mobile]
 ---
 
@@ -14,7 +14,7 @@ applies_to: [mobile]
 
 - **One script, one config.** `node scripts/run-mobile.mjs`, synced and never edited in an app, runs every app's dev client; no app keeps its own driver. Each app declares only `"runMobile": { "bundleId": "<development bundle ID>", "port": <base> }` in `apps/mobile/package.json`. Base ports: Foundry 8090, Fairway 8091, Gather 8092, Arcade Club 8093. `up` moves to a free port and never reuses or stops another checkout's Metro ([ports](mobile-run/details.md#ports)).
 - **Devices come from Simlock, through T3.** Lease with T3's `device_list` and `device_open` on the **Simlock** host (`simlock:ios:<model>`; `iPhone 17 Pro` unless the task needs another) and pass the returned `agent-device` command to `up --device <command>` (or `RUN_MOBILE_DEVICE`). Never lease from **This machine**: those stock simulators are Eric's.
-- **Drive only through that command** (`ad`, `signin`, `ss`), so Eric can watch in T3's Device panel. `xcrun simctl`, Maestro and a plain `agent-device` cannot see Simlock's device set. Never use the desktop iOS Simulator tool or computer use ([agent permissions](agent-permissions.md#driving-simulators-unattended)).
+- **Drive only through that command** (`ad`, `signin`, `ss`), so Eric can watch in T3's Device panel. `xcrun simctl`, Maestro and a plain `agent-device` cannot see Simlock's device set. Never use the desktop iOS Simulator tool or computer use ([agent permissions](agent-permissions.md#computer-use)).
 - **Return the device:** `down`, then `device_close` with `shutdown: true`, before the thread ends, even after a failed `up`.
 - **Private state.** Commands stop when the state directory is not private; point `RUN_MOBILE_STATE` only at a directory only you can write ([state](mobile-run/details.md#state)).
 - **Backend check.** `up` stops when the bundle Metro serves inlines a different `EXPO_PUBLIC_CONVEX_URL` than `apps/mobile/.env.local` (and `.env`). Make no writes until `backend` passes. The check prints only Convex origins; never grep or print a bundle: it inlines the test user's password.

@@ -1,0 +1,123 @@
+# A non-web job chained after the production deploy, such as publishing a
+# mobile OTA update. Adapt before use: the name, PUBLISH_TARGET, the default
+# working directory and the publish steps. Copy it to .github/workflows/ (for
+# example mobile-update.yml) and call it from deploy.yml after production:
+#
+#   mobile:
+#     needs: production
+#     uses: ./.github/workflows/mobile-update.yml
+#     permissions: { contents: read, actions: read }
+#     secrets: inherit
+#
+# Without `actions: read` on that caller job, the job below gets no more than
+# the caller grants and the guard cannot list Deploy's runs. Add any other
+# permission the job needs, such as contents: write to move a tag, to both.
+name: Mobile Update
+
+on:
+  workflow_call:
+  # A manual run publishes main's head: the recovery after a failed or skipped
+  # chained run.
+  # Start it only once production has deployed the backend this code calls.
+  workflow_dispatch:
+
+# One publish at a time, never cancelled: a manual run and a chained one queue
+# behind each other instead of overlapping. The group differs from Deploy's
+# `deploy`, which holds the caller; the same name in both would deadlock. A
+# manual run from another ref gets a group of its own, so it never replaces a
+# waiting publish for main and then fails at the ref guard.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'mobile-update' || format('mobile-update-refused-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  # Guard the job that publishes. With several jobs, "Re-run failed jobs" can
+  # re-run any one of them alone, so every job that publishes or moves state
+  # (such as a tag) guards itself, or checks that this attempt published.
+  publish:
+    runs-on: ubuntu-latest
+    # actions: read lets the stale re-run guard list Deploy's runs.
+    permissions: { contents: read, actions: read }
+    env:
+      # Where this job publishes, for the guard's error message.
+      PUBLISH_TARGET: the preview update channel
+    # The app's directory, which exists only after checkout. The guard runs
+    # before checkout, so it sets `working-directory: .` itself.
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      # Only main publishes, also from a manual run.
+      - name: Guard ref
+        if: github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          echo "::error::Mobile Update runs from main only (got ${GITHUB_REF})."
+          exit 1
+
+      # "Re-run failed jobs" on an older Deploy run can re-run this job alone,
+      # with that run's older commit, and publish older code. A first attempt
+      # is never blocked.
+      #
+      # Called from Deploy, this job sees Deploy's run: GITHUB_WORKFLOW_REF
+      # names deploy.yml, with its run number. As in deploy-web.yml, a re-run
+      # fails when GitHub lists no push runs of deploy.yml on main, or when a
+      # newer commit has its own push run. Commits that only touch Deploy's
+      # paths-ignore start no run, so they never block a retry.
+      #
+      # A manual run of this workflow names its own file, which only runs
+      # from Deploy or by hand and so has no push runs. Its absence of push
+      # history proves nothing; instead, a re-run passes only while its commit
+      # is still main's head. Otherwise start a new manual run on main.
+      - name: Guard stale re-run
+        if: github.run_attempt != '1'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The caller's workflow file. Rename it here if Deploy is renamed.
+          DEPLOY_WORKFLOW: deploy.yml
+        run: |
+          workflow=${GITHUB_WORKFLOW_REF%@*}
+          workflow=${workflow##*/}
+          if [ "$workflow" = "$DEPLOY_WORKFLOW" ]; then
+            if ! runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=push&per_page=100"); then
+              echo "::error::Could not list the runs of $workflow to check for a newer commit. Check that this job and its caller have actions: read, then re-run."
+              exit 1
+            fi
+            if jq -e '.workflow_runs == []' <<< "$runs" > /dev/null; then
+              echo "::error::GitHub returned no push runs on main for $workflow. Cannot verify freshness. Run this workflow on main instead."
+              exit 1
+            fi
+            if ! jq -e '.workflow_runs | type == "array" and all(.[]; (.run_number | type == "number") and (.head_sha | type == "string" and length > 0))' <<< "$runs" > /dev/null; then
+              echo "::error::Could not read the runs of $workflow to check for a newer commit."
+              exit 1
+            fi
+            if ! newer=$(jq -er --argjson n "$GITHUB_RUN_NUMBER" --arg sha "$GITHUB_SHA" \
+              '[.workflow_runs[] | select(.run_number > $n and .head_sha != $sha)] | max_by(.run_number) // {} | "\(.head_sha // "") \(.run_number // "")"' <<< "$runs"); then
+              echo "::error::Could not read the runs of $workflow to check for a newer commit."
+              exit 1
+            fi
+            read -r sha number <<< "$newer" || true
+            if [ -n "$sha" ]; then
+              echo "::error::This run publishes $GITHUB_SHA, but main has the newer commit $sha with its own $workflow run #$number. Re-running this one would put older code on $PUBLISH_TARGET. Re-run run #$number instead, or run this workflow on main."
+              exit 1
+            fi
+          else
+            if ! head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha) || [ -z "$head" ]; then
+              echo "::error::Could not read main's head to check that this run is current. Check that this job has contents: read, then re-run."
+              exit 1
+            fi
+            if [ "$head" != "$GITHUB_SHA" ]; then
+              echo "::error::This manual run publishes $GITHUB_SHA, but main is now at $head. Re-running it would put older code on $PUBLISH_TARGET. Run this workflow on main again instead."
+              exit 1
+            fi
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The publish steps: install, build and publish. Secrets go on the steps
+      # that use them, never on checkout, setup actions or install.
+      - name: Publish
+        run: echo "Replace with the app's publish steps."

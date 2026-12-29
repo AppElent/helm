@@ -2,13 +2,13 @@
 type: standard
 kind: capability
 description: Read when a merge is refused with "merge refused", when changing how agents merge pull requests, or when adding a merge tool.
-version: 1.1.1
+version: 1.2.0
 applies_to: [web, mobile, backend]
 ---
 
 # Merge gate
 
-A pull request merges only when its checks are green (APP-1889). developer-home and helm are private repos on GitHub's free plan, so GitHub has no branch rules there; the agent guard is what stops a red merge.
+A pull request merges only when its checks are green (APP-1889). The guard also protects repositories without required checks, including private developer-home.
 
 ## Rules
 
@@ -17,7 +17,9 @@ A pull request merges only when its checks are green (APP-1889). developer-home 
 - The merge is bound to the head whose checks were read, so a later push cannot ride along: T3 `expectedHeadSha`, `gh pr merge --match-head-commit SHA`, `-f sha=SHA` on the REST merge, or a `sha` argument on a GitHub merge tool must name that head; a GitHub tool without one is refused. The refusal names the head.
 - `--auto` passes only where the repo requires checks and without `--admin`: GitHub then waits for them. Without rules it would merge at once, so it is gated.
 - A check that cannot be read (gh down, no login) refuses: retry later.
-- Claude Code: the `Bash` hook, plus the same command under the matcher `MERGE_MATCHER` (`scripts/lib/project/agent-permissions.mjs`), which `scripts/agent-settings.mjs` registers. Codex and Antigravity run only the `Bash` path.
+- Claude Code: the `Bash` hook, plus the same command under the matcher `MERGE_MATCHER` (`scripts/lib/project/agent-permissions.mjs`), which `scripts/agent-settings.mjs` registers. For Codex and Antigravity, [install both provider guards](codex.md).
+
+From 1.1: sync the guard. If the working directory after `cd` is uncertain, give an explicit PR URL or `-R owner/repo`.
 
 ## Emergency bypass
 

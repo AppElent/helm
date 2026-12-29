@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing how users report a problem from inside the app.
-version: 2.0.1
+version: 2.1.0
 applies_to: [web, mobile]
 ---
 
@@ -15,6 +15,10 @@ Users report a problem in two taps or a shake, and the report lands in Sentry wi
 - Reports use Sentry User Feedback through the app's single Sentry initializer ([Sentry monitoring](sentry-monitoring.md)). No separate issue backend, token, or GitHub write from the client.
 - Settings has a "Report a problem" row that opens the feedback form. When the form is unavailable (Sentry disabled, Expo Go), show a localized message instead of failing silently.
 - Native apps enable shake to report. Web has no shake; the Settings row is its entry point.
+- **Default:** one more entry people find without looking for it: a "Report" item in the main navigation on web, and in the screen's menu on native.
+- Every entry except shake asks "problem" or "improvement" before the form opens, and titles the form for the choice. The report carries it as the `feedback_kind` tag (`problem` or `improvement`), so triage tells suggestions from bugs. Shake asks nothing and reports `problem`.
+- Put report context (kind, entry, route, open record id) on the feedback event in the client's synchronous `beforeSendFeedback` hook (`client.on("beforeSendFeedback", …)`). Never use `setTag` or the form's `tags` option: both write to the scope, and later errors would carry the kind.
+- Send a route template (`/items/$id`), never the URL, and a record id only when it has an id's shape.
 - Form copy is localized and follows the app's language at runtime.
 - Do not ask for name or email; the signed-in user is attached through Sentry's user context under the app's privacy policy.
 - **Default:** screenshots are optional and user-controlled: users can take, pick, preview, and remove one before sending.
@@ -27,6 +31,7 @@ Users report a problem in two taps or a shake, and the report lands in Sentry wi
 3. Add the Settings row and catch failures to show the localized fallback. React Native: `Sentry.showFeedbackForm()`. Web: `Sentry.getFeedback()`, then open its form (`createForm()`, `appendToDom()`, `open()` in current SDKs); confirm the call against the installed version.
 4. Register the feedback redaction processor (`Sentry.addEventProcessor`) next to the initializer.
 5. Attach a sanitized screen or route name if support needs to know where the form opened.
+6. Hold the chosen kind and context in one value: set it each time a form opens, including by shake (`problem`), and clear it only when the form sends or closes. A retried submit keeps its tags. Where the SDK hides the close (React Native replaces `onFormClose`), set it afresh on every way in.
 
 Screenshot, replay, and attachment detail: [Sentry setup](sentry-monitoring/setup.md#feedback-screenshots-and-replay-testing).
 
@@ -34,5 +39,6 @@ Screenshot, replay, and attachment detail: [Sentry setup](sentry-monitoring/setu
 
 - Unit test: the Settings row opens the form, and shows the fallback when opening throws.
 - Unit test: the feedback processor redacts a secret in the message, and leaves non-feedback events to the error hooks.
+- Unit test: each entry asks the kind first; the next feedback event carries the matching `feedback_kind`, a later error carries none, and a cancelled form leaves no context behind.
 - On a release-test build: shake opens the form, a report with a screenshot arrives in Sentry with environment, release, and user, and without name or email fields.
 - Switching language changes the form copy.

@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when changing a project's `.claude/settings.json` or hooks, adding an allow rule, when an agent command is blocked by the deny list, or before driving a simulator or emulator.
-version: 4.4.0
+version: 4.7.2
 applies_to: [web, mobile, backend]
 ---
 
@@ -16,7 +16,7 @@ applies_to: [web, mobile, backend]
   - recursive deletes of home, root or a parent; force pushes and deletes of `main`/`master`;
   - `convex deploy` and Convex `--prod`; `eas submit`, `--auto-submit`, production `eas build`/`eas update`; `wrangler deploy` without a non-production `--env`;
   - scripts `deploy`, `deploy:prod*`, `ship:production`, `mobile:update:production`.
-- Deny rules match the literal command, so `sh -c '…'` slips past. The `Bash` hook [`irreversible-guard.mjs`](agent-permissions/irreversible-guard.mjs) denies those in other spellings (gaps: `--local` EAS builds, `eas update --auto`, APP-1998), plus what its header lists, and asks when unsure. Merges: [merge gate](agent-permissions/merge-gate.md).
+- Deny rules match literally, so `sh -c '…'` slips past; the `Bash` hook [`irreversible-guard.mjs`](agent-permissions/irreversible-guard.mjs) denies other spellings and its header's list, and asks when unsure (4.7: `eas update` needs a preview `--channel`, never `--auto`; gap: `--local` EAS builds). Merges: [merge gate](agent-permissions/merge-gate.md).
 - `deploy:preview` and `deploy:staging` stay denied: they `--auto-submit` or deploy shared staging Convex.
 - `rm -r` of a variable target is denied, since unattended prompts go unanswered: keep the `mktemp -d` folder or name the literal path.
 - Turns no person started never ask: questions block the thread. The `AskUserQuestion` hook [`unattended-question-guard.mjs`](agent-permissions/unattended-question-guard.mjs) enforces it, names the way out and fails open without a readable transcript unless `FACTORY_UNATTENDED=1`.
@@ -27,13 +27,14 @@ applies_to: [web, mobile, backend]
 
 - Agents push golf-app's dev Convex only per [its binding](agent-permissions/golf-app-dev-convex.md); other apps' Convex pushes, even to `dev:`, need their own go.
 
-## Driving simulators unattended
+## Computer use
 
-- Drive Simlock simulators per [mobile run](mobile-run.md) (guarded), never with the desktop iOS Simulator tool or computer use, which prompt Eric per new UDID. Unanswered, it blocks retries for a while; declined, that device for good.
+- Never for Linear (use its MCP, `RUNBOOK.md` § Triage) or simulators: prompts stall threads.
+- Drive Simlock simulators per [mobile run](mobile-run.md) (guarded), not the desktop Simulator tool: both prompt per UDID; a decline blocks it for good.
 
 ## Codex and other T3 providers
 
-- Other T3 providers ignore `.claude/settings.json`. Codex gets the guard from `~/.codex`, Antigravity from a plugin ([guards and trust](agent-permissions/codex.md)). Unguarded: Codex secret reads (APP-1979).
+- Other T3 providers ignore `.claude/settings.json`. Codex gets the guard from `~/.codex`, Antigravity from a plugin ([guards and trust](agent-permissions/codex.md)). From 4.4: reapply for MCP merges.
 
 ## Auto mode on the Mac
 

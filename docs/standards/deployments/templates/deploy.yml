@@ -65,3 +65,12 @@ jobs:
       environment: production
       worker: APP_NAME
     secrets: inherit
+
+  # With a mobile app, publish its OTA update once production has deployed,
+  # through deploy-chained.yml copied as mobile-update.yml. Its stale re-run
+  # guard lists this workflow's runs, so the job needs actions: read here too.
+  # mobile:
+  #   needs: production
+  #   uses: ./.github/workflows/mobile-update.yml
+  #   permissions: { contents: read, actions: read }
+  #   secrets: inherit

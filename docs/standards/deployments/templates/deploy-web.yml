@@ -51,8 +51,9 @@ jobs:
           exit 1
 
       # "Re-run jobs" on an older run keeps its older commit, which would put an
-      # older backend and Worker back. Fail a re-run when a newer commit on main
-      # has its own push run of deploy.yml. GitHub starts no run for a push
+      # older backend and Worker back. Block retries if GitHub cannot list the
+      # push runs on main, lists none, or lists a newer commit's run. A newer
+      # run of the same commit does not block. GitHub starts no run for a push
       # that only touches paths-ignore, so a failed deploy can still be retried
       # after such commits. A first attempt is never blocked. "Re-run failed
       # jobs" can re-run the production job alone, so it guards itself too.
@@ -65,6 +66,10 @@ jobs:
           workflow=${workflow##*/}
           if ! runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=push&per_page=100"); then
             echo "::error::Could not list the runs of $workflow to check for a newer commit. Check that the job has actions: read, then re-run."
+            exit 1
+          fi
+          if jq -e '.workflow_runs == []' <<< "$runs" > /dev/null; then
+            echo "::error::GitHub returned no push runs on main for $workflow. Cannot verify freshness. Run this workflow on main instead."
             exit 1
           fi
           if ! newer=$(jq -er --argjson n "$GITHUB_RUN_NUMBER" --arg sha "$GITHUB_SHA" \

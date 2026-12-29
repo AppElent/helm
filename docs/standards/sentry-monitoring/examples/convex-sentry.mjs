@@ -26,16 +26,31 @@ const MAX_BACKOFF_MS = 60_000;
 
 /** Strips credentials, email addresses, and logged values from error text. */
 export function sanitizeText(value) {
-	return value
-		.replace(/Bearer\s+[^\s"']+/gi, "Bearer [Filtered]")
-		.replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, "[Filtered]")
-		.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[Filtered]")
-		.replace(
-			/([?&](?:token|key|password|secret|email|code|authorization)=)[^&#\s]*/gi,
-			"$1[Filtered]",
-		)
-		.replace(/^(\s*(?:Object|Value):).*$/gm, "$1 [Filtered]");
+	return (
+		value
+			// A validator error quotes caller input inline: an extra field's key,
+			// a mismatched ID or literal, which may hold backticks, quotes, URLs
+			// or addresses itself. Everything from a line's first quote to its
+			// last goes, before any other rule can consume a quote. A missing
+			// required field names a field from the validator, not the caller,
+			// so that line stays whole.
+			.replace(/^.*validator.*$/gim, (line) =>
+				MISSING_FIELD.test(line) ? line : line.replace(/[`"].*[`"]/, "[Filtered]"),
+			)
+			.replace(/^(\s*(?:Object|Value|Path):).*$/gm, "$1 [Filtered]")
+			.replace(/Bearer\s+[^\s"']+/gi, "Bearer [Filtered]")
+			.replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, "[Filtered]")
+			.replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[Filtered]")
+			.replace(
+				/([?&](?:token|key|password|secret|email|code|authorization)=)[^&#\s]*/gi,
+				"$1[Filtered]",
+			)
+	);
 }
+
+/** Convex's missing-field line, whose only quoted name comes from the validator. */
+const MISSING_FIELD =
+	/^(?:\w+: )?Object is missing the required field `[A-Za-z][\w]*`\. Consider wrapping the field validator in `v\.optional\(\.\.\.\)` if this is expected\.$/;
 
 /** Callers that run a function with no client to receive its error. */
 const UNATTENDED_CALLERS = new Set(["Scheduler", "Cron"]);
