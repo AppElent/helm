@@ -5,14 +5,15 @@
 # `allow-weaker-checks` label turns the failure into a warning; adding or removing
 # it reruns the check.
 #
-# `pull_request_target` runs this file from the base repository, and the job runs
-# the checker from the default branch, so a pull request (also one stacked on an
-# unreviewed branch) cannot change or drop the check it is held to. The pull
-# request that adds them is not checked. The job never checks out or runs code
-# from the pull request: it fetches its commits as git data and compares them.
+# Plain `pull_request`: GitHub blocks `pull_request_target` on public repositories
+# by default. The job runs the checker from the default branch, so a pull request
+# cannot change the checker it is held to. This file runs from the pull request:
+# the checker fails an edit of it, but an edit that drops the checker step is
+# caught only in review. The job never checks out or runs code from the pull
+# request: it fetches its commits as git data and compares them.
 name: Weakened checks
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 permissions: {}
 concurrency:
