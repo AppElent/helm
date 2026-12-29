@@ -33,17 +33,28 @@ export type TestState =
 	| { status: "idle" }
 	| { status: "loading" }
 	| { status: "done"; result: SourceTest; at: number }
-	| { status: "failed"; reason: "unreachable" | "revoked" | "invalid" };
+	| { status: "failed"; reason: TestFailure };
 
-/** How a failed test reads: revoked and an invalid rule have their own box. */
-export function testFailure(
-	caught: unknown,
-): "unreachable" | "revoked" | "invalid" {
+type TestFailure = "unreachable" | "rateLimited" | "revoked" | "invalid";
+
+/**
+ * How a failed test reads: revoked, an invalid rule and Linear asking Helm
+ * to wait (APP-2203) have their own box.
+ */
+export function testFailure(caught: unknown): TestFailure {
 	const code = serverErrorCode(caught);
 	if (code === "providerRevoked") return "revoked";
 	if (code === "invalidInput") return "invalid";
+	if (code === "providerRateLimited") return "rateLimited";
 	return "unreachable";
 }
+
+const FAILURE_COPY = {
+	unreachable: ["failedTitle", "failedBody"],
+	rateLimited: ["rateLimitedTitle", "rateLimitedBody"],
+	revoked: ["revokedTitle", "revokedBody"],
+	invalid: ["invalidTitle", "invalidBody"],
+} as const satisfies Record<TestFailure, readonly [string, string]>;
 
 /**
  * Test (W8 right, W9a–d): runs the form as it is now against the provider
@@ -147,20 +158,9 @@ export function TestPanel({
 			{state.status === "failed" ? (
 				<Callout tone="danger">
 					<b className="font-semibold">
-						{fmt(
-							state.reason === "revoked"
-								? copy.revokedTitle
-								: state.reason === "invalid"
-									? copy.invalidTitle
-									: copy.failedTitle,
-							{ provider },
-						)}
+						{fmt(copy[FAILURE_COPY[state.reason][0]], { provider })}
 					</b>{" "}
-					{state.reason === "revoked"
-						? copy.revokedBody
-						: state.reason === "invalid"
-							? copy.invalidBody
-							: copy.failedBody}
+					{copy[FAILURE_COPY[state.reason][1]]}
 					{state.reason === "invalid" ? null : (
 						<div className="mt-2">
 							{state.reason === "revoked" ? (

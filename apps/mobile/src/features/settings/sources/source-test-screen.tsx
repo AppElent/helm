@@ -15,7 +15,12 @@ import {
 	unsureChip,
 } from "../../items/row/triage-meta";
 import { openConnectionsOnWeb } from "../components/connections-web";
-import { moreCount, testGroups, testOutcome } from "./source-draft";
+import {
+	failureCopy,
+	moreCount,
+	testGroups,
+	testOutcome,
+} from "./source-draft";
 import { sourceTime } from "./source-time";
 import { useSourceEditor } from "./use-source-editor";
 
@@ -109,18 +114,13 @@ export function SourceTestScreen() {
 		);
 	} else if (test.status === "failed") {
 		const revoked = test.failure === "revoked";
-		const words =
-			test.failure === "revoked"
-				? [t.sources.test.revokedTitle, t.sources.test.revokedBody]
-				: test.failure === "invalid"
-					? [t.sources.test.invalidTitle, t.sources.test.invalidBody]
-					: [t.sources.test.failedTitle, t.sources.test.failedBody];
+		const [title, text] = failureCopy(test.failure);
 		body = (
 			<Banner
 				symbol="exclamationmark.circle"
 				tone="danger"
-				title={fmt(words[0] ?? "", { provider })}
-				body={words[1]}
+				title={fmt(t.sources.test[title], { provider })}
+				body={t.sources.test[text]}
 			>
 				<SmallButton
 					filled={revoked}

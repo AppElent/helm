@@ -85,3 +85,24 @@ it("offers to connect again when access was revoked", async () => {
 	fireEvent.click(screen.getByRole("button", { name: "Opnieuw verbinden" }));
 	expect(await screen.findByText(/issues passen$/)).toBeInTheDocument();
 });
+
+it("says Linear asks to wait when it rate-limits the test (APP-2203)", async () => {
+	const api = createFakeHelm(demoState(NOW), { latencyMs: 0 });
+	const realTest = api.testSource;
+	let limited = true;
+	api.testSource = (input) =>
+		limited
+			? Promise.reject(
+					Object.assign(new Error("rateLimited"), {
+						data: { code: "providerRateLimited" },
+					}),
+				)
+			: realTest(input);
+	renderPanel(api, formFromSource(source()));
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("Linear vraagt je even te wachten.");
+	expect(alert).not.toHaveTextContent("antwoordt niet");
+	limited = false;
+	fireEvent.click(screen.getByRole("button", { name: "Opnieuw" }));
+	expect(await screen.findByText(/issues passen$/)).toBeInTheDocument();
+});
