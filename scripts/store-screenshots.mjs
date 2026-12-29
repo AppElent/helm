@@ -17,7 +17,7 @@
 // explicit step (`asc screenshots upload`); see developer-home toolkit/standards/mobile-run.md#store-screenshots.
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -438,7 +438,15 @@ async function main(argv) {
 	}
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+// realpath on both sides: run through a symlinked path (macOS /tmp), the script must still run, not exit silently.
+const realPath = (file) => {
+	try {
+		return realpathSync(file);
+	} catch {
+		return resolve(file);
+	}
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url)))
 	main(process.argv.slice(2)).catch((e) => {
 		log(`ERROR: ${e.message}`);
 		process.exit(1);

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -473,7 +473,15 @@ export function compare(base, head) {
 	};
 }
 
-if (process.argv[1] === script) {
+// realpath on both sides: run through a symlinked path (macOS /tmp), the script must still run, not exit silently.
+const realPath = (file) => {
+	try {
+		return realpathSync(file);
+	} catch {
+		return resolve(file);
+	}
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(script)) {
 	const [a, b, root] = process.argv.slice(2);
 	const output =
 		a === "--snapshot"

@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or reviewing error reporting, tracing, replay, feedback, or source-map uploads.
-version: 3.0.0
+version: 3.0.1
 applies_to: [web, mobile, backend]
 ---
 

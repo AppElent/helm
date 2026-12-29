@@ -2,13 +2,13 @@
 type: standard
 kind: platform
 description: Read when setting up or changing an Expo Router app, its native configuration, or its EAS build profiles.
-version: 5.0.0
+version: 5.1.0
 applies_to: [mobile]
 ---
 
 # Mobile baseline
 
-One-time steps: [setup](mobile-baseline/setup.md). Builds, TestFlight, OTA, fingerprints and CI builds: [mobile distribution](mobile-distribution.md).
+[Setup](mobile-baseline/setup.md). Builds, TestFlight, OTA, fingerprints and CI builds: [mobile distribution](mobile-distribution.md).
 
 ## Rules
 
@@ -56,4 +56,6 @@ One-time steps: [setup](mobile-baseline/setup.md). Builds, TestFlight, OTA, fing
 
 ## Migration
 
-From 4.x: follow the [setup migration](mobile-baseline/setup.md#from-4x).
+From 5.0: adopt [fingerprint.mjs](mobile-baseline/templates/fingerprint.mjs) and run `fingerprint.mjs check` in CI.
+
+From 4.x: [migration](mobile-baseline/setup.md#from-4x).

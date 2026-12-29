@@ -28,6 +28,7 @@ import {
 	readdirSync,
 	readFileSync,
 	readlinkSync,
+	realpathSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -714,4 +715,12 @@ async function main(argv) {
 	}
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));
+// realpath on both sides: run through a symlinked path (macOS /tmp), the script must still run, not exit silently.
+const realPath = (file) => {
+	try {
+		return realpathSync(file);
+	} catch {
+		return resolve(file);
+	}
+};
+if (process.argv[1] && realPath(process.argv[1]) === realPath(fileURLToPath(import.meta.url))) await main(process.argv.slice(2));
