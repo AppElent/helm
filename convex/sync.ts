@@ -35,7 +35,12 @@ import {
 	syncedClock,
 } from "./lib/edits";
 import { audit } from "./lib/items";
-import { beginSyncRun, finishSyncRun, requestSync } from "./lib/limits";
+import {
+	beginSyncRun,
+	finishSyncRun,
+	requestSync,
+	SYNC_RUN_STALE_MS,
+} from "./lib/limits";
 import { ProviderError, type RateGate, searchIssues } from "./lib/linear";
 import { pulledRow } from "./lib/pull";
 import { queuePushes } from "./lib/push";
@@ -528,7 +533,9 @@ const laterArgs = v.object({
 	run: runValidator,
 	rows: v.array(laterRowValidator),
 	opened: v.array(openedValidator),
-	// Jobs already queued before APP-2284 have no deferred closes.
+	// Only direct continuations with opened items carry a recovery job.
+	recovery: v.optional(v.id("_scheduled_functions")),
+	// Only a part that ran out of room for closes carries these versions.
 	close: v.optional(
 		v.array(v.object({ id: v.id("items"), version: v.number() })),
 	),
@@ -812,10 +819,32 @@ async function finishApplying(
 		opened,
 		close: close?.length ? close : undefined,
 	};
-	if (getConvexSize(next) > LATER_ARGS_BYTES) return next;
-	await ctx.scheduler.runAfter(0, internal.sync.applyLater, next);
-	return null;
+	// A scheduled part always fits again. Each processed row disappears
+	// or becomes a smaller notification entry, and closes only disappear.
+	if (getConvexSize(next) <= LATER_ARGS_BYTES) {
+		await ctx.scheduler.runAfter(0, internal.sync.applyLater, next);
+		return null;
+	}
+	if (!opened.length) return next;
+	// If the action stops here, these rows are already open. Schedule their
+	// summary now. The next part cancels it in the same transaction as its writes.
+	const recovery = await ctx.scheduler.runAfter(
+		SYNC_RUN_STALE_MS,
+		internal.sync.notifyInterrupted,
+		{ owner: run.owner, opened },
+	);
+	return { ...next, recovery };
 }
+
+/** The next periodic sync picks up unfinished rows, but won't reopen these. */
+export const notifyInterrupted = internalMutation({
+	args: { owner: v.string(), opened: v.array(openedValidator) },
+	returns: v.null(),
+	handler: async (ctx, { owner, opened }) => {
+		if (!(await isDeleted(ctx, owner))) await notify(ctx, owner, opened);
+		return null;
+	},
+});
 
 /** Queues the notifications for the rows a run opened (APP-2016). */
 async function notify(ctx: MutationCtx, owner: string, opened: OpenedRow[]) {
@@ -843,7 +872,15 @@ async function notify(ctx: MutationCtx, owner: string, opened: OpenedRow[]) {
 export const applyLater = internalMutation({
 	args: laterArgs,
 	returns: v.union(laterArgs, v.null()),
-	handler: async (ctx, { owner, run: parts, rows, opened, close = [] }) => {
+	handler: async (
+		ctx,
+		{ owner, run: parts, rows, opened, close = [], recovery },
+	) => {
+		if (recovery) {
+			const job = await ctx.db.system.get(recovery);
+			if (job?.state.kind !== "pending") return null;
+			await ctx.scheduler.cancel(recovery);
+		}
 		if (await isDeleted(ctx, owner)) return null;
 		const sources = new Map<string, Doc<"sources">>();
 		for (const source of await ctx.db

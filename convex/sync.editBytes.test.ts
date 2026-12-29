@@ -8,6 +8,7 @@ import { ERIC } from "../test/helm";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { CLOCK_RULES, editRule, readsEdits } from "./lib/edits";
+import { SYNC_RUN_STALE_MS } from "./lib/limits";
 import { closePulled } from "./lib/sources";
 import schema from "./schema";
 import { applyResults } from "./sync";
@@ -78,46 +79,42 @@ async function fullAccount({
 			),
 		);
 	});
-	const apply = (args: Parameters<typeof applyResults>[1]) =>
-		t.action((ctx) => applyResults(ctx, args));
-	const run = (
+	const snapshot = (
 		startedAt: number | undefined,
 		app: string,
 		labelsCut = true,
 		count: number = SOURCE_MAX_ISSUES,
-	) =>
-		apply({
-			owner: ERIC.subject,
-			startedAt,
-			results: sourceIds.map((sourceId, index) => ({
-				sourceId,
-				provider: "linear",
-				sourceVersion: NOW,
-				rows: Array.from({ length: count }, (_, row) => {
-					const i = index * SOURCE_MAX_ISSUES + row;
-					// Every text field at its widest; a key and link as Linear makes them.
-					return {
-						externalId: `${`${i}`.padStart(8, "0")}-0000-4000-8000-000000000000`,
-						key: maximalRefs
-							? `ENG-${i}`.padEnd(LIMITS.refExternalId, "鍵")
-							: `ENG-${i}`,
-						url: maximalRefs
-							? `https://linear.app/acme/issue/ENG-${i}/`.padEnd(
-									LIMITS.url,
-									"記",
-								)
-							: `https://linear.app/acme/issue/ENG-${i}/${"s".repeat(80)}`,
-						title: compact ? "Issue" : "題".repeat(LIMITS.title),
-						uncertainty: compact ? undefined : "不".repeat(LIMITS.uncertainty),
-						app: APP(app),
-						issue: { type: SNAPSHOT_TYPE, state: WIDE("状") },
-						sourceCreatedAt: NOW - 600_000,
-						providerUpdatedAt: LINEAR_AT,
-						labelsCut,
-					};
-				}),
-			})),
-		});
+	) => ({
+		owner: ERIC.subject,
+		startedAt,
+		results: sourceIds.map((sourceId, index) => ({
+			sourceId,
+			provider: "linear",
+			sourceVersion: NOW,
+			rows: Array.from({ length: count }, (_, row) => {
+				const i = index * SOURCE_MAX_ISSUES + row;
+				// Every text field at its widest; a key and link as Linear makes them.
+				return {
+					externalId: `${`${i}`.padStart(8, "0")}-0000-4000-8000-000000000000`,
+					key: maximalRefs
+						? `ENG-${i}`.padEnd(LIMITS.refExternalId, "鍵")
+						: `ENG-${i}`,
+					url: maximalRefs
+						? `https://linear.app/acme/issue/ENG-${i}/`.padEnd(LIMITS.url, "記")
+						: `https://linear.app/acme/issue/ENG-${i}/${"s".repeat(80)}`,
+					title: compact ? "Issue" : "題".repeat(LIMITS.title),
+					uncertainty: compact ? undefined : "不".repeat(LIMITS.uncertainty),
+					app: APP(app),
+					issue: { type: SNAPSHOT_TYPE, state: WIDE("状") },
+					sourceCreatedAt: NOW - 600_000,
+					providerUpdatedAt: LINEAR_AT,
+					labelsCut,
+				};
+			}),
+		})),
+	});
+	const run = (...args: Parameters<typeof snapshot>) =>
+		t.action((ctx) => applyResults(ctx, snapshot(...args)));
 	const items = () => t.run((ctx) => ctx.db.query("items").collect());
 	const jobs = async (name: string) =>
 		(
@@ -166,7 +163,7 @@ async function fullAccount({
 			}
 		});
 	vi.setSystemTime(NOW);
-	return { t, run, items, jobs, parts, seed, total, sourceIds };
+	return { t, run, items, jobs, parts, seed, total, sourceIds, snapshot };
 }
 
 /** Runs every job of `name` that is due, and those they schedule. */
@@ -405,8 +402,9 @@ it.each([30, 60])(
 	120_000,
 );
 
-async function checkSummary(long: number) {
-	const { t, run, items, jobs, seed, total, parts } = await fullAccount();
+async function closedAccount(long: number) {
+	const account = await fullAccount();
+	const { t, run, items, seed, total } = account;
 	await seed();
 	await t.run(async (ctx) => {
 		await ctx.db.insert("devices", {
@@ -437,10 +435,20 @@ async function checkSummary(long: number) {
 			ctx.db.patch(item._id, { details: "文".repeat(LIMITS.details) }),
 		);
 
+	return account;
+}
+
+async function checkSummary(long: number) {
+	const { t, run, items, jobs, total, parts } = await closedAccount(long);
 	await run(NOW, "Renamed project");
-	// Only the last part may send, whether direct or scheduled.
-	if (!long) expect(await parts()).toBeGreaterThan(0);
-	if (await parts()) expect(await jobs("push:send")).toHaveLength(0);
+	if (long === 60) {
+		const recoveries = await jobs("notifyInterrupted");
+		expect(recoveries.length).toBeGreaterThan(0);
+		expect(recoveries.every((job) => job.state.kind === "canceled")).toBe(true);
+	} else {
+		expect(await parts()).toBeGreaterThan(0);
+		expect(await jobs("push:send")).toHaveLength(0);
+	}
 	// The parts only: a send would call Expo.
 	await drain(t, "applyLater", (args) =>
 		t.mutation(internal.sync.applyLater, args as never),
@@ -460,6 +468,45 @@ async function checkSummary(long: number) {
 	for (const job of await jobs("applyLater"))
 		expect(getConvexSize(job.args)).toBeLessThan(CALL_ARGS);
 }
+
+it("retains a summary of committed rows if the action stops between parts (APP-2284)", async () => {
+	const { t, snapshot, items, jobs, total } = await closedAccount(60);
+	// Stop after the first commit without consuming its direct continuation.
+	const first = await t.mutation(
+		internal.sync.apply,
+		snapshot(NOW, "Renamed project"),
+	);
+	if (!first.next?.recovery) throw Error("expected a direct continuation");
+	const opened = (await items())
+		.filter((row) => row.status === "open")
+		.map((row) => row._id);
+	expect(opened.length).toBeGreaterThan(0);
+	expect(opened.length).toBeLessThan(total);
+	expect(await jobs("push:send")).toHaveLength(0);
+	const recovery = await jobs("notifyInterrupted");
+	expect(recovery).toHaveLength(1);
+	expect(recovery[0]?.state.kind).toBe("pending");
+	// Run recovery, leaving the Expo send it queues on the fake clock.
+	expect(recovery[0]?.scheduledTime).toBeGreaterThanOrEqual(
+		NOW + SYNC_RUN_STALE_MS,
+	);
+	vi.runAllTimers();
+	await t.finishInProgressScheduledFunctions();
+	expect((await jobs("notifyInterrupted"))[0]?.state.kind).toBe("success");
+	// A late continuation cannot send the same items again.
+	await t.mutation(internal.sync.applyLater, first.next);
+	expect((await items()).filter((row) => row.status === "open")).toHaveLength(
+		opened.length,
+	);
+	const sends = await jobs("push:send");
+	expect(sends).toHaveLength(1);
+	const { messages } = (sends[0]?.args[0] ?? {}) as {
+		messages: { items: string[] }[];
+	};
+	expect(messages).toHaveLength(1);
+	expect(messages[0]?.items).toHaveLength(opened.length);
+	expect(new Set(messages[0]?.items)).toEqual(new Set(opened));
+}, 120_000);
 
 // Also force a tight budget so a first sync must continue across transactions.
 it.each([16, 5])(
