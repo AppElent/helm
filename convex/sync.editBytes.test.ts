@@ -394,7 +394,7 @@ it("sends one summary for the rows a run reopens across its parts (APP-2125)", a
 	await checkSummary(0);
 }, 120_000);
 
-it.each([30, 60])(
+it.each([30, 60, 110])(
 	"sends one summary with %i long closed rows (APP-2284)",
 	async (long) => {
 		await checkSummary(long);
@@ -441,11 +441,13 @@ async function closedAccount(long: number) {
 async function checkSummary(long: number) {
 	const { t, run, items, jobs, total, parts } = await closedAccount(long);
 	await run(NOW, "Renamed project");
-	if (long === 60) {
+	if (long >= 60) {
 		const recoveries = await jobs("notifyInterrupted");
 		expect(recoveries.length).toBeGreaterThan(0);
 		expect(recoveries.every((job) => job.state.kind === "canceled")).toBe(true);
-	} else {
+	}
+	// With 110 long rows a direct part hands off to a scheduled part.
+	if (long !== 60) {
 		expect(await parts()).toBeGreaterThan(0);
 		expect(await jobs("push:send")).toHaveLength(0);
 	}
@@ -469,44 +471,67 @@ async function checkSummary(long: number) {
 		expect(getConvexSize(job.args)).toBeLessThan(CALL_ARGS);
 }
 
-it("retains a summary of committed rows if the action stops between parts (APP-2284)", async () => {
-	const { t, snapshot, items, jobs, total } = await closedAccount(60);
-	// Stop after the first commit without consuming its direct continuation.
-	const first = await t.mutation(
-		internal.sync.apply,
-		snapshot(NOW, "Renamed project"),
-	);
-	if (!first.next?.recovery) throw Error("expected a direct continuation");
-	const opened = (await items())
-		.filter((row) => row.status === "open")
-		.map((row) => row._id);
-	expect(opened.length).toBeGreaterThan(0);
-	expect(opened.length).toBeLessThan(total);
-	expect(await jobs("push:send")).toHaveLength(0);
-	const recovery = await jobs("notifyInterrupted");
-	expect(recovery).toHaveLength(1);
-	expect(recovery[0]?.state.kind).toBe("pending");
-	// Run recovery, leaving the Expo send it queues on the fake clock.
-	expect(recovery[0]?.scheduledTime).toBeGreaterThanOrEqual(
-		NOW + SYNC_RUN_STALE_MS,
-	);
-	vi.runAllTimers();
-	await t.finishInProgressScheduledFunctions();
-	expect((await jobs("notifyInterrupted"))[0]?.state.kind).toBe("success");
-	// A late continuation cannot send the same items again.
-	await t.mutation(internal.sync.applyLater, first.next);
-	expect((await items()).filter((row) => row.status === "open")).toHaveLength(
-		opened.length,
-	);
-	const sends = await jobs("push:send");
-	expect(sends).toHaveLength(1);
-	const { messages } = (sends[0]?.args[0] ?? {}) as {
-		messages: { items: string[] }[];
-	};
-	expect(messages).toHaveLength(1);
-	expect(messages[0]?.items).toHaveLength(opened.length);
-	expect(new Set(messages[0]?.items)).toEqual(new Set(opened));
-}, 120_000);
+it.each(["timeout", "source change", "account deletion"])(
+	"protects pending notifications on %s between parts (APP-2284)",
+	async (event) => {
+		const { t, snapshot, items, jobs, total, sourceIds } =
+			await closedAccount(60);
+		// Stop after the first commit without consuming its direct continuation.
+		const first = await t.mutation(
+			internal.sync.apply,
+			snapshot(NOW, "Renamed project"),
+		);
+		if (!first.next?.recovery) throw Error("expected a direct continuation");
+		const opened = (await items())
+			.filter((row) => row.status === "open")
+			.map((row) => row._id);
+		expect(opened.length).toBeGreaterThan(0);
+		expect(opened.length).toBeLessThan(total);
+		expect(await jobs("push:send")).toHaveLength(0);
+		const recovery = await jobs("notifyInterrupted");
+		expect(recovery).toHaveLength(1);
+		expect(recovery[0]?.state.kind).toBe("pending");
+		if (event === "timeout") {
+			// Run recovery, leaving the Expo send it queues on the fake clock.
+			expect(recovery[0]?.scheduledTime).toBeGreaterThanOrEqual(
+				NOW + SYNC_RUN_STALE_MS,
+			);
+			vi.runAllTimers();
+			await t.finishInProgressScheduledFunctions();
+			expect((await jobs("notifyInterrupted"))[0]?.state.kind).toBe("success");
+		} else {
+			await t.run(async (ctx) => {
+				if (event === "source change")
+					await ctx.db.patch(sourceIds[0], { updatedAt: NOW + 1 });
+				else
+					await ctx.db.insert("accountDeletions", {
+						owner: ERIC.subject,
+						deletedAt: NOW + 1,
+					});
+			});
+			await t.mutation(internal.sync.applyLater, first.next);
+			expect((await jobs("notifyInterrupted"))[0]?.state.kind).toBe("canceled");
+		}
+		// A late or repeated continuation cannot send the same items again.
+		await t.mutation(internal.sync.applyLater, first.next);
+		expect((await items()).filter((row) => row.status === "open")).toHaveLength(
+			opened.length,
+		);
+		const sends = await jobs("push:send");
+		if (event === "account deletion") {
+			expect(sends).toHaveLength(0);
+			return;
+		}
+		expect(sends).toHaveLength(1);
+		const { messages } = (sends[0]?.args[0] ?? {}) as {
+			messages: { items: string[] }[];
+		};
+		expect(messages).toHaveLength(1);
+		expect(messages[0]?.items).toHaveLength(opened.length);
+		expect(new Set(messages[0]?.items)).toEqual(new Set(opened));
+	},
+	120_000,
+);
 
 // Also force a tight budget so a first sync must continue across transactions.
 it.each([16, 5])(
