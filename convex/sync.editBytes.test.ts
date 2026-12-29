@@ -7,7 +7,7 @@ import { modules } from "../test/convexModules";
 import { ERIC } from "../test/helm";
 import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { CLOCK_RULES, editRule } from "./lib/edits";
+import { CLOCK_RULES, editRule, readsEdits } from "./lib/edits";
 import { closePulled } from "./lib/sources";
 import schema from "./schema";
 
@@ -293,7 +293,14 @@ it("applies a full account in one transaction when no label is cut (APP-2125)", 
 	await seed();
 
 	// The run started after the edits and read every label: its snapshot
-	// holds them, so no row's edits are read.
+	// holds them, so no row's edits are read. A cut label would read each.
+	const seeded = await items();
+	expect(seeded.filter((item) => readsEdits(item, LINEAR_AT, NOW))).toEqual([]);
+	expect(
+		seeded.filter((item) =>
+			readsEdits(item, LINEAR_AT, NOW, new Set(["type"])),
+		),
+	).toHaveLength(total);
 	expect((await run(NOW, "Renamed project", false)).updated).toBe(total);
 	expect(await parts()).toBe(0);
 	await expectRows(await items(), "Renamed project", SNAPSHOT_TYPE, total);
@@ -336,6 +343,7 @@ it("stops a run's next part once a source changed (APP-2125)", async () => {
 
 	const first = await run(NOW, "Renamed project");
 	const scheduled = await parts();
+	expect(scheduled).toBeGreaterThan(0);
 	// Another source now decides which rows it matches: its own run will.
 	await t.run((ctx) =>
 		ctx.db.patch(sourceIds[0], { section: "new", updatedAt: NOW + 1 }),
