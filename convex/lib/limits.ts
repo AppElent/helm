@@ -203,7 +203,7 @@ export async function makeRoomForDevice(ctx: MutationCtx, owner: string) {
 }
 
 /** A run marked as going for longer than this has died; another may start. */
-const SYNC_RUN_STALE_MS = 10 * 60_000;
+export const SYNC_RUN_STALE_MS = 10 * 60_000;
 
 function running(usage: Doc<"usage"> | null, now: number): boolean {
 	const since = usage?.syncRunningSince;
