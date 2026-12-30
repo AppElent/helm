@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing how a web app and its backend deploy to staging or production, or how main reaches the shared dev backend and dev Worker.
-version: 4.8.0
+version: 4.9.0
 applies_to: [web, backend]
 ---
 
@@ -10,7 +10,7 @@ applies_to: [web, backend]
 
 One workflow deploys from `main`.
 
-From 4.3.0, web deploy jobs copy `Guard stale re-run` from `deploy-web.yml`; from 4.4.0, chained non-web jobs from `deploy-chained.yml`. From 4.6.0, `check-project` [runs both](deployments/verify.md#re-run-guard-check); from 4.8.0, `Guard ref` too.
+From 4.3.0, web deploy jobs copy `Guard stale re-run` from `deploy-web.yml`; from 4.4.0, chained non-web jobs from `deploy-chained.yml`. From 4.6.0, `check-project` [runs both](deployments/verify.md#re-run-guard-check); 4.8.0, `Guard ref`; 4.9.0, `if:`-gated deploy jobs.
 
 ## Rules
 

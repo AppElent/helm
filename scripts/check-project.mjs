@@ -274,7 +274,7 @@ async function checkWorkflows(root, read, add) {
         ...workflowProblems(yaml),
         ...(/^deploy[\w.-]*\.ya?ml$/.test(name) ? deployWorkflowProblems(yaml) : []),
         ...(/^preview\.ya?ml$/.test(name) ? previewWorkflowProblems(yaml) : []),
-        ...deployGuardProblems(yaml, name, { callers: callers.get(name) }),
+        ...deployGuardProblems(yaml, name, { callers: callers.get(name), workflows: texts }),
       ];
     } catch (error) { add('warn', `${path}: ${unreadable(error, 'YAML')}`); continue; }
     for (const problem of problems) add('warn', `${path}: ${problem}`);
