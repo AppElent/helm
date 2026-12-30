@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when changing a project's `.claude/settings.json` or hooks, adding an allow rule, when an agent command is blocked by the deny list, or before driving a simulator or emulator.
-version: 4.7.2
+version: 4.9.0
 applies_to: [web, mobile, backend]
 ---
 
@@ -16,11 +16,11 @@ applies_to: [web, mobile, backend]
   - recursive deletes of home, root or a parent; force pushes and deletes of `main`/`master`;
   - `convex deploy` and Convex `--prod`; `eas submit`, `--auto-submit`, production `eas build`/`eas update`; `wrangler deploy` without a non-production `--env`;
   - scripts `deploy`, `deploy:prod*`, `ship:production`, `mobile:update:production`.
-- Deny rules match literally, so `sh -c '…'` slips past; the `Bash` hook [`irreversible-guard.mjs`](agent-permissions/irreversible-guard.mjs) denies other spellings and its header's list, and asks when unsure (4.7: `eas update` needs a preview `--channel`, never `--auto`; gap: `--local` EAS builds). Merges: [merge gate](agent-permissions/merge-gate.md).
+- Literal rules miss `sh -c '…'`. The `Bash` hook [`irreversible-guard.mjs`](agent-permissions/irreversible-guard.mjs) covers variants and asks when unsure. `eas update` requires a preview `--channel`, never `--auto`. Gap: `--local` EAS builds. See [merge gate](agent-permissions/merge-gate.md).
 - `deploy:preview` and `deploy:staging` stay denied: they `--auto-submit` or deploy shared staging Convex.
-- `rm -r` of a variable target is denied, since unattended prompts go unanswered: keep the `mktemp -d` folder or name the literal path.
+- `rm -r` denies variable targets because unattended prompts go unanswered. Keep the `mktemp -d` folder or use its literal path.
 - Turns no person started never ask: questions block the thread. The `AskUserQuestion` hook [`unattended-question-guard.mjs`](agent-permissions/unattended-question-guard.mjs) enforces it, names the way out and fails open without a readable transcript unless `FACTORY_UNATTENDED=1`.
-- Deny list and hook change together, here first; see [weakened checks](agent-permissions/weakened-checks.md).
+- Update hooks and deny rules together here first. See [weakened checks](agent-permissions/weakened-checks.md).
 - Approved irreversible steps run in CI (merge, gated OTA job) or by Eric; never give an agent an allow rule or hook exception.
 
 ## Fairway (golf-app) dev Convex push
@@ -52,6 +52,8 @@ applies_to: [web, mobile, backend]
 ## Implementation
 
 `node scripts/agent-settings.mjs` installs the guards.
+
+Sync weakened checks 2.2. From 4.7, include the lockfile merge guard.
 
 From 4.3: opt into [environment and local Convex guards](agent-permissions/environment-guards.md).
 

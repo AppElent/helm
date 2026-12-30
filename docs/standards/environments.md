@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when adding, routing, or checking environment variables and secrets.
-version: 5.1.0
+version: 5.1.1
 applies_to: [all]
 ---
 

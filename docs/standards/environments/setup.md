@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Onboard an app to the environments standard, wire its scripts, CI and env guard, or migrate from an older version.
-version: 1.0.0
+version: 1.0.1
 applies_to: [all]
 ---
 
@@ -19,7 +19,7 @@ Supporting detail for the [environments standard](../environments.md).
    self-contained, use `import type` only, and avoid enums, namespaces, and parameter
    properties.
 3. Write `.infisical.json` (project reference, no secrets) and authenticate the
-   provider CLIs the operation uses. Node 22.15+.
+   provider CLIs the operation uses. Node 22.19+.
 4. Add the five scripts, each `node scripts/env.mjs <command>`. Wrap local deploys
    and OTA publishes:
    - `deploy:<environment>`: `node scripts/env.mjs exec <environment> --only github -- <deploy command>`

@@ -26,8 +26,14 @@ on:
 # `deploy`, which holds the caller; the same name in both would deadlock. A
 # manual run from another ref gets a group of its own, so it never replaces a
 # waiting publish for main and then fails at the ref guard.
+# Expressions compare strings ignoring case: `github.ref_protected` keeps a
+# branch named `Main` out of main's group, since the `main` ruleset protects
+# only the default branch. Two accepted exceptions (APP-2331): without that
+# ruleset (a private GitHub Free repository) main runs stop queueing and can
+# overlap, and a rule protecting a `Main` branch would let its run join
+# main's group again, though it still fails at Guard ref.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'mobile-update' || format('mobile-update-refused-{0}', github.run_id) }}
+  group: ${{ github.ref == 'refs/heads/main' && github.ref_protected && 'mobile-update' || format('mobile-update-refused-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -48,12 +54,15 @@ jobs:
         working-directory: apps/mobile
     steps:
       # Only main publishes, also from a manual run.
+      # Expressions compare strings ignoring case, so an `if:` on
+      # github.ref would let a branch named `Main` through: check in the shell.
       - name: Guard ref
-        if: github.ref != 'refs/heads/main'
         working-directory: .
         run: |
-          echo "::error::Mobile Update runs from main only (got ${GITHUB_REF})."
-          exit 1
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Mobile Update runs from main only (got ${GITHUB_REF})."
+            exit 1
+          fi
 
       # "Re-run failed jobs" on an older Deploy run can re-run this job alone,
       # with that run's older commit, and publish older code. A first attempt

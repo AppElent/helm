@@ -2,7 +2,7 @@
 type: standard
 kind: platform
 description: Read when setting up or changing repository, package-manager, formatter, type, test, or CI configuration, or when installing or updating the toolkit.
-version: 3.2.1
+version: 3.3.0
 applies_to: [all]
 ---
 
@@ -40,7 +40,7 @@ JS/TS repositories share tooling and CI gates; layout, package names, and deploy
 
 ### Toolkit
 
-- Install and update with `scripts/sync-devtools.mjs` (Node 22.15+, `gh` authenticated for AppElent/developer-home; [detail](baseline/toolkit.md)). Commit installed files and `.appelent/devtools.json`.
+- Install and update with `scripts/sync-devtools.mjs` (Node 22.19+, `gh` authenticated for AppElent/developer-home; [detail](baseline/toolkit.md)). Commit installed files and `.appelent/devtools.json`.
 - Change toolkit-owned files upstream, never in the project.
 - Sync never runs downloaded code, provisions resources, enables capabilities, or migrates app code. Review changed scripts before running them.
 - After an update, apply changed standards' migration notes and run checks.
@@ -57,4 +57,4 @@ Adopt it with [baseline setup](baseline/setup.md), skills included.
 
 ## Migration
 
-From 2.x/3.1: sync, fix `check-project` warnings, keep root `typescript`.
+From 2.x–3.2: sync, fix `check-project` warnings, keep root `typescript`.

@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when enabling or changing Dependabot, or reviewing automated dependency PRs.
-version: 6.1.0
+version: 6.2.0
 applies_to: [web, mobile, backend]
 ---
 
@@ -25,7 +25,8 @@ Dependabot delivers security fixes and routine bumps as small, reviewable PRs; a
 - Workflows that need Actions secrets skip Dependabot PRs (`github.event.pull_request.user.login != 'dependabot[bot]'`), or the needed values are added as Dependabot secrets. Never switch to `pull_request_target` to supply them. Builds that read optional secrets (such as a source-map upload token) still pass without them.
 - **Default:** a workflow labels each Dependabot PR with its blast radius: `blast-radius:low` only when every update is a patch and nothing under `.github/` changes, `blast-radius:med` otherwise, and an existing `blast-radius:high` is never lowered. Copy the [labeler template](dependency-updates/templates/dependabot-blast-radius.yml) unchanged; [blast radius](dependency-updates/blast-radius.md) holds the rules it implements.
 - **Default:** weekly npm updates grouped by dependency type and minor/patch, at most 5 open PRs; monthly grouped GitHub Actions updates.
-- **Default:** merge a patch-only PR (`blast-radius:low`) on green CI, without a changelog review. For every other Dependabot PR an agent reads the changelog and merges once CI passes; it files an issue when the update needs code changes. Auto-merge, if adopted, covers only `blast-radius:low` PRs, behind required checks; a minor update, a dev dependency's included, is `blast-radius:med` and never auto-merges.
+- **Default:** merge on green CI. Review changelogs unless `blast-radius:low`. File an issue for necessary code changes. Only `blast-radius:low` PRs with required checks may auto-merge. Minor updates, including dev dependencies, are `blast-radius:med`.
+- Merge `pnpm-lock.yaml` PRs individually without auto-merge. Check the live base branch each time. If behind, request `@dependabot rebase` and wait for green checks on the new head.
 
 ## Implementation
 
