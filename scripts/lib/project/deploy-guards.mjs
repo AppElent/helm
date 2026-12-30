@@ -43,7 +43,12 @@ export const MANUAL_SCENARIOS = [
 
 const width = line => line.length - line.trimStart().length;
 const isComment = line => line.trimStart().startsWith('#');
-const unquote = value => value.trim().replace(/^(['"])(.*)\1$/, '$2');
+// A quoted YAML scalar's value: '' is one ' in single quotes.
+const unquote = value => {
+  const text = value.trim();
+  if (/^'.*'$/s.test(text)) return text.slice(1, -1).replaceAll("''", "'");
+  return text.replace(/^"(.*)"$/s, '$1');
+};
 const KEY = /^(\s*)(?:-\s+)?("[^"]*"|'[^']*'|[A-Za-z0-9_.-]+)\s*:(?:\s+(.*))?$/;
 
 const valueOf = line => (KEY.exec(line)?.[3] ?? '').replace(/(^|\s+)#.*$/, '').trim();
@@ -90,6 +95,30 @@ function scalarText(entry) {
   return body.map(line => line.slice(indent)).join('\n');
 }
 
+// A condition's text, also folded (`>`, `>-`), whose line breaks are only spaces
+// to an expression.
+function conditionText(entry) {
+  if (!entry || !/^>/.test(entry.value)) return scalarText(entry);
+  return entry.children.filter(line => line.trim() && !isComment(line)).map(line => line.trim()).join(' ');
+}
+
+// A block scalar's value as YAML gives it, line breaks and chomping included:
+// `|` keeps breaks, `>` folds lines into spaces (blank lines stay breaks), and the
+// value ends in one newline unless `-` strips it.
+function blockValue(entry) {
+  const header = /^([|>])\d?([+-]?)\d?/.exec(entry.value);
+  const body = entry.children.filter(line => !isComment(line) || !line.trim());
+  const indent = Math.min(...body.filter(line => line.trim()).map(width));
+  const lines = body.map(line => line.slice(indent));
+  let text = header[1] === '|' ? lines.join('\n') : lines.reduce((out, line, i) => {
+    if (i === 0) return line;
+    if (!line.trim()) return `${out}\n`;
+    return out.endsWith('\n') || /^\s/.test(line) || /^\s/.test(lines[i - 1]) ? `${out}${out.endsWith('\n') ? '' : '\n'}${line}` : `${out} ${line}`;
+  }, '');
+  if (header[2] !== '-') text += '\n';
+  return text;
+}
+
 // `{ A: b, C: d }` or a block mapping, as plain strings.
 function envOf(entry) {
   const env = {};
@@ -101,7 +130,7 @@ function envOf(entry) {
     }
     return env;
   }
-  for (const [key, child] of mapping(entry.children)) env[key] = scalarText(child) ?? '';
+  for (const [key, child] of mapping(entry.children)) env[key] = /^[|>]/.test(child.value) ? blockValue(child) : scalarText(child) ?? '';
   return env;
 }
 
@@ -118,6 +147,85 @@ function items(lines) {
   return out;
 }
 
+// deployments.md: `Guard ref` checks the ref in the shell (APP-2331). GitHub
+// expressions compare strings ignoring case, so `if: github.ref != 'refs/heads/main'`
+// lets a branch named `Main` skip it, and `github.ref == 'refs/heads/main'` in a
+// concurrency group puts that branch's run in main's queue unless the group also
+// requires `github.ref_protected`.
+// Each ref on a first attempt and a re-run: only main passes.
+export const REF_SCENARIOS = ['refs/heads/main', 'refs/heads/Main', 'refs/heads/MAIN', 'refs/heads/feature', 'refs/heads/feature/main', 'refs/tags/main']
+  .flatMap(ref => ['1', '2'].map(attempt => ({ name: `${ref} (attempt ${attempt})`, ref, attempt, runs: [], allow: ref === 'refs/heads/main' })));
+// An expression on github.ref or github.ref_name against main, either way round.
+const REF = String.raw`github\.ref(?:_name)?\b`;
+const MAIN = String.raw`['"](?:refs/heads/)?main['"]`;
+const compare = op => new RegExp(String.raw`${REF}\s*${op}\s*${MAIN}|${MAIN}\s*${op}\s*${REF}`, 'i');
+const IS_MAIN = compare('==');
+// An expression without its ${{ }} wrapper and parentheses, so `(github.ref)` and
+// `!(a == b)` read as `github.ref` and `! a == b`.
+const flat = text => text.replace(/^\s*\$\{\{([\s\S]*)\}\}\s*$/, '$1').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+// A step condition that refuses: != main, or a negated == main.
+const REFUSES = new RegExp(`${compare('!=').source}|!\\s*(?:${IS_MAIN.source})`, 'i');
+
+// Problems with one job's ref guards: every step named `Guard ref`, and any other
+// step whose `if:` compares github.ref with main and whose run fails the job.
+function refGuardProblems(steps) {
+  const problems = [];
+  for (const step of steps) {
+    const named = step.name === 'Guard ref';
+    if (!named && !(step.if && REFUSES.test(flat(step.if)) && /\bexit\s+[1-9]|^\s*(['"]?)false\1\s*$/m.test(step.runText ?? ''))) continue;
+    const label = `"${step.name ?? 'a ref guard'}"`;
+    if (step.if !== undefined) {
+      problems.push(`${label} runs only if ${step.if}; expressions compare strings ignoring case, so a branch named Main skips it. Drop the if: and check "$GITHUB_REF" in the shell, as deploy-web.yml does`);
+      continue;
+    }
+    if (step.folded) { problems.push(`${label} uses a folded run: >, which joins its lines; use run: |`); continue; }
+    if (step.continueOnError && step.continueOnError !== 'false') problems.push(`${label} sets continue-on-error; a refusal must stop the job`);
+    if (!tools()) { problems.push(`${label} cannot run without bash and jq on PATH`); continue; }
+    for (const scenario of REF_SCENARIOS) {
+      const outcome = runGuard(step.run ?? '', step.env, scenario, 'deploy.yml');
+      if (outcome.error) problems.push(`${label} could not run for ${scenario.name} (${outcome.error.code ?? outcome.error.message})`);
+      else if (scenario.allow && outcome.status !== 0) problems.push(`${label} refuses ${scenario.name}`);
+      else if (!scenario.allow && outcome.status === 0) problems.push(`${label} lets ${scenario.name} through`);
+      else if (!scenario.allow && !outcome.stdout.split('\n').some(line => line.startsWith('::error::'))) problems.push(`${label} fails ${scenario.name} without a ::error:: line`);
+    }
+    // One line per ref, not per attempt, when both attempts agree.
+    for (let i = problems.length - 1; i > 0; i--) {
+      const same = problems[i].replace(/ \(attempt 2\)/, '') === problems[i - 1].replace(/ \(attempt 1\)/, '');
+      if (same) { problems[i - 1] = problems[i - 1].replace(/ \(attempt 1\)/, ''); problems.splice(i, 1); }
+    }
+  }
+  return problems;
+}
+
+// Concurrency groups that send a run to main's group on a case-insensitive compare.
+// Each group's whole expression is read: inline, flow-style or a block scalar.
+export function concurrencyProblems(yaml) {
+  const problems = [];
+  const lines = yaml.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const groups = [];
+  lines.forEach((line, i) => {
+    if (isComment(line)) return;
+    const key = KEY.exec(line);
+    if (key && unquote(key[2]) === 'group') {
+      const value = valueOf(line);
+      groups.push(/^[>|]/.test(value) ? childLines(lines, i).filter(l => l.trim() && !isComment(l)).map(l => l.trim()).join(' ') : unquote(value));
+    }
+    for (const [, value] of line.matchAll(/[{,]\s*['"]?group['"]?\s*:\s*(\$\{\{.*?\}\}|'[^']*'|"[^"]*"|[^,}]+)/g)) groups.push(unquote(value));
+  });
+  for (const group of groups) {
+    const expression = group.replace(/\s+/g, ' ').trim();
+    const code = flat(expression);
+    if (!IS_MAIN.test(code)) continue;
+    // Protected only as a top-level conjunct, between && or first, read with its
+    // parentheses kept: `(github.ref_protected || x)` lets x bypass it. Never
+    // negated or compared, other than == true.
+    const top = expression.replace(/^\s*\$\{\{([\s\S]*)\}\}\s*$/, '$1').trim().replace(/github\.ref_protected\s*==\s*true\b|\btrue\s*==\s*github\.ref_protected\b/g, 'github.ref_protected');
+    const guarded = /(?:^|&&)\s*github\.ref_protected\s*&&/.test(top) && !/!\s*github\.ref_protected\b|\bgithub\.ref_protected\s*[!=]=|[!=]=\s*github\.ref_protected\b/.test(top.replace(/[()]/g, ' '));
+    if (!guarded) problems.push(`concurrency group ${expression} compares github.ref ignoring case, so a branch named Main joins main's group; add && github.ref_protected, as deploy.yml does`);
+  }
+  return [...new Set(problems)];
+}
+
 // Every job with its steps: name, if, run, env, continue-on-error.
 export function workflowSteps(yaml) {
   const lines = yaml.replace(/^\uFEFF/, '').split(/\r?\n/);
@@ -132,8 +240,9 @@ export function workflowSteps(yaml) {
       const step = mapping(item);
       return {
         name: scalarText(step.get('name')),
-        if: scalarText(step.get('if')),
+        if: conditionText(step.get('if')),
         run: scalarText(step.get('run')),
+        runText: [step.get('run')?.value ?? '', ...(step.get('run')?.children ?? [])].join('\n'),
         folded: /^>/.test(step.get('run')?.value ?? ''),
         uses: scalarText(step.get('uses')),
         env: envOf(step.get('env')),
@@ -205,9 +314,11 @@ if [ -n "$filter" ]; then jq -r "$filter" <<< "$body"; else printf '%s\\n' "$bod
         GITHUB_REPOSITORY: 'AppElent/example',
         GITHUB_WORKFLOW_REF: `AppElent/example/.github/workflows/${workflowFile}@refs/heads/main`,
         GITHUB_RUN_NUMBER: String(RUN),
-        GITHUB_RUN_ATTEMPT: '2',
+        GITHUB_RUN_ATTEMPT: scenario.attempt ?? '2',
         GITHUB_SHA: CURRENT,
-        GITHUB_REF: 'refs/heads/main',
+        GITHUB_REF: scenario.ref ?? 'refs/heads/main',
+        GITHUB_REF_NAME: (scenario.ref ?? 'refs/heads/main').replace(/^refs\/(heads|tags)\//, ''),
+        GITHUB_REF_TYPE: (scenario.ref ?? 'refs/heads/main').startsWith('refs/tags/') ? 'tag' : 'branch',
         GITHUB_OUTPUT: join(dir, 'output'),
         GITHUB_STEP_SUMMARY: join(dir, 'summary'),
         RUNNER_TEMP: dir,
@@ -249,7 +360,9 @@ export function deployGuardProblems(yaml, file, { callers } = {}) {
   const problems = [];
   const deployWorkflow = /^deploy[\w.-]*\.ya?ml$/.test(file);
   const known = callers?.length ? callers : null;
+  problems.push(...concurrencyProblems(yaml));
   for (const { job, text, env: jobEnv, steps } of workflowSteps(yaml)) {
+    for (const problem of refGuardProblems(steps.map(step => ({ ...step, env: { ...jobEnv, ...step.env } })))) problems.push(`job ${job}: ${problem}`);
     const index = steps.findIndex(step => step.name === GUARD);
     const guard = steps[index];
     const web = deployWorkflow && steps.some(step => WEB.test(step.run ?? ''));

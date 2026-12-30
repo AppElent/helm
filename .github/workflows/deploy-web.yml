@@ -46,6 +46,16 @@ jobs:
       CLOUDFLARE_ENV: ${{ inputs.environment != 'production' && inputs.environment || '' }}
       EXPECTED_WORKER: ${{ inputs.worker }}
     steps:
+      # Only main reaches a deployed environment, also from a manual run.
+      # deploy.yml's job-level `if:` on github.ref ignores case, so a branch
+      # named `Main` would pass it: check in the shell.
+      - name: Guard ref
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Deploys run from main only (got ${GITHUB_REF})."
+            exit 1
+          fi
+
       # "Re-run jobs" on an older run keeps its older commit, which would put an
       # older backend and Worker back. Fail a re-run when GitHub cannot list
       # deploy.yml's push runs on main, lists none, or lists a newer commit's

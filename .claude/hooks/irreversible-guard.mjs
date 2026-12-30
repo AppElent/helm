@@ -32,7 +32,7 @@
 // - a PR merge (`gh pr merge`, `gh api …/pulls/N/merge`, and the MCP merge
 //   tools in MERGE_TOOL, registered under their own matcher) unless every
 //   required check on the head is green, or every check where the repo
-//   requires none (APP-1889, "merge gate" below)
+//   requires none, or a lockfile PR behind its base (see "merge gate" below)
 // It asks before `asc screenshots delete` and `asc screenshots upload
 // --replace`, which need Eric's go (mobile-run/store-screenshots.md).
 // It asks when it cannot tell what runs: a shell reading its script from a
@@ -920,9 +920,33 @@ const refuseMerge = (reason) => {
   throw new Decision("deny", `merge refused: ${reason} Wait for CI and fix what fails (RUNBOOK § Delivery: never bypass checks). In an emergency Eric merges on GitHub himself.`);
 };
 
+// Two green PRs can silently duplicate lockfile entries when merged in sequence.
+function checkLockfileBase({ headRefOid, baseRefName, url, author, changedFiles }, read, auto) {
+  const match = PR_URL.exec(url);
+  if (!match) refuseMerge("could not identify the PR.");
+  const repo = `repos/${match[1]}`;
+  // Include renamed files and reject incomplete lists, including GitHub's file cap.
+  const files = read(["api", "--paginate", `${repo}/pulls/${match[2]}/files?per_page=100`, "--jq", ".[] | [.filename, .previous_filename] | @json"]).trim();
+  const paths = files ? files.split("\n").map(line => JSON.parse(line)) : [];
+  const valid = path => typeof path === "string" && path.length > 0;
+  const complete = pair => Array.isArray(pair) && valid(pair[0]) && (pair[1] === null || valid(pair[1]));
+  if (paths.length !== changedFiles || !paths.every(complete)) refuseMerge(`could not read all changed files for ${url}.`);
+  if (!paths.flat().some(path => /(^|\/)pnpm-lock\.yaml$/.test(path))) return;
+
+  // A PR can retain the SHA of an older base. Resolve the branch at comparison time.
+  if (!valid(baseRefName) || !/^[0-9a-f]{40}$/i.test(headRefOid)) refuseMerge(`could not read base and head for ${url}.`);
+  const behind = read(["api", `${repo}/compare/${encodeURIComponent(baseRefName)}...${headRefOid}?per_page=1`, "--jq", ".behind_by"]).trim();
+  if (!/^\d+$/.test(behind)) refuseMerge(`could not compare the base for ${url}.`);
+  if (Number(behind) > 0) {
+    const action = /^(?:app\/)?dependabot(?:\[bot\])?$/i.test(author?.login) ? "Request @dependabot rebase" : "Update the branch with a rebase";
+    refuseMerge(`${url} changes pnpm-lock.yaml and the base moved. ${action} first, then wait for green checks on the new head.`);
+  }
+  if (auto) refuseMerge(`Merge ${url} without --auto so the lockfile base is checked at merge time.`);
+}
+
 // `{ required, checks: [{ name, bucket }], headSha }` from gh: the required checks when
 // the repo has any, else every check. Throws when gh cannot tell.
-export function ghMergeChecks({ selector, repo, cwd }, deadline = Date.now() + 20000) {
+export function ghMergeChecks({ selector, repo, cwd, auto }, deadline = Date.now() + 20000) {
   // Antigravity ignores a timed-out hook. All reads must finish inside its 30s limit.
   const read = (args) => {
     const timeout = deadline - Date.now();
@@ -947,13 +971,14 @@ export function ghMergeChecks({ selector, repo, cwd }, deadline = Date.now() + 2
     }
   };
   const why = (result) => result.stderr.trim().split("\n")[0] || `gh exited with ${result.status}`;
-  // The head the checks belong to, so the merge can be bound to it.
-  let headSha;
+  let pr;
   try {
-    headSha = read(["pr", "view", ...base.slice(2, base.indexOf("--json")), "--json", "headRefOid", "--jq", ".headRefOid"]).trim();
+    pr = JSON.parse(read(["pr", "view", ...base.slice(2, base.indexOf("--json")), "--json", "url,author,headRefOid,baseRefName,changedFiles"]));
   } catch (error) {
     throw new Error(String(error.stderr || error.message || "").trim().split("\n")[0] || "gh pr view failed");
   }
+  checkLockfileBase(pr, read, auto);
+  const headSha = pr.headRefOid;
   const required = run(["--required"]);
   const requiredChecks = list(required);
   if (requiredChecks?.length) return { required: true, checks: requiredChecks, headSha };
@@ -975,7 +1000,7 @@ export function gateMerge(target, options) {
     if (error instanceof Decision) throw error;
     refuseMerge(`could not read the checks on the PR head (${error.message}).`);
   }
-  if (target.auto && result.required) return;
+  if (target.auto && !target.admin && result.required) return;
   const checks = Array.isArray(result?.checks) ? result.checks : [];
   if (!checks.length) refuseMerge("no checks are reported on the PR head yet.");
   // Without required checks, CI's `check` job (baseline.md) must be there too, so a
@@ -1028,25 +1053,28 @@ function checkGh(rawArgs, context, env, options) {
   if (words[0] === "pr" && words[1] === "merge") {
     let selector;
     let auto = false;
+    let disableAuto = false;
     let admin = false;
+    const enabled = word => !word.includes("=") || /=(1|t|true)$/i.test(word);
     let match = "";
     for (let j = 2; j < words.length; j++) {
       const word = words[j];
-      if (word === "--disable-auto") return;
-      if (word === "--auto") auto = true;
+      if (/^--disable-auto(?:=|$)/.test(word)) disableAuto = enabled(word);
+      else if (/^--auto(?:=|$)/.test(word)) auto = enabled(word);
       // `--admin` merges past the repo's requirements, so GitHub would not wait for them.
-      else if (word === "--admin") admin = true;
+      else if (/^--admin(?:=|$)/.test(word)) admin = enabled(word);
       else if (word === "--match-head-commit") match = words[++j] ?? "";
       else if (word.startsWith("--match-head-commit=")) match = word.slice(20);
       else if (GH_MERGE_VALUE_FLAGS.has(word)) j++;
       else if (word !== undefined && !word.startsWith("-") && selector === undefined) selector = word;
     }
+    if (disableAuto) return;
     const url = selector?.match(PR_URL);
     if (url) [repo, selector] = [url[1], url[2]];
     // An unresolved cd would otherwise make execFileSync use the hook's own repository.
     if (!repo && (!context.cwd || context.uncertainMergeDir)) refuseMerge("could not resolve the working directory. Name the repository with -R or a PR URL.");
     if (/[$`]/.test(`${repo ?? ""}${selector ?? ""}`)) refuseMerge("could not tell which PR it merges.");
-    return gateMerge({ selector, repo, auto: auto && !admin, cwd: context.cwd, bind: { value: match, how: "--match-head-commit SHA" } }, options);
+    return gateMerge({ selector, repo, auto, admin, cwd: context.cwd, bind: { value: match, how: "--match-head-commit SHA" } }, options);
   }
   if (words[0] === "api") {
     const text = words.join(" ");

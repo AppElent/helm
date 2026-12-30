@@ -2,13 +2,11 @@
 type: standard
 kind: platform
 description: Read when creating, preparing, or cleaning a worktree and its backend resources.
-version: 4.0.0
+version: 4.0.1
 applies_to: [all]
 ---
 
 # Workspaces
-
-One script prepares every worktree the same way and cleans up what it created.
 
 ## Rules
 
@@ -65,6 +63,8 @@ One script prepares every worktree the same way and cleans up what it created.
   setup. Physical devices need a device-reachable backend URL, not loopback.
 
 ## Implementation
+
+From 4.0: sync the workspace scripts to release locks on metadata errors.
 
 [Setup](workspaces/setup.md): the `appelent.json` policy, editor hooks, the saved
 T3 Code action every T3 project needs, and [checks](workspaces/setup.md#verify).

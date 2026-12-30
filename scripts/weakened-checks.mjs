@@ -8,11 +8,13 @@
 // built-ins only and reads the diff with git alone.
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
+import * as nodeModule from 'node:module';
+import { posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const LABEL = 'allow-weaker-checks';
-export const CHECKER_FILES = ['scripts/weakened-checks.mjs', '.github/workflows/weakened-checks.yml'];
+const WORKFLOW = '.github/workflows/weakened-checks.yml';
+export const CHECKER_FILES = ['scripts/weakened-checks.mjs', WORKFLOW];
 
 const base = path => path.split('/').pop();
 export const isTestFile = path =>
@@ -85,33 +87,76 @@ const code = line => line
   .replace(/\/\*.*?\*\//g, ' ')
   .replace(/^\s*\*(?!\/).*$|^\s*\/\*.*$/, '')
   .replace(/(^|[^:'"`\\])\/\/.*$/, '$1');
-// A whole config file without comments, with each plain string kept as `"text"`
-// and any other string as `"#"`, so a value split over lines keeps its key.
+// Read a file selector as data. Keep nested arrays distinct and preserve order
+// when a negation can undo an earlier match. Ignore formatting and trailing commas.
+const selector = (text, start, raw) => {
+  const tokens = /\s*("[^"]*"|[\[\],]|[^\s,\[\]}]+)/y;
+  tokens.lastIndex = start;
+  const stack = [];
+  let match;
+  while ((match = tokens.exec(text))) {
+    const value = match[1];
+    if (value === '[') { stack.push([]); continue; }
+    if (value === ',') continue;
+    let key;
+    if (value === ']') {
+      const items = stack.pop();
+      if (!items) return;
+      if (!items.some(item => item.startsWith('"!'))) items.sort();
+      key = '[' + items.join(',') + ']';
+    } else {
+      key = JSON.stringify(raw.get(tokens.lastIndex - value.length) ?? value);
+    }
+    if (!stack.length) return key;
+    stack.at(-1).push(key);
+  }
+};
+
 // For each offset in `at` (ascending), the keys of the objects and arrays around
 // it, outermost first, in one pass over `text`.
-const keyPaths = (text, at) => {
+const keyPaths = (text, at, raw, lint) => {
+  if (!at.length) return [];
   const stack = [], paths = [];
   let last = '', key = '', k = 0;
-  for (let i = 0; i <= text.length && k < at.length; i++) {
+  for (let i = 0; i <= text.length && (k < at.length || lint); i++) {
     while (k < at.length && at[k] === i) { paths.push([...stack]); k++; }
     const c = text[i];
     // `key: {` names what it opens, and so does `const key = {` (also with a type,
     // `const key: Type = {`); only a `key:` can be a rule (`const strict = [` is not).
-    if (c === ':') { key = text.slice(Math.max(0, i - 200), i).match(/["']?([^"'\s{}[\],:=]+)["']?\s*$/)?.[1] ?? ''; }
+    if (c === ':') {
+      let end = i - 1;
+      while (end >= 0 && /\s/.test(text[end])) end--;
+      key = (text[end] === '"' ? raw?.get(text.lastIndexOf('"', end - 1)) : undefined)
+        ?? text.slice(Math.max(0, i - 200), i).match(/["']?([^"'\s{}[\],:=]+)["']?\s*$/)?.[1] ?? '';
+      // Paths share stack entries: a selector after the rules still applies.
+      const entry = stack.at(-1);
+      if (entry?.type === '{' && (lint === 'eslint' ? ['files', 'ignores'].includes(key)
+        : lint === 'biome' && entry.override && ['includes', 'include'].includes(key))) {
+        entry[key] = selector(text, i + 1, raw);
+      }
+    }
     else if (c === '=' && !/[=!<>]/.test(text[i - 1] ?? '') && !/[=>]/.test(text[i + 1] ?? '')) {
       key = text.slice(Math.max(0, i - 200), i).match(/\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;]*)?$/)?.[1] ?? '';
     }
-    else if (c === '[' || c === '{') stack.push({ key: last === ':' || last === '=' ? key : '', by: last, type: c });
+    else if (c === '[' || c === '{') stack.push({ key: last === ':' || last === '=' ? key : '', by: last, type: c, override: stack.at(-1)?.key === 'overrides' });
     else if (c === ']' || c === '}') stack.pop();
     if (c !== undefined && !/\s/.test(c)) last = c;
   }
   return paths;
 };
 const wholeCode = source => {
-  const { code: text, strings } = tokenize(source);
-  // Brackets, quotes, colons and commas inside a string become `_`, so a glob key
-  // (`'src/{a,b}/**'`) stays its own key without opening a scope.
-  return text.replace(/'#(\d+)'/g, (_, n) => `"${strings[n].replace(/[^\w@/.*?!-]/g, '_')}"`);
+  const { code: sourceCode, strings, literals } = tokenize(source);
+  // Keep the scanner's punctuation-free strings, but look up exact glob and
+  // rule names by their opening quote. No placeholder can collide with a name.
+  const raw = new Map();
+  let shift = 0;
+  const text = sourceCode.replace(/'#(\d+)'/g, (token, n, offset) => {
+    raw.set(offset + shift, literals[n]);
+    const masked = '"' + strings[n].replace(/[^\w@/.*?!-]/g, '_') + '"';
+    shift += masked.length - token.length;
+    return masked;
+  });
+  return { text, raw };
 };
 
 // Splits JavaScript source into code with strings replaced by `'#<n>'` and
@@ -119,7 +164,7 @@ const wholeCode = source => {
 // keep their text; regex literals count as code (good enough for test files).
 export function tokenize(source) {
   let out = '', i = 0;
-  const strings = [];
+  const strings = [], literals = [];
   // A `/` starts a regex literal after an operator, an opening bracket, a keyword or nothing.
   const regexAllowed = () => /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|do|else|in|of|void|yield|await|throw|delete|new))\s*$/.test(out.slice(-40));
   // Where the regex literal starting at `start` ends, or -1 when the line has no
@@ -147,11 +192,12 @@ export function tokenize(source) {
       while (j < source.length && source[j] !== c && (c === '`' || source[j] !== '\n')) {
         if (source[j] === '\\') { text += source[j + 1] ?? ''; j += 2; } else text += source[j++];
       }
+      literals.push(source.slice(i + 1, j));
       i = j + 1;
       out += `'#${strings.push(text) - 1}'`;
     } else { out += c; i++; }
   }
-  return { code: out, strings };
+  return { code: out, strings, literals };
 }
 
 // The test calls of a file in order, each with its name and marker (`skip`,
@@ -453,7 +499,97 @@ export function parseDiff(nameStatus, patch) {
   return Object.assign([...files.values()], { unmatched });
 }
 
-export function findWeakening(files) {
+// A helper can leave a test directory only when neither revision runs anything
+// at load. Strip types with Node's parser, never import or evaluate PR code.
+function declarationsOnly(source, path) {
+  if (!source || /<!--|-->|\\u|[^\x00-\x7f]/.test(source)) return false;
+  const js = path.endsWith('ts') ? nodeModule.stripTypeScriptTypes(source) : source;
+  const tokens = [];
+  for (const match of js.matchAll(/\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\\r\n])*"|'(?:\\[\s\S]|[^'\\\r\n])*'|[a-zA-Z_$][\w$]*|\d+(?:\.\d+)?|\S/g)) {
+    const part = match[0];
+    if (part.startsWith('//') || part.startsWith('/*')) continue;
+    // Avoid mistaking braces in a regular expression for a function boundary.
+    if (part === '/' && /^[^\r\n]*\//.test(js.slice(match.index + 1))) return false;
+    if (part === '`' || part === '\\' || part === '"' || part === "'") return false;
+    tokens.push(part);
+  }
+  let at = 0;
+  const take = word => tokens[at] === word && ++at;
+  const name = () => /^[a-zA-Z_$]/.test(tokens[at] ?? '') && ++at;
+  const atom = () => /^['"\d]/.test(tokens[at] ?? '') && ++at;
+  const literal = () => {
+    if (take('-')) return /^\d/.test(tokens[at] ?? '') && ++at;
+    if (atom() || take('true') || take('false') || take('null')) return true;
+    const end = take('[') ? ']' : take('{') ? '}' : '';
+    if (!end) return false;
+    while (!take(end)) {
+      if (end === '}' && (!(atom() || name()) || !take(':'))) return false;
+      if (!literal() || (!take(',') && tokens[at] !== end)) return false;
+    }
+    return true;
+  };
+  const group = (open, close) => {
+    if (!take(open)) return false;
+    let depth = 1;
+    while (depth && at < tokens.length) {
+      const t = tokens[at++];
+      if (t === open) depth++;
+      if (t === close) depth--;
+    }
+    return depth === 0;
+  };
+  let declarations = 0;
+  while (at < tokens.length) {
+    if (take(';')) continue;
+    take('export');
+    if (take('function')) {
+      if (!name() || !group('(', ')') || !group('{', '}')) return false;
+    } else if (!take('const') || !name() || !take('=') || !literal()) return false;
+    declarations++;
+  }
+  return declarations > 0;
+}
+
+// Read only leading static imports and re-exports. Stop at any other syntax,
+// so text inside a template, expression or comment cannot supply an importer.
+function* relativeImports(source) {
+  const statement = /\s*(?:\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/|(?:import|export)\s+(?:([\w$*,\s{}]+?)\bfrom\s*)?(['"])([^'"\\\r\n]+)\2\s*;?)/y;
+  let m;
+  while ((m = statement.exec(source))) {
+    const bindings = m[1]?.trim();
+    if (!bindings || /^type[\s{*]/.test(bindings) || !/^\.\.?\//.test(m[3])) continue;
+    if (bindings.startsWith('{') && !bindings.slice(1, -1).split(',').some(b => b.trim() && !/^type\s/.test(b.trim()))) continue;
+    yield m[3];
+  }
+}
+
+function importedFixture({ from, path, before, after }, head, cwd, show) {
+  if (isTestFile(base(from)) || isNodeTsName(from)) return false;
+  if (![from, path].every(p => /\.[cm]?[jt]s$/.test(p) && !/\.d\.[cm]?ts$/.test(p))) return false;
+  try {
+    if (!declarationsOnly(before, from) || !declarationsOnly(after, path)) return false;
+    const tree = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).split('\0').filter(Boolean);
+    const root = stem(path);
+    const paths = new Set(tree('ls-tree', '-rz', '--name-only', head));
+    const sibling = ['', '.js', '.jsx', '.ts', '.tsx', '.d.ts', '.mjs', '.mts', '.d.mts', '.cjs', '.cts', '.d.cts', '.json', '.node']
+      .some(ext => root + ext !== path && paths.has(root + ext));
+    const users = tree('grep', '-lzF', '--no-textconv', '-e', base(stem(path)), head, '--', '*.ts', '*.js', '*.mts', '*.cts', '*.mjs', '*.tsx', '*.jsx');
+    for (const user of users) {
+      const file = user.slice(head.length + 1);
+      if (file === path || /\.d\.[cm]?ts$/.test(file)) continue;
+      for (const spec of relativeImports(show(user))) {
+        const target = posix.join(posix.dirname(file), spec);
+        if (target === path && (path.endsWith('ts') || !sibling)) return true;
+        if (sibling) continue;
+        if (target === root && /\.(js|ts)$/.test(path)) return true;
+        if (path.endsWith('ts') && target === path.replace(/(\.[cm]?)ts$/, '$1js')) return true;
+      }
+    }
+  } catch { /* Missing parser, unsupported syntax or unreadable Git data. */ }
+  return false;
+}
+
+export function findWeakening(files, fixture = () => false) {
   const findings = [];
   const add = (path, message) => findings.push({ path, message });
   for (const header of files.unmatched ?? []) add(header.slice('diff --git '.length), 'cannot match this diff to a file; rename it or review it by hand');
@@ -472,19 +608,23 @@ export function findWeakening(files) {
     .replace(/(^|\s)#.*$/gm, '$1')
     .replace(/:\s*\n\s*-\s*(error|warn|off|[012])\b/g, ': $1')
     .replace(/(:\s*\[?\s*)(error|warn|off)\b(?=\s*(?:$|,|\]))/gm, '$1"$2"');
-  const chunks = (file, side) => file[side] !== undefined ? [wholeCode(yaml(file.path, file[side]))] : file[side === 'before' ? 'removed' : 'added'].map(line => code(yaml(file.path, line)));
+  const chunks = (file, side) => file[side] !== undefined ? [wholeCode(yaml(file.path, file[side]))] : file[side === 'before' ? 'removed' : 'added'].map(line => ({ text: code(yaml(file.path, line)) }));
   for (const file of files) {
     const { status, from, path, added, removed } = file;
     if (CHECKER_FILES.includes(from) && (status === 'D' || status === 'R')) add(from, 'removes the weakened-checks check');
+    // The workflow runs from the pull request (`pull_request`), so an edit of it could loosen the check it runs.
+    else if (from === WORKFLOW && status === 'M') add(from, 'changes the weakened-checks workflow');
     const beforeText = sideText(file, 'before'), afterText = sideText(file, 'after');
     if (status === 'D' && isTest(from, beforeText)) { if (!replaced(from)) add(from, 'deletes a test file'); continue; }
     // `.test.`/`.spec.` is what the runners' default include matches, also under `tests/`.
     const named = p => /\.(test|spec)\.[cm]?[jt]sx?$/.test(p);
     // Runners often match only one of them (`testMatch: ['**/*.test.ts']`), so `.test` ↔ `.spec` counts too.
     const kindOf = p => p.match(/\.(test|spec)\.[cm]?[jt]sx?$/)?.[1];
-    if (status === 'R' && isTest(from, beforeText) && (!isTest(path, afterText, beforeText) || (named(from) && kindOf(from) !== kindOf(path)))) add(from, `moves a test file out of the test paths (to ${path})`);
+    const test = isTest(path, afterText, beforeText);
+    const moved = status === 'R' && isTest(from, beforeText) && (!test || (named(from) && kindOf(from) !== kindOf(path)));
+    if (moved && !fixture(file)) add(from, `moves a test file out of the test paths (to ${path})`);
     for (const kind of [isCoverageConfig, isLintConfig, isTsconfig]) if (status === 'R' && kind(from) && !kind(path)) add(from, `renames a check config so it no longer applies (to ${path})`);
-    if (isTest(path, afterText, beforeText)) {
+    if (test || moved) {
       // Whole files when git gives them, so a name on an unchanged line still counts.
       const fresh = addedMarkers(testCalls(file.before ?? removed.join('\n')), testCalls(file.after ?? added.join('\n')));
       if (fresh.length) add(path, `adds skipped or focused test(s): ${fresh.map(x => `${x.marker} "${x.name.replace(/^\S+ /, '')}"`).join(', ')}`);
@@ -494,10 +634,10 @@ export function findWeakening(files) {
       // every value, compared highest first.
       const values = text => {
         const map = new Map();
-        for (const chunk of text) {
+        for (const { text: chunk, raw } of text) {
           const found = [...chunk.matchAll(COVERAGE), ...[...chunk.matchAll(SHORTHAND)].map(m => Object.assign([m[0], m[1], m[1]], { index: m.index }))]
             .sort((a, b) => a.index - b.index);
-          const paths = keyPaths(chunk, found.map(m => m.index));
+          const paths = keyPaths(chunk, found.map(m => m.index), raw);
           const consts = new Map([...chunk.matchAll(NUMBER_CONST)].map(m => [m[1], Number(m[2])]));
           // Keyed by scope (`global`, `./src/core/`, …), so a new scope cannot mask a lowered one.
           // The nearest named object only (`const thresholds = {` keeps `thresholds`).
@@ -521,7 +661,7 @@ export function findWeakening(files) {
       const strength = v => v === 0 ? -Infinity : v;
       const before = values(chunks(file, 'before')), after = values(chunks(file, 'after'));
       // Vitest's `perFile: true` holds each file to the thresholds, not only the total.
-      const perFile = side => chunks(file, side).join('\n').match(/\bperFile['"]?\s*:\s*true\b/g)?.length ?? 0;
+      const perFile = side => chunks(file, side).map(c => c.text).join('\n').match(/\bperFile['"]?\s*:\s*true\b/g)?.length ?? 0;
       if (perFile('after') < perFile('before')) add(path, 'turns off per-file coverage thresholds');
       const metric = key => key.split(' ')[0];
       // Fails closed: a config file is code, so a scope may only keep or raise its
@@ -549,9 +689,9 @@ export function findWeakening(files) {
         // Every object directly under `coverageThreshold`, also an empty one (`'./src/': {}`).
         const paths = text => {
           const out = new Set();
-          for (const chunk of text) {
+          for (const { text: chunk, raw } of text) {
             const opens = [...chunk.matchAll(/\{/g)].map(m => m.index + 1);
-            for (const stack of keyPaths(chunk, opens)) {
+            for (const stack of keyPaths(chunk, opens, raw)) {
               const [parent, self] = stack.slice(-2);
               if (parent?.key === 'coverageThreshold' && self?.by === ':' && self.key && self.key !== 'global') out.add(self.key);
             }
@@ -575,45 +715,53 @@ export function findWeakening(files) {
         : ((keys.length && !keys.includes('linter')) || (m[3] && !['recommended', 'enabled', 'all'].includes(m[1])) ? undefined : SEVERITY[m[2] ?? m[3]]);
       // Biome booleans count only under `linter` (not `vcs.enabled`, `formatter.enabled`, …);
       // a lone changed line, without its file, has no keys to tell.
-      // A rule can appear in several config entries (file patterns), so each side
-      // keeps every level, compared strongest first.
+      // Compare levels only within the same file scope.
       const levels = lines => {
         const map = new Map();
-        // In ESLint, `[level, { option: … }]`: a key inside the options object is no rule.
+        const lint = isEslint(path) ? 'eslint' : 'biome';
+        const put = (rule, level, parents) => {
+          const entry = parents.findLast(x => lint === 'eslint' ? x.files || x.ignores : x.override);
+          let scope = '';
+          if (entry) scope = lint === 'eslint'
+            ? [entry.files, entry.ignores && 'ignoring ' + entry.ignores].filter(Boolean).join(' ')
+            : entry.includes ?? entry.include ?? 'override';
+          const key = scope ? rule + ' in ' + scope : rule;
+          map.set(key, [...(map.get(key) ?? []), level]);
+        };
         // In ESLint, `'rule': [level, { option: … }]`: a key inside the options object
         // of a rule is no rule. `overrides: [{ rules: … }]` is no rule value.
         const inOptions = path => path.some((x, i) => x.type === '{' && path.slice(0, i).some((y, j) => y.type === '[' && y.by === ':' && isEslintRule(y.key) && path[j - 1]?.key === 'rules'));
-        const collect = (pattern, value) => {
-          for (const text of lines) {
+        const collect = (pattern, read) => {
+          for (const { text, raw } of lines) {
             const found = [...text.matchAll(pattern)];
-            const paths = keyPaths(text, found.map(m => m.index));
-            for (const [i, m] of found.entries()) {
-              if (isEslint(path) && inOptions(paths[i])) continue;
-              const v = value(m, paths[i].map(x => x.key));
-              if (v !== undefined) map.set(m[1], [...(map.get(m[1]) ?? []), v]);
-            }
+            const paths = keyPaths(text, found.map(m => m.index), raw, raw && lint);
+            found.forEach((m, i) => {
+              if (lint === 'eslint' && inOptions(paths[i])) return;
+              const keys = paths[i].map(x => x.key);
+              const [rule, severity] = read(m, keys, raw?.get(m.index) ?? m[1]) ?? [];
+              if (severity !== undefined) put(rule, severity, paths[i]);
+            });
           }
         };
-        if (isEslint(path)) collect(ESLINT_NUMBER, m => isEslintRule(m[1]) ? [0, 2, 3][m[2]] : undefined);
-        // Biome: `{ "level": … }` belongs to the nearest named object, its rule.
-        if (!isEslint(path)) for (const text of lines) {
-          const found = [...text.matchAll(BIOME_LEVEL)];
-          const paths = keyPaths(text, found.map(m => m.index));
-          found.forEach((m, i) => { const keys = paths[i].map(x => x.key).filter(Boolean); if (keys.length && !keys.includes('linter')) return; const rule = keys.at(-1) ?? ''; map.set(rule, [...(map.get(rule) ?? []), SEVERITY[m[1]]]); });
+        if (lint === 'eslint') {
+          collect(ESLINT_NUMBER, (m, keys, rule) => isEslintRule(m[1]) ? [rule, [0, 2, 3][m[2]]] : undefined);
+        } else {
+          // Biome's level belongs to the nearest named rule.
+          collect(BIOME_LEVEL, (m, keys) => {
+            const names = keys.filter(Boolean);
+            if (!names.length || names.includes('linter')) return [names.at(-1) ?? '', SEVERITY[m[1]]];
+          });
+          const preset = name => name === 'all' ? SEVERITY.error + 1 : name === 'recommended' ? SEVERITY.error : SEVERITY.off;
+          collect(/["']([\w-]+)["']\s*:\s*["'](all|recommended|none)["']/g, (m, keys, name) => {
+            if (keys.includes('domains')) return ['domain ' + name, preset(m[2])];
+          });
+          collect(/["']preset["']\s*:\s*["'](\w+)["']/g, (m, keys) => {
+            if (!keys.some(Boolean) || keys.includes('linter')) return ['recommended', preset(m[1])];
+          });
         }
-        // Biome domains: `"react": "all" | "recommended" | "none"`.
-        if (!isEslint(path)) for (const text of lines) {
-          const found = [...text.matchAll(/["']([\w-]+)["']\s*:\s*["'](all|recommended|none)["']/g)];
-          const paths = keyPaths(text, found.map(m => m.index));
-          found.forEach((m, i) => { if (paths[i].some(x => x.key === 'domains')) map.set(`domain ${m[1]}`, [...(map.get(`domain ${m[1]}`) ?? []), { all: SEVERITY.error + 1, recommended: SEVERITY.error, none: SEVERITY.off }[m[2]]]); });
-        }
-        // Biome 2.6 also writes `"recommended": true` as `"preset": "recommended"`.
-        if (!isEslint(path)) for (const text of lines) {
-          const found = [...text.matchAll(/["']preset["']\s*:\s*["'](\w+)["']/g)];
-          const paths = keyPaths(text, found.map(m => m.index));
-          found.forEach((m, i) => { const keys = paths[i].map(x => x.key); if (!keys.filter(Boolean).length || keys.includes('linter')) map.set('recommended', [...(map.get('recommended') ?? []), m[1] === 'all' ? SEVERITY.error + 1 : m[1] === 'recommended' ? SEVERITY.error : SEVERITY.off]); });
-        }
-        collect(LINT, (m, keys) => !isEslint(path) && /level/.test(m[0]) ? undefined : level(m, keys));
+        collect(LINT, (m, keys, rule) => {
+          if (lint === 'eslint' || !/level/.test(m[0])) return [rule, level(m, keys)];
+        });
         for (const list of map.values()) list.sort((a, b) => b - a);
         return map;
       };
@@ -637,7 +785,7 @@ export function findWeakening(files) {
       // Only the top-level `compilerOptions` (not `ts-node.compilerOptions`).
       const flags = side => {
         const map = new Map();
-        for (const chunk of chunks(file, side)) {
+        for (const { text: chunk } of chunks(file, side)) {
           const found = [...chunk.matchAll(STRICT)];
           const paths = keyPaths(chunk, found.map(m => m.index));
           found.forEach((m, i) => { const keys = paths[i].map(x => x.key).filter(Boolean); if (!keys.length || keys.join('.') === 'compilerOptions') map.set(m[1], m[2] === 'true'); });
@@ -649,7 +797,7 @@ export function findWeakening(files) {
       for (const [flag, on] of after) if (!on && !before.has(flag)) add(path, `turns off the TypeScript flag ${flag}`);
       const loose = side => {
         const map = new Map();
-        for (const chunk of chunks(file, side)) {
+        for (const { text: chunk } of chunks(file, side)) {
           const found = [...chunk.matchAll(LOOSE)];
           const paths = keyPaths(chunk, found.map(m => m.index));
           found.forEach((m, i) => { const keys = paths[i].map(x => x.key).filter(Boolean); if (!keys.length || keys.join('.') === 'compilerOptions') map.set(m[1], m[2] === 'true'); });
@@ -679,11 +827,16 @@ export function weakenedChecks(baseRef, headRef = 'HEAD', cwd = process.cwd()) {
     file.before = show(`${mergeBase}:${file.from}`);
     file.after = '';
   }
-  for (const file of files) if ((isTestFile(file.path) || isNodeTsName(file.path) || isLintConfig(file.path) || isCoverageConfig(file.path) || isTsconfig(file.path) || (file.status !== 'A' && isNodeTsName(file.from))) && file.status !== 'D') {
+  const testPath = path => isTestFile(path) || isNodeTsName(path);
+  for (const file of files) {
+    if (file.status === 'D') continue;
+    // A rename out of test paths still needs both full versions for multiline skips.
+    const movedTest = file.status === 'R' && testPath(file.from);
+    if (!movedTest && !testPath(file.path) && !isLintConfig(file.path) && !isCoverageConfig(file.path) && !isTsconfig(file.path)) continue;
     file.after = show(`${headRef}:${file.path}`);
     file.before = file.status === 'A' ? '' : show(`${mergeBase}:${file.from}`);
   }
-  return findWeakening(files);
+  return findWeakening(files, file => importedFixture(file, headRef, cwd, show));
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {

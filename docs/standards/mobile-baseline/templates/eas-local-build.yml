@@ -35,7 +35,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.15.0
+          node-version: 22
           # This job installs no dependencies, so it caches none.
           package-manager-cache: false
 
@@ -81,7 +81,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.15.0
+          node-version: 22
           cache: pnpm
 
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0

@@ -56,19 +56,25 @@ describe("Convex dev workflow", () => {
 	});
 
 	it("runs on its own, never queued with or cancelling a deploy", () => {
-		expect(workflow).toMatch(
-			/concurrency:\n {2}group: deploy-dev\n {2}cancel-in-progress: false/,
+		expect(workflow).toContain(
+			"concurrency:\n  group: ${{ github.ref == 'refs/heads/main' && github.ref_protected && 'deploy-dev' || format('dev-refused-{0}', github.run_id) }}\n  cancel-in-progress: false",
 		);
 		expect(workflow).not.toMatch(/^\s+needs:/m);
 		expect(workflow).not.toMatch(/^\s+uses: \.\/\.github\/workflows\//m);
 		expect(deploy).not.toContain("convex-dev");
-		expect(deploy).toMatch(/group: deploy\n/);
+		expect(deploy).toContain(
+			"group: ${{ github.ref == 'refs/heads/main' && github.ref_protected && 'deploy' || format('deploy-refused-{0}', github.run_id) }}\n",
+		);
 	});
 
 	it("pushes only main, only with a dev: key, before installing anything", () => {
 		expect(workflow).toMatch(/push:\n {4}branches: \[main\]/);
 		expect(workflow).toContain("environment: dev\n");
-		const refGuard = workflow.indexOf("github.ref != 'refs/heads/main'");
+		// In the shell: expressions compare strings ignoring case (APP-2331).
+		const refGuard = workflow.indexOf(
+			'if [ "$GITHUB_REF" != refs/heads/main ]; then',
+		);
+		expect(workflow).not.toMatch(/if: github\.ref [!=]=/);
 		const keyCheck = workflow.indexOf('"dev:patient-shrimp-973|"*) ;;');
 		const install = workflow.indexOf("pnpm install");
 		expect(refGuard).toBeGreaterThan(-1);

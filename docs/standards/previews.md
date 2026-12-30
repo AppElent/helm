@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding or changing pull-request preview deployments.
-version: 6.1.0
+version: 6.1.1
 applies_to: [web, backend]
 ---
 

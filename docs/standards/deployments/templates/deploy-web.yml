@@ -44,11 +44,14 @@ jobs:
       EXPECTED_WORKER: ${{ inputs.worker }}
     steps:
       # Only main reaches a deployed environment, also from a manual run.
+      # Expressions compare strings ignoring case, so an `if:` on
+      # github.ref would let a branch named `Main` through: check in the shell.
       - name: Guard ref
-        if: github.ref != 'refs/heads/main'
         run: |
-          echo "::error::Deploys run from main only (got ${GITHUB_REF})."
-          exit 1
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Deploys run from main only (got ${GITHUB_REF})."
+            exit 1
+          fi
 
       # "Re-run jobs" on an older run keeps its older commit, which would put an
       # older backend and Worker back. Block retries if GitHub cannot list the

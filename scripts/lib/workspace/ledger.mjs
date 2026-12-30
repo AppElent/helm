@@ -196,13 +196,6 @@ export async function withWorkspaceLock(stateRoot, identity, task) {
     let handle;
     try {
         handle = await open(path, "wx", 0o600);
-        await handle.writeFile(`${JSON.stringify({
-            schemaVersion: 1,
-            workspaceId: identity.id,
-            pid: process.pid,
-            host: hostname(),
-            createdAt: new Date().toISOString(),
-        })}\n`);
     }
     catch (error) {
         if (error.code === "EEXIST")
@@ -210,6 +203,13 @@ export async function withWorkspaceLock(stateRoot, identity, task) {
         throw error;
     }
     try {
+        await handle.writeFile(`${JSON.stringify({
+            schemaVersion: 1,
+            workspaceId: identity.id,
+            pid: process.pid,
+            host: hostname(),
+            createdAt: new Date().toISOString(),
+        })}\n`);
         return await task();
     }
     finally {

@@ -1,7 +1,7 @@
 ---
 type: standard
 kind: capability
-version: 2.1.0
+version: 2.2.0
 applies_to: [mobile]
 description: How the owner's Mac builds, records, caps and automatically refreshes local app builds with developer-home's builds tool.
 ---
@@ -18,6 +18,7 @@ Details for the [mobile distribution standard](../mobile-distribution.md).
 - The build runs under the app's `scripts/env.mjs exec <environment> --only eas`, so Secret-visibility EAS variables such as `SENTRY_AUTH_TOKEN`, which a local build cannot fetch from EAS, come from Infisical; it needs `infisical login`.
 - With `scripts/convex-drift.mjs` in the app, a production-backend build checks Convex drift as the CI build does (`--allow-convex-drift` skips it).
 - A non-development build stops when the checkout is behind `origin/main`, because an older commit ships native code that later updates from `main` cannot reach (`--allow-behind` builds anyway).
+- Every build stops before EAS when pnpm finds the installed dependencies stale, and names the frozen install to run.
 
 ## Daily cap
 

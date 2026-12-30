@@ -32,8 +32,17 @@ on:
         type: boolean
         default: false
 
+# One publish at a time, never cancelled. A manual run from another ref gets a
+# group of its own, so it never replaces a waiting publish for main and then
+# fails at the ref guard.
+# Expressions compare strings ignoring case: `github.ref_protected` keeps a
+# branch named `Main` out of main's group, since the `main` ruleset protects
+# only the default branch. Two accepted exceptions (APP-2331): without that
+# ruleset (a private GitHub Free repository) main runs stop queueing and can
+# overlap, and a rule protecting a `Main` branch would let its run join
+# main's group again, though it still fails at Guard ref.
 concurrency:
-  group: mobile-update-production
+  group: ${{ github.ref == 'refs/heads/main' && github.ref_protected && 'mobile-update-production' || format('mobile-update-production-refused-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -53,6 +62,16 @@ jobs:
     env:
       CANDIDATE: ${{ github.workspace }}/../candidate
     steps:
+      # The run always starts from main (a hotfix passes its branch as `ref`).
+      # The job-level `if:` on github.ref ignores case, so a branch named
+      # `Main` would pass it: check in the shell.
+      - name: Guard ref
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Production updates run from main only (got ${GITHUB_REF})."
+            exit 1
+          fi
+
       - name: Check tokens
         id: tokens
         env:

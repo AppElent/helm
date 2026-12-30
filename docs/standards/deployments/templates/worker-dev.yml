@@ -35,8 +35,14 @@ on:
 # run replaces another, even a re-run of an old one, the dev Worker ends on the
 # latest main. A manual run from another ref gets its own group and fails at
 # Guard ref, never displacing main's.
+# Expressions compare strings ignoring case: `github.ref_protected` keeps a
+# branch named `Main` out of main's group, since the `main` ruleset protects
+# only the default branch. Two accepted exceptions (APP-2331): without that
+# ruleset (a private GitHub Free repository) main runs stop queueing and can
+# overlap, and a rule protecting a `Main` branch would let its run join
+# main's group again, though it still fails at Guard ref.
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'deploy-dev-worker' || format('dev-worker-refused-{0}', github.run_id) }}
+  group: ${{ github.ref == 'refs/heads/main' && github.ref_protected && 'deploy-dev-worker' || format('dev-worker-refused-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -63,11 +69,14 @@ jobs:
       DEV_DEPLOYMENT: <deployment>
       ORIGIN: https://<worker>-dev.appelent.workers.dev
     steps:
+      # Expressions compare strings ignoring case, so an `if:` on
+      # github.ref would let a branch named `Main` through: check in the shell.
       - name: Guard ref
-        if: github.ref != 'refs/heads/main'
         run: |
-          echo "::error::Dev publishes run from main only (got ${GITHUB_REF})."
-          exit 1
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Dev publishes run from main only (got ${GITHUB_REF})."
+            exit 1
+          fi
 
       # Dev services only: the Clerk development instance and the shared dev
       # Convex deployment. A production value here would point the dev Worker
