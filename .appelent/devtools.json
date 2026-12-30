@@ -3,8 +3,8 @@
   "repository": "AppElent/developer-home",
   "scope": "project",
   "ref": "main",
-  "commit": "c431214ba361ed9e9b30374a32be78f4545bf526",
-  "manifestHash": "9f8b86df73c4b896f93cb3f8d82178698a039ac4a1d3121b8cd7bbe0bb7d6f00",
+  "commit": "e3f1c66b5a860683674ea0cdabdc5b1b8bc900f0",
+  "manifestHash": "ea4095cbf6a5e89185805ff82b877b91cdeb337fd731ca7613cc39aebc4038b5",
   "files": {
     "docs/adr/.template.md": {
       "sha256": "f28b286102fb1a00512455a06896e5da3c47d67a14b0ee6c08fa84258af24adf",
@@ -212,8 +212,8 @@
       "sha256": "7e3038e14552072b0a9baa1fc3bd2c83152df7cd13f42edd647b9de195bda646"
     },
     "docs/standards/deployments.md": {
-      "sha256": "5cd682006dccd1cd2dc412c41f38dbb044b23fb3b3af9f4d93939dd6a38897e3",
-      "version": "4.8.0"
+      "sha256": "a395fcba85f4566337838c6d75c15a27c15f0e798ded3b6badd41c22921a3c0c",
+      "version": "4.9.0"
     },
     "docs/standards/deployments/templates/deploy.yml": {
       "sha256": "1d7eb1cb36eeaf7e42fc280ad8f82b77ffff78f43e63938bc12b7f67ab7fce5b"
@@ -451,7 +451,7 @@
       "sha256": "c333e3050d5e859a80da04a673ef1f9493e2157af15fb820e9eb5ee49bf33147"
     },
     "scripts/check-project.mjs": {
-      "sha256": "3c8ffae6efb145abf188b0d1517eb128911e2f09141b2f9f22fa0dbee898ce77"
+      "sha256": "d028bdd16618dd52a16dabcab9ca3a9592924aec33581bdfbceb821f6e123dd5"
     },
     "scripts/env.mjs": {
       "sha256": "9347b3602296c5d9d31b7fab503e2ef696886f2f3de4c9899d44b459e8add087"
@@ -662,8 +662,8 @@
       "version": "1.3.0"
     },
     "docs/standards/deployments/verify.md": {
-      "sha256": "8f8e6b09081587a44ef0805fa8082421b5a9f88108a4d0c4c645f6701b1a2e99",
-      "version": "1.6.0"
+      "sha256": "611a303287cf5e560bc2f193856fce72a217902e2f5f9d86af05351d0f68471a",
+      "version": "1.7.0"
     },
     "docs/standards/environments/setup.md": {
       "sha256": "e2910847dfeb0ba5f8a5f511a5790146232ea55dc8a83a70015b2079a0060a2f",
@@ -791,7 +791,7 @@
       "sha256": "8166bc8c65aecf5b7caf70bf1233e3f6a33d7f7982c9e44c27a1a7275b4f1481"
     },
     "scripts/lib/project/deploy-guards.mjs": {
-      "sha256": "e6842899b711427c930503c51dafcaefdcdd024d15b9c05c4dfdf20bf0b2df67"
+      "sha256": "ae74e516520b09471ff3059d44fab4f4fe08ad1fc2b4bca3cd6f18fdc6dc5271"
     },
     "scripts/lib/project/environment-guards.mjs": {
       "sha256": "4f586b36d5d180c5dec203744d03e556b953470b70a498b2fa0d7d707c45e636"

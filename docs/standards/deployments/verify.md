@@ -1,7 +1,7 @@
 ---
 type: standard
 kind: capability
-version: 1.6.0
+version: 1.7.0
 applies_to: [web, backend]
 description: Read when checking a deploy workflow, the shared dev push, the dev Worker or the `main` ruleset after setting them up or changing them.
 ---
@@ -29,10 +29,10 @@ Checks for [deployments](../deployments.md) after [setup](setup.md).
 
 ## Re-run guard check
 
-`node scripts/check-project.mjs` (CI runs it with `--strict`) finds every job in a `deploy*.yml` workflow that runs `wrangler deploy`, and every `Guard stale re-run` that follows `deploy-chained.yml`. It runs each guard's own script against the scenarios in `scripts/lib/project/deploy-guards.mjs`, with the job's env, a fake `gh`, and a PATH of only `bash` and `jq`. Each guard lists the runs of its real callers, from `on:` and `uses: ./.github/workflows/…`. Guards are repository code: run `--path` only on a trusted checkout. Commands such as `wrangler` fail instead of running:
+`node scripts/check-project.mjs` (CI runs it with `--strict`) finds every job in a `deploy*.yml` workflow that runs `wrangler deploy`, and every `Guard stale re-run` that follows `deploy-chained.yml`. It runs each guard's own script against the scenarios in `scripts/lib/project/deploy-guards.mjs`, with the job's env, a fake `gh` and only `bash` and `jq` on PATH. Each guard lists its real callers' runs (`on:`, `uses: ./.github/workflows/…`). Guards are repository code: run `--path` only on a trusted checkout. Commands like `wrangler` fail instead of running:
 
 - Re-run #10 of the current commit, also with a newer run of it: passes.
 - A newer commit with its own push run, no push runs, or a failed listing: fails with a `::error::` naming the reason; the last two also name the workflow file. Listing another workflow fails.
 - A chained guard's manual run, without push runs: passes at `main`'s head, fails once `main` moved or its head cannot be read. Its `DEPLOY_WORKFLOW` must name its caller.
 
-It also warns when the guard is missing, lacks `if: github.run_attempt != '1'`, sets `continue-on-error`, follows a deploy step, uses `run: >`, or sits in steps it cannot read (block YAML only). Convex dev's guard and mobile guards older than `deploy-chained.yml` are left alone. `Guard ref` must pass `main` and fail `Main` with `::error::`; an `if:` ref guard, or a concurrency group testing `github.ref` without `github.ref_protected`, warns. Tests: developer-home's `tests/deploy-guards.test.mjs`.
+It also warns when the guard is missing, lacks `if: github.run_attempt != '1'`, sets `continue-on-error`, follows a deploy step, uses `run: >`, or sits in unreadable (non-block) steps. Convex dev's guard and pre-`deploy-chained.yml` mobile guards are left alone. `Guard ref` must pass `main` and fail `Main` with `::error::`. It warns on an `if:` ref guard, a concurrency group testing `github.ref` without `github.ref_protected`, and a deploy job (or caller) gated only by its `if:`. Tests: `tests/deploy-guards.test.mjs` (developer-home).
