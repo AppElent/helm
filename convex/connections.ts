@@ -329,6 +329,9 @@ export async function insertConnection(
 	await refuseIfDeleted(ctx, args.owner);
 	const id = await ctx.db.insert("connections", {
 		...args,
+		// A new callback grants no cleanup until a switch is turned on, never
+		// through the deprecated `HELM_CLEANUP_OPERATOR` (APP-2232).
+		...(args.kind === "callback" ? { cleanupAgents: [] } : {}),
 		keyVersion: KEY_VERSION,
 		status: "active",
 		createdAt: Date.now(),

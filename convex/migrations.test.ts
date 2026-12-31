@@ -2,6 +2,7 @@
 // success, and `copyCleanupGrants` (APP-2232) over callbacks before and
 // after, with a second run that changes nothing.
 import migrationsTest from "@convex-dev/migrations/test";
+import { defineTestApp } from "convex-test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	agent,
@@ -14,7 +15,8 @@ import {
 } from "../test/helm";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { migrations } from "./migrations";
+import { migrations, runAll, status } from "./migrations";
+import schema from "./schema";
 
 beforeEach(() => {
 	setupEnv();
@@ -36,6 +38,7 @@ function start() {
 	return t;
 }
 
+/** A callback from before APP-2232, whose list was never set. */
 async function callback(t: T, name: string) {
 	const { connection } = await t
 		.withIdentity(ERIC)
@@ -43,6 +46,9 @@ async function callback(t: T, name: string) {
 			name,
 			url: `https://${name.toLowerCase()}.example.com/hook`,
 		});
+	await t.run((ctx) =>
+		ctx.db.patch(connection.id, { cleanupAgents: undefined }),
+	);
 	return connection.id;
 }
 
@@ -151,4 +157,30 @@ describe("copyCleanupGrants", () => {
 			{ name: "migrations:copyCleanupGrants", state: "success" },
 		]);
 	});
+});
+
+it("lists only the series, not a completed migration from outside it", async () => {
+	const { createTest, internal: fns } = defineTestApp({
+		schema,
+		components: { migrations: migrationsTest },
+	}).defineModules({
+		migrations: {
+			status,
+			runAll,
+			copyCleanupGrants: migrations.define({
+				table: "connections",
+				migrateOne: () => {},
+			}),
+			// A test-only stand-in for a retired migration.
+			retired: migrations.define({ table: "items", migrateOne: () => {} }),
+		},
+	});
+	const t = createTest();
+	const result = await t.run((ctx) =>
+		migrations.runOne(ctx, fns.migrations.retired),
+	);
+	expect(result.state).toBe("success");
+	expect((await t.query(fns.migrations.status, {})).map((m) => m.name)).toEqual(
+		["migrations:copyCleanupGrants"],
+	);
 });
