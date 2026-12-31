@@ -44,7 +44,13 @@ overrides:
   "minimatch@>=11 <11.0.25": "^11.0.25" # GHSA-3924-r96c-gp9w and 3 more · glob 14 via @sentry/vite-plugin
   "semver@>=7 <7.8.6": "^7.8.6" # GHSA-rfgr-cjwv-66j6 · eas-cli and @expo/eas-json
   "tar@>=7 <7.5.24": "^7.5.24" # GHSA-ph3c-p786-j4rp · eas-cli still needs tar 7
-  "ws@>=8 <8.23.0": "^8.23.0" # GHSA-37g9-w4hg-h9qr · eas-cli and viem/isows
+  "ws@>=8 <8.23.2": "^8.23.2" # GHSA-37g9-w4hg-h9qr, GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr · eas-cli and viem/isows
+
+  # APP-2360. Same rule: drop each floor once its parents resolve it unaided.
+  "ws@>=7 <7.5.15": "^7.5.15" # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr
+  "js-yaml@>=3 <3.15.3": "^3.15.3" # GHSA-2xrw-5p2q-h55j
+  "js-yaml@>=4 <4.3.3": "^4.3.3" # GHSA-2xrw-5p2q-h55j
+  "glob@>=14 <14.0.9": "^14.0.9" # Dependabot #82, #83, #88
 
   # GHSA-w5hq-g745-h8pq · xcode, Expo bunyan and rudder use CommonJS v1/v4.
   "uuid@>=7 <11.1.1": "^11.1.1"
