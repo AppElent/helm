@@ -30,8 +30,14 @@ it("requires a gated publication and durable receipt before source maps", () => 
 	expect(step("Upload source maps")).toContain(
 		"steps.preserve.outcome == 'success'",
 	);
-	expect(step("Move ")).toContain(
-		"!cancelled() && steps.receipt.outcome == 'success'",
+	// Only the separate writer moves the tag, from the preserved receipt.
+	const publisher = workflow.slice(0, workflow.indexOf("\n  tag:\n"));
+	expect(publisher).not.toContain("git push");
+	expect(step("Move ota-production")).toContain(
+		"if: steps.confirm.outputs.published == 'true'",
+	);
+	expect(step("Move ota-production")).toContain(
+		'gh run download "$GITHUB_RUN_ID" -n "ota-production-$PLATFORM-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"',
 	);
 });
 
@@ -92,10 +98,19 @@ it("checks the restored receipt against independent values after publisher loss"
 		rmSync(publisher, { recursive: true });
 		const recover = (receipt: string) => {
 			writeFileSync(join(writer, "publication.txt"), receipt);
+			// The writer job restores the receipt on a fresh runner.
+			const stubs = [
+				`gh(){ [ "$1 $5" = "run ota-production-ios-42-2" ] && cp "$RESTORED" "$7/publication.txt"; }`,
+				`git(){ [ "$1" = merge-base ] || echo "$@"; }`,
+				"node(){ exit 99; }",
+			].join("; ");
 			return spawnSync(
 				"/bin/bash",
-				["-ec", `git(){ echo "$@"; }; node(){ exit 99; }; ${shell("Move ")}`],
-				{ env: { ...env, RUNNER_TEMP: writer }, encoding: "utf8" },
+				["-ec", `${stubs}; ${shell("Move ota-production")}`],
+				{
+					env: { ...env, RESTORED: join(writer, "publication.txt") },
+					encoding: "utf8",
+				},
 			);
 		};
 		for (const field of artifact.trim().split(":").keys()) {
@@ -103,7 +118,7 @@ it("checks the restored receipt against independent values after publisher loss"
 			parts[field] = "wrong";
 			const result = recover(`${parts.join(":")}\n`);
 			expect(result.status).toBe(1);
-			expect(result.stdout).toBe("");
+			expect(result.stdout).not.toContain("push");
 		}
 		const result = recover(artifact);
 		expect(result.status).toBe(0);
@@ -114,4 +129,36 @@ it("checks the restored receipt against independent values after publisher loss"
 		for (const dir of [publisher, writer])
 			rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+// APP-2373: installs never hold a token that can move tags.
+it("keeps the publisher read-only and moves tags only from a separate job without installs", () => {
+	const tagAt = workflow.indexOf("\n  tag:\n");
+	expect(tagAt).toBeGreaterThan(-1);
+	const publisher = workflow.slice(workflow.indexOf("\n  publish:\n"), tagAt);
+	const writer = workflow.slice(tagAt);
+	expect(publisher).toMatch(/permissions:\n\s+contents: read\n/);
+	expect(publisher).not.toContain("contents: write");
+	expect(publisher).not.toContain("git push");
+	for (const job of [publisher, writer]) {
+		const checkouts = [
+			...job.matchAll(
+				/uses: actions\/checkout@.+\n(?:\s+if: .+\n)?\s+with:\n((?:\s{10}.+\n)+)/g,
+			),
+		];
+		expect(checkouts.length).toBeGreaterThan(0);
+		for (const [, inputs] of checkouts) {
+			expect(inputs).toContain("persist-credentials: false");
+		}
+	}
+	expect(writer).toContain("needs: publish");
+	expect(writer).toContain("if: always() && github.ref == 'refs/heads/main'");
+	expect(writer).toMatch(
+		/permissions:\n\s+contents: write\n(?:\s+#.*\n)?\s+actions: read\n/,
+	);
+	expect(writer).not.toMatch(/pnpm|npm |setup-node|node /);
+	expect(writer).not.toContain("secrets.");
+	const guard = writer.split("      - name: ")[1];
+	expect(guard).toMatch(/^Guard ref\n/);
+	expect(guard).toContain('if [ "$GITHUB_REF" != refs/heads/main ]; then');
 });
