@@ -127,7 +127,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ inputs.ref }}
           SHA: ${{ inputs.sha }}
-        run: node apps/mobile/scripts/production-candidate.mjs
+        # Checkout pins origin/main to this run's own SHA, which a rerun
+        # keeps: select from main as it is now (APP-2373).
+        run: |
+          git fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          node apps/mobile/scripts/production-candidate.mjs
 
       # The code comes from the candidate, the gate and publish scripts from
       # main. The scripts are not bundled and not in the fingerprint.
@@ -303,9 +307,12 @@ jobs:
             approved=$(printf '%s' "$APPROVED" | tr '[:upper:]' '[:lower:]')
             [ "$commit" = "$approved" ] || fail "the published commit is not the approved hotfix"
           else
-            # The same trusted reference the candidate came from: main as
-            # fetched, never this run's own SHA, so a rerun that started at an
-            # older commit can still tag the newer soaked commit it published.
+            # The same trusted reference the candidate came from: main as it is
+            # now, never this run's own SHA (checkout pins origin/main to it),
+            # so a rerun that started at an older commit can still tag the
+            # newer soaked commit it published.
+            git fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main ||
+              fail "main could not be fetched"
             git merge-base --is-ancestor "$commit" refs/remotes/origin/main ||
               fail "the published commit is not on main"
           fi

@@ -1,7 +1,7 @@
 ---
 type: runbook
 description: Read when making a store release, or when publishing, hotfixing or rolling back a production app update.
-version: 1.0.0
+version: 2.0.0
 ---
 
 # Mobile releases

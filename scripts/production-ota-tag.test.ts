@@ -81,6 +81,8 @@ function setup() {
 	git("checkout", "-q", "--detach", a);
 	git("push", "-q", "origin", "main", "release/1.0.1");
 	git("fetch", "-q", "origin");
+	// Checkout pins origin/main to the run's own SHA (A); main is now at B.
+	git("update-ref", "refs/remotes/origin/main", a);
 	return { cwd, env, git, shas: { original, a, b, hotfix, offMain, other } };
 }
 
@@ -94,6 +96,7 @@ type Options = {
 	artifactAttempt?: string;
 	remoteTag?: string;
 	pushFailures?: number;
+	lostReplies?: number;
 	head?: string;
 };
 
@@ -108,6 +111,7 @@ function run(ctx: Ctx, options: Options) {
 		artifactAttempt = attempt,
 		remoteTag,
 		pushFailures = 0,
+		lostReplies = 0,
 		head = ctx.shas.a,
 	} = options;
 	const { cwd, env, git } = ctx;
@@ -158,6 +162,7 @@ function run(ctx: Ctx, options: Options) {
 			n=$(cat "$FIXTURE/pushes" 2>/dev/null || echo 0)
 			echo $((n + 1)) > "$FIXTURE/pushes"
 			[ "$n" -ge "$PUSH_FAILURES" ] || exit 1
+			if [ "$n" -lt "$LOST_REPLIES" ]; then git "$@"; exit 1; fi
 		fi
 		exec git "$@"`,
 	);
@@ -175,6 +180,7 @@ function run(ctx: Ctx, options: Options) {
 			CALLS: join(cwd, "calls"),
 			FIXTURE: cwd,
 			PUSH_FAILURES: String(pushFailures),
+			LOST_REPLIES: String(lostReplies),
 			GITHUB_REPOSITORY: REPO,
 			GITHUB_RUN_ID: RUN,
 			GITHUB_RUN_ATTEMPT: attempt,
@@ -378,6 +384,32 @@ describe("production OTA tag writer", () => {
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.calls.match(/^push$/gm)).toHaveLength(3);
 		expect(result.remote).toBe(b);
+	});
+
+	it("confirms a push whose reply was lost on the next attempt", () => {
+		const { original, b } = ctx.shas;
+		const result = run(ctx, {
+			remoteTag: original,
+			lostReplies: 1,
+			receipt: receiptFor(b, { previous: original }),
+		});
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.calls.match(/^push$/gm)).toHaveLength(2);
+		expect(result.remote).toBe(b);
+	});
+
+	it("fails without moving the tag when every push is rejected", () => {
+		const { original, b } = ctx.shas;
+		const result = run(ctx, {
+			remoteTag: original,
+			pushFailures: 3,
+			receipt: receiptFor(b, { previous: original }),
+		});
+		expect(result.status).toBe(1);
+		expect(result.calls.match(/^push$/gm)).toHaveLength(3);
+		expect(result.remote).toBe(original);
+		expect(result.summary).toContain(b);
+		expect(result.summary).toContain("Do not republish");
 	});
 
 	it("never overwrites a tag another writer moved since the lease", () => {

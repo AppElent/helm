@@ -101,7 +101,7 @@ it("checks the restored receipt against independent values after publisher loss"
 			// The writer job restores the receipt on a fresh runner.
 			const stubs = [
 				`gh(){ [ "$1 $5" = "run ota-production-ios-42-2" ] && cp "$RESTORED" "$7/publication.txt"; }`,
-				`git(){ [ "$1" = merge-base ] || echo "$@"; }`,
+				`git(){ case "$1" in merge-base|fetch) ;; *) echo "$@" ;; esac; }`,
 				"node(){ exit 99; }",
 			].join("; ");
 			return spawnSync(
