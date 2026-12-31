@@ -54,8 +54,8 @@ metadata:
 ## Rules
 
 - Act only on answers to your own items unless the user asked otherwise.
-- A designated cleanup operator can also acknowledge another agent's answer on
-  its assigned callback. First verify that the effect really happened, then
+- A cleanup operator (an agent the user allowed on that callback in Verbindingen) can also acknowledge another agent's answer on
+  that callback. First verify that the effect really happened, then
   send `done` with the evidence in `result`, one answer at a time. Never carry
   out the answer again, and never acknowledge one that was only handed over.
 - An answer marked `superseded` or `reversed` was taken back in Helm; do not

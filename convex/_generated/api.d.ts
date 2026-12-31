@@ -19,6 +19,7 @@ import type * as devices from "../devices.js";
 import type * as items from "../items.js";
 import type * as lib_accountData from "../lib/accountData.js";
 import type * as lib_accountDeletion from "../lib/accountDeletion.js";
+import type * as lib_agents from "../lib/agents.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_behalf from "../lib/behalf.js";
 import type * as lib_callbackUrl from "../lib/callbackUrl.js";
@@ -75,6 +76,7 @@ declare const fullApi: ApiFromModules<{
   items: typeof items;
   "lib/accountData": typeof lib_accountData;
   "lib/accountDeletion": typeof lib_accountDeletion;
+  "lib/agents": typeof lib_agents;
   "lib/auth": typeof lib_auth;
   "lib/behalf": typeof lib_behalf;
   "lib/callbackUrl": typeof lib_callbackUrl;

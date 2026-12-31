@@ -81,10 +81,48 @@ export function requirePostedByCaller(caller: Caller, item: Doc<"items">) {
 }
 
 /**
+ * The client ids the deprecated `HELM_CLEANUP_OPERATOR` names for a callback:
+ * `<callback connection id>:<OAuth client id>` pairs the deployment sets.
+ * They count only while the callback has no grants of its own
+ * (`effectiveCleanupAgents`).
+ */
+export function legacyCleanupClients(
+	connectionId: Id<"connections">,
+): string[] {
+	const prefix = `${connectionId}:`;
+	return (process.env.HELM_CLEANUP_OPERATOR ?? "")
+		.split(",")
+		.map((grant: string) => grant.trim())
+		.filter(
+			(grant: string) =>
+				grant.startsWith(prefix) && grant.length > prefix.length,
+		)
+		.map((grant: string) => grant.slice(prefix.length));
+}
+
+/**
+ * Who may clean up on a callback (APP-2173). Its own `cleanupAgents` decide
+ * once set, even when empty: a switch turned off in Verbindingen stays off.
+ * Until then the deprecated variable decides, named as `names` knows them.
+ */
+export function effectiveCleanupAgents(
+	callback: Doc<"connections">,
+	names: ReadonlyMap<string, string> = new Map(),
+): { clientId: string; name: string }[] {
+	if (callback.cleanupAgents !== undefined) return callback.cleanupAgents;
+	return legacyCleanupClients(callback._id).map((clientId) => ({
+		clientId,
+		name: names.get(clientId) ?? clientId,
+	}));
+}
+
+/**
  * Whether the caller is a cleanup operator for another agent's item: a
- * connected app that `HELM_CLEANUP_OPERATOR` pairs with the item's own active
- * callback. Only the server designates one. Never trust a display name, a
- * supplied callback or a thread reference as proof of authority.
+ * connected app the item's owner allowed on the item's own active callback,
+ * in Verbindingen (`effectiveCleanupAgents`, APP-2173). Only the owner's Helm
+ * app sets that, on the owner's own row, so one user's grant never reaches
+ * another user's items. Never trust a display name, a supplied callback or a
+ * thread reference as proof of authority.
  */
 export async function isCleanupOperator(
 	ctx: QueryCtx | MutationCtx,
@@ -101,15 +139,16 @@ export async function isCleanupOperator(
 		!connectionId
 	)
 		return false;
-	const grants = (process.env.HELM_CLEANUP_OPERATOR ?? "")
-		.split(",")
-		.map((grant: string) => grant.trim());
-	if (!grants.includes(`${connectionId}:${caller.clientId}`)) return false;
 	const callback = await ctx.db.get(connectionId);
-	return (
-		callback?.owner === caller.userId &&
-		callback.kind === "callback" &&
-		callback.status === "active"
+	if (
+		callback?.owner !== caller.userId ||
+		callback.kind !== "callback" ||
+		callback.status !== "active"
+	)
+		return false;
+	const { clientId } = caller;
+	return effectiveCleanupAgents(callback).some(
+		(agent) => agent.clientId === clientId,
 	);
 }
 

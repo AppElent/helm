@@ -704,6 +704,22 @@ export function createFakeHelm(
 				listeners.delete(listener);
 			};
 		},
+		setCleanupAgent: ({ connectionId, clientId, on }) =>
+			call(() => {
+				set({
+					...state,
+					connections: state.connections.map((connection) =>
+						connection.id === connectionId
+							? {
+									...connection,
+									cleanup: connection.cleanup?.map((agent) =>
+										agent.clientId === clientId ? { ...agent, on } : agent,
+									),
+								}
+							: connection,
+					),
+				});
+			}),
 		revokeAgent: (id) =>
 			call(() => {
 				set({ ...state, agents: state.agents.filter((a) => a.id !== id) });

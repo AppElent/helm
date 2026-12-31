@@ -1,4 +1,9 @@
-import { CONNECTION_KINDS, type Connection } from "@helm/core/connections";
+import {
+	type CleanupSwitch,
+	CONNECTION_KINDS,
+	type Connection,
+} from "@helm/core/connections";
+import { serverErrorCode } from "@helm/core/errors";
 import { fmt } from "@helm/core/i18n";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
@@ -55,6 +60,15 @@ export function ConnectionsScreen() {
 			/>
 		);
 
+	const callbackFooter = (rows: Connection[], perItem: number) => {
+		const lines: string[] = [];
+		if (perItem > 0)
+			lines.push(fmt(t.connections.perItemCallbacks, { n: perItem }));
+		if (rows.some((connection) => connection.cleanup?.length))
+			lines.push(t.connections.cleanupHint);
+		return lines.length ? lines.join("\n\n") : undefined;
+	};
+
 	const subtitle = (connection: Connection) => {
 		const lines: string[] = [];
 		if (connection.sharedGrant) lines.push(t.connections.viaGithub);
@@ -108,17 +122,15 @@ export function ConnectionsScreen() {
 						header={t.connections.kinds[kind]}
 						headerRight={t.connections.kindHints[kind]}
 						footer={
-							kind === "callback" && overview.perItemCallbacks > 0
-								? fmt(t.connections.perItemCallbacks, {
-										n: overview.perItemCallbacks,
-									})
+							kind === "callback"
+								? callbackFooter(rows, overview.perItemCallbacks)
 								: undefined
 						}
 					>
 						{rows.length === 0 ? (
 							<GroupedRow title={t.connections.add} onPress={openWeb} />
 						) : null}
-						{rows.map((connection) => (
+						{rows.flatMap((connection) => [
 							<GroupedRow
 								key={connection.id}
 								title={`${connection.provider} · ${connection.account}`}
@@ -133,8 +145,15 @@ export function ConnectionsScreen() {
 												})
 										: undefined
 								}
-							/>
-						))}
+							/>,
+							...(connection.cleanup ?? []).map((agent) => (
+								<CleanupRow
+									key={`${connection.id}:${agent.clientId}`}
+									connection={connection}
+									agent={agent}
+								/>
+							)),
+						])}
 					</GroupedSection>
 				);
 			})}
@@ -176,6 +195,56 @@ export function ConnectionsScreen() {
 				</AppText>
 			</View>
 		</ScrollView>
+	);
+}
+
+/**
+ * A "Mag opruimen" switch under an active callback (APP-2173,
+ * designs/connections/cleanup_final.md). The switch moves at once and is
+ * disabled while it saves; a failed save moves it back and says so.
+ */
+function CleanupRow({
+	connection,
+	agent,
+}: {
+	connection: Connection;
+	agent: CleanupSwitch;
+}) {
+	const { messages: t } = useI18n();
+	const colors = useColors();
+	const actions = useHelmActions();
+	const [optimistic, setOptimistic] = useState<boolean>();
+	const toggle = (on: boolean) => {
+		if (optimistic !== undefined) return;
+		setOptimistic(on);
+		actions
+			.setCleanupAgent(connection.id, agent.clientId, on)
+			.catch((caught: unknown) => {
+				const code = serverErrorCode(caught);
+				Alert.alert(code ? t.serverErrors[code] : t.common.error);
+			})
+			.finally(() => setOptimistic(undefined));
+	};
+	const label = fmt(t.connections.cleanupLabel, {
+		agent: agent.label,
+		callback: connection.account,
+	});
+	return (
+		<GroupedRow
+			symbol="cpu"
+			// Every line: two agents of one name differ only in their client id.
+			title={<AppText>{agent.label}</AppText>}
+			subtitle={t.connections.cleanupSubtitle}
+			accessory={
+				<Switch
+					accessibilityLabel={label}
+					value={optimistic ?? agent.on}
+					disabled={optimistic !== undefined}
+					trackColor={{ true: colors.accent, false: colors.line2 }}
+					onValueChange={toggle}
+				/>
+			}
+		/>
 	);
 }
 

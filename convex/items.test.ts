@@ -837,9 +837,9 @@ describe("retiring another agent's obsolete requests", () => {
 				status: "active",
 				createdAt: 0,
 				updatedAt: 0,
+				cleanupAgents: [{ clientId: client, name: "Operator" }],
 			}),
 		);
-		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${connectionId}:${client}`);
 		const { item } = await postAs(t, WRITE, {
 			kind: "design",
 			callback: { connectionId },
@@ -910,6 +910,10 @@ describe("retiring another agent's obsolete requests", () => {
 				.withIdentity(agent("helm:write", ERIC.subject, `${client}x`))
 				.mutation(api.items.resolve, args),
 		).rejects.toMatchObject(denied);
+		// Without a grant on the callback, only the deprecated variable counts.
+		await t.run((ctx) =>
+			ctx.db.patch(connectionId, { cleanupAgents: undefined }),
+		);
 		for (const value of [
 			undefined,
 			"none",

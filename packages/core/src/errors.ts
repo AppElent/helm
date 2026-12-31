@@ -47,6 +47,7 @@ const CODE_LIST = {
 	sourcesLimit: true,
 	sourcesTotalLimit: true,
 	callbacksLimit: true,
+	cleanupAgentsLimit: true,
 	routesLimit: true,
 	rulesLimit: true,
 	reopenLimit: true,

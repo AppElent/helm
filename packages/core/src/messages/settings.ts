@@ -81,6 +81,10 @@ const en = {
 		t3FactoryRow: "Factory workflow",
 		t3FactoryHint:
 			"Adds the developer-home runbook, Infisical and the AppElent repositories to the prompt. Leave it off unless you run that factory.",
+		cleanupTitle: "May clean up",
+		cleanupLabel: "{agent} may clean up on {callback}",
+		cleanupHint:
+			"An agent that may clean up can close your other agents' open requests on this callback as obsolete and acknowledge their answers and notes. Only for your items; never setup requests.",
 		agentLine: {
 			one: "{count} item · last {time}",
 			other: "{count} items · last {time}",
@@ -270,6 +274,10 @@ const nl = {
 		t3FactoryRow: "Factory-werkwijze",
 		t3FactoryHint:
 			"Voegt het runbook van developer-home, Infisical en de AppElent-repo's toe aan de prompt. Laat hem uit als je die factory niet draait.",
+		cleanupTitle: "Mag opruimen",
+		cleanupLabel: "{agent} mag opruimen bij {callback}",
+		cleanupHint:
+			"Een agent die mag opruimen kan open verzoeken van je andere agents op deze callback als achterhaald sluiten en hun antwoorden en notities bevestigen. Alleen voor jouw items; instelverzoeken nooit.",
 		agentLine: {
 			one: "{count} item · laatst {time}",
 			other: "{count} items · laatst {time}",

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Opruimen per callback (APP-2173)</title>
+<style>
+	:root {
+		--bg: #f5f6f8; --surface: #ffffff; --surface-2: #f1f3f6; --line: #e6e9ed; --line-2: #d6dbe1;
+		--text: #14171c; --text-2: #57606c; --text-3: #626b77; --accent-text: #9a5800; --ok: #1e9a5c; --danger: #cf4336;
+		font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, sans-serif; color: var(--text);
+	}
+	body { margin: 0; padding: 24px; background: var(--bg); }
+	h1 { font-size: 20px; margin: 0 0 4px; }
+	.lede { color: var(--text-2); font-size: 14px; margin: 0 0 20px; max-width: 760px; line-height: 1.5; }
+	.boards { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+	.label { font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
+	.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; width: 560px; }
+	.panel-head { display: flex; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+	.panel-head span { font-weight: 400; color: var(--text-3); font-size: 12.5px; }
+	.row { padding: 12px 16px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+	.row:last-child { border-bottom: 0; }
+	.title { font-size: 14px; font-weight: 500; display: flex; gap: 8px; align-items: center; }
+	.title .acct { font-weight: 400; color: var(--text-3); }
+	.chip { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; background: rgba(30,154,92,.12); color: var(--ok); }
+	.line { font-size: 12.5px; color: var(--text-3); line-height: 20px; }
+	.grants { border-top: 1px dashed var(--line-2); padding-top: 8px; display: grid; gap: 4px; }
+	.cap { font-size: 12px; font-weight: 600; color: var(--text-2); }
+	.grant { display: flex; align-items: center; justify-content: space-between; min-height: 32px; font-size: 13.5px; }
+	.grant small { display: block; color: var(--text-3); font-size: 12px; }
+	.sw { width: 36px; height: 22px; border-radius: 11px; background: var(--line-2); position: relative; flex: none; }
+	.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+	.sw.on { background: var(--ok); }
+	.sw.on::after { left: 16px; }
+	.hint { font-size: 12.5px; color: var(--text-3); padding: 10px 16px 14px; line-height: 1.5; }
+	.phone { width: 390px; background: #f2f2f7; border-radius: 28px; padding: 18px 16px 24px; border: 1px solid var(--line-2); }
+	.ios-h { font-size: 13px; color: #6d6d72; text-transform: uppercase; margin: 14px 16px 6px; }
+	.ios-group { background: #fff; border-radius: 10px; overflow: hidden; }
+	.ios-row { display: flex; align-items: center; justify-content: space-between; padding: 11px 16px; border-bottom: .5px solid #c6c6c8; font-size: 17px; gap: 8px; }
+	.ios-row:last-child { border-bottom: 0; }
+	.ios-row.sub { padding-left: 36px; font-size: 16px; }
+	.ios-row small { display: block; font-size: 13px; color: #6d6d72; }
+	.ios-sw { width: 51px; height: 31px; border-radius: 16px; background: #e9e9eb; position: relative; flex: none; }
+	.ios-sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2); }
+	.ios-sw.on { background: #f2a93b; }
+	.ios-sw.on::after { left: 22px; }
+	.ios-foot { font-size: 13px; color: #6d6d72; margin: 6px 16px 0; line-height: 1.4; }
+	table { border-collapse: collapse; font-size: 13px; margin-top: 24px; max-width: 980px; }
+	td, th { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; background: var(--surface); }
+</style>
+</head>
+<body>
+<h1>Opruimen per callback</h1>
+<p class="lede">Per callback zet je aan welke van je eigen agents open verzoeken van andere agents op die callback mogen opruimen: als achterhaald sluiten en hun antwoorden en notities bevestigen. Het geldt alleen voor jouw items. Een agent kan dit nooit zelf aanzetten; alleen de Helm-app.</p>
+<div class="boards">
+	<div>
+		<p class="label">W11 · Web, Verbindingen › Callbacks</p>
+		<div class="panel">
+			<div class="panel-head">Callbacks <span>Helm stuurt je antwoord hierheen</span></div>
+			<div class="row">
+				<div class="title">Webhook <span class="acct">Factory tick</span> <span class="chip">Actief</span></div>
+				<div class="line">Ondertekend met ••••9f2c · laatste aflevering 25 dec 09:14</div>
+				<div class="grants">
+					<div class="cap">Mag opruimen</div>
+					<div class="grant"><span>Factory operator (Claude Code)<small>Sluit achterhaalde verzoeken, bevestigt afgehandelde antwoorden</small></span><span class="sw on"></span></div>
+					<div class="grant"><span>Factory operator (Codex)</span><span class="sw on"></span></div>
+					<div class="grant"><span>OpenBot Designer</span><span class="sw"></span></div>
+				</div>
+			</div>
+			<div class="row">
+				<div class="title">Webhook <span class="acct">OpenBot</span> <span class="chip">Actief</span></div>
+				<div class="line">Ondertekend met ••••a01b</div>
+				<div class="grants">
+					<div class="cap">Mag opruimen</div>
+					<div class="grant"><span>Factory operator (Claude Code)</span><span class="sw"></span></div>
+					<div class="grant"><span>Factory operator (Codex)</span><span class="sw"></span></div>
+					<div class="grant"><span>OpenBot Designer</span><span class="sw"></span></div>
+				</div>
+			</div>
+			<div class="hint">Een agent die mag opruimen kan open verzoeken van je andere agents op deze callback als achterhaald sluiten en hun antwoorden en notities bevestigen. Alleen voor jouw items; instelverzoeken nooit.</div>
+		</div>
+	</div>
+	<div>
+		<p class="label">V9 · iPhone, Instellingen › Verbindingen</p>
+		<div class="phone">
+			<div class="ios-h">Callbacks</div>
+			<div class="ios-group">
+				<div class="ios-row"><span>Webhook · Factory tick<small>Geheim ••••9f2c</small></span><span class="chip">Actief</span></div>
+				<div class="ios-row sub"><span>Factory operator (Claude Code)<small>Mag opruimen</small></span><span class="ios-sw on"></span></div>
+				<div class="ios-row sub"><span>Factory operator (Codex)<small>Mag opruimen</small></span><span class="ios-sw on"></span></div>
+				<div class="ios-row sub"><span>OpenBot Designer<small>Mag opruimen</small></span><span class="ios-sw"></span></div>
+				<div class="ios-row"><span>Webhook · OpenBot<small>Geheim ••••a01b</small></span><span class="chip">Actief</span></div>
+				<div class="ios-row sub"><span>Factory operator (Claude Code)<small>Mag opruimen</small></span><span class="ios-sw"></span></div>
+			</div>
+			<div class="ios-foot">Een agent die mag opruimen kan open verzoeken van je andere agents op deze callback als achterhaald sluiten en hun antwoorden en notities bevestigen. Alleen voor jouw items; instelverzoeken nooit.</div>
+		</div>
+	</div>
+</div>
+<table>
+	<tr><th>State</th><th>Web</th><th>iPhone</th></tr>
+	<tr><td>Geen agents verbonden</td><td>Geen "Mag opruimen"-blok</td><td>Geen subrijen</td></tr>
+	<tr><td>Ingetrokken callback</td><td>Geen blok (opruimen telt alleen op een actieve callback)</td><td>Geen subrijen</td></tr>
+	<tr><td>Opslaan</td><td>Switch pending, negeert tikken</td><td>Switch beweegt meteen, uitgeschakeld tot opgeslagen</td></tr>
+	<tr><td>Mislukt</td><td>Switch springt terug, toast "Opslaan lukte niet."</td><td>Switch springt terug, melding</td></tr>
+</table>
+</body>
+</html>

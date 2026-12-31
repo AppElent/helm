@@ -6,7 +6,7 @@ import { useAction, useConvex, useMutation } from "convex/react";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Id } from "../convex/api";
-import { useQuery } from "../convex/query-cache";
+import { useOptionalQuery, useQuery } from "../convex/query-cache";
 import {
 	getInstallationId,
 	signConfirmation,
@@ -111,6 +111,7 @@ function useActions(): HelmActions {
 	const testSource = useAction(api.sources.test);
 	const sourceOptions = useAction(api.sources.options);
 	const removeConnection = useMutation(api.connections.remove);
+	const setCleanupAgent = useMutation(api.connections.setCleanupAgent);
 	const editIssue = useAction(api.sources.editIssue);
 	const approveSetup = useAction(api.setupProposals.approve);
 	const getPreview = useAction(api.refPreviews.get);
@@ -265,6 +266,13 @@ function useActions(): HelmActions {
 				for (const update of settingsUpdates(toSettings(settings), patch))
 					await updateSettings(update);
 			},
+			async setCleanupAgent(connectionId, clientId, on) {
+				await setCleanupAgent({
+					connectionId: connectionId as Id<"connections">,
+					clientId,
+					on,
+				});
+			},
 			async registerDevice(registration) {
 				const device = await register({
 					installationId: registration.installationId,
@@ -349,6 +357,7 @@ function useActions(): HelmActions {
 		rejectSetup,
 		addNote,
 		getPreview,
+		setCleanupAgent,
 	]);
 }
 
@@ -417,10 +426,19 @@ export const convexHelmData: HelmData = {
 	},
 	useConnections() {
 		const connections = useQuery(api.connections.list, NO_ARGS);
+		// An extra, not a gate: while it loads or when it fails, a callback
+		// shows only the agents it allows.
+		const cleanupAgents = useOptionalQuery(
+			api.connections.cleanupAgents,
+			NO_ARGS,
+		);
 		const open = useOpenItems();
 		return useMemo(
-			() => connections && open && toConnections(connections, open, MCP_URL),
-			[connections, open],
+			() =>
+				connections &&
+				open &&
+				toConnections(connections, open, MCP_URL, cleanupAgents ?? []),
+			[connections, open, cleanupAgents],
 		);
 	},
 	useRules() {

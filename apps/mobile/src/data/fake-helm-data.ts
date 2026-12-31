@@ -399,6 +399,24 @@ export function createFakeHelmData(
 		async saveSettings(patch) {
 			set((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
 		},
+		async setCleanupAgent(connectionId, clientId, on) {
+			set((s) => ({
+				...s,
+				connections: {
+					...s.connections,
+					connections: s.connections.connections.map((connection) =>
+						connection.id === connectionId
+							? {
+									...connection,
+									cleanup: connection.cleanup?.map((agent) =>
+										agent.clientId === clientId ? { ...agent, on } : agent,
+									),
+								}
+							: connection,
+					),
+				},
+			}));
+		},
 		async registerDevice(registration) {
 			set((s) => ({
 				...s,
