@@ -65,8 +65,7 @@ export function optionEnabled(item: Item, index: number): boolean {
 const SHORT_SECONDARY = 10;
 
 export type RowAction =
-	| { type: "oneTap"; primary: number; secondary?: number }
-	| { type: "open" };
+	{ type: "oneTap"; primary: number; secondary?: number } | { type: "open" };
 
 /** The trailing control of a row (Row anatomy, 5). */
 export function rowAction(item: Item): RowAction {
@@ -197,9 +196,7 @@ export function rowTitle(title: string, displayId: string): string {
 export { answerState };
 
 export type DayKey =
-	| { type: "today" }
-	| { type: "yesterday" }
-	| { type: "date"; at: number };
+	{ type: "today" } | { type: "yesterday" } | { type: "date"; at: number };
 
 function startOfDay(at: number, offsetMinutes: number): number {
 	const shifted = at - offsetMinutes * 60_000;

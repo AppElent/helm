@@ -42,9 +42,7 @@ export type Prompt = {
 };
 
 export type PromptOf =
-	| { type: "skip" }
-	| { type: "tooLong" }
-	| { type: "ask"; prompt: Prompt };
+	{ type: "skip" } | { type: "tooLong" } | { type: "ask"; prompt: Prompt };
 
 /**
  * Tools whose prompt stays in the terminal: the question tool, and Helm's

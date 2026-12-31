@@ -373,8 +373,7 @@ export function sectionHasSource(
  * free text there.
  */
 export type UnsureReason =
-	| { type: "label"; label: string }
-	| { type: "missing"; field: UnsureMissing };
+	{ type: "label"; label: string } | { type: "missing"; field: UnsureMissing };
 
 const LABEL_PREFIX = "label:";
 const MISSING_PREFIX = "missing:";
