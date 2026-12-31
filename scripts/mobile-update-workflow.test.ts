@@ -210,9 +210,17 @@ describe("Mobile Update (preview) workflow", () => {
 		expect(result.summary).toContain("main moved on to `bee5000`");
 	});
 
-	it("gives the job and its Deploy caller actions: read, keeping contents: write", () => {
-		expect(mobile).toMatch(
-			/ {4}permissions:\n(?: {6}#.*\n)* {6}contents: write\n(?: {6}#.*\n)* {6}actions: read\n/,
+	it("keeps actions: read and limits contents: write to the tag job and caller", () => {
+		const [publisher, writer] = mobile.split("\n  tag:\n");
+		expect(writer).toContain("contents: write");
+		expect(writer).toContain(
+			"needs.publish.outputs.attempt == github.run_attempt",
+		);
+		expect(writer).not.toContain("pnpm install");
+		expect(publisher).toContain("persist-credentials: false");
+		expect(publisher).not.toContain("git push");
+		expect(publisher).toMatch(
+			/ {4}permissions:\n(?: {6}#.*\n)* {6}contents: read\n(?: {6}#.*\n)* {6}actions: read\n/,
 		);
 		const caller = deploy.slice(deploy.indexOf("  mobile-preview:"));
 		expect(caller).toMatch(
