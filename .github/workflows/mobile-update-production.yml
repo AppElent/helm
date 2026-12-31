@@ -175,6 +175,7 @@ jobs:
 
       - name: Preserve publication
         id: preserve
+        timeout-minutes: 2
         if: steps.receipt.outcome == 'success'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -202,12 +203,12 @@ jobs:
             fi
             sleep "$((attempt * 5))"
           done
-          message="The update is live, but ota-production did not move to $COMMIT. Do not rerun: move the tag by hand (docs/runbooks/mobile-releases.md)."
+          message="EAS published $COMMIT but could not confirm $TAG (expected ${previous:-absent}). Do not republish. Verify EAS and the remote tag before any repair (docs/runbooks/mobile-releases.md)."
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
           echo "::error::$message"
           exit 1
 
-      # Also when the tag did not move: only this run has the published dist/.
+      # Only this runner has dist/. If preservation fails, maps are skipped even if the tag moved.
       - name: Upload source maps
         if: ${{ !cancelled() && steps.preserve.outcome == 'success' }}
         env:

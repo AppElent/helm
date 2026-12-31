@@ -101,17 +101,40 @@ The update is live, so never rerun the job; a rerun publishes again.
 
 ## Recover a production publication
 
-If a runner stops, pause retries and check the production EAS update group,
-platform, message, commit and time against the candidate and GitHub run.
-A missing receipt does not prove that EAS failed. Resolve any uncertainty
-before the next scheduled run. Never republish to repair a tag or maps.
+Never rerun a publish to repair a tag or maps. The next daily run can
+republish if the tag is stale. With Eric's approval, pause an enabled schedule
+with `gh workflow disable mobile-update-production.yml`. Check for queued
+and active runs too. Stop and reconcile any overlapping releases first.
 
-After EAS succeeds, the run stores `publication.txt` in the
-`ota-production-<platform>-<run ID>-<attempt>` artifact before uploading maps.
-Its single line is `repository:run ID:attempt:production:platform:commit:tag:previous`
-(empty previous means absent). A writer must verify the successful gates and
-publish step in that exact attempt independently, then compare the entire
-receipt with the expected values. Never execute it or use it as authorization.
-Check the remote tag. If already at the commit, leave it. Otherwise repair
-only the confirmed commit with the recorded force-with-lease, stopping if
-the tag changed. Do not retry maps without the original published bundle.
+Compare the latest production EAS group, platform, message, commit and time
+with the GitHub candidate. Check the gates and successful EAS step in that
+exact run attempt. Set `run`, `attempt` and `platform` from GitHub and `tag`
+to `ota-production`. Download the receipt into a fresh directory.
+
+```sh
+dir=$(mktemp -d)
+gh run download "$run" -n "ota-production-$platform-$run-$attempt" -D "$dir"
+cat "$dir/publication.txt"
+git ls-remote --refs origin "refs/tags/$tag"
+```
+
+The single line is `repository:run ID:attempt:production:platform:commit:tag:previous`.
+Verify every field independently. Never execute it or treat it as approval.
+A missing receipt does not prove publication failed. If the receipt or original
+lease is unavailable, the gates are uncertain, or EAS disagrees, stop and
+escalate to Eric. Never substitute today's tag for the original lease.
+
+If the remote already matches the published commit, leave it. If it changed
+since checkout, stop and reconcile the newer release. Otherwise get Eric's
+approval for a tag-only repair. Set `commit` to the verified full SHA and
+`previous` to the original tag SHA (empty only for a confirmed absent tag).
+
+```sh
+ref="refs/tags/$tag"
+git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
+git ls-remote --refs origin "$ref"
+```
+
+Confirm the remote now matches before restoring a schedule you paused with
+`gh workflow enable mobile-update-production.yml`. A failed artifact upload
+skips maps even if the tag moved. Never rebuild a bundle to retry maps.

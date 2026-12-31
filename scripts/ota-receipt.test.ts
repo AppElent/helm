@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,10 +30,43 @@ it("requires a gated publication and durable receipt before source maps", () => 
 	expect(step("Upload source maps")).toContain(
 		"steps.preserve.outcome == 'success'",
 	);
-	expect(step("Move ")).toContain("steps.receipt.outcome == 'success'");
+	expect(step("Move ")).toContain(
+		"!cancelled() && steps.receipt.outcome == 'success'",
+	);
 });
 
-it("recovers from the stored receipt alone after losing the publisher during maps", () => {
+it("captures the production lease for both missing and existing tags", () => {
+	const cwd = mkdtempSync(join(tmpdir(), "lease-"));
+	try {
+		const env = {
+			PATH: process.env.PATH,
+			TAG: "ota-production",
+			GITHUB_OUTPUT: join(cwd, "output"),
+			GIT_CONFIG_GLOBAL: "/dev/null",
+			GIT_CONFIG_NOSYSTEM: "1",
+		};
+		const git = (...args: string[]) =>
+			execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
+		git("init", "-q");
+		const capture = () =>
+			execFileSync(
+				"/bin/bash",
+				["-ec", shell("Capture production tag lease")],
+				{ cwd, env },
+			);
+		capture();
+		const sha = git("hash-object", "-w", "--stdin");
+		git("update-ref", "refs/tags/" + env.TAG, sha);
+		capture();
+		expect(readFileSync(env.GITHUB_OUTPUT, "utf8")).toBe(
+			`previous=\nprevious=${sha}\n`,
+		);
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
+});
+
+it("checks the restored receipt against independent values after publisher loss", () => {
 	const publisher = mkdtempSync(join(tmpdir(), "publisher-"));
 	const writer = mkdtempSync(join(tmpdir(), "writer-"));
 	const env = {
