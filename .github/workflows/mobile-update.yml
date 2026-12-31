@@ -222,4 +222,13 @@ jobs:
           GIT_CONFIG_KEY_0: credential.https://github.com.helper
           GIT_CONFIG_VALUE_0: '!gh auth git-credential'
         run: |
-          git push -f origin "$GITHUB_SHA:refs/tags/ota-preview"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          # Without the main ruleset runs can overlap (APP-2331): never move the
+          # tag back to an older publication, and fail if it moved meanwhile.
+          ref=refs/tags/ota-preview
+          old=$(git rev-parse -q --verify "$ref" || true)
+          if [ -n "$old" ] && git merge-base --is-ancestor "$GITHUB_SHA" "$old"; then
+            echo "ota-preview already at \`${old:0:7}\`, which includes this commit."
+            exit 0
+          fi
+          git push --force-with-lease="$ref:$old" origin "$GITHUB_SHA:$ref"
