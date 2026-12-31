@@ -1,7 +1,7 @@
 ---
 type: runbook
 description: Read when connecting Helm agents, handling callbacks or checking MCP behavior.
-version: 1.1.0
+version: 2.0.0
 ---
 
 # Helm MCP server
@@ -116,12 +116,17 @@ the item, the callback and the grant must all belong to the caller. Turn the
 switch off to revoke it; a revoked callback grants nothing.
 
 The deployment-wide `HELM_CLEANUP_OPERATOR` variable that came before these
-switches is retired (APP-2232): the `copyCleanupGrants` migration copied its
-pairs onto every callback, and nothing reads it anymore. A callback without a
-list grants nothing. To roll back, revert the change; never clear or unset a
-callback's list, since a reverted fallback reads the variable only for a
-callback without one, and a list keeps a switch turned off off. A grant someone
-needs again is a switch in Verbindingen, never a new pair.
+switches is retired (APP-2232), and nothing reads it at runtime anymore. The
+`copyCleanupGrants` migration gave every callback without a list its own: an
+active one got the pairs the variable named for it, a revoked one or one
+without pairs an empty list, and a list already set stayed as it was. New
+callbacks start with an empty list, and turning off the last switch leaves an
+empty list. A callback without a list grants nothing.
+
+To roll back, revert the change; never clear or unset a callback's list. A
+reverted fallback reads the variable only for a callback without a list, so an
+explicit list, even an empty one, keeps a switch turned off off. A grant
+someone needs again is a switch in Verbindingen, never a new pair.
 
 With `helm:write`, an allowed client can mark an open MCP request on that
 active callback `obsolete` with a reason and the exact `updatedAt` from

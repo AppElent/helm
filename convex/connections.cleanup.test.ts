@@ -245,6 +245,11 @@ describe("cleaning up with a grant from Verbindingen", () => {
 	it("ignores the retired HELM_CLEANUP_OPERATOR variable (APP-2232)", async () => {
 		const t = setup();
 		const id = await callback(t, "Factory");
+		const stored = async () =>
+			(await t.run((ctx) => ctx.db.get(id)))?.cleanupAgents;
+		// A new callback stores an empty list, so even a reverted fallback
+		// would never read the variable for it.
+		expect(await stored()).toEqual([]);
 		await knownOperator(t);
 		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${id}:${OPERATOR}`);
 		const listed = await t.withIdentity(ERIC).query(api.connections.list, {});
@@ -259,6 +264,13 @@ describe("cleaning up with a grant from Verbindingen", () => {
 		expect(
 			await t.withIdentity(ERIC_OPERATOR).mutation(api.items.resolve, args),
 		).toMatchObject({ status: "resolved" });
+		// Withdrawing the last grant keeps an empty list, never an unset one.
+		await allow(t, id, OPERATOR, false);
+		expect(await stored()).toEqual([]);
+		// So does turning a switch off on a row without a list.
+		await t.run((ctx) => ctx.db.patch(id, { cleanupAgents: undefined }));
+		await allow(t, id, OPERATOR, false);
+		expect(await stored()).toEqual([]);
 	});
 
 	it("keeps a revoked callback's revocation date when a grant is removed", async () => {
