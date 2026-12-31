@@ -11,12 +11,31 @@ import {
 	Migrations,
 } from "@convex-dev/migrations";
 import { components, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { internalQuery } from "./_generated/server";
 import { recentAgents } from "./lib/agents";
-import { audit, legacyCleanupClients } from "./lib/items";
+import { audit } from "./lib/items";
 import schema from "./schema";
 
 export const migrations = new Migrations(components.migrations, { schema });
+
+/**
+ * The client ids the retired `HELM_CLEANUP_OPERATOR` named for a callback
+ * (`<callback connection id>:<OAuth client id>` pairs). Only
+ * `copyCleanupGrants` reads it; nothing at runtime does since APP-2232.
+ * Retired with that migration.
+ */
+function legacyCleanupClients(connectionId: Id<"connections">): string[] {
+	const prefix = `${connectionId}:`;
+	return (process.env.HELM_CLEANUP_OPERATOR ?? "")
+		.split(",")
+		.map((grant: string) => grant.trim())
+		.filter(
+			(grant: string) =>
+				grant.startsWith(prefix) && grant.length > prefix.length,
+		)
+		.map((grant: string) => grant.slice(prefix.length));
+}
 
 /**
  * Gives every callback its own cleanup list (APP-2232), so the deprecated
@@ -25,9 +44,9 @@ export const migrations = new Migrations(components.migrations, { schema });
  * now, under the names Verbindingen shows, so nobody gains or loses access;
  * a revoked callback grants nothing and gets an empty list. A list already
  * set, even an empty one, is left alone, so a switch turned off stays off.
- * Each copied grant is audited as `cleanup.migrate`. Retired by the APP-2232
- * narrow that removes the variable, once every deployment's run shows it
- * complete.
+ * Each copied grant is audited as `cleanup.migrate`. It stays in the series
+ * through the APP-2232 narrow that removes the runtime fallback, and is
+ * retired in a later APP-2232 change once that deploy shows it complete.
  */
 export const copyCleanupGrants = migrations.define({
 	table: "connections",

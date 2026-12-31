@@ -65,10 +65,7 @@ const publicConnectionValidator = v.object({
 	updatedAt: v.number(),
 });
 
-function publicConnection(
-	row: Doc<"connections">,
-	names?: ReadonlyMap<string, string>,
-) {
+function publicConnection(row: Doc<"connections">) {
 	return {
 		id: row._id,
 		kind: row.kind,
@@ -82,7 +79,7 @@ function publicConnection(
 		lastUsedAt: row.lastUsedAt,
 		purpose: row.purpose,
 		cleanupAgents:
-			row.kind === "callback" ? effectiveCleanupAgents(row, names) : undefined,
+			row.kind === "callback" ? effectiveCleanupAgents(row) : undefined,
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
 	};
@@ -329,8 +326,7 @@ export async function insertConnection(
 	await refuseIfDeleted(ctx, args.owner);
 	const id = await ctx.db.insert("connections", {
 		...args,
-		// A new callback grants no cleanup until a switch is turned on, never
-		// through the deprecated `HELM_CLEANUP_OPERATOR` (APP-2232).
+		// A new callback grants no cleanup until a switch is turned on (APP-2232).
 		...(args.kind === "callback" ? { cleanupAgents: [] } : {}),
 		keyVersion: KEY_VERSION,
 		status: "active",
@@ -479,9 +475,7 @@ const CLEANUP_AGENTS_MAX = 20;
  * can grant itself authority. Turning one on needs an active callback and an
  * agent returned by `cleanupAgents`, under the name Helm knows it by; turning one
  * off always works, so a grant can be withdrawn after its agent ages out of
- * that list or the callback is revoked. The first change copies what the
- * deprecated `HELM_CLEANUP_OPERATOR` granted on this callback, so from then
- * on the callback's own list alone decides, even when it is empty.
+ * that list or the callback is revoked.
  */
 export const setCleanupAgent = mutation({
 	args: {
@@ -499,7 +493,7 @@ export const setCleanupAgent = mutation({
 			throw appError("notFound");
 		const agents = on ? await recentAgents(ctx, caller.userId) : [];
 		const names = new Map(agents.map((a) => [a.clientId, a.name]));
-		const current = effectiveCleanupAgents(row, names);
+		const current = effectiveCleanupAgents(row);
 		const rest = current.filter((agent) => agent.clientId !== clientId);
 		let next = rest;
 		if (on) {
@@ -535,7 +529,7 @@ export const setCleanupAgent = mutation({
 		}
 		const updated = await ctx.db.get(row._id);
 		if (!updated) throw appError("notFound");
-		return publicConnection(updated, names);
+		return publicConnection(updated);
 	},
 });
 
