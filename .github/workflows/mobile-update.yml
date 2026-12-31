@@ -43,12 +43,13 @@ concurrency:
 
 jobs:
   publish:
+    outputs:
+      attempt: ${{ steps.published.outputs.attempt }}
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      # Moves the ota-preview tag.
-      contents: write
+      contents: read
       # Lists deploy.yml's runs to find a newer commit.
       actions: read
     # Secrets go on the steps that use them, never here, so checkout, the setup
@@ -82,6 +83,7 @@ jobs:
         if: env.missing != 'true'
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # Only the newest code commit publishes. Called from deploy.yml, this job
       # sees deploy.yml's run (GITHUB_WORKFLOW_REF, run_number), so it skips
@@ -94,6 +96,9 @@ jobs:
         id: changed
         if: env.missing != 'true'
         env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
           GH_TOKEN: ${{ github.token }}
         run: |
           workflow=${GITHUB_WORKFLOW_REF%@*}
@@ -161,6 +166,7 @@ jobs:
       # PREVIEW_SENTRY_AUTH_TOKEN uploads the update's source maps. Without it
       # the update publishes with a warning, stacks minified.
       - name: eas update
+        id: published
         if: steps.match.outputs.platforms != ''
         env:
           EXPO_TOKEN: ${{ secrets.PREVIEW_EXPO_TOKEN }}
@@ -168,5 +174,52 @@ jobs:
         run: |
           EXPO_NO_DOTENV=1 node apps/mobile/scripts/publish-update.mjs "$CHANNEL" --without-build \
             --platform ios --non-interactive
-          git tag -f "$TAG"
-          git push -f origin "refs/tags/$TAG"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
+  tag:
+    needs: publish
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.publish.result == 'success' && needs.publish.outputs.attempt == github.run_attempt
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      # The job-level `if:` compares github.ref ignoring case: check in the shell (APP-2331).
+      - name: Guard ref
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Preview tags move from main only (got ${GITHUB_REF})."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm release steps in this attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_JOB: "publish"
+        shell: bash
+        run: |
+          # Only GitHub's record of this attempt can confirm which steps ran successfully.
+          steps=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            jq -sr --arg job "$PUBLISH_JOB" '
+              [.[].jobs[] | select((.name | split(" / ") | last) == $job)] |
+              if length != 1 then error("Expected one publisher") else
+                .[0].steps[] | select(.conclusion == "success") | .name end')
+          require_step() { grep -Fxq "$1" <<< "$steps" || { echo "::error::Unconfirmed release step: $1"; exit 1; }; }
+          require_step "Changed since last publish"
+          require_step "Match fingerprints"
+          require_step "eas update"
+
+      - name: Push published tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+        run: |
+          git push -f origin "$GITHUB_SHA:refs/tags/ota-preview"
