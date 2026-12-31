@@ -115,16 +115,13 @@ from the Helm app only, never over MCP). It never reaches another user's items:
 the item, the callback and the grant must all belong to the caller. Turn the
 switch off to revoke it; a revoked callback grants nothing.
 
-Deprecated: the optional Infisical key `helm-cleanup-operator`
-(`HELM_CLEANUP_OPERATOR`, `<callback connection id>:<OAuth client id>` pairs,
-comma-separated) still counts under the same rules for a callback whose grants
-were never changed in Verbindingen. Those pairs show there as switches that are
-on. The first change to a callback's switches copies them onto the callback,
-and from then on only its own list counts, so a switch turned off stays off.
-Each deploy's `copyCleanupGrants` migration (APP-2232) copies the pairs onto
-every callback whose list was never set, and gives revoked callbacks an empty
-list. Once dev and production show it complete, the variable is removed. Do not
-add new pairs to it.
+The deployment-wide `HELM_CLEANUP_OPERATOR` variable that came before these
+switches is retired (APP-2232): the `copyCleanupGrants` migration copied its
+pairs onto every callback, and nothing reads it anymore. A callback without a
+list grants nothing. To roll back, revert the change; never clear or unset a
+callback's list, since a reverted fallback reads the variable only for a
+callback without one, and a list keeps a switch turned off off. A grant someone
+needs again is a switch in Verbindingen, never a new pair.
 
 With `helm:write`, an allowed client can mark an open MCP request on that
 active callback `obsolete` with a reason and the exact `updatedAt` from
