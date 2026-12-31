@@ -60,6 +60,8 @@ jobs:
       # The backend gate.
       deployments: read
     env:
+      PLATFORM: ios
+      TAG: ota-production
       CANDIDATE: ${{ github.workspace }}/../candidate
     steps:
       # The run always starts from main (a hotfix passes its branch as `ref`).
@@ -145,6 +147,13 @@ jobs:
           fi
           echo "::warning::Store build due: nothing on production has this fingerprint."
 
+      - name: Capture production tag lease
+        id: lease
+        if: steps.match.outputs.platforms != ''
+        run: |
+          previous=$(git rev-parse -q --verify "refs/tags/$TAG" || true)
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+
       - name: eas update
         id: publish
         if: steps.match.outputs.platforms != ''
@@ -155,29 +164,53 @@ jobs:
           EXPO_NO_DOTENV=1 node "$CANDIDATE/apps/mobile/scripts/publish-update.mjs" production \
             --without-build --defer-upload --platform ios --non-interactive --message "$LABEL"
 
+      - name: Record confirmed publication
+        id: receipt
+        if: steps.publish.outcome == 'success'
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+          PREVIOUS: ${{ steps.lease.outputs.previous }}
+        run: |
+          printf '%s\n' "$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:production:$PLATFORM:$COMMIT:$TAG:$PREVIOUS" > "$RUNNER_TEMP/publication.txt"
+
+      - name: Preserve publication
+        id: preserve
+        timeout-minutes: 2
+        if: steps.receipt.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ota-production-ios-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/publication.txt
+          if-no-files-found: error
+
       # Before the source maps: the update is live, so the next run must know.
       - name: Move ota-production
-        if: steps.match.outputs.platforms != ''
+        if: ${{ !cancelled() && steps.receipt.outcome == 'success' }}
         env:
+          PREVIOUS: ${{ steps.lease.outputs.previous }}
           COMMIT: ${{ steps.pick.outputs.commit }}
           REF: ${{ steps.pick.outputs.ref }}
           LABEL: ${{ steps.pick.outputs.label }}
         run: |
           echo "Published \`$LABEL\` (commit \`$COMMIT\`, from \`${REF:-main}\`) to \`production\`. Check Sentry for the new release." >> "$GITHUB_STEP_SUMMARY"
+          expected="$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:production:$PLATFORM:$COMMIT:$TAG:$PREVIOUS"
+          cmp -s "$RUNNER_TEMP/publication.txt" <(printf '%s\n' "$expected") || exit 1
+          previous=$PREVIOUS
+          ref="refs/tags/$TAG"
           for attempt in 1 2 3; do
-            if git push -f origin "$COMMIT:refs/tags/ota-production"; then
+            if git push --force-with-lease="$ref:$previous" origin "$COMMIT:$ref"; then
               exit 0
             fi
             sleep "$((attempt * 5))"
           done
-          message="The update is live, but ota-production did not move to $COMMIT. Do not rerun: move the tag by hand (docs/runbooks/mobile-releases.md)."
+          message="EAS published $COMMIT but could not confirm $TAG (expected ${previous:-absent}). Do not republish. Verify EAS and the remote tag before any repair (docs/runbooks/mobile-releases.md)."
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
           echo "::error::$message"
           exit 1
 
-      # Also when the tag did not move: only this run has the published dist/.
+      # Only this runner has dist/. If preservation fails, maps are skipped even if the tag moved.
       - name: Upload source maps
-        if: ${{ !cancelled() && steps.publish.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.preserve.outcome == 'success' }}
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: EXPO_NO_DOTENV=1 node "$CANDIDATE/apps/mobile/scripts/publish-update.mjs" production --upload-only

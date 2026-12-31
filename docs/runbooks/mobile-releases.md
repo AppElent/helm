@@ -94,8 +94,47 @@ commit still counts as soaked.
 
 The update is live, so never rerun the job; a rerun publishes again.
 
-- **`ota-production` did not move:** push it to the commit in the summary:
-  `git push -f origin <commit>:refs/tags/ota-production`. Do it before the next
-  morning, or the daily update may replace a hotfix.
+- **`ota-production` did not move:** [reconcile the publication](#recover-a-production-publication)
+  before the next morning, or the daily update may replace a hotfix.
 - **Source maps did not upload:** the published bundle is gone with the runner.
   Stack traces of this update stay minified; the next update has maps again.
+
+## Recover a production publication
+
+Never rerun a publish to repair a tag or maps. The next daily run can
+republish if the tag is stale. With Eric's approval, pause an enabled schedule
+with `gh workflow disable mobile-update-production.yml`. Check for queued
+and active runs too. Stop and reconcile any overlapping releases first.
+
+Compare the latest production EAS group, platform, message, commit and time
+with the GitHub candidate. Check the gates and successful EAS step in that
+exact run attempt. Set `run`, `attempt` and `platform` from GitHub and `tag`
+to `ota-production`. Download the receipt into a fresh directory.
+
+```sh
+dir=$(mktemp -d)
+gh run download "$run" -n "ota-production-$platform-$run-$attempt" -D "$dir"
+cat "$dir/publication.txt"
+git ls-remote --refs origin "refs/tags/$tag"
+```
+
+The single line is `repository:run ID:attempt:production:platform:commit:tag:previous`.
+Verify every field independently. Never execute it or treat it as approval.
+A missing receipt does not prove publication failed. If the receipt or original
+lease is unavailable, the gates are uncertain, or EAS disagrees, stop and
+escalate to Eric. Never substitute today's tag for the original lease.
+
+If the remote already matches the published commit, leave it. If it changed
+since checkout, stop and reconcile the newer release. Otherwise get Eric's
+approval for a tag-only repair. Set `commit` to the verified full SHA and
+`previous` to the original tag SHA (empty only for a confirmed absent tag).
+
+```sh
+ref="refs/tags/$tag"
+git push --force-with-lease="$ref:$previous" origin "$commit:$ref"
+git ls-remote --refs origin "$ref"
+```
+
+Confirm the remote now matches before restoring a schedule you paused with
+`gh workflow enable mobile-update-production.yml`. A failed artifact upload
+skips maps even if the tag moved. Never rebuild a bundle to retry maps.
