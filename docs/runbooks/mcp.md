@@ -121,8 +121,10 @@ comma-separated) still counts under the same rules for a callback whose grants
 were never changed in Verbindingen. Those pairs show there as switches that are
 on. The first change to a callback's switches copies them onto the callback,
 and from then on only its own list counts, so a switch turned off stays off.
-The variable is removed once every deployment's grants are on the callbacks. Do
-not add new pairs to it.
+Each deploy's `copyCleanupGrants` migration (APP-2232) copies the pairs onto
+every callback whose list was never set, and gives revoked callbacks an empty
+list. Once dev and production show it complete, the variable is removed. Do not
+add new pairs to it.
 
 With `helm:write`, an allowed client can mark an open MCP request on that
 active callback `obsolete` with a reason and the exact `updatedAt` from
