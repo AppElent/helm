@@ -5,22 +5,66 @@
  * deploy-web.yml and convex-dev.yml). Each `migrateOne` changes nothing on a
  * row already done, so a second run finds nothing to do. Errors and logs name
  * ids, never user content. Each migration says what retires it.
- *
- * Empty now: the pull-clock backfill (APP-2148) finished on every
- * deployment and is retired with the legacy fold. With nothing listed the
- * workflow step reads `status` and skips `runAll`.
  */
 import {
 	type MigrationFunctionReference,
 	Migrations,
 } from "@convex-dev/migrations";
-import { components } from "./_generated/api";
+import { components, internal } from "./_generated/api";
 import { internalQuery } from "./_generated/server";
+import { recentAgents } from "./lib/agents";
+import { audit, legacyCleanupClients } from "./lib/items";
 import schema from "./schema";
 
 export const migrations = new Migrations(components.migrations, { schema });
 
-const series: MigrationFunctionReference[] = [];
+/**
+ * Gives every callback its own cleanup list (APP-2232), so the deprecated
+ * `HELM_CLEANUP_OPERATOR` no longer decides anywhere and can be removed. An
+ * active callback whose list was never set gets what the variable grants it
+ * now, under the names Verbindingen shows, so nobody gains or loses access;
+ * a revoked callback grants nothing and gets an empty list. A list already
+ * set, even an empty one, is left alone, so a switch turned off stays off.
+ * Each copied grant is audited as `cleanup.migrate`. Retired by the APP-2232
+ * narrow that removes the variable, once every deployment's run shows it
+ * complete.
+ */
+export const copyCleanupGrants = migrations.define({
+	table: "connections",
+	// A callback with grants reads the owner's recent posts for their names
+	// (up to 8 MiB, `recentAgents`); one a batch stays within 16 MiB.
+	batchSize: 1,
+	migrateOne: async (ctx, row) => {
+		if (row.kind !== "callback" || row.cleanupAgents !== undefined) return;
+		const clients =
+			row.status === "active" ? legacyCleanupClients(row._id) : [];
+		const names =
+			clients.length > 0
+				? new Map(
+						(await recentAgents(ctx, row.owner)).map((a) => [
+							a.clientId,
+							a.name,
+						]),
+					)
+				: new Map<string, string>();
+		const cleanupAgents = Array.from(new Set(clients), (clientId) => ({
+			clientId,
+			name: names.get(clientId) ?? clientId,
+		}));
+		for (const { clientId } of cleanupAgents)
+			await audit(ctx, {
+				owner: row.owner,
+				actor: "helm",
+				action: "cleanup.migrate",
+				detail: `${row._id}:${clientId}`,
+			});
+		return { cleanupAgents };
+	},
+});
+
+const series: MigrationFunctionReference[] = [
+	internal.migrations.copyCleanupGrants,
+];
 
 export const runAll = migrations.runner(series);
 
