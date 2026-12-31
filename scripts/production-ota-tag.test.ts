@@ -39,6 +39,8 @@ const gates = [
 	"Check out the commit",
 	"Match fingerprints",
 	"Capture production tag lease",
+	"Record selection",
+	"Preserve selection",
 	"eas update",
 	"Record confirmed publication",
 	"Preserve publication",
@@ -93,6 +95,7 @@ type Options = {
 	approved?: string;
 	succeeded?: string[];
 	receipt?: string;
+	selection?: string | null;
 	artifactAttempt?: string;
 	remoteTag?: string;
 	pushFailures?: number;
@@ -108,6 +111,7 @@ function run(ctx: Ctx, options: Options) {
 		approved = "",
 		succeeded = gates,
 		receipt,
+		selection = receipt,
 		artifactAttempt = attempt,
 		remoteTag,
 		pushFailures = 0,
@@ -134,8 +138,11 @@ function run(ctx: Ctx, options: Options) {
 		],
 	};
 	writeFileSync(join(cwd, "jobs.json"), JSON.stringify(jobs));
+	rmSync(join(cwd, "selection"), { force: true });
 	if (receipt !== undefined) writeFileSync(join(cwd, "receipt"), receipt);
+	if (selection != null) writeFileSync(join(cwd, "selection"), selection);
 	const artifact = `ota-production-${platform}-${RUN}-${artifactAttempt}`;
+	const selectionArtifact = `ota-selection-${platform}-${RUN}-${artifactAttempt}`;
 	const stub = (name: string, body: string) =>
 		writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
 	stub(
@@ -147,8 +154,14 @@ function run(ctx: Ctx, options: Options) {
 				[ "$3" = "repos/${REPO}/actions/runs/${RUN}/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" ] || exit 9
 				cat "$FIXTURE/jobs.json" ;;
 			run)
-				[ "$2 $3 $4" = "download ${RUN} -n" ] && [ "$5" = "${artifact}" ] && [ -f "$FIXTURE/receipt" ] || exit 1
-				cp "$FIXTURE/receipt" "$7/publication.txt" ;;
+				[ "$2 $3 $4" = "download ${RUN} -n" ] || exit 9
+				if [ "$5" = "${selectionArtifact}" ]; then
+					[ -f "$FIXTURE/selection" ] || exit 1
+					cp "$FIXTURE/selection" "$7/selection.txt"
+				else
+					[ "$5" = "${artifact}" ] && [ -f "$FIXTURE/receipt" ] || exit 1
+					cp "$FIXTURE/receipt" "$7/publication.txt"
+				fi ;;
 			*) exit 9 ;;
 		esac`,
 	);
@@ -372,6 +385,65 @@ describe("production OTA tag writer", () => {
 		expect(result.status).toBe(1);
 		expect(result.remote).toBe(original);
 		expect(result.calls).not.toContain("push");
+	});
+
+	it("refuses a receipt for another main commit than the one this attempt selected", () => {
+		const { original, a, b } = ctx.shas;
+		const result = run(ctx, {
+			remoteTag: original,
+			receipt: receiptFor(a, { previous: original }),
+			selection: receiptFor(b, { previous: original }),
+		});
+		expect(result.status).toBe(1);
+		expect(result.remote).toBe(original);
+		expect(result.summary).toContain("does not match the commit and lease");
+		expect(result.calls).not.toContain("push");
+	});
+
+	it("refuses a receipt whose lease differs from the selected one", () => {
+		const { original, other, b } = ctx.shas;
+		const result = run(ctx, {
+			remoteTag: original,
+			receipt: receiptFor(b, { previous: other }),
+			selection: receiptFor(b, { previous: original }),
+		});
+		expect(result.status).toBe(1);
+		expect(result.remote).toBe(original);
+		expect(result.calls).not.toContain("push");
+	});
+
+	it("refuses a receipt without this attempt's selection record", () => {
+		const { original, b } = ctx.shas;
+		const result = run(ctx, {
+			remoteTag: original,
+			receipt: receiptFor(b, { previous: original }),
+			selection: null,
+		});
+		expect(result.status).toBe(1);
+		expect(result.remote).toBe(original);
+		expect(result.summary).toContain("no selection record");
+	});
+
+	it("picks the candidate from main as it is now, not the run's pinned origin/main", () => {
+		const { cwd, env, shas } = ctx;
+		const pick = workflow
+			.split("      - name: Pick the commit\n")[1]
+			.split("run: |\n")[1]
+			.split("\n\n")[0];
+		const bin = join(cwd, "pick-bin");
+		mkdirSync(bin, { recursive: true });
+		writeFileSync(
+			join(bin, "node"),
+			'#!/bin/bash\ngit rev-parse refs/remotes/origin/main > "$SEEN"\n',
+			{ mode: 0o755 },
+		);
+		const result = spawnSync("/bin/bash", ["-eo", "pipefail", "-c", pick], {
+			cwd,
+			encoding: "utf8",
+			env: { ...env, PATH: `${bin}:${env.PATH}`, SEEN: join(cwd, "seen") },
+		});
+		expect(result.status, result.stderr).toBe(0);
+		expect(readFileSync(join(cwd, "seen"), "utf8").trim()).toBe(shas.b);
 	});
 
 	it("retries a rejected push with the receipt's lease", () => {

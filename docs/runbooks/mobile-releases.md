@@ -98,7 +98,9 @@ The `publish` job installs dependencies with a read-only token and never moves
 the tag. After it finishes, the separate `tag` job, without dependencies, moves
 `ota-production` only when GitHub's record of the same attempt shows every
 gate, the publish and the receipt upload succeeded, and the preserved receipt
-names this run, attempt, platform and tag. A daily commit must be on `main`;
+names this run, attempt, platform and tag and matches, commit and lease alike,
+the selection record (`ota-selection-ios-<run>-<attempt>`) the publisher
+preserved before the candidate's code ran. A daily commit must be on `main`;
 a hotfix must be the approved `sha` (any case). It uses the receipt's lease, so
 a cancelled or lost publisher still gets its tag, and a failed gate, skipped
 publish, stale attempt or mismatch leaves the tag unchanged. Rerunning only the

@@ -133,6 +133,34 @@ jobs:
           git fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main
           node apps/mobile/scripts/production-candidate.mjs
 
+      # What this attempt intends to publish and the tag's value now, kept
+      # before any candidate code runs or anything publishes: the tag job
+      # moves the tag only for a receipt that matches it (APP-2373).
+      - name: Capture production tag lease
+        id: lease
+        if: steps.pick.outputs.commit != ''
+        run: |
+          previous=$(git rev-parse -q --verify "refs/tags/$TAG" || true)
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+
+      - name: Record selection
+        id: selected
+        if: steps.lease.outcome == 'success'
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+          PREVIOUS: ${{ steps.lease.outputs.previous }}
+        run: |
+          printf '%s\n' "$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:production:$PLATFORM:$COMMIT:$TAG:$PREVIOUS" > "$RUNNER_TEMP/selection.txt"
+
+      - name: Preserve selection
+        timeout-minutes: 2
+        if: steps.selected.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ota-selection-ios-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/selection.txt
+          if-no-files-found: error
+
       # The code comes from the candidate, the gate and publish scripts from
       # main. The scripts are not bundled and not in the fingerprint.
       - name: Check out the commit
@@ -162,13 +190,6 @@ jobs:
             exit 1
           fi
           echo "::warning::Store build due: nothing on production has this fingerprint."
-
-      - name: Capture production tag lease
-        id: lease
-        if: steps.match.outputs.platforms != ''
-        run: |
-          previous=$(git rev-parse -q --verify "refs/tags/$TAG" || true)
-          echo "previous=$previous" >> "$GITHUB_OUTPUT"
 
       - name: eas update
         id: publish
@@ -269,6 +290,8 @@ jobs:
           require_step "Check out the commit"
           require_step "Match fingerprints"
           require_step "Capture production tag lease"
+          require_step "Record selection"
+          require_step "Preserve selection"
           require_step "Record confirmed publication"
           require_step "Preserve publication"
           echo "published=true" >> "$GITHUB_OUTPUT"
@@ -295,6 +318,13 @@ jobs:
             fail "no receipt for attempt $GITHUB_RUN_ATTEMPT"
           [ "$(wc -l < "$dir/publication.txt")" -eq 1 ] || fail "the receipt is not one line"
           receipt=$(cat "$dir/publication.txt")
+          # The receipt must name exactly what this attempt selected, with the
+          # tag's value from before anything published.
+          selection=$(mktemp -d)
+          gh run download "$GITHUB_RUN_ID" -n "ota-selection-$PLATFORM-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -D "$selection" ||
+            fail "no selection record for attempt $GITHUB_RUN_ATTEMPT"
+          [ "$(cat "$selection/selection.txt")" = "$receipt" ] ||
+            fail "the receipt does not match the commit and lease this attempt selected"
           prefix="$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:production:$PLATFORM:"
           [[ "$receipt" == "$prefix"* ]] || fail "the receipt is for another run, attempt, channel or platform"
           rest=${receipt#"$prefix"}
