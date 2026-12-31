@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when writing or reviewing Convex functions, schema changes, migrations, seeds, tests, or account deletion and export.
-version: 5.1.0
+version: 5.2.1
 applies_to: [backend]
 ---
 
@@ -36,13 +36,13 @@ applies_to: [backend]
 
 ### Seeds and deployments
 
-- Reference data is a committed `convex/` catalog an idempotent internal seed upserts by stable key each deploy (catalog wins); a separate script refreshes it from its source, committing for review.
-- Seeds and previews make no network calls. Previews seed catalogs only; demo data never reaches production. Shared dev: [local backend](convex/local-backend.md#shared-dev-deployment).
-- Commit `convex/_generated`, regenerated with `dev --once` in the same commit that adds, removes or renames a module. [`check-convex-api.mjs`](convex/check-convex-api.mjs) in `pnpm check` only checks that `api.d.ts` lists exactly the modules.
+- Reference data is a committed `convex/` catalog an idempotent internal seed upserts by stable key each deploy (catalog wins); a separate script refreshes it from source, committing for review.
+- Seeds and previews make no network calls. Previews seed catalogs only; demo data reaches production only as [test data](test-data.md). Shared dev: [local backend](convex/local-backend.md#shared-dev-deployment).
+- Commit `convex/_generated`, regenerated with `dev --once` in the commit that adds, removes or renames a module. [`check-convex-api.mjs`](convex/check-convex-api.mjs) in `pnpm check` only checks that `api.d.ts` lists exactly the modules.
 
 ### Local agent deployments
 
-- Agents run a local backend with `CONVEX_AGENT_MODE=anonymous npx convex dev` (or `pnpm exec convex`) prefixing every Convex command against it likewise.
+- Agents run a local backend with `CONVEX_AGENT_MODE=anonymous npx convex dev` (or `pnpm exec convex`) prefixing every Convex command against it.
 - The [`convex-local-guard.mjs`](convex/convex-local-guard.mjs) hook checks only prefixed commands: it allows listed local shapes and denies others, or all while `CONVEX_DEPLOYMENT` is not local or a deploy credential is set. Add its allow rules only with it.
 - `convex deploy` and anything against a cloud deployment keep the normal permission flow.
 

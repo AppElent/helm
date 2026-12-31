@@ -16,6 +16,7 @@
 			"!scripts/baseline*.mjs",
 			"!scripts/breaking.mjs",
 			"!scripts/check-mobile-structure.mjs",
+			"!scripts/check-ruleset.mjs",
 			"!scripts/check-project.mjs",
 			"!scripts/env.mjs",
 			"!scripts/sync-devtools.mjs",

@@ -327,7 +327,7 @@ async function main() {
   for (let i = 0; i < args.length; i++) {
     const flag = args[i];
     if (flag === '--help' || flag === '-h') {
-      console.log('Sync the complete AppElent toolkit. Node 22.15+ and authenticated gh required.\nOptions: --path <root>, --ref <ref> (retained; use main to reset), --dry-run, --check (offline),\n--source <local-checkout> (development), --recover.\nInstall skills separately with npx skills.'); return;
+      console.log('Sync the complete AppElent toolkit. Node 22.19+ and authenticated gh required.\nOptions: --path <root>, --ref <ref> (retained; use main to reset), --dry-run, --check (offline),\n--source <local-checkout> (development), --recover.\nInstall skills separately with npx skills.'); return;
     }
     if (seen.has(flag)) throw new Error(`Duplicate option: ${flag}`);
     seen.add(flag);

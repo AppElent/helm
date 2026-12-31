@@ -46,13 +46,15 @@ export async function createHelmMcpServer(
 			version: "1.0.0",
 			websiteUrl: site,
 		},
-		{ instructions: INSTRUCTIONS },
+		{
+			instructions: INSTRUCTIONS,
+			extensions: [await skillCatalogFor(context.access)],
+		},
 	);
 	registerTools(server, HELM_MCP_TOOLS, context);
 	registerTasks(server, context);
 	registerViewResources(server, context);
 	registerResources(server, context);
 	await registerPrompts(server, context);
-	(await skillCatalogFor(context.access)).attach(server);
 	return server;
 }

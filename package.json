@@ -4,7 +4,7 @@
 	"type": "module",
 	"packageManager": "pnpm@11.8.0",
 	"engines": {
-		"node": ">=22.15",
+		"node": ">=22.19",
 		"pnpm": ">=11"
 	},
 	"scripts": {
@@ -32,20 +32,22 @@
 		"mobile:update:production": "node scripts/env.mjs exec production --only eas -- node apps/mobile/scripts/publish-update.mjs production"
 	},
 	"dependencies": {
-		"@clerk/localizations": "4.25.0",
-		"@clerk/react": "^6.19.4",
-		"@cloudflare/vite-plugin": "^1.70.1",
+		"@clerk/localizations": "4.30.0",
+		"@clerk/react": "^6.22.4",
+		"@cloudflare/vite-plugin": "^1.72.4",
+		"@convex-dev/migrations": "0.3.9",
 		"@helm/core": "workspace:*",
-		"@modelcontextprotocol/core": "2.4.0",
-		"@modelcontextprotocol/ext-apps": "2.1.0",
-		"@modelcontextprotocol/server": "2.4.0",
-		"@sentry/cloudflare": "11.12.0",
-		"@sentry/react": "11.12.0",
+		"@modelcontextprotocol/core": "2.6.0",
+		"@modelcontextprotocol/ext-apps": "2.2.0",
+		"@modelcontextprotocol/server": "2.6.0",
+		"@sentry/cloudflare": "11.29.0",
+		"@sentry/react": "11.29.0",
 		"@tailwindcss/vite": "^4.3.5",
-		"@tanstack/react-router": "^1.170.46",
-		"@tanstack/react-start": "^1.169.7",
-		"convex": "^1.51.0",
-		"jose": "6.2.18",
+		"@tanstack/react-router": "^1.172.1",
+		"@tanstack/react-start": "^1.170.3",
+		"convex": "^1.52.0",
+		"convex-helpers": "0.1.140",
+		"jose": "6.3.1",
 		"lucide-react": "^0.577.0",
 		"react": "19.3.0",
 		"react-dom": "19.3.0",
@@ -55,7 +57,7 @@
 	"devDependencies": {
 		"@biomejs/biome": "2.6.8",
 		"@edge-runtime/vm": "^5.0.0",
-		"@modelcontextprotocol/client": "2.4.0",
+		"@modelcontextprotocol/client": "2.6.0",
 		"@playwright/test": "^1.65.1",
 		"@sentry/vite-plugin": "11.12.0",
 		"@tanstack/router-cli": "^1.168.0",
@@ -66,12 +68,12 @@
 		"@types/react": "^19.3.0",
 		"@types/react-dom": "^19.3.0",
 		"@vitejs/plugin-react": "^6.3.0",
-		"convex-test": "^0.0.73",
+		"convex-test": "^0.0.76",
 		"jsdom": "^28.1.0",
 		"sharp": "0.35.5",
 		"typescript": "~6.0.3",
 		"vite": "^8.3.8",
 		"vitest": "^4.1.12",
-		"wrangler": "^4.165.0"
+		"wrangler": "^4.177.0"
 	}
 }

@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { assertSafeProjectPath } from './lib/env/files.mjs';
 import { manifestWarnings, validateManifest } from './lib/project/manifest.mjs';
 import { agentPermissionFindings, GUARD_FILE, GUARD_SOURCE, QUESTION_GUARD_FILE, QUESTION_GUARD_SOURCE } from './lib/project/agent-permissions.mjs';
+import { ENV_GUARDS, environmentGuardFindings } from './lib/project/environment-guards.mjs';
 import { STOP_FILE, STOP_SOURCE, stopCheckFindings } from './lib/project/stop-checks.mjs';
-import { appConfigProblems, convexJsonProblems, dependabotProblems, deployWorkflowProblems, easJsonProblems, packageScriptProblems, previewWorkflowProblems, workflowProblems } from './lib/project/standard-rules.mjs';
+import { appConfigProblems, convexJsonProblems, dependabotProblems, deployWorkflowProblems, easJsonProblems, packageScriptProblems, previewWorkflowProblems, stripComment, workflowEvents, workflowProblems } from './lib/project/standard-rules.mjs';
+import { deployGuardProblems, workflowCallers } from './lib/project/deploy-guards.mjs';
 import { SKIP_DIRS, SOURCE_ROOTS, SOURCE_RULES, scansPath, sourceProblems } from './lib/project/source-rules.mjs';
 
 // developer-home runs this file from its own toolkit/scripts; an app runs its synced
@@ -25,7 +27,7 @@ export async function checkProject(root) {
     catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   };
   const [major, minor] = process.versions.node.split('.').map(Number);
-  add(major > 22 || (major === 22 && minor >= 15) ? 'pass' : 'fail', 'Toolkit requires Node 22.15+');
+  add(major > 22 || (major === 22 && minor >= 19) ? 'pass' : 'fail', 'Toolkit requires Node 22.19+');
   const text = await read('package.json');
   if (text) {
     const pkg = JSON.parse(text);
@@ -57,6 +59,9 @@ export async function checkProject(root) {
     hookText: await read(STOP_FILE),
     sourceText: await read(STOP_SOURCE),
   })) add(finding.level, finding.message);
+  const guards = [];
+  for (const { file, source } of ENV_GUARDS) guards.push({ file, source, installedText: await read(file), sourceText: await read(source) });
+  for (const finding of environmentGuardFindings({ settingsText: await read('.claude/settings.json'), guards })) add(finding.level, finding.message);
   if (await read('env.manifest.ts') !== null) add('info', 'Environment manifest exists; use env.mjs check for trusted execution and validation');
   if (text) {
     for (const path of await packagePaths(root, read, add)) {
@@ -254,22 +259,28 @@ async function checkWorkflows(root, read, add) {
   let entries = [];
   try { entries = await readdir(resolve(root, '.github/workflows'), { withFileTypes: true }); }
   catch (error) { if (error.code !== 'ENOENT') add('warn', `.github/workflows/: could not be listed (${error.code ?? error.message})`); return; }
-  let clean = 0;
+  const texts = new Map();
   for (const entry of entries.filter(x => x.isFile() && /\.ya?ml$/.test(x.name)).sort((a, b) => a.name.localeCompare(b.name))) {
-    const path = `.github/workflows/${entry.name}`;
+    try { texts.set(entry.name, await read(`.github/workflows/${entry.name}`)); }
+    catch (error) { add('warn', `.github/workflows/${entry.name}: ${unreadable(error, 'YAML')}`); }
+  }
+  const callers = workflowCallers(texts, yaml => workflowEvents(yaml.replace(/^\uFEFF/, '').split(/\r?\n/).map(stripComment)));
+  let clean = 0;
+  for (const [name, yaml] of texts) {
+    const path = `.github/workflows/${name}`;
     let problems;
     try {
-      const yaml = await read(path);
       problems = [
-        ...workflowProblems(yaml, entry.name),
-        ...(/^deploy[\w.-]*\.ya?ml$/.test(entry.name) ? deployWorkflowProblems(yaml) : []),
-        ...(/^preview\.ya?ml$/.test(entry.name) ? previewWorkflowProblems(yaml) : []),
+        ...workflowProblems(yaml),
+        ...(/^deploy[\w.-]*\.ya?ml$/.test(name) ? deployWorkflowProblems(yaml) : []),
+        ...(/^preview\.ya?ml$/.test(name) ? previewWorkflowProblems(yaml) : []),
+        ...deployGuardProblems(yaml, name, { callers: callers.get(name), workflows: texts }),
       ];
     } catch (error) { add('warn', `${path}: ${unreadable(error, 'YAML')}`); continue; }
     for (const problem of problems) add('warn', `${path}: ${problem}`);
     if (!problems.length) clean++;
   }
-  if (clean) add('pass', `Workflows: ${clean} without pull_request_target or secrets in workflow or job env, and deploy and preview rules met`);
+  if (clean) add('pass', `Workflows: ${clean} without pull_request_target or secrets in workflow or job env, deploy, re-run guard and preview rules met`);
 }
 
 async function checkDependabot(read, add) {

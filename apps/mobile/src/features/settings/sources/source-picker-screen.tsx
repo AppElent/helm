@@ -14,6 +14,7 @@ import { useMessages } from "../../../i18n";
 import { AppText } from "../../../ui/app-text";
 import { GroupedSection } from "../../../ui/grouped-list";
 import { radius, type as textStyles, useColors } from "../../../ui/theme";
+import { catalogCopy } from "./source-draft";
 import {
 	isMulti,
 	type PickerField,
@@ -188,12 +189,9 @@ export function SourcePickerScreen({ field }: { field: PickerField }) {
 					<View style={styles.row}>
 						{editor.catalogFailure ? (
 							<AppText tone="danger" style={styles.flex}>
-								{fmt(
-									editor.catalogFailure === "revoked"
-										? t.sources.test.revokedTitle
-										: t.sources.test.failedTitle,
-									{ provider },
-								)}
+								{fmt(t.sources.test[catalogCopy(editor.catalogFailure)[0]], {
+									provider,
+								})}
 							</AppText>
 						) : (
 							<>

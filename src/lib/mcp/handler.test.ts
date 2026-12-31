@@ -653,13 +653,14 @@ describe("setup proposals (APP-1176)", () => {
 
 describe("skills", () => {
 	it("lists write skills only with a write grant", async () => {
-		const read = await skillCatalogFor({ scopes: new Set(READ) });
-		const write = await skillCatalogFor({ scopes: new Set(READ_WRITE) });
-		expect(read.entries.map((s) => s.frontmatter.name).sort()).toEqual([
-			"process-answers",
-			"whats-open",
-		]);
-		expect(write.entries.map((s) => s.frontmatter.name).sort()).toEqual([
+		const list = async (scopes: string[]) => {
+			const { result } = await send<{
+				skills: { frontmatter: { name: string } }[];
+			}>(modern("skills/list"), undefined, scopes);
+			return result?.skills.map((s) => s.frontmatter.name).sort();
+		};
+		expect(await list(READ)).toEqual(["process-answers", "whats-open"]);
+		expect(await list(READ_WRITE)).toEqual([
 			"answer-on-behalf",
 			"post-a-decision",
 			"process-answers",
@@ -669,6 +670,18 @@ describe("skills", () => {
 			"wait-for-an-answer",
 			"whats-open",
 		]);
+	});
+
+	it("serves a write skill only to callers with a write grant", async () => {
+		const uri = "skill://post-a-decision/SKILL.md";
+		const read = await send<{ contents: { text: string }[] }>(
+			modern("resources/read", { uri }),
+		);
+		expect(read.result?.contents[0]?.text).toContain("name: post-a-decision");
+		for (const method of ["skills/get", "resources/read"]) {
+			const denied = await send(modern(method, { uri }), undefined, READ);
+			expect(denied.error?.code).toBe(-32602);
+		}
 	});
 
 	it("names only tools the server has", async () => {

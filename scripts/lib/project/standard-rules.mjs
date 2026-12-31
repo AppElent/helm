@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 
 // Rules from the shared standards that a file check can take over. Each returns
 // plain problem strings; check-project.mjs reports them as warnings, so
@@ -109,18 +108,10 @@ export function workflowEvents(lines) {
 // dependency-updates.md and previews.md: never pull_request_target. deployments.md,
 // previews.md and mobile-baseline.md: a secret sits only in the env of the steps that
 // use it, never in the workflow's or a job's env. Block-style YAML, as the templates use.
-// The one exception is agent-permissions/weakened-checks.md's `weakened-checks.yml`,
-// copied unchanged: it reads the pull request as git data only. Only its code lines
-// count (comments and blank lines may differ), and the test keeps the digest in step.
-export const WEAKENED_CHECKS_DIGEST = '09fae8363647cad9551e4b374c6a15bcfc282d1ba47b67f3c89d021547124c99';
-export const workflowDigest = yaml => createHash('sha256')
-  .update(yaml.replace(/^\uFEFF/, '').split(/\r?\n/).map(line => stripComment(line).trimEnd()).filter(Boolean).join('\n'))
-  .digest('hex');
-const trustedTarget = (name, yaml) => name === 'weakened-checks.yml' && workflowDigest(yaml) === WEAKENED_CHECKS_DIGEST;
-export function workflowProblems(yaml, name) {
+export function workflowProblems(yaml) {
   const problems = [];
   const lines = yaml.replace(/^\uFEFF/, '').split(/\r?\n/).map(stripComment);
-  if (workflowEvents(lines).includes('pull_request_target') && !trustedTarget(name, yaml)) problems.push('uses pull_request_target; Dependabot and fork runs must use pull_request');
+  if (workflowEvents(lines).includes('pull_request_target')) problems.push('uses pull_request_target; Dependabot and fork runs must use pull_request');
   const blocks = [];
   let top = null, jobIndent = null, job = null, childIndent = null, block = null;
   const keyOf = line => unquote(KEY.exec(line)?.[2] ?? '') || null;

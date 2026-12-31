@@ -27,6 +27,7 @@ import {
 	exampleByKey,
 	exampleDraft,
 	sourceDraft,
+	type TestFailure,
 	testFailure,
 } from "./source-draft";
 
@@ -40,7 +41,7 @@ export type TestState =
 	| { status: "idle" }
 	| { status: "loading" }
 	| { status: "done"; result: SourceTest; at: number; draft: string }
-	| { status: "failed"; failure: "revoked" | "invalid" | "failed" };
+	| { status: "failed"; failure: TestFailure };
 
 export type SourceEditor = {
 	connectionId: string;
@@ -54,7 +55,7 @@ export type SourceEditor = {
 	setDraft(update: (draft: SourceDraft) => SourceDraft): void;
 	dirty: boolean;
 	catalog: SourceCatalog | undefined;
-	catalogFailure: "revoked" | "invalid" | "failed" | undefined;
+	catalogFailure: TestFailure | undefined;
 	test: TestState;
 	runTest(): void;
 	save(): Promise<void>;

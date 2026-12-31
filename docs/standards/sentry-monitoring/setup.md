@@ -1,7 +1,7 @@
 ---
 type: standard
 kind: capability
-version: 2.0.0
+version: 2.0.1
 applies_to: [web, mobile, backend]
 description: Per-surface Sentry setup for local previews, credentials and source maps, with links to Convex reporting and feedback.
 ---
@@ -46,7 +46,7 @@ Name environments from deployment identity, not build optimization: a production
 
 ## Convex reporting
 
-Managed reporting, the job-failure reporter, and the log forwarder: [Convex reporting](convex.md).
+[Choose one reporting path per deployment](convex.md).
 
 ## Feedback, screenshots, and replay testing
 

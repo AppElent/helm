@@ -1,7 +1,7 @@
 ---
 type: standard
 kind: capability
-version: 1.0.0
+version: 2.0.0
 applies_to: [web, mobile]
 description: Steps to add claimed app links, the AASA file, associated domains, and the Associated Domains capability to an Expo app.
 ---
@@ -42,5 +42,5 @@ Steps for the [app links standard](../app-links.md).
    ```
 
 6. Copy [`app-links.example-test.ts`](examples/app-links.example-test.ts) to `scripts/app-links.test.ts`, import the app's values, and add the app's own valid and malformed links.
-7. Before the first build that claims links, the owner runs `eas credentials -p ios` interactively (signed in to Apple) for each claiming profile, so EAS adds the Associated Domains capability to the App ID and regenerates the profile. A non-interactive build reuses the old profile and fails at signing with "doesn't include the Associated Domains capability". An agent hands the owner the exact command instead of exporting an App Store Connect key.
+7. Refresh [signing profiles](../mobile-distribution/setup.md#first-build) for each claiming profile. Verify Associated Domains on the App ID and in the regenerated profile before building.
 8. Build Preview (`preview-internal`) and install it.

@@ -406,17 +406,12 @@ export const clockEditValidator = v.object({
  */
 export const pullClockValidator = v.object({
 	syncedAt: v.optional(v.number()),
-	/** When Helm recorded the newest edit answer, kept or not. */
+	/** When Helm recorded the newest change to the kept edits (APP-2124). */
 	editedAt: v.optional(v.number()),
 	/** The newest Linear time of an edit in `edits`. */
 	newestEditAt: v.optional(v.number()),
 	/** The row's `pullEdits` document, once it has an edit. */
 	edits: v.optional(v.id("pullEdits")),
-	/**
-	 * A row from before the clock whose audit history is still being read:
-	 * the creation time of the last audit row read. Gone once all are read.
-	 */
-	legacyAfter: v.optional(v.number()),
 });
 
 const check = { id: v.string(), scenario: v.string(), expected: v.string() };

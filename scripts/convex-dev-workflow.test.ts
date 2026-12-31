@@ -56,19 +56,25 @@ describe("Convex dev workflow", () => {
 	});
 
 	it("runs on its own, never queued with or cancelling a deploy", () => {
-		expect(workflow).toMatch(
-			/concurrency:\n {2}group: deploy-dev\n {2}cancel-in-progress: false/,
+		expect(workflow).toContain(
+			"concurrency:\n  group: ${{ github.ref == 'refs/heads/main' && github.ref_protected && 'deploy-dev' || format('dev-refused-{0}', github.run_id) }}\n  cancel-in-progress: false",
 		);
 		expect(workflow).not.toMatch(/^\s+needs:/m);
 		expect(workflow).not.toMatch(/^\s+uses: \.\/\.github\/workflows\//m);
 		expect(deploy).not.toContain("convex-dev");
-		expect(deploy).toMatch(/group: deploy\n/);
+		expect(deploy).toContain(
+			"group: ${{ github.ref == 'refs/heads/main' && github.ref_protected && 'deploy' || format('deploy-refused-{0}', github.run_id) }}\n",
+		);
 	});
 
 	it("pushes only main, only with a dev: key, before installing anything", () => {
 		expect(workflow).toMatch(/push:\n {4}branches: \[main\]/);
 		expect(workflow).toContain("environment: dev\n");
-		const refGuard = workflow.indexOf("github.ref != 'refs/heads/main'");
+		// In the shell: expressions compare strings ignoring case (APP-2331).
+		const refGuard = workflow.indexOf(
+			'if [ "$GITHUB_REF" != refs/heads/main ]; then',
+		);
+		expect(workflow).not.toMatch(/if: github\.ref [!=]=/);
 		const keyCheck = workflow.indexOf('"dev:patient-shrimp-973|"*) ;;');
 		const install = workflow.indexOf("pnpm install");
 		expect(refGuard).toBeGreaterThan(-1);
@@ -83,7 +89,8 @@ describe("Convex dev workflow", () => {
 			workflow.indexOf("    steps:"),
 		);
 		expect(job).not.toMatch(/^ {4}env:/m);
-		expect(job).toMatch(/^ {4}timeout-minutes: 15$/m);
+		// 15 minutes for the push plus 30 for Run migrations.
+		expect(job).toMatch(/^ {4}timeout-minutes: 45$/m);
 		const keyed = [
 			...steps.matchAll(
 				/\n {6}- name: ([^\n]+)\n(?:(?! {6}- )[^\n]*\n)*? {10}CONVEX_DEPLOY_KEY: \$\{\{ secrets\.CONVEX_DEPLOY_KEY \}\}/g,
@@ -92,6 +99,7 @@ describe("Convex dev workflow", () => {
 		expect(keyed).toEqual([
 			"Check dev key",
 			"Push functions to dev",
+			"Run migrations",
 			"Function spec",
 		]);
 		expect(workflow.match(/secrets\.CONVEX_DEPLOY_KEY/g)).toHaveLength(
@@ -101,6 +109,47 @@ describe("Convex dev workflow", () => {
 			/- name: Push functions to dev\n {8}timeout-minutes: 10\n/,
 		);
 		expect(steps).toMatch(/- name: Function spec\n {8}shell: bash\n/);
+	});
+
+	// APP-2148: the series in convex/migrations.ts runs on dev after each push,
+	// and production runs it after its functions and before its Worker.
+	it("runs the migration series after the push and waits on its status", () => {
+		const push = steps.indexOf("- name: Push functions to dev");
+		const migrate = steps.indexOf("- name: Run migrations");
+		expect(migrate).toBeGreaterThan(push);
+		expect(migrate).toBeLessThan(steps.indexOf("- name: Function spec"));
+		const step = steps.slice(migrate, steps.indexOf("- name: Function spec"));
+		expect(step).toMatch(/\n {8}timeout-minutes: 30\n/);
+		expect(step).toContain("pnpm exec convex run migrations:runAll");
+		expect(step).toContain("pnpm exec convex run migrations:status");
+
+		const web = readFileSync(
+			join(root, ".github/workflows/deploy-web.yml"),
+			"utf8",
+		);
+		const at = (name: string) => web.indexOf(`- name: ${name}\n`);
+		expect(at("Run migrations")).toBeGreaterThan(at("Convex deploy + build"));
+		expect(at("Run migrations")).toBeLessThan(at("Deploy Worker"));
+		expect(web.slice(at("Run migrations"))).toMatch(
+			/^- name: Run migrations\n {8}if: inputs\.environment == 'production'\n {8}timeout-minutes: 30\n/,
+		);
+		expect(web).toMatch(/^ {4}timeout-minutes: 50$/m);
+	});
+
+	// The polling loop is the toolkit's: it fails the run on a failed,
+	// canceled, stale or unfinished migration. Each copy must stay the same.
+	it("keeps each Run migrations step as the toolkit template has it", () => {
+		const step = (path: string) => {
+			const text = readFileSync(join(root, path), "utf8");
+			const start = text.indexOf("      - name: Run migrations\n");
+			expect(start).toBeGreaterThan(-1);
+			return text.slice(start, text.indexOf("\n\n", start));
+		};
+		const templates = "docs/standards/deployments/templates";
+		for (const name of ["convex-dev.yml", "deploy-web.yml"])
+			expect(step(`.github/workflows/${name}`)).toBe(
+				step(`${templates}/${name}`),
+			);
 	});
 
 	it("blocks a re-run of an older commit after checkout, before install and push", () => {

@@ -2,7 +2,7 @@
 type: standard
 kind: capability
 description: Read when adding, changing, or reviewing Convex query reads, subscription retention, or local read caches in an Expo app.
-version: 2.0.0
+version: 2.1.0
 applies_to: [mobile]
 ---
 
@@ -40,4 +40,4 @@ Screens return to recently viewed data without reloading, through one query modu
 
 ### Offline-readable copy (`last-known` only, opt-in)
 
-- A read-only fallback, not offline support, for the few things needed without network. A second allowlist names its modules, it reuses the Layer 2 store, and only the gate's offline fallback shows it, with every write disabled. Never add tables, a second store, a write queue, sync, or offline edits. All rules: [offline-readable copy](convex-query-caching/offline-readable.md).
+- A read-only fallback, not offline support, for the few things needed without network. A second allowlist names its modules, it reuses the Layer 2 store, and only the gate's offline fallback shows it, with every write disabled. All rules: [offline-readable copy](convex-query-caching/offline-readable.md). Writes without signal need a per-feature outbox: [offline writes](convex-query-caching/offline-writes.md).

@@ -50,6 +50,14 @@ export function renderComment(
 	);
 }
 
+/**
+ * Who a callback delivery reaches: its connection, or the item's own
+ * one-off URL. Route and item deliveries to one connection share it.
+ */
+function callbackReceiver(delivery: Doc<"deliveries">): string {
+	return delivery.connectionId ?? (delivery.itemCallback ? "item" : "none");
+}
+
 /** How long one callback may take before it counts as failed. */
 const TIMEOUT_MS = 10_000;
 
@@ -84,8 +92,8 @@ export const claim = internalMutation({
 			answer.owner !== delivery.owner ||
 			answer.itemId !== item._id ||
 			(delivery.event === "reversed"
-				? !delivery.itemCallback ||
-					delivery.action !== "callback.notify" ||
+				? delivery.action !== "callback.notify" ||
+					(!delivery.itemCallback && !delivery.connectionId) ||
 					answer.reversedAt === undefined
 				: answer.supersededAt !== undefined)
 		) {
@@ -101,19 +109,37 @@ export const claim = internalMutation({
 			});
 			return null;
 		}
-		// Only the oldest pending item callback may send. A withdrawal waits
-		// for an in-flight answer, and a later answer waits through reversal retries.
-		if (delivery.itemCallback) {
-			const first = await ctx.db
-				.query("deliveries")
-				.withIndex("by_item_callback_state", (q) =>
-					q
-						.eq("itemId", item._id)
-						.eq("itemCallback", true)
-						.eq("state", "pending"),
-				)
-				.first();
-			if (first && first._id !== deliveryId) {
+		// One receiver hears about one item in order: a withdrawal waits for
+		// an answer still out to it, and a later answer waits through the
+		// withdrawal's retries. The receiver is the item's own callback or a
+		// callback connection, whichever path (item or route) reaches it.
+		// Deliveries of one event of one answer do not wait for each other.
+		if (delivery.action === "callback.notify") {
+			const receiver = callbackReceiver(delivery);
+			let first: Doc<"deliveries"> | undefined;
+			for (const itemCallback of [true, false]) {
+				const pending = await ctx.db
+					.query("deliveries")
+					.withIndex("by_item_callback_state", (q) =>
+						q
+							.eq("itemId", item._id)
+							.eq("itemCallback", itemCallback)
+							.eq("state", "pending"),
+					)
+					.collect();
+				for (const other of pending)
+					if (
+						other._creationTime < delivery._creationTime &&
+						other.action === "callback.notify" &&
+						other.owner === delivery.owner &&
+						callbackReceiver(other) === receiver &&
+						(other.answerId !== delivery.answerId ||
+							other.event !== delivery.event) &&
+						(!first || other._creationTime < first._creationTime)
+					)
+						first = other;
+			}
+			if (first) {
 				const nextAttemptAt = Math.max(
 					now + TIMEOUT_MS,
 					first.nextAttemptAt ?? 0,
