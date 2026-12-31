@@ -323,7 +323,7 @@ jobs:
           selection=$(mktemp -d)
           gh run download "$GITHUB_RUN_ID" -n "ota-selection-$PLATFORM-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -D "$selection" ||
             fail "no selection record for attempt $GITHUB_RUN_ATTEMPT"
-          [ "$(cat "$selection/selection.txt")" = "$receipt" ] ||
+          cmp -s "$selection/selection.txt" "$dir/publication.txt" ||
             fail "the receipt does not match the commit and lease this attempt selected"
           prefix="$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:production:$PLATFORM:"
           [[ "$receipt" == "$prefix"* ]] || fail "the receipt is for another run, attempt, channel or platform"
