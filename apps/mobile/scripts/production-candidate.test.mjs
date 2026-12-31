@@ -25,6 +25,13 @@ describe("parseHotfix", () => {
 		});
 	});
 
+	it("accepts an uppercase approved commit as its lowercase name", () => {
+		expect(parseHotfix("release/1.12.0", SHA.toUpperCase())).toEqual({
+			ref: "release/1.12.0",
+			sha: SHA.toLowerCase(),
+		});
+	});
+
 	it.each([
 		"main",
 		"release/1.0",
