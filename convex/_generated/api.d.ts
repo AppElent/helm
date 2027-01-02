@@ -56,6 +56,7 @@ import type * as settings from "../settings.js";
 import type * as setupProposals from "../setupProposals.js";
 import type * as sources from "../sources.js";
 import type * as sync from "../sync.js";
+import type * as testData from "../testData.js";
 import type * as threadStarts from "../threadStarts.js";
 
 import type {
@@ -113,6 +114,7 @@ declare const fullApi: ApiFromModules<{
   setupProposals: typeof setupProposals;
   sources: typeof sources;
   sync: typeof sync;
+  testData: typeof testData;
   threadStarts: typeof threadStarts;
 }>;
 

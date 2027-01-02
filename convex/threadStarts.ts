@@ -61,7 +61,8 @@ async function openHandsItem(
 	itemId: Id<"items">,
 ): Promise<Doc<"items">> {
 	const item = await ownItem(ctx, owner, itemId);
-	if (item.kind !== "hands") throw appError("notFound");
+	// A test item never reaches T3 (APP-2270).
+	if (item.kind !== "hands" || item.isTestData) throw appError("notFound");
 	if (item.status !== "open") throw appError("itemClosed");
 	return item;
 }
@@ -366,7 +367,7 @@ export const attach = mutation({
 		const caller = await requireCaller(ctx);
 		// Connected apps only: the app has no reason to fake a write-back.
 		if (!caller.clientId) throw appError("notFound");
-		const item = await ownItem(ctx, caller.userId, args.itemId);
+		const item = await ownItem(ctx, caller, args.itemId);
 		const row = await threadStartOf(ctx, item._id);
 		if (
 			item.kind !== "hands" ||

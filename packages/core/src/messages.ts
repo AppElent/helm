@@ -6,6 +6,7 @@ import { mcp } from "./messages/mcp.ts";
 import { type PhoneMessages, phone } from "./messages/phone.ts";
 import { settings as prefs } from "./messages/settings.ts";
 import { sources } from "./messages/sources.ts";
+import { testData } from "./messages/test-data.ts";
 import { whatsNew } from "./messages/whats-new.ts";
 
 /**
@@ -422,6 +423,7 @@ const en = {
 		notesLimit:
 			"This item holds at most 20 notes. Wait for the agent, or answer it.",
 		noteDone: "The agent already handled this note.",
+		testDataUnavailable: "Test data is not available for this account.",
 	},
 };
 
@@ -433,6 +435,7 @@ type HelmAreas = typeof account.en &
 	typeof item.en &
 	typeof mcp.en &
 	typeof sources.en &
+	typeof testData.en &
 	typeof whatsNew.en & { prefs: typeof prefs.en };
 
 const nl = {
@@ -843,6 +846,7 @@ const nl = {
 		notesLimit:
 			"Dit item heeft al 20 notities. Wacht op de agent, of geef antwoord.",
 		noteDone: "De agent heeft deze notitie al afgehandeld.",
+		testDataUnavailable: "Testdata is niet beschikbaar voor dit account.",
 	},
 } satisfies typeof en;
 
@@ -854,6 +858,7 @@ export const MESSAGES: Record<Locale, Messages> = {
 		...item.en,
 		...mcp.en,
 		...sources.en,
+		...testData.en,
 		...whatsNew.en,
 		prefs: prefs.en,
 	},
@@ -864,6 +869,7 @@ export const MESSAGES: Record<Locale, Messages> = {
 		...item.nl,
 		...mcp.nl,
 		...sources.nl,
+		...testData.nl,
 		...whatsNew.nl,
 		prefs: prefs.nl,
 	},

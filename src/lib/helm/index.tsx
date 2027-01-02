@@ -78,7 +78,10 @@ export function HelmDataProvider({
 }
 
 function FakeData({ children }: { children: ReactNode }) {
-	const [value] = useState(() => createFakeHelm(seedFromUrl()));
+	// The demo shows Testdata (APP-2270) as a listed account sees it.
+	const [value] = useState(() =>
+		createFakeHelm(seedFromUrl(), { testData: true }),
+	);
 	return <HelmContext.Provider value={value}>{children}</HelmContext.Provider>;
 }
 

@@ -275,8 +275,15 @@ export default defineSchema({
 				note: v.optional(v.string()),
 			}),
 		),
+		/**
+		 * Written by `testData.load` (APP-2270). A test item and its answers,
+		 * notes and audit rows go with `testData.clear`. It never starts a
+		 * delivery, push, default answer or rule, and connected apps never see it.
+		 */
+		isTestData: v.optional(v.boolean()),
 	})
 		.index("by_owner_dedupeKey", ["owner", "dedupeKey"])
+		.index("by_owner_isTestData", ["owner", "isTestData"])
 		.index("by_owner_status_created", ["owner", "status", "createdAt"])
 		.index("by_owner_status_origin_created", [
 			"owner",

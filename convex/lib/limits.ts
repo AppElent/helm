@@ -104,9 +104,10 @@ export function isPosted(item: Pick<Doc<"items">, "origin">): boolean {
  */
 export async function openedPost(
 	ctx: MutationCtx,
-	item: Pick<Doc<"items">, "_id" | "owner" | "origin">,
+	item: Pick<Doc<"items">, "_id" | "owner" | "origin" | "isTestData">,
 ) {
-	if (!isPosted(item)) return;
+	// Test items are outside the account's limits (APP-2270).
+	if (!isPosted(item) || item.isTestData) return;
 	const marker = await markerOf(ctx, item._id);
 	if (!marker)
 		await ctx.db.insert("openPosts", { owner: item.owner, itemId: item._id });

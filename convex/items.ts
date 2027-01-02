@@ -43,6 +43,7 @@ import {
 	audit,
 	COMMIT_SHA,
 	currentAnswer,
+	hiddenFrom,
 	httpUrl,
 	isCleanupOperator,
 	ownCallback,
@@ -370,7 +371,8 @@ export const insertPosted = internalMutation({
 			)
 			.unique();
 		if (existing) {
-			if (existing.postHash !== args.postHash)
+			// A test item's key is never an agent's to replay (APP-2270).
+			if (existing.postHash !== args.postHash || existing.isTestData)
 				throw appError("dedupeKeyConflict");
 			return { item: publicItem(existing), created: false };
 		}
@@ -435,7 +437,7 @@ export const update = mutation({
 	returns: publicItemValidator,
 	handler: async (ctx, { itemId, patch }) => {
 		const caller = await requireCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, itemId);
+		const item = await ownItem(ctx, caller, itemId);
 		requirePostedByCaller(caller, item);
 		if (item.status !== "open") throw appError("itemClosed");
 		// A prompt stays the text the owner reads and answers (APP-1170).
@@ -535,7 +537,7 @@ export const resolve = mutation({
 	returns: publicItemValidator,
 	handler: async (ctx, { itemId, outcome, note, itemVersion }) => {
 		const caller = await requireCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, itemId);
+		const item = await ownItem(ctx, caller, itemId);
 		if (
 			outcome === "obsolete" &&
 			(await isCleanupOperator(ctx, caller, item))
@@ -684,7 +686,7 @@ async function answerItem(
 	confirm: (item: Doc<"items">) => Promise<"app" | "device">,
 	connectedVia?: "view" | "elicitation",
 ) {
-	const item = await ownItem(ctx, caller.userId, args.itemId);
+	const item = await ownItem(ctx, caller, args.itemId);
 	if (item.status !== "open") throw appError("itemClosed");
 	if (caller.clientId && isAppOnlyKind(item.kind)) throw appError("openInHelm");
 	// A setup proposal is answered only by approving or rejecting it, so its
@@ -760,8 +762,12 @@ export async function storeAnswer(
 		via,
 		...extra,
 		at: now,
-		waiting: true,
-		clientId: item.origin.type === "mcp" ? item.origin.clientId : undefined,
+		// No agent picks up an answer on a test item (APP-2270).
+		waiting: !item.isTestData,
+		clientId:
+			item.origin.type === "mcp" && !item.isTestData
+				? item.origin.clientId
+				: undefined,
 	});
 	// Whoever answers first wins; the default job, if any, is moot now.
 	await cancelDefaultJob(ctx, item.defaultAnswer?.jobId);
@@ -917,7 +923,7 @@ export const reopen = mutation({
 	returns: publicItemValidator,
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireAppCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, itemId);
+		const item = await ownItem(ctx, caller, itemId);
 		if (item.status !== "answered") throw appError("itemNotAnswered");
 		// An applied or rejected setup proposal stays decided (APP-1176), and
 		// Claude Code has acted on a prompt's answer (APP-1170).
@@ -1013,6 +1019,13 @@ export const listOpen = query({
 			Math.max(1, Math.floor(args.limit ?? LIMITS.listPage)),
 			LIMITS.listPage * 5,
 		);
+		if (caller.clientId) {
+			const visible = rows.filter((item) => !hiddenFrom(caller, item));
+			return visible
+				.map(publicItem)
+				.sort((a, b) => a.waitingSince - b.waitingSince)
+				.slice(0, limit);
+		}
 		// Reserve the first slots for real requests even when a provider filled the scan.
 		if (
 			!caller.clientId &&
@@ -1064,7 +1077,7 @@ export const listOpen = query({
  * An answer's creation order can differ from its item's, even on ties. */
 async function closedItems(
 	ctx: QueryCtx,
-	owner: string,
+	caller: Pick<Caller, "userId" | "clientId">,
 	limit: number,
 	section: Section | undefined,
 	behalf: boolean,
@@ -1076,7 +1089,7 @@ async function closedItems(
 		ctx.db
 			.query("items")
 			.withIndex("by_owner_status_updated", (q) =>
-				q.eq("owner", owner).eq("status", status),
+				q.eq("owner", caller.userId).eq("status", status),
 			)
 			.order("desc"),
 	);
@@ -1087,6 +1100,7 @@ async function closedItems(
 	}))) {
 		if (await pageFull(ctx)) break;
 		if (section && item.section !== section) continue;
+		if (hiddenFrom(caller, item)) continue;
 		const current = await currentAnswer(ctx, item._id);
 		if (behalf && current?.via !== "default" && current?.via !== "delegate") {
 			// Reversing or replacing an answer keeps the item in Namens jou.
@@ -1168,7 +1182,7 @@ export const listAnswered = query({
 
 		const rows = await closedItems(
 			ctx,
-			caller.userId,
+			caller,
 			limit,
 			args.section,
 			args.behalf ?? false,
@@ -1213,7 +1227,7 @@ export const get = query({
 	}),
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, itemId);
+		const item = await ownItem(ctx, caller, itemId);
 		const all = await ctx.db
 			.query("answers")
 			.withIndex("by_item", (q) => q.eq("itemId", item._id))
@@ -1263,12 +1277,14 @@ export const counts = query({
 	}),
 	handler: async (ctx) => {
 		const caller = await requireCaller(ctx);
-		const rows = await ctx.db
-			.query("items")
-			.withIndex("by_owner_status_created", (q) =>
-				q.eq("owner", caller.userId).eq("status", "open"),
-			)
-			.take(MAX_OPEN_SCAN);
+		const rows = (
+			await ctx.db
+				.query("items")
+				.withIndex("by_owner_status_created", (q) =>
+					q.eq("owner", caller.userId).eq("status", "open"),
+				)
+				.take(MAX_OPEN_SCAN)
+		).filter((item) => !hiddenFrom(caller, item));
 		const perSection = new Map<Section, number>();
 		let oldest: number | null = null;
 		for (const item of rows) {

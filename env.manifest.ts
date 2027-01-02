@@ -248,6 +248,20 @@ export const ENTRIES = [
 		},
 	},
 	{
+		// docs/standards/test-data.md (APP-2270). Infisical dev holds the shared
+		// test account, prod the owner's account. Never staging: it would read
+		// prod's list. Revoke with the value "," (env:apply skips empty values).
+		key: "testDataEmails",
+		infisicalKey: "test-data-emails",
+		description:
+			'Comma-separated accounts that may load and clear test data; set "," to turn it off (an empty value is skipped)',
+		optional: true,
+		secret: false,
+		lands: {
+			"convex-functions": { name: "TEST_DATA_EMAILS", environments: BACKEND },
+		},
+	},
+	{
 		key: "cloudflareApiToken",
 		infisicalKey: "cloudflare-account-token",
 		description: "Worker deploy token",

@@ -64,6 +64,8 @@ export async function scheduleDeliveries(
 	item: Doc<"items">,
 	answerId: Id<"answers">,
 ) {
+	// A test item never reaches a route or a callback (APP-2270).
+	if (item.isTestData) return;
 	const routes = await ctx.db
 		.query("routes")
 		.withIndex("by_owner_order", (q) => q.eq("owner", item.owner))
@@ -116,6 +118,7 @@ export async function scheduleWithdrawal(
 	item: Doc<"items">,
 	answerId: Id<"answers">,
 ) {
+	if (item.isTestData) return;
 	const planned: Planned[] = [];
 	const reached = new Set<Id<"connections">>();
 	if (item.callback) {

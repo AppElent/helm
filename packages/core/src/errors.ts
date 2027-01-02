@@ -53,6 +53,7 @@ const CODE_LIST = {
 	reopenLimit: true,
 	notesLimit: true,
 	noteDone: true,
+	testDataUnavailable: true,
 } satisfies Record<ServerErrorCode, true>;
 
 const CODES = new Set<string>(Object.keys(CODE_LIST));
