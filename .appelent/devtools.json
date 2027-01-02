@@ -3,8 +3,8 @@
   "repository": "AppElent/developer-home",
   "scope": "project",
   "ref": "main",
-  "commit": "e3f1c66b5a860683674ea0cdabdc5b1b8bc900f0",
-  "manifestHash": "ea4095cbf6a5e89185805ff82b877b91cdeb337fd731ca7613cc39aebc4038b5",
+  "commit": "local",
+  "manifestHash": "46d83681ab51b864d8b6e16869a1d16c9475f08c269c1104dd592aabdd466b67",
   "files": {
     "docs/adr/.template.md": {
       "sha256": "f28b286102fb1a00512455a06896e5da3c47d67a14b0ee6c08fa84258af24adf",
@@ -238,7 +238,7 @@
       "version": "5.1.1"
     },
     "docs/standards/environments/env-guard.mjs": {
-      "sha256": "7379e5f60d4433a710496279b2d32a51e4daff5a4262d4551801474040d94efd"
+      "sha256": "85055047c277c4f687bc621d3ae345a793f75d6ea1cdda9c615ee7bd9c3621d7"
     },
     "docs/standards/environments/examples/env.manifest.ts": {
       "sha256": "0c4f61853a92583ad0d2b9e9756bfeda09fc92a62ec8bcaff0267f5616310817"
