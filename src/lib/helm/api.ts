@@ -267,6 +267,17 @@ export type HelmApi = {
 		sessionToken: string;
 	}): Promise<{ done: boolean }>;
 
+	/**
+	 * Test data (APP-2270): whether this account may load and clear it
+	 * (`testData.availability`). Subscribed only while Settings shows it; a
+	 * failed read counts as not available.
+	 */
+	watchTestData(listener: (available: boolean) => void): () => void;
+	/** Replaces this account's test items with a fresh set. */
+	loadTestData(): Promise<void>;
+	/** Removes this account's test items and only those. */
+	clearTestData(): Promise<void>;
+
 	/** Starts OAuth with the provider; resolves with the connection id once back. */
 	connect(args: { kind: ConnectionKind; provider: Provider }): Promise<string>;
 	reconnect(id: string): Promise<void>;

@@ -15,6 +15,8 @@ export function matches(rule: Rule, item: Item) {
 	if (
 		!rule.enabled ||
 		item.origin.type !== "mcp" ||
+		// Test items are never answered for the user (APP-2270).
+		item.isTestData ||
 		item.kind === "setup" ||
 		item.kind === "ruleReview" ||
 		// A Claude Code prompt is answered by its owner only (APP-1170).
@@ -120,7 +122,7 @@ export function defaultAt(
 export async function decideDefault(ctx: MutationCtx, itemId: Id<"items">) {
 	const item = await ctx.db.get(itemId);
 	const asked = item?.defaultAnswer;
-	if (!item || !asked) return;
+	if (!item || !asked || item.isTestData) return;
 	await cancelDefaultJob(ctx, asked.jobId);
 	const base = { afterMinutes: asked.afterMinutes };
 	if (item.status !== "open") {

@@ -1007,6 +1007,27 @@ export function createConvexHelm(
 					deviceId: id as Id<"devices">,
 				});
 			}),
+		watchTestData(listener) {
+			const watch = client.watchQuery(api.testData.availability, {});
+			const refresh = () => {
+				try {
+					listener(watch.localQueryResult()?.available ?? false);
+				} catch {
+					listener(false);
+				}
+			};
+			const stop = watch.onUpdate(refresh);
+			refresh();
+			return stop;
+		},
+		loadTestData: () =>
+			call(async () => {
+				await client.mutation(api.testData.load, {});
+			}),
+		clearTestData: () =>
+			call(async () => {
+				await client.mutation(api.testData.clear, {});
+			}),
 		exportPage: (args) =>
 			call(async () => await client.query(api.account.exportPage, args)),
 		deleteData: (args) =>

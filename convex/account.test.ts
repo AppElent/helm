@@ -433,6 +433,8 @@ describe("guards", () => {
 		expect(offenders).toEqual([]);
 	});
 
+	// `testDataAllowed` resolves the caller in lib/auth.ts too, and answers a
+	// signed-out caller with `false` (docs/standards/test-data.md).
 	it("has every public function resolve its caller first", () => {
 		const missing: string[] = [];
 		for (const file of files) {
@@ -442,7 +444,9 @@ describe("guards", () => {
 			for (const match of source.matchAll(pattern)) {
 				const first = match[3] ?? "";
 				if (
-					!/require(Caller|AppCaller|AllowedUserId|UserId)\(ctx\)/.test(first)
+					!/require(Caller|AppCaller|AllowedUserId|UserId)\(ctx\)|testDataAllowed\(ctx\)/.test(
+						first,
+					)
 				)
 					missing.push(`${file}:${match[1]}`);
 			}

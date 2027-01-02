@@ -33,6 +33,8 @@ type Options = {
 	/** When deliveries settle after an answer. */
 	deliveryMs?: number;
 	now?: () => number;
+	/** Whether the account is on `TEST_DATA_EMAILS` (APP-2270); off by default. */
+	testData?: boolean;
 };
 
 const NO_NOTES: ItemNote[] = [];
@@ -597,6 +599,13 @@ export function createFakeHelm(
 			call(() => {
 				set({ ...state, devices: state.devices.filter((d) => d.id !== id) });
 			}),
+		// The fake keeps no server test items: loading and clearing only answer.
+		watchTestData(listener) {
+			listener(options.testData ?? false);
+			return () => {};
+		},
+		loadTestData: () => call(() => undefined),
+		clearTestData: () => call(() => undefined),
 		// The fake has one page: the whole in-memory state.
 		exportPage: () =>
 			call(() => ({

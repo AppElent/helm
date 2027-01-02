@@ -29,6 +29,9 @@ jest.mock("@clerk/expo", () => ({
 jest.mock("convex/react", () => ({
 	useAction: () => mockDeleteData,
 	useConvex: () => ({ query: mockQuery }),
+	useMutation: () => jest.fn(),
+	// Test data off: `testData.availability` is false for this account.
+	useQueries: () => ({ value: { available: false } }),
 }));
 jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
 jest.mock("expo-file-system", () => ({

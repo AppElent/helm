@@ -270,7 +270,7 @@ export const forItem = query({
 	returns: v.union(publicSetupValidator, v.null()),
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireAppCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, itemId);
+		const item = await ownItem(ctx, caller, itemId);
 		const row = await proposalOf(ctx, item._id);
 		if (!row || row.owner !== caller.userId) return null;
 		return await publicSetup(ctx, caller.userId, row, item);
@@ -614,7 +614,7 @@ export const reject = mutation({
 	returns: publicAnswerValidator,
 	handler: async (ctx, { itemId, comment }) => {
 		const caller = await requireAppCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, itemId);
+		const item = await ownItem(ctx, caller, itemId);
 		if (item.kind !== "setup") throw appError("notFound");
 		const row = await proposalOf(ctx, item._id);
 		if (!row || row.owner !== caller.userId) throw appError("notFound");

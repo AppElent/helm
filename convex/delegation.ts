@@ -487,7 +487,9 @@ export const decide = internalMutation({
 		if (!clientId) throw appError("connectedAppRefused");
 		const id = ctx.db.normalizeId("items", args.itemId);
 		const item = id && (await ctx.db.get(id));
-		if (!item || item.owner !== userId) return refuse(ctx, caller, "notFound");
+		// A test item is not there for an agent (APP-2270).
+		if (!item || item.owner !== userId || item.isTestData)
+			return refuse(ctx, caller, "notFound");
 		const deny = (code: ServerErrorCode) => refuse(ctx, caller, code, item._id);
 		if (item.status !== "open") return deny("itemClosed");
 		if (item.origin.type === "mcp" && item.origin.clientId === clientId)

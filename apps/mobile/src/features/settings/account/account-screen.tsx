@@ -23,10 +23,12 @@ import {
 	type Identity,
 	type VerifyingSession,
 } from "./confirm-identity";
+import { TestDataSection } from "./test-data-section";
 
 /**
  * Account: name, Clerk account, sign out (also forgets the device key), and
- * Je gegevens (APP-1953): download, delete Helm data, privacy policy.
+ * Je gegevens (APP-1953): download, delete Helm data, privacy policy; and
+ * Testdata for accounts on the test list (APP-2270).
  */
 export function AccountScreen() {
 	const t = useMessages();
@@ -228,6 +230,7 @@ export function AccountScreen() {
 					onPress={() => router.push("/instellingen/privacy")}
 				/>
 			</GroupedSection>
+			<TestDataSection />
 		</ScrollView>
 	);
 }

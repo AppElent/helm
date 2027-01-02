@@ -23,6 +23,7 @@ import { ConnectionsTab } from "./Connections";
 import { DelegationTab } from "./Delegation";
 import { ReportProblem } from "./ReportProblem";
 import { RoutesTab } from "./Routes";
+import { TestData } from "./TestData";
 
 export const SETTINGS_TABS = [
 	"notifications",
@@ -352,6 +353,7 @@ function AccountTab() {
 				</SettingRow>
 			</Panel>
 			<AccountData />
+			<TestData />
 			<ReportProblem />
 		</div>
 	);

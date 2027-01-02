@@ -28,7 +28,7 @@ export type PushMessage = {
 type Opened = Pick<
 	Doc<"items">,
 	"_id" | "owner" | "section" | "title" | "uncertainty" | "status"
->;
+> & { isTestData?: boolean };
 
 /**
  * Queues a notification for an item that just opened (APP-2016), to each of
@@ -40,7 +40,8 @@ type Opened = Pick<
 export async function queuePushes(ctx: MutationCtx, items: Opened[]) {
 	const byOwner = new Map<string, Opened[]>();
 	for (const item of items) {
-		if (item.status !== "open") continue;
+		// A test item never notifies (APP-2270).
+		if (item.status !== "open" || item.isTestData) continue;
 		byOwner.set(item.owner, [...(byOwner.get(item.owner) ?? []), item]);
 	}
 	for (const [owner, opened] of byOwner) await queueFor(ctx, owner, opened);

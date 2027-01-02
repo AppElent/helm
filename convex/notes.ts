@@ -6,6 +6,7 @@ import { appError } from "./lib/errors";
 import {
 	actorOf,
 	audit,
+	hiddenFrom,
 	isCleanupOperator,
 	ownItem,
 	publicItem,
@@ -29,7 +30,7 @@ export const add = mutation({
 	returns: publicNoteValidator,
 	handler: async (ctx, args) => {
 		const caller = await requireAppCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, args.itemId);
+		const item = await ownItem(ctx, caller, args.itemId);
 		if (item.status !== "open") throw appError("itemClosed");
 		if (!acceptsNotes(item)) throw appError("invalidInput");
 		const body = requiredText(args.text, LIMITS.comment);
@@ -45,8 +46,12 @@ export const add = mutation({
 			text: body,
 			// Never before the last note, so two notes keep their order.
 			at: Math.max(Date.now(), (existing.at(-1)?.at ?? 0) + 1),
-			waiting: true,
-			clientId: item.origin.type === "mcp" ? item.origin.clientId : undefined,
+			// No agent picks up a note on a test item (APP-2270).
+			waiting: !item.isTestData,
+			clientId:
+				item.origin.type === "mcp" && !item.isTestData
+					? item.origin.clientId
+					: undefined,
 		});
 		await audit(ctx, {
 			owner: caller.userId,
@@ -66,7 +71,7 @@ export const forItem = query({
 	returns: v.array(publicNoteValidator),
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireCaller(ctx);
-		const item = await ownItem(ctx, caller.userId, itemId);
+		const item = await ownItem(ctx, caller, itemId);
 		return (await notesOf(ctx, item._id)).map(publicNote);
 	},
 });
@@ -127,7 +132,7 @@ export const list = query({
 		for await (const note of rows) {
 			if (++scanned > MAX_SCAN) break;
 			const item = await ctx.db.get(note.itemId);
-			if (!item) continue;
+			if (!item || hiddenFrom(caller, item)) continue;
 			out.push({ note: publicNote(note), item: publicItem(item) });
 			if (out.length >= limit) break;
 		}
@@ -171,7 +176,7 @@ export const ack = mutation({
 		const note = id && (await ctx.db.get(id));
 		if (!note || note.owner !== caller.userId) throw appError("notFound");
 		const item = await ctx.db.get(note.itemId);
-		if (!item) throw appError("notFound");
+		if (!item || hiddenFrom(caller, item)) throw appError("notFound");
 		if (await isCleanupOperator(ctx, caller, item)) {
 			if (!args.result?.trim()) throw appError("invalidInput");
 		} else {

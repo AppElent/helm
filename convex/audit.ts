@@ -36,7 +36,7 @@ export const forItem = query({
 	),
 	handler: async (ctx, { itemId }) => {
 		const caller = await requireCaller(ctx);
-		await ownItem(ctx, caller.userId, itemId);
+		await ownItem(ctx, caller, itemId);
 		const rows = await ctx.db
 			.query("audit")
 			.withIndex("by_item", (q) => q.eq("itemId", itemId))

@@ -25,6 +25,7 @@ import {
 	actorOf,
 	audit,
 	currentAnswer,
+	hiddenFrom,
 	isCleanupOperator,
 	publicAnswer,
 	publicAnswerValidator,
@@ -113,7 +114,7 @@ export const list = query({
 			)
 				continue;
 			const item = await ctx.db.get(answer.itemId);
-			if (!item) continue;
+			if (!item || hiddenFrom(caller, item)) continue;
 			out.push({
 				answer: await publicAnswer(ctx, answer),
 				item: publicItem(item),
@@ -168,7 +169,7 @@ export const ack = mutation({
 		const answer = id && (await ctx.db.get(id));
 		if (!answer || answer.owner !== caller.userId) throw appError("notFound");
 		const item = await ctx.db.get(answer.itemId);
-		if (!item) throw appError("notFound");
+		if (!item || hiddenFrom(caller, item)) throw appError("notFound");
 		if (
 			args.outcome === "done" &&
 			(await isCleanupOperator(ctx, caller, item))

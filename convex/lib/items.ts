@@ -29,17 +29,34 @@ import {
 /**
  * An item the caller owns, or `notFound` for a missing one and another user's
  * alike. An agent's id may be any text: production hides argument validation
- * errors, so a malformed id is checked here and is `notFound` too.
+ * errors, so a malformed id is checked here and is `notFound` too. Given the
+ * caller, a test item (APP-2270) is `notFound` to a connected app: test
+ * items stay in the Helm app.
  */
 export async function ownItem(
 	ctx: QueryCtx | MutationCtx,
-	owner: string,
+	who: string | Pick<Caller, "userId" | "clientId">,
 	itemId: string,
 ): Promise<Doc<"items">> {
+	const owner = typeof who === "string" ? who : who.userId;
 	const id = ctx.db.normalizeId("items", itemId);
 	const item = id && (await ctx.db.get(id));
 	if (!item || item.owner !== owner) throw appError("notFound");
+	if (typeof who !== "string" && hiddenFrom(who, item))
+		throw appError("notFound");
 	return item;
+}
+
+/**
+ * Whether a connected app must not see this item: test items (APP-2270)
+ * exist only in the Helm app, so no agent lists, reads, answers or
+ * acknowledges them.
+ */
+export function hiddenFrom(
+	caller: Pick<Caller, "clientId">,
+	item: Pick<Doc<"items">, "isTestData">,
+): boolean {
+	return caller.clientId !== undefined && item.isTestData === true;
 }
 
 /**
