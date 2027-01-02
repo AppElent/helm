@@ -118,8 +118,7 @@ export const LONG_VALUE = 32;
  * "." never sits alone under it (APP-2013).
  */
 export type StepPart =
-	| { type: "line"; spans: InlineSpan[] }
-	| { type: "copy"; text: string };
+	{ type: "line"; spans: InlineSpan[] } | { type: "copy"; text: string };
 
 export function stepParts(
 	text: string,

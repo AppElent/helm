@@ -22,11 +22,7 @@ export type Viewer = {
 };
 
 export type AccessState =
-	| "loading"
-	| "signedOut"
-	| "connecting"
-	| "failed"
-	| "ready";
+	"loading" | "signedOut" | "connecting" | "failed" | "ready";
 
 /** How long a client waits for Clerk or Convex before it offers recovery. */
 export const CONNECT_TIMEOUT_MS = 15_000;

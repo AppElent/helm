@@ -55,12 +55,7 @@ export function sourceName(
 }
 
 export type FilterGroup =
-	| "sections"
-	| "blocking"
-	| "time"
-	| "age"
-	| "sources"
-	| "apps";
+	"sections" | "blocking" | "time" | "age" | "sources" | "apps";
 
 function matchesGroup(
 	facts: FilterFacts,

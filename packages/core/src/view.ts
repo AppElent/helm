@@ -38,12 +38,7 @@ export type RefKind = "issue" | "pr" | "thread" | "design" | "error";
 
 export type ConnectionKind = "issues" | "code" | "errors" | "callback";
 export type Provider =
-	| "linear"
-	| "github"
-	| "sentry"
-	| "webhook"
-	| "t3"
-	| "openbot";
+	"linear" | "github" | "sentry" | "webhook" | "t3" | "openbot";
 
 /** A pointer to something outside Helm (data model v2.1 `items.refs`). */
 export type Ref = {
@@ -73,8 +68,7 @@ export type ItemOption = {
 };
 
 export type ItemOrigin =
-	| { type: "mcp"; client: string }
-	| { type: "pull"; provider: Provider };
+	{ type: "mcp"; client: string } | { type: "pull"; provider: Provider };
 
 export type ItemStatus = "open" | "answered" | "resolved" | "withdrawn";
 
@@ -132,12 +126,7 @@ export type DefaultAnswer = {
 
 /** How an answer came: the user (app, Face ID, a view) or on their behalf. */
 export type AnswerVia =
-	| "app"
-	| "device"
-	| "view"
-	| "elicitation"
-	| "delegate"
-	| "default";
+	"app" | "device" | "view" | "elicitation" | "delegate" | "default";
 
 /** Live PR status from the Code connection, for the item's `pr` ref. */
 export type PrStatus = {

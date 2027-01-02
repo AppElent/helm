@@ -29,10 +29,7 @@ const ISSUE_LABELS = 20;
 
 /** Why a provider call failed, in the terms the UI words for the user. */
 export type ProviderFailure =
-	| "unreachable"
-	| "revoked"
-	| "invalidRule"
-	| "rateLimited";
+	"unreachable" | "revoked" | "invalidRule" | "rateLimited";
 
 /**
  * What Linear said behind an "invalidRule" from {@link linearRequest}:
