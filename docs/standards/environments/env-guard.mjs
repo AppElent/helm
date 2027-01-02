@@ -15,7 +15,7 @@ const ENV_SCRIPT = /^\s*pnpm\s+(?:run\s+)?env:(apply|plan|check|generate)(?=\s|$
 // A package manager running an env script anywhere in a command: after the
 // start, a separator, a wrapper or a subshell. Quotes in between (`pnpm
 // "env:apply"`) still count.
-const RUNS_ENV_SCRIPT = /\b(?:pnpm|npm|yarn|bun|corepack|npx)\b[^;&|\n]*?\benv:(?:apply|plan|check|generate)\b/;
+const RUNS_ENV_SCRIPT = /\b(?:pnpm|npm|yarn|bun|corepack|npx)\b[^;&|\n]*?\benv:(?:apply|plan|check|generate|exec)\b/;
 // `pnpm --dir <path>` / `-C <path>` in front of the script: the same as
 // running it from <path>. A plain path only, without `..`.
 const DIR_FLAG = /^(\s*pnpm\s+)(?:--dir(?:\s+|=)|-C\s*)([A-Za-z0-9_./@+][A-Za-z0-9_./@+-]*)\s+(?=(?:run\s+)?env:)/;
@@ -116,6 +116,7 @@ export function decide(rawCommand) {
     // apply writes to the providers: it stays a plain `pnpm env:apply <env>`
     // run from the app folder, where the allow rules already cover it.
     if (script === "apply") return { action: "deny", reason: `run env:apply without --dir/-C: \`cd ${path}\` first, then \`pnpm env:apply ...\` on its own.` };
+    if (!["check", "plan", "generate"].includes(script)) return { action: "deny", reason: "only env:check, env:plan and env:generate support --dir/-C." };
     return { action: "allow", reason: `env:${script} in ${path}, the same as the bare command.` };
   }
   const reason = evaluate(rawCommand);
@@ -136,7 +137,7 @@ export function evaluate(rawCommand) {
     // package.json`, `cat env.manifest.ts`) is left to the other checks
     // (28 Nov 2026: such reads stopped T3 threads on a prompt).
     if (!RUNS_ENV_SCRIPT.test(command) || onlyReads(command)) return null;
-    return "env scripts run only as a standalone `pnpm env:<script> ...` command (optionally `pnpm --dir <path> env:check|plan|generate`); run it on its own, or ask Eric.";
+    return "env:exec is forbidden. Run permitted env scripts as standalone pnpm commands. Only env:check, env:plan and env:generate support --dir/-C.";
   }
   if (/[;&|`<>'"\\$(){}*?[\]~!#\n]/.test(command)) return "only plain, unquoted env commands are auto-allowed.";
   const words = command.slice(match[0].length).trim().split(/\s+/).filter(Boolean);
