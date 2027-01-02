@@ -81,39 +81,14 @@ export function requirePostedByCaller(caller: Caller, item: Doc<"items">) {
 }
 
 /**
- * The client ids the deprecated `HELM_CLEANUP_OPERATOR` names for a callback:
- * `<callback connection id>:<OAuth client id>` pairs the deployment sets.
- * They count only while the callback has no grants of its own
- * (`effectiveCleanupAgents`).
- */
-export function legacyCleanupClients(
-	connectionId: Id<"connections">,
-): string[] {
-	const prefix = `${connectionId}:`;
-	return (process.env.HELM_CLEANUP_OPERATOR ?? "")
-		.split(",")
-		.map((grant: string) => grant.trim())
-		.filter(
-			(grant: string) =>
-				grant.startsWith(prefix) && grant.length > prefix.length,
-		)
-		.map((grant: string) => grant.slice(prefix.length));
-}
-
-/**
- * Who may clean up on a callback (APP-2173). Its own `cleanupAgents` decide
- * once set, even when empty: a switch turned off in Verbindingen stays off.
- * Until then the deprecated variable decides, named as `names` knows them.
+ * Who may clean up on a callback (APP-2173): its own `cleanupAgents`, set in
+ * Verbindingen. Unset grants nothing; since APP-2232 every callback that
+ * existed has its list, and no deployment-wide variable decides anymore.
  */
 export function effectiveCleanupAgents(
 	callback: Doc<"connections">,
-	names: ReadonlyMap<string, string> = new Map(),
 ): { clientId: string; name: string }[] {
-	if (callback.cleanupAgents !== undefined) return callback.cleanupAgents;
-	return legacyCleanupClients(callback._id).map((clientId) => ({
-		clientId,
-		name: names.get(clientId) ?? clientId,
-	}));
+	return callback.cleanupAgents ?? [];
 }
 
 /**

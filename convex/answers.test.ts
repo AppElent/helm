@@ -332,22 +332,20 @@ describe("acknowledging another agent's answer as the cleanup operator", () => {
 			await expect(
 				t.withIdentity(identity).mutation(api.answers.ack, args),
 			).rejects.toMatchObject({ data: { code } });
-		// Without a grant on the callback, only the deprecated variable counts.
+		// A callback without a list grants nothing, also with the retired
+		// variable still set on a deployment (APP-2232).
 		await t.run((ctx) =>
 			ctx.db.patch(connectionId, { cleanupAgents: undefined }),
 		);
-		for (const value of [
-			undefined,
-			"none",
-			`other:${client}`,
-			`${connectionId}:${client}x`,
-		]) {
-			vi.stubEnv("HELM_CLEANUP_OPERATOR", value);
-			await expect(
-				cleanup.mutation(api.answers.ack, args),
-			).rejects.toMatchObject(denied);
-		}
 		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${connectionId}:${client}`);
+		await expect(cleanup.mutation(api.answers.ack, args)).rejects.toMatchObject(
+			denied,
+		);
+		await t.run((ctx) =>
+			ctx.db.patch(connectionId, {
+				cleanupAgents: [{ clientId: client, name: "Operator" }],
+			}),
+		);
 		for (const patch of [
 			{ status: "revoked" as const },
 			{ status: "active" as const, owner: ANNA.subject },
@@ -373,23 +371,6 @@ describe("acknowledging another agent's answer as the cleanup operator", () => {
 		await expect(cleanup.mutation(api.answers.ack, args)).rejects.toMatchObject(
 			denied,
 		);
-	});
-
-	it("accepts several deprecated HELM_CLEANUP_OPERATOR pairs while the callback has no grants", async () => {
-		const { t, connectionId, answered, args, cleanup } = await prepare();
-		await t.run((ctx) =>
-			ctx.db.patch(connectionId, { cleanupAgents: undefined }),
-		);
-		vi.stubEnv(
-			"HELM_CLEANUP_OPERATOR",
-			`${connectionId}:${client}, ${connectionId}:client_t3`,
-		);
-		const back = await answered(operator, "back", { connectionId });
-		await cleanup.mutation(api.answers.ack, args);
-		await t
-			.withIdentity(WRITE)
-			.mutation(api.answers.ack, { ...args, answerId: back.answer.id });
-		expect(await cleanup.query(api.answers.list, {})).toEqual([]);
 	});
 
 	it("accepts several operators, so either agent can finish the other's", async () => {

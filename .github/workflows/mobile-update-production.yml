@@ -13,6 +13,11 @@ name: Mobile Update (production)
 # branch instead, only after Eric's yes. The run itself always starts from
 # main, so main's gates decide and the `production` Environment can stay
 # limited to main.
+#
+# The publisher installs dependencies with a read-only token and no persisted
+# checkout credentials. A separate dependency-free `tag` job moves
+# `ota-production` from the publisher's durable receipt, after GitHub's record
+# of the same attempt confirms the gates and publish (APP-2373).
 on:
   schedule:
     # 07:23 in Amsterdam in winter, 08:23 in summer.
@@ -47,6 +52,7 @@ concurrency:
 
 jobs:
   publish:
+    name: publish
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -54,9 +60,10 @@ jobs:
       name: production
       # No deployment record: the backend gate reads the web deploy's records.
       deployment: false
+    # Read-only: this job installs dependencies, so it never holds a token
+    # that can move tags. The separate `tag` job does that.
     permissions:
-      # Moves the ota-production tag.
-      contents: write
+      contents: read
       # The backend gate.
       deployments: read
     env:
@@ -97,6 +104,7 @@ jobs:
         if: steps.tokens.outputs.ready == 'true'
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.tokens.outputs.ready == 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -112,10 +120,46 @@ jobs:
         if: steps.tokens.outputs.ready == 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          # Read-only token for the backend gate and the hotfix branch fetch.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
           GH_TOKEN: ${{ github.token }}
           REF: ${{ inputs.ref }}
           SHA: ${{ inputs.sha }}
-        run: node apps/mobile/scripts/production-candidate.mjs
+        # Checkout pins origin/main to this run's own SHA, which a rerun
+        # keeps: select from main as it is now (APP-2373).
+        run: |
+          git fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          node apps/mobile/scripts/production-candidate.mjs
+
+      # What this attempt intends to publish and the tag's value now, kept
+      # before any candidate code runs or anything publishes: the tag job
+      # moves the tag only for a receipt that matches it (APP-2373).
+      - name: Capture production tag lease
+        id: lease
+        if: steps.pick.outputs.commit != ''
+        run: |
+          previous=$(git rev-parse -q --verify "refs/tags/$TAG" || true)
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+
+      - name: Record selection
+        id: selected
+        if: steps.lease.outcome == 'success'
+        env:
+          COMMIT: ${{ steps.pick.outputs.commit }}
+          PREVIOUS: ${{ steps.lease.outputs.previous }}
+        run: |
+          printf '%s\n' "$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:production:$PLATFORM:$COMMIT:$TAG:$PREVIOUS" > "$RUNNER_TEMP/selection.txt"
+
+      - name: Preserve selection
+        timeout-minutes: 2
+        if: steps.selected.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ota-selection-ios-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/selection.txt
+          if-no-files-found: error
 
       # The code comes from the candidate, the gate and publish scripts from
       # main. The scripts are not bundled and not in the fingerprint.
@@ -147,13 +191,6 @@ jobs:
           fi
           echo "::warning::Store build due: nothing on production has this fingerprint."
 
-      - name: Capture production tag lease
-        id: lease
-        if: steps.match.outputs.platforms != ''
-        run: |
-          previous=$(git rev-parse -q --verify "refs/tags/$TAG" || true)
-          echo "previous=$previous" >> "$GITHUB_OUTPUT"
-
       - name: eas update
         id: publish
         if: steps.match.outputs.platforms != ''
@@ -183,34 +220,140 @@ jobs:
           path: ${{ runner.temp }}/publication.txt
           if-no-files-found: error
 
-      # Before the source maps: the update is live, so the next run must know.
-      - name: Move ota-production
-        if: ${{ !cancelled() && steps.receipt.outcome == 'success' }}
-        env:
-          PREVIOUS: ${{ steps.lease.outputs.previous }}
-          COMMIT: ${{ steps.pick.outputs.commit }}
-          REF: ${{ steps.pick.outputs.ref }}
-          LABEL: ${{ steps.pick.outputs.label }}
-        run: |
-          echo "Published \`$LABEL\` (commit \`$COMMIT\`, from \`${REF:-main}\`) to \`production\`. Check Sentry for the new release." >> "$GITHUB_STEP_SUMMARY"
-          expected="$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:production:$PLATFORM:$COMMIT:$TAG:$PREVIOUS"
-          cmp -s "$RUNNER_TEMP/publication.txt" <(printf '%s\n' "$expected") || exit 1
-          previous=$PREVIOUS
-          ref="refs/tags/$TAG"
-          for attempt in 1 2 3; do
-            if git push --force-with-lease="$ref:$previous" origin "$COMMIT:$ref"; then
-              exit 0
-            fi
-            sleep "$((attempt * 5))"
-          done
-          message="EAS published $COMMIT but could not confirm $TAG (expected ${previous:-absent}). Do not republish. Verify EAS and the remote tag before any repair (docs/runbooks/mobile-releases.md)."
-          echo "$message" >> "$GITHUB_STEP_SUMMARY"
-          echo "::error::$message"
-          exit 1
-
-      # Only this runner has dist/. If preservation fails, maps are skipped even if the tag moved.
+      # Only this runner has dist/. If preservation fails, maps are skipped.
       - name: Upload source maps
         if: ${{ !cancelled() && steps.preserve.outcome == 'success' }}
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: EXPO_NO_DOTENV=1 node "$CANDIDATE/apps/mobile/scripts/publish-update.mjs" production --upload-only
+
+  # Moves ota-production on a fresh runner without dependencies, only for this
+  # attempt's confirmed publication. It reads the durable receipt the publisher
+  # preserved before source maps, so a lost or cancelled publisher still gets
+  # its tag. Failed gates, a skipped or failed publish, a stale attempt or any
+  # mismatch leave the tag unchanged.
+  tag:
+    name: tag
+    needs: publish
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      # Reads this attempt's job record and the publication receipt.
+      actions: read
+    env:
+      PLATFORM: ios
+      TAG: ota-production
+    steps:
+      # The job-level `if:` on github.ref ignores case: check in the shell.
+      - name: Guard ref
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Production tags move from main only (got ${GITHUB_REF})."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Confirm publication in this attempt
+        id: confirm
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_JOB: publish
+        run: |
+          # Only GitHub's record of this attempt can confirm which steps succeeded.
+          steps=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            jq -sr --arg job "$PUBLISH_JOB" '
+              [.[].jobs[] | select(.name == $job)] |
+              if length != 1 then error("Expected one publisher") else
+                .[0].steps[] | select(.conclusion == "success") | .name end')
+          if ! grep -Fxq "eas update" <<< "$steps"; then
+            echo "No confirmed publication in this attempt; \`$TAG\` unchanged." >> "$GITHUB_STEP_SUMMARY"
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          require_step() {
+            grep -Fxq "$1" <<< "$steps" && return
+            error="EAS published, but this attempt has no successful \"$1\". $TAG unchanged. Do not republish. Recover the publication (docs/runbooks/mobile-releases.md) before the next daily run."
+            echo "::error::$error"
+            echo "$error" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          require_step "Guard ref"
+          require_step "Check tokens"
+          require_step "Pick the commit"
+          require_step "Check out the commit"
+          require_step "Match fingerprints"
+          require_step "Capture production tag lease"
+          require_step "Record selection"
+          require_step "Preserve selection"
+          require_step "Record confirmed publication"
+          require_step "Preserve publication"
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: Move ota-production
+        if: steps.confirm.outputs.published == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: "!gh auth git-credential"
+          HOTFIX: ${{ inputs.ref }}
+          APPROVED: ${{ inputs.sha }}
+        run: |
+          fail() {
+            error="EAS published but $TAG was not moved: $1. Do not republish. Recover the publication (docs/runbooks/mobile-releases.md) before the next daily run."
+            echo "::error::$error"
+            echo "$error" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          dir=$(mktemp -d)
+          gh run download "$GITHUB_RUN_ID" -n "ota-production-$PLATFORM-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -D "$dir" ||
+            fail "no receipt for attempt $GITHUB_RUN_ATTEMPT"
+          [ "$(wc -l < "$dir/publication.txt")" -eq 1 ] || fail "the receipt is not one line"
+          receipt=$(cat "$dir/publication.txt")
+          # The receipt must name exactly what this attempt selected, with the
+          # tag's value from before anything published.
+          selection=$(mktemp -d)
+          gh run download "$GITHUB_RUN_ID" -n "ota-selection-$PLATFORM-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -D "$selection" ||
+            fail "no selection record for attempt $GITHUB_RUN_ATTEMPT"
+          cmp -s "$selection/selection.txt" "$dir/publication.txt" ||
+            fail "the receipt does not match the commit and lease this attempt selected"
+          prefix="$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:production:$PLATFORM:"
+          [[ "$receipt" == "$prefix"* ]] || fail "the receipt is for another run, attempt, channel or platform"
+          rest=${receipt#"$prefix"}
+          [[ "$rest" =~ ^([0-9a-f]{40}):([^:]+):([0-9a-f]{40})?$ ]] || fail "the receipt is malformed"
+          commit=${BASH_REMATCH[1]}
+          previous=${BASH_REMATCH[3]}
+          [ "${BASH_REMATCH[2]}" = "$TAG" ] || fail "the receipt names another tag"
+          if [ -n "$HOTFIX" ]; then
+            # Eric approved this exact commit; compare it in any case.
+            approved=$(printf '%s' "$APPROVED" | tr '[:upper:]' '[:lower:]')
+            [ "$commit" = "$approved" ] || fail "the published commit is not the approved hotfix"
+          else
+            # The same trusted reference the candidate came from: main as it is
+            # now, never this run's own SHA (checkout pins origin/main to it),
+            # so a rerun that started at an older commit can still tag the
+            # newer soaked commit it published.
+            git fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main ||
+              fail "main could not be fetched"
+            git merge-base --is-ancestor "$commit" refs/remotes/origin/main ||
+              fail "the published commit is not on main"
+          fi
+          ref="refs/tags/$TAG"
+          for attempt in 1 2 3; do
+            if git push --force-with-lease="$ref:$previous" origin "$commit:$ref"; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then
+              fail "could not confirm $TAG at $commit (expected ${previous:-absent})"
+            fi
+            sleep "$((attempt * 5))"
+          done
+          echo "Published commit \`$commit\` (from \`${HOTFIX:-main}\`) to \`production\` and moved \`$TAG\`. Check Sentry for the new release." >> "$GITHUB_STEP_SUMMARY"

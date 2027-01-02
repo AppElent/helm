@@ -116,8 +116,8 @@ export default defineSchema({
 		 * A callback's cleanup operators (APP-2173): the owner's own connected
 		 * apps that may retire other agents' open requests on this callback and
 		 * acknowledge their answers and notes (`isCleanupOperator`). Set only
-		 * from the Helm app. Unset: the deprecated `HELM_CLEANUP_OPERATOR`
-		 * decides; once set, even to an empty list, only this list does.
+		 * from the Helm app. Unset grants nothing (the deprecated
+		 * `HELM_CLEANUP_OPERATOR` fallback was retired in APP-2232).
 		 */
 		cleanupAgents: v.optional(v.array(delegateValidator)),
 		createdAt: v.number(),

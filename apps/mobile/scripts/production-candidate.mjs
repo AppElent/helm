@@ -41,8 +41,10 @@ const BUNDLE_PATHS = [
 const LANDED_FILE = ".github/landed-production-hotfix";
 
 /** The validated hotfix request, or null for a daily run. Runs before any git. */
-export function parseHotfix(ref = "", sha = "") {
-	if (!ref && !sha) return null;
+export function parseHotfix(ref = "", rawSha = "") {
+	if (!ref && !rawSha) return null;
+	// GitHub shows and copies SHAs in either case; git names them in lowercase.
+	const sha = rawSha.toLowerCase();
 	if (!/^release\/[0-9]+\.[0-9]+\.[0-9]+$/.test(ref)) {
 		throw new Error(
 			`Invalid ref ${JSON.stringify(ref)}: expected release/<version>, such as release/1.0.0.`,

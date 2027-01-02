@@ -43,17 +43,6 @@ async function callback(t: T, name: string, who = ERIC) {
 	return connection.id;
 }
 
-/**
- * A callback from before APP-2232, whose list was never set; new callbacks
- * start with an empty one.
- */
-async function legacyCallback(t: T) {
-	const id = await callback(t, "Factory");
-	expect((await t.run((ctx) => ctx.db.get(id)))?.cleanupAgents).toEqual([]);
-	await t.run((ctx) => ctx.db.patch(id, { cleanupAgents: undefined }));
-	return id;
-}
-
 /** The operator posts once, so Helm knows it as one of `who`'s agents. */
 async function knownOperator(t: T, identity = ERIC_OPERATOR) {
 	await postAs(t, identity, { dedupeKey: "operator-hello", agent: "Operator" });
@@ -253,29 +242,35 @@ describe("cleaning up with a grant from Verbindingen", () => {
 		);
 	});
 
-	it("shows the deprecated grants as on, and a switch turned off overrides them", async () => {
+	it("ignores the retired HELM_CLEANUP_OPERATOR variable (APP-2232)", async () => {
 		const t = setup();
-		const id = await legacyCallback(t);
+		const id = await callback(t, "Factory");
+		const stored = async () =>
+			(await t.run((ctx) => ctx.db.get(id)))?.cleanupAgents;
+		// A new callback stores an empty list, so even a reverted fallback
+		// would never read the variable for it.
+		expect(await stored()).toEqual([]);
 		await knownOperator(t);
-		vi.stubEnv("HELM_CLEANUP_OPERATOR", ` other:x, ${id}:${OPERATOR} ,${id}:`);
+		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${id}:${OPERATOR}`);
 		const listed = await t.withIdentity(ERIC).query(api.connections.list, {});
-		// `list` names a deprecated grant by its client id; the switch takes
-		// Helm's name for the agent from `cleanupAgents`.
-		expect(listed.connections[0]?.cleanupAgents).toEqual([
-			{ clientId: OPERATOR, name: OPERATOR },
-		]);
+		expect(listed.connections[0]?.cleanupAgents).toEqual([]);
 		const args = await request(t, id);
-		const off = await allow(t, id, OPERATOR, false);
-		expect(off.cleanupAgents).toEqual([]);
 		await expect(
 			t.withIdentity(ERIC_OPERATOR).mutation(api.items.resolve, args),
 		).rejects.toMatchObject(notFound);
-		// Turning it on again works from the callback's own list.
+		// A switch turned on in Verbindingen works on its own.
 		await allow(t, id);
 		vi.stubEnv("HELM_CLEANUP_OPERATOR", "none");
 		expect(
 			await t.withIdentity(ERIC_OPERATOR).mutation(api.items.resolve, args),
 		).toMatchObject({ status: "resolved" });
+		// Withdrawing the last grant keeps an empty list, never an unset one.
+		await allow(t, id, OPERATOR, false);
+		expect(await stored()).toEqual([]);
+		// So does turning a switch off on a row without a list.
+		await t.run((ctx) => ctx.db.patch(id, { cleanupAgents: undefined }));
+		await allow(t, id, OPERATOR, false);
+		expect(await stored()).toEqual([]);
 	});
 
 	it("keeps a revoked callback's revocation date when a grant is removed", async () => {
@@ -305,16 +300,6 @@ describe("cleaning up with a grant from Verbindingen", () => {
 		await expect(allow(t, id)).rejects.toMatchObject({
 			data: { code: "cleanupAgentsLimit" },
 		});
-	});
-
-	it("still honours the deprecated HELM_CLEANUP_OPERATOR fallback", async () => {
-		const t = setup();
-		const id = await legacyCallback(t);
-		const args = await request(t, id);
-		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${id}:${OPERATOR}`);
-		expect(
-			await t.withIdentity(ERIC_OPERATOR).mutation(api.items.resolve, args),
-		).toMatchObject({ status: "resolved" });
 	});
 });
 

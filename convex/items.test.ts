@@ -910,22 +910,20 @@ describe("retiring another agent's obsolete requests", () => {
 				.withIdentity(agent("helm:write", ERIC.subject, `${client}x`))
 				.mutation(api.items.resolve, args),
 		).rejects.toMatchObject(denied);
-		// Without a grant on the callback, only the deprecated variable counts.
+		// A callback without a list grants nothing, also with the retired
+		// variable still set on a deployment (APP-2232).
 		await t.run((ctx) =>
 			ctx.db.patch(connectionId, { cleanupAgents: undefined }),
 		);
-		for (const value of [
-			undefined,
-			"none",
-			`other:${client}`,
-			`${connectionId}:${client}x`,
-		]) {
-			vi.stubEnv("HELM_CLEANUP_OPERATOR", value);
-			await expect(
-				cleanup.mutation(api.items.resolve, args),
-			).rejects.toMatchObject(denied);
-		}
 		vi.stubEnv("HELM_CLEANUP_OPERATOR", `${connectionId}:${client}`);
+		await expect(
+			cleanup.mutation(api.items.resolve, args),
+		).rejects.toMatchObject(denied);
+		await t.run((ctx) =>
+			ctx.db.patch(connectionId, {
+				cleanupAgents: [{ clientId: client, name: "Operator" }],
+			}),
+		);
 		for (const status of ["error", "revoked"] as const) {
 			await t.run((ctx) => ctx.db.patch(connectionId, { status }));
 			await expect(
